@@ -1,14 +1,23 @@
-import { BuiltInTools, CopilotClient, ToolSet, type PermissionRequest, type PermissionRequestResult, type SessionEvent, type Tool } from "@github/copilot-sdk";
+import { BuiltInTools, CopilotClient, ToolSet, type PermissionRequestResult, type SessionEvent, type Tool } from "@github/copilot-sdk";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
-import type { Adapter, LiveSession } from "./types.js";
+import type { Adapter, AgentPermissionDecision, AgentPermissionRequest, AgentRuntimeEvent, LiveSession } from "./types.js";
 import { repositoryTool, repositoryRequestTool, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import { WebSearch } from "./web-search.js";
 import { COPILOT_PROFILE, sessionModel, type ModelProfile } from "./providers.js";
+import { ClaudeCodeSession } from "./claude.js";
+import { CodexAppServerSession } from "./codex.js";
 
 function officeInstructions(workspace: string, search: WebSearch): string {
   return `This is a local experiment. Your initial scratch directory is ${workspace}. To create another office agent, the user clicks + at a desk; chat does not create office agents. For GitHub repository research, call research_attached_repository with the exact owner/repo in its repository argument; office-wide or persona read access may already be available without an attached assignment grant. If research reports no effective access, call request_repository_access with an owner/repo or short name hint, purpose and read/edit scope BEFORE saying the repository is unavailable. The user reviews its GitHub identity and approves an automatic clone of the remote default branch into an app-managed cache; local unpushed changes in other checkouts are not included. Never guess a local path or ask the user to run Git commands. Only after explicit read approval or existing office/persona read policy use research_attached_repository for tracked file research. An edit approval changes your current SDK working directory to an isolated Git worktree, NOT the original checkout; the scratch directory remains available for later recovery. Follow the current SDK working directory after such a change. By default shell/write still requires individual human permission; the user may separately enable trusted-local autonomy for this assignment, which is not a sandbox and may access files outside the worktree. Do not claim filesystem isolation. Web search capability: ${search.capability.reason} ${search.capability.available ? "Use search_web for current public web information; cite source URLs and never claim a search succeeded on error. Never send secrets in queries." : "Do not claim to have searched the web; hosted search is not guaranteed for this model or provider."}`;
+}
+
+function subscriptionInstructions(workspace: string, personaGuidance: string, runtime: "Codex" | "Claude Code"): string {
+  const access = runtime === "Codex" ?
+    "Codex starts in a read-only sandbox. HappyMachines reviews requests to run commands or change files; do not bypass those controls." :
+    "Tool permissions are handled through HappyMachines when the Agent SDK requests approval. Do not claim that this approval flow is an OS-level sandbox or filesystem isolation.";
+  return `You are an agent in the HappyMachines local office. Your current working directory is ${workspace}. Use only the tools this runtime exposes. HappyMachines repository lookup, repository access requests, and web search tools are not available in this runtime; do not claim to have used them. Work in the current directory or the repository the user selected in HappyMachines. If another repository or path is needed, ask the user to configure access in the app; do not guess a local path. The user controls repository access and tool approvals in the HappyMachines interface. ${access}\n\n${personaGuidance}`;
 }
 
 export function restrictToolsDuringMeeting(tools: Tool[], isMeetingTurn?: () => boolean): Tool[] {
@@ -21,12 +30,51 @@ export function restrictToolsDuringMeeting(tools: Tool[], isMeetingTurn?: () => 
   });
 }
 
+async function validateRuntimeWorkspace(workspace: string, repository?: RepositoryGrant): Promise<void> {
+  if (await realpath(workspace) !== workspace) throw new Error("Agent working directory moved or became a symlink; refusing to start or resume.");
+  if (!repository) return;
+  if ((await validateRepository(repository.path)).path !== repository.path) {
+    throw new Error("Repository grant no longer matches its original directory.");
+  }
+  if (repository.worktree) await validateResearchWorktree(repository);
+}
+
+function permissionResult(decision: AgentPermissionDecision): PermissionRequestResult {
+  switch (decision.kind) {
+    case "approve": return { kind: "approve-once" };
+    case "reject": return { kind: "reject", feedback: decision.feedback };
+    case "unavailable": return { kind: "user-not-available" };
+  }
+}
+
+function runtimeEvent(event: SessionEvent): AgentRuntimeEvent | undefined {
+  switch (event.type) {
+    case "assistant.message_delta":
+      return { type: event.type, data: { deltaContent: event.data.deltaContent }, ...(event.agentId ? { agentId: event.agentId } : {}) };
+    case "assistant.message":
+      return { type: event.type, data: { content: event.data.content }, ...(event.agentId ? { agentId: event.agentId } : {}) };
+    case "tool.execution_start":
+      return { type: event.type, data: { toolCallId: event.data.toolCallId, toolName: event.data.toolName,
+        ...(event.data.mcpServerName ? { mcpServerName: event.data.mcpServerName } : {}),
+        ...(event.data.mcpConfigServerName ? { mcpConfigServerName: event.data.mcpConfigServerName } : {}),
+        ...(event.data.mcpToolName ? { mcpToolName: event.data.mcpToolName } : {}) },
+        ...(event.agentId ? { agentId: event.agentId } : {}) };
+    case "tool.execution_complete":
+      return { type: event.type, data: { toolCallId: event.data.toolCallId,
+        ...(event.data.error ? { error: event.data.error } : {}) }, ...(event.agentId ? { agentId: event.agentId } : {}) };
+    case "session.idle": return { type: event.type, data: {}, ...(event.agentId ? { agentId: event.agentId } : {}) };
+    case "session.error": return { type: event.type, data: { message: event.data.message }, ...(event.agentId ? { agentId: event.agentId } : {}) };
+    default: return undefined;
+  }
+}
+
 export class SdkAdapter implements Adapter {
   private client: CopilotClient | null = null;
   private starting: Promise<CopilotClient> | null = null;
   constructor(private readonly workspace: string, readonly search = new WebSearch({
     provider: process.env.AGENTCORP_SEARCH_PROVIDER, key: process.env.AGENTCORP_BRAVE_API_KEY
-  })) {}
+  }), private readonly claudeToken?: (connectionId: string) => string | undefined,
+    private readonly chatGPTAccessToken?: (connectionId: string) => Promise<string | undefined>) {}
   private tools(): ToolSet {
     const tools = new ToolSet().addBuiltIn(BuiltInTools.Isolated).addBuiltIn(["bash", "view", "rg", "glob", "apply_patch"]);
     tools.addCustom("research_attached_repository").addCustom("request_repository_access");
@@ -67,6 +115,14 @@ export class SdkAdapter implements Adapter {
 
   async probe(profile: ModelProfile = COPILOT_PROFILE): Promise<void> {
     sessionModel(profile);
+    if (profile.engine === "claude-code") {
+      if (!profile.connectionId || !this.claudeToken?.(profile.connectionId)) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
+      return;
+    }
+    if (profile.engine === "chatgpt-plan") {
+      if (!profile.connectionId || !await this.chatGPTAccessToken?.(profile.connectionId)) throw new Error("Connect ChatGPT with plan usage enabled before selecting this engine.");
+      return;
+    }
     if (profile.kind !== "copilot") {
       await this.ready();
       return;
@@ -87,10 +143,29 @@ export class SdkAdapter implements Adapter {
     await writeFile(join(folder, ".deskbound-workspace"), "AgentCorp dedicated agent working directory\n", { flag: "wx" });
     return folder;
   }
-  async create(workspace: string, permission: (request: PermissionRequest) => Promise<PermissionRequestResult>, sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, isMeetingTurn?: () => boolean, personaGuidance = ""): Promise<LiveSession> {
+  async create(workspace: string, permission: (request: AgentPermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, isMeetingTurn?: () => boolean, personaGuidance = ""): Promise<LiveSession> {
+    await validateRuntimeWorkspace(workspace, repository);
+    if (profile.engine === "chatgpt-plan") {
+      const token = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
+      if (!token) throw new Error("Connect ChatGPT with plan usage enabled before selecting this engine.");
+      const cwd = repository?.worktree?.path ?? repository?.path ?? workspace;
+      return CodexAppServerSession.start({ cwd, model: profile.model, token,
+        getToken: async () => {
+          const next = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
+          if (!next) throw new Error("Reconnect the ChatGPT account before continuing this session.");
+          return next;
+        }, ...(sessionId ? { sessionId } : {}), permission,
+        developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex") });
+    }
+    if (profile.engine === "claude-code") {
+      const token = profile.connectionId ? this.claudeToken?.(profile.connectionId) : undefined;
+      if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
+      return ClaudeCodeSession.start({ cwd: repository?.worktree?.path ?? repository?.path ?? workspace, model: profile.model, token,
+        ...(sessionId ? { sessionId } : {}), permission, isMeetingTurn,
+        guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code") });
+    }
     const model = sessionModel(profile);
     const client = await this.ready();
-    if (repository) await validateRepository(repository.path);
     const session = await client.createSession({
       sessionId,
       ...model,
@@ -98,17 +173,34 @@ export class SdkAdapter implements Adapter {
       workingDirectory: workspace,
       availableTools: this.tools(),
       tools: this.customTools(repository, requestAccess, getGrant, isMeetingTurn),
-      onPermissionRequest: permission,
+      onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
       systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search)}\n\n${personaGuidance}` }
     });
     return this.wrap(session);
   }
 
-  async resume(id: string, workspace: string, permission: (request: PermissionRequest) => Promise<PermissionRequestResult>, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, isMeetingTurn?: () => boolean, personaGuidance = ""): Promise<LiveSession> {
+  async resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, isMeetingTurn?: () => boolean, personaGuidance = ""): Promise<LiveSession> {
+    await validateRuntimeWorkspace(workspace, repository);
+    if (profile.engine === "chatgpt-plan") {
+      const token = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
+      if (!token) throw new Error("Connect ChatGPT with plan usage enabled before selecting this engine.");
+      const cwd = repository?.worktree?.path ?? repository?.path ?? workspace;
+      return CodexAppServerSession.start({ cwd, model: profile.model, token,
+        getToken: async () => {
+          const next = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
+          if (!next) throw new Error("Reconnect the ChatGPT account before continuing this session.");
+          return next;
+        }, sessionId: id, permission,
+        developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex") });
+    }
+    if (profile.engine === "claude-code") {
+      const token = profile.connectionId ? this.claudeToken?.(profile.connectionId) : undefined;
+      if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
+      return ClaudeCodeSession.start({ cwd: repository?.worktree?.path ?? repository?.path ?? workspace, model: profile.model, token,
+        sessionId: id, permission, isMeetingTurn,
+        guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code") });
+    }
     const model = sessionModel(profile);
-    if (await realpath(workspace) !== workspace) throw new Error("Agent working directory is no longer the selected directory; refusing to resume.");
-    if (repository && (await validateRepository(repository.path)).path !== repository.path) throw new Error("Repository grant no longer matches its original directory.");
-    if (repository?.worktree) await validateResearchWorktree(repository);
     const client = await this.ready();
     const session = await client.resumeSession(id, {
       ...model,
@@ -117,7 +209,7 @@ export class SdkAdapter implements Adapter {
       availableTools: this.tools(),
       tools: this.customTools(repository, requestAccess, getGrant, isMeetingTurn),
       continuePendingWork: false,
-      onPermissionRequest: permission,
+      onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
       systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search)}\n\n${personaGuidance}` }
     });
     return this.wrap(session);
@@ -140,7 +232,10 @@ export class SdkAdapter implements Adapter {
           calls: Object.values(metrics.modelMetrics).reduce((sum, model) => sum + (model?.requests.count ?? 0), 0),
           filesChanged: metrics.codeChanges.filesModifiedCount, startedAt: metrics.sessionStartTime };
       },
-      onEvent: (handler: (event: SessionEvent) => void) => session.on(handler),
+      onEvent: (handler: (event: AgentRuntimeEvent) => void) => session.on(event => {
+        const normalized = runtimeEvent(event);
+        if (normalized) handler(normalized);
+      }),
       disconnect: () => session.disconnect()
     };
   }

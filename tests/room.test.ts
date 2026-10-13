@@ -4,11 +4,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PermissionRequest, PermissionRequestResult, SessionEvent } from "@github/copilot-sdk";
 import { RoomController } from "../server/room.js";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
 import { validateResearchWorktree, type RepositoryGrant } from "../server/repository.js";
-import { MAX_AGENTS, type Adapter, type Agent, type LegacyRoom, type LiveSession, type Room } from "../server/types.js";
+import { MAX_AGENTS, type Adapter, type Agent, type AgentPermissionDecision, type AgentPermissionRequest,
+  type AgentRuntimeEvent, type LegacyRoom, type LiveSession, type Room } from "../server/types.js";
 import { FileStore, type Store } from "../server/storage.js";
 import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "../server/github-repositories.js";
 import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
@@ -26,7 +26,7 @@ class MockSession implements LiveSession {
   abortError: Error | null = null;
   disconnects = 0;
   directory = "";
-  handler: ((event: SessionEvent) => void) | null = null;
+  handler: ((event: AgentRuntimeEvent) => void) | null = null;
   constructor(readonly sessionId: string) {}
   async send(prompt: string): Promise<void> {
     if (this.sendError) throw this.sendError;
@@ -40,18 +40,18 @@ class MockSession implements LiveSession {
   async getUsage(): Promise<{ tokens: number; calls: number; filesChanged: number; startedAt: string }> {
     return { tokens: 100, calls: 2, filesChanged: 1, startedAt: "2026-01-01T00:00:00Z" };
   }
-  onEvent(handler: (event: SessionEvent) => void): () => void {
+  onEvent(handler: (event: AgentRuntimeEvent) => void): () => void {
     this.handler = handler;
     return () => { this.handler = null; };
   }
-  emit(event: SessionEvent): void { this.handler?.(event); }
+  emit(event: AgentRuntimeEvent): void { this.handler?.(event); }
   async disconnect(): Promise<void> { this.disconnects++; }
 }
 class MockAdapter implements Adapter {
   nextSession = 1;
   sessions = new Map<string, MockSession>();
-  permissions = new Map<string, (request: PermissionRequest,
-    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<PermissionRequestResult>>();
+  permissions = new Map<string, (request: AgentPermissionRequest,
+    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>>();
   workspaces = new Map<string, string>();
   prepared: string[] = [];
   resumed: string[] = [];
@@ -66,7 +66,11 @@ class MockAdapter implements Adapter {
   profiles = new Map<string, ModelProfile>();
   guidance = new Map<string, string>();
   probed: ModelProfile | undefined;
-  async probe(profile?: ModelProfile): Promise<void> { this.probed = profile; }
+  failProbeFor: string | undefined;
+  async probe(profile?: ModelProfile): Promise<void> {
+    this.probed = profile;
+    if (profile && profile.id === this.failProbeFor) throw new Error(`${profile.id} provider unavailable`);
+  }
   async listModels(): Promise<{ id: string; name: string }[]> {
     if (this.modelListError) throw this.modelListError;
     return [{ id: "account-model", name: "Account model" }];
@@ -75,8 +79,8 @@ class MockAdapter implements Adapter {
     this.prepared.push(agentId);
     return `${root}/agents/${agentId}`;
   }
-  async create(workspace: string, permission: (request: PermissionRequest,
-    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<PermissionRequestResult>, sessionId?: string, repository?: RepositoryGrant,
+  async create(workspace: string, permission: (request: AgentPermissionRequest,
+    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, sessionId?: string, repository?: RepositoryGrant,
     _requestAccess?: unknown, getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE,
     _isMeetingTurn?: () => boolean, personaGuidance = ""): Promise<LiveSession> {
     const id = sessionId ?? `sdk-session-${this.nextSession++}`;
@@ -91,8 +95,8 @@ class MockAdapter implements Adapter {
     this.recreated = sessionId;
     return session;
   }
-  async resume(id: string, workspace: string, permission: (request: PermissionRequest,
-    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<PermissionRequestResult>, repository?: RepositoryGrant,
+  async resume(id: string, workspace: string, permission: (request: AgentPermissionRequest,
+    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, repository?: RepositoryGrant,
     _requestAccess?: unknown, getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE,
     _isMeetingTurn?: () => boolean, personaGuidance = ""): Promise<LiveSession> {
     this.resumed.push(id);
@@ -119,8 +123,8 @@ async function createReady(room: RoomController, deskIndex: number): Promise<Age
   room.state.personas!.find(persona => persona.id === agent.id)!.setupCompleted = true;
   return agent;
 }
-const event = (type: string, data: Record<string, unknown> = {}): SessionEvent => ({ type, data } as SessionEvent);
-const request = { kind: "shell", toolCallId: "call-1", fullCommandText: "rm -rf important" } as Extract<PermissionRequest, { kind: "shell" }>;
+const event = (type: string, data: Record<string, unknown> = {}): AgentRuntimeEvent => ({ type, data } as unknown as AgentRuntimeEvent);
+const request: AgentPermissionRequest = { kind: "shell", toolCallId: "call-1", fullCommandText: "rm -rf important" };
 
 test("explicit meeting handoffs are bounded, private, and link decisions to assignments", async () => {
   const store = new MemoryStore();
@@ -537,6 +541,23 @@ test("v2 state gains nonsecret Copilot defaults and preserves model provenance o
   await assert.rejects(RoomController.open(adapter, store, "/dedicated"), /model profile changed since creation/);
 });
 
+test("a connected alternate engine can replace an unavailable Copilot default and start a new agent", async () => {
+  const adapter = new MockAdapter();
+  adapter.failProbeFor = "copilot";
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  await assert.rejects(room.connect(), /copilot provider unavailable/);
+  assert.equal(room.state.connected, false);
+
+  await room.addModelProfile({ id: "chatgpt-plan", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  adapter.failProbeFor = undefined;
+  await room.chooseDefaultModelProfile("chatgpt-plan");
+  assert.equal(room.state.connected, true);
+  assert.equal(room.state.defaultModelProfileId, "chatgpt-plan");
+  const agent = await room.create(0);
+  assert.equal(room.state.assignments!.find(item => item.id === agent.assignmentId)?.modelProfile?.engine, "chatgpt-plan");
+});
+
 test("missing model credentials do not change the default or end the prior assignment", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
@@ -551,6 +572,37 @@ test("missing model credentials do not change the default or end the prior assig
   assert.equal(room.state.defaultModelProfileId, "copilot");
   assert.equal(room.state.assignments?.length, before);
   assert.equal(room.state.agents[0].sessionId, agent.sessionId);
+  await room.close();
+});
+
+test("disconnecting one subscription account aborts only matching agent sessions and preserves assignment history", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  await room.addModelProfile({ id: "chatgpt-test", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  await room.addModelProfile({ id: "chatgpt-next", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "replacement-account" });
+  await room.chooseDefaultModelProfile("chatgpt-test");
+  const agent = await createReady(room, 0);
+  const copilotAgent = await createReady(room, 1);
+  await room.newAssignment(copilotAgent.id, "", "copilot");
+  await room.send(agent.id, "A provider-backed turn");
+  await room.send(copilotAgent.id, "A Copilot turn");
+  const session = adapter.sessions.get(agent.sessionId)!;
+  const copilotSession = adapter.sessions.get(copilotAgent.sessionId)!;
+  await room.disconnectProviderAccount("chatgpt-plan", "chatgpt-account");
+  assert.equal(session.aborts, 1);
+  assert.equal(session.disconnects, 1);
+  assert.equal(copilotSession.aborts, 0);
+  assert.equal(copilotSession.disconnects, 0);
+  assert.equal(room.state.agents[0].phase, "error");
+  assert.equal(room.state.assignments![0].modelProfile?.connectionId, "chatgpt-account");
+  await room.newAssignment(agent.id, "Continue with replacement account", "chatgpt-next");
+  assert.equal(room.state.assignments![0].status, "interrupted");
+  assert.equal(room.state.assignments![0].messages[0].content, "A provider-backed turn");
+  assert.equal(room.state.assignments!.at(-1)?.modelProfileId, "chatgpt-next");
+  assert.equal(room.state.agents[0].phase, "idle");
   await room.close();
 });
 
@@ -673,7 +725,7 @@ test("per-agent permission is one-time, rejects cross-agent decisions and denies
   const b = await createReady(room, 1);
   const permissionA = adapter.permissions.get(a.sessionId)!;
   const permissionB = adapter.permissions.get(b.sessionId)!;
-  assert.deepEqual(await permissionA(request), { kind: "user-not-available" });
+  assert.deepEqual(await permissionA(request), { kind: "unavailable" });
   const unsubscribe = room.subscribe(() => {});
   const decisionA = permissionA(request);
   const decisionB = permissionB(request);
@@ -685,10 +737,10 @@ test("per-agent permission is one-time, rejects cross-agent decisions and denies
   assert.equal(a.review?.id, idA);
   assert.equal(b.review?.id, idB);
   room.decide(a.id, idA, true);
-  assert.deepEqual(await decisionA, { kind: "approve-once" });
+  assert.deepEqual(await decisionA, { kind: "approve" });
   assert.throws(() => room.decide(a.id, idA, true), /stale/);
   unsubscribe();
-  assert.deepEqual(await decisionB, { kind: "user-not-available" });
+  assert.deepEqual(await decisionB, { kind: "unavailable" });
   assert.equal(b.phase, "interrupted");
   await room.close();
 });
@@ -1143,7 +1195,7 @@ test("stop ignores SDK idle during abort and rejects callbacks from the stopped 
   assert.equal(meeting.status, "interrupted");
   assert.equal(meeting.turns.length, 0);
   assert.deepEqual(await adapter.permissions.get(first.sessionId)!(request),
-    { kind: "reject", feedback: "This SDK turn was stopped." });
+    { kind: "reject", feedback: "This agent turn was stopped." });
   session.emit(event("session.error", { message: "Late error from stopped turn" }));
   assert.equal(first.phase, "idle");
   await room.send(first.id, "Start another ordinary turn");
@@ -1160,22 +1212,22 @@ test("verified research policy authorizes only selected read-only SDK tool, neve
     const agent = await createReady(room, 0);
     const attachedRequest = { kind: "custom-tool", toolCallId: "read-1",
       toolName: "research_attached_repository", toolDescription: "Read tracked files",
-      args: { repository: "Fixture/fixture", action: "read", path: "README.md" } } as PermissionRequest;
+      args: { repository: "Fixture/fixture", action: "read", path: "README.md" } } as AgentPermissionRequest;
     assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(attachedRequest), { kind: "reject", feedback: "No active repository research grant." });
     await room.addProject((await room.lookupProject("fixture"))[0], false);
     await room.setPersonaProject(agent.id, "Fixture/fixture", "read");
-    assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(attachedRequest), { kind: "approve-once" });
+    assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(attachedRequest), { kind: "approve" });
     assert.deepEqual(await adapter.permissions.get(agent.sessionId)!({ ...attachedRequest, managedApprovalRequired: true }),
-      { kind: "user-not-available" }, "managed human approval must never be bypassed");
+      { kind: "unavailable" }, "managed human approval must never be bypassed");
     assert.deepEqual(await adapter.permissions.get(agent.sessionId)!({ kind: "custom-tool", toolCallId: "invalid-read",
       toolName: "research_attached_repository", toolDescription: "Bounded research",
-      args: { repository: "Fixture/fixture", action: "read", path: "README.md", bypass: true } } as PermissionRequest),
+      args: { repository: "Fixture/fixture", action: "read", path: "README.md", bypass: true } } as AgentPermissionRequest),
       { kind: "reject", feedback: "Invalid bounded repository research request." });
     const noBrowserShell = await adapter.permissions.get(agent.sessionId)!(request);
-    assert.deepEqual(noBrowserShell, { kind: "user-not-available" });
+    assert.deepEqual(noBrowserShell, { kind: "unavailable" });
     const noBrowserWrite = await adapter.permissions.get(agent.sessionId)!({ kind: "custom-tool", toolCallId: "write-1",
-      toolName: "other_tool", toolDescription: "Writes files", args: {} } as PermissionRequest);
-    assert.deepEqual(noBrowserWrite, { kind: "user-not-available" });
+      toolName: "other_tool", toolDescription: "Writes files", args: {} } as AgentPermissionRequest);
+    assert.deepEqual(noBrowserWrite, { kind: "unavailable" });
     await room.setPersonaProject(agent.id, "Fixture/fixture", "remove");
     assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(attachedRequest), { kind: "reject", feedback: "No active repository research grant." });
     await room.close();
@@ -1197,7 +1249,7 @@ test("two agents: request denial, task expiry, session persistence and permissio
     const second = await createReady(room, 1);
     const unsubscribe = room.subscribe(() => {});
     assert.deepEqual(await adapter.permissions.get(first.sessionId)!({ kind: "custom-tool", toolCallId: "ask",
-      toolName: "request_repository_access", toolDescription: "Ask", args: {} } as PermissionRequest), { kind: "approve-once" });
+      toolName: "request_repository_access", toolDescription: "Ask", args: {} } as AgentPermissionRequest), { kind: "approve" });
     const denied = room.requestAccess(first.id, { repoHint: "fixture", purpose: "Inspect docs", scope: "read" });
     await ready(first);
     assert.throws(() => room.decide(second.id, first.accessRequest!.id, true), /stale|another agent/);
@@ -1213,9 +1265,9 @@ test("two agents: request denial, task expiry, session persistence and permissio
     assert.equal(second.repository, undefined);
     const read = { kind: "custom-tool", toolCallId: "research-1",
       toolName: "research_attached_repository", toolDescription: "Bounded tracked research",
-      args: { repository: "Fixture/fixture", action: "read", path: "README.md" } } as PermissionRequest;
-    assert.deepEqual(await adapter.permissions.get(first.sessionId)!(read), { kind: "approve-once" });
-    assert.deepEqual(await adapter.permissions.get(first.sessionId)!(read), { kind: "approve-once" });
+      args: { repository: "Fixture/fixture", action: "read", path: "README.md" } } as AgentPermissionRequest;
+    assert.deepEqual(await adapter.permissions.get(first.sessionId)!(read), { kind: "approve" });
+    assert.deepEqual(await adapter.permissions.get(first.sessionId)!(read), { kind: "approve" });
     assert.deepEqual(await adapter.permissions.get(second.sessionId)!(read),
       { kind: "reject", feedback: "No active repository research grant." });
     adapter.sessions.get(first.sessionId)!.emit(event("session.idle"));
@@ -1613,7 +1665,7 @@ test("configured write eligibility opens only an explicit per-task worktree and 
     const start = (toolCallId: string, toolName: string) =>
       adapter.sessions.get(first.sessionId)!.emit(event("tool.execution_start", { toolCallId, toolName }));
     start("routine-1", "bash");
-    assert.deepEqual(await permission({ ...request, toolCallId: "routine-1" }), { kind: "approve-once" });
+    assert.deepEqual(await permission({ ...request, toolCallId: "routine-1" }), { kind: "approve" });
     assert.match(first.messages.at(-1)!.content, /Trusted-local autoapproval: bash/);
     assert.equal(room.state.agents.find(item => item.id === first.id)?.review, undefined);
     assert.equal(second.trustedLocal, undefined);
@@ -1621,7 +1673,7 @@ test("configured write eligibility opens only an explicit per-task worktree and 
     assert.ok(second.review, "another agent cannot inherit consent");
     room.decide(second.id, second.review!.id, false);
     assert.deepEqual(await crossAgent, { kind: "reject", feedback: "User denied this action." });
-    const manuallyDenied = async (toolCallId: string, toolName: string, input: PermissionRequest,
+    const manuallyDenied = async (toolCallId: string, toolName: string, input: AgentPermissionRequest,
       invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => {
       start(toolCallId, toolName);
       const pendingReview = permission({ ...input, toolCallId }, invocation);
@@ -1638,10 +1690,10 @@ test("configured write eligibility opens only an explicit per-task worktree and 
       { sessionId: first.sessionId, managedSettingsEnabled: true });
     await manuallyDenied("wrong-sdk-session", "bash", request, { sessionId: second.sessionId });
     await manuallyDenied("bypass", "bash", { ...request, requestSandboxBypass: true });
-    await manuallyDenied("wrong-kind", "bash", { kind: "write", fileName: "README.md", diff: "+x" } as PermissionRequest);
+    await manuallyDenied("wrong-kind", "bash", { kind: "write", fileName: "README.md", diff: "+x" } as AgentPermissionRequest);
     await manuallyDenied("unknown", "unrecognized_tool", request);
-    await manuallyDenied("mcp", "bash", { kind: "mcp", toolName: "bash", serverName: "external" } as PermissionRequest);
-    await manuallyDenied("custom", "bash", { kind: "custom-tool", toolName: "bash" } as PermissionRequest);
+    await manuallyDenied("mcp", "bash", { kind: "mcp", toolName: "bash", serverName: "external" } as AgentPermissionRequest);
+    await manuallyDenied("custom", "bash", { kind: "custom-tool", toolName: "bash" } as AgentPermissionRequest);
     adapter.sessions.get(first.sessionId)!.emit(event("tool.execution_start", {
       toolCallId: "mcp-provenance", toolName: "bash", mcpServerName: "external"
     }));
@@ -1649,16 +1701,16 @@ test("configured write eligibility opens only an explicit per-task worktree and 
     assert.ok(first.review);
     room.decide(first.id, first.review!.id, false);
     assert.deepEqual(await mcpProvenance, { kind: "reject", feedback: "User denied this action." });
-    const noProvenance = permission({ kind: "read", path: "/outside", toolCallId: "missing-start" } as PermissionRequest);
+    const noProvenance = permission({ kind: "read", path: "/outside", toolCallId: "missing-start" } as AgentPermissionRequest);
     assert.ok(first.review, "missing tool provenance must prompt");
     room.decide(first.id, first.review!.id, false);
     assert.deepEqual(await noProvenance, { kind: "reject", feedback: "User denied this action." });
     start("read", "view");
-    assert.deepEqual(await permission({ kind: "read", path: "/outside", toolCallId: "read" } as PermissionRequest),
-      { kind: "approve-once" }, "consent acknowledges that reads outside the repo are possible");
+    assert.deepEqual(await permission({ kind: "read", path: "/outside", toolCallId: "read" } as AgentPermissionRequest),
+      { kind: "approve" }, "consent acknowledges that reads outside the repo are possible");
     start("write", "apply_patch");
-    assert.deepEqual(await permission({ kind: "write", fileName: "/outside", diff: "+x", toolCallId: "write" } as PermissionRequest),
-      { kind: "approve-once" });
+    assert.deepEqual(await permission({ kind: "write", fileName: "/outside", diff: "+x", toolCallId: "write" } as AgentPermissionRequest),
+      { kind: "approve" });
     await room.setTrustedLocal(first.id, first.assignmentId!, false);
     assert.equal(first.trustedLocal, false);
     await manuallyDenied("revoked", "bash", request);
@@ -1666,7 +1718,7 @@ test("configured write eligibility opens only an explicit per-task worktree and 
     await room.setTrustedLocal(first.id, first.assignmentId!, true);
     await room.send(first.id, "Next prompt in this assignment");
     start("next-prompt", "bash");
-    assert.deepEqual(await permission({ ...request, toolCallId: "next-prompt" }), { kind: "approve-once" });
+    assert.deepEqual(await permission({ ...request, toolCallId: "next-prompt" }), { kind: "approve" });
     adapter.sessions.get(first.sessionId)!.emit(event("session.idle"));
     unsubscribe();
     assert.equal(first.trustedLocal, false, "last browser disconnect revokes consent");
@@ -1676,7 +1728,7 @@ test("configured write eligibility opens only an explicit per-task worktree and 
     assert.equal(room.state.agents.find(item => item.id === first.id)?.trustedLocal, false,
       "process restart must revoke active consent without losing the edit assignment");
     assert.deepEqual(await permission({ ...request, toolCallId: "stale-sdk" }),
-      { kind: "reject", feedback: "This SDK assignment is no longer active." },
+      { kind: "reject", feedback: "This agent assignment is no longer active." },
       "an old SDK permission callback cannot reuse the same assignment after resume");
     const resumedPermission = adapter.permissions.get(first.sessionId)!;
     const resumedSubscription = room.subscribe(() => {});
@@ -1700,8 +1752,8 @@ test("configured write eligibility opens only an explicit per-task worktree and 
       { kind: "url", url: "https://example.invalid/upload?secret=x" }
     ];
     for (const [index, attempt] of attempts.entries()) {
-      const result = await adapter.permissions.get(first.sessionId)!({ ...attempt, toolCallId: `unsafe-${index}` } as PermissionRequest);
-      assert.deepEqual(result, { kind: "user-not-available" }, `uncontained ${attempt.kind} must not auto-approve`);
+      const result = await adapter.permissions.get(first.sessionId)!({ ...attempt, toolCallId: `unsafe-${index}` } as AgentPermissionRequest);
+      assert.deepEqual(result, { kind: "unavailable" }, `uncontained ${attempt.kind} must not auto-approve`);
     }
     await room.archive(first.id);
     await room.close();
@@ -1748,7 +1800,7 @@ test("configured worktree revocation stops a pending tool and denies stale appro
     await room.send(first.id, "Change only this repo");
     const pending = adapter.permissions.get(first.sessionId)!({
       kind: "shell", toolCallId: "unsafe-shell", fullCommandText: `touch ${join(fixture, "outside")}`
-    } as PermissionRequest);
+    } as AgentPermissionRequest);
     const reviewId = first.review!.id;
     await room.setProjectWrite("Fixture/fixture", false);
     assert.deepEqual(await pending, { kind: "reject", feedback: "Turn stopped: project eligibility revoked." });
@@ -1910,9 +1962,9 @@ test("profile, curated memory, independent sequential assignment and permission 
   assert.equal(room.state.assignments![0].repository?.path, "/restricted");
   assert.equal(room.state.assignments![0].outcome, "Done");
   assert.equal(room.state.assignments![0].status, "completed");
-  assert.deepEqual(await formerPermission({ kind: "custom-tool", toolName: "research_attached_repository" } as PermissionRequest),
-    { kind: "reject", feedback: "This SDK assignment is no longer active." });
-  assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(request), { kind: "user-not-available" });
+  assert.deepEqual(await formerPermission({ kind: "custom-tool", toolName: "research_attached_repository" } as AgentPermissionRequest),
+    { kind: "reject", feedback: "This agent assignment is no longer active." });
+  assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(request), { kind: "unavailable" });
   await room.close();
   const restarted = await RoomController.open(adapter, store, "/dedicated");
   await restarted.connect();

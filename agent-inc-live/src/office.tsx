@@ -7,6 +7,7 @@ import "../live.css";
 import "../sdk-chat.css";
 import "../overview.css";
 import "../controls.css";
+import "../design-system.css";
 import { MAX_AGENTS, type Agent as ServerAgent, type Room as ServerRoom } from "../../server/types";
 import {
   COFFEE_SPOTS, DESKS, initialProgress, Simulation,
@@ -18,10 +19,7 @@ import {
   EXTRA_DESKS, LIVE_COFFEE_Z, MAX_LIVE_DESKS, MIN_LIVE_DESKS,
   assignLoungeSpots, routeAroundDividers,
 } from "../../agent-inc/game/live-layout";
-import {
-  HAPPY_MACHINES_BADGE, HAPPY_MACHINES_DARK_MARK, HAPPY_MACHINES_MARK, HAPPY_MACHINES_WORDMARK, PIXEL_LETTERS,
-  agentPortrait, happyMachinesFavicon,
-} from "../../agent-inc/game/sprite-art";
+import { agentPortrait } from "../../agent-inc/game/sprite-art";
 import { createWorld } from "../../agent-inc/game/world";
 import { effectiveProjectAccess, groupedProjectAccess, noticeActivityForActor, roomActors } from "./room";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
@@ -35,7 +33,7 @@ import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEv
 const LIVE_DESKS = [...DESKS, ...EXTRA_DESKS];
 const LIVE_COFFEE_SPOTS = COFFEE_SPOTS.map(({ x }) => ({ x, z: LIVE_COFFEE_Z + 0.75 }));
 const STEP = 1 / 30;
-const connectedStatus = "Live local Copilot SDK office";
+const connectedStatus = "Live local agent runtime";
 const themeKey = "agentcorp-harness-theme";
 type AgentPersona = {
   id: string; name: string; artId: number; createdAt: number; updatedAt: number;
@@ -60,6 +58,8 @@ type Meeting = {
 };
 type SdkRoom = ServerRoom & { agents: SdkAgent[]; personas?: AgentPersona[]; assignments?: Assignment[];
   projects?: ProjectPolicy[]; meetings?: Meeting[] };
+type ProviderConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number;
+  planUsage: boolean; email?: string; name?: string };
 type DeskActor = Actor & { idleSince?: number };
 function personaFor(room: SdkRoom | null, agent: SdkAgent | undefined): AgentPersona | undefined {
   return room?.personas?.find(persona => persona.id === agent?.personaId);
@@ -73,11 +73,6 @@ function agentArt(room: SdkRoom | null, agent: SdkAgent): number {
 function isActive(agent: SdkAgent): agent is SdkAgent & { deskIndex: number } {
   return !agent.archived && agent.deskIndex !== null;
 }
-const wordmarkPaths = [...HAPPY_MACHINES_WORDMARK.toUpperCase()].map((letter, index) =>
-  PIXEL_LETTERS[letter].flatMap((row, y) =>
-    [...row].flatMap((bit, x) => bit === "1" ? [`M${index * 6 + x} ${y}h1v1h-1z`] : []),
-  ).join(""));
-
 function officeRoom(room: SdkRoom | null): OfficeRoom {
   if (!room) return { currentSessionId: "", sessions: [] };
   return {
@@ -287,13 +282,19 @@ function LiveOffice() {
   const [assignmentOutcome, setAssignmentOutcome] = useState("");
   const [assignmentModelProfileId, setAssignmentModelProfileId] = useState("");
   const [assignmentSubmitting, setAssignmentSubmitting] = useState(false);
+  const [providerConnections, setProviderConnections] = useState<ProviderConnection[]>([]);
+  const [providerBusy, setProviderBusy] = useState(false);
   const [outcomeTarget, setOutcomeTarget] = useState<{ source: "assignment" | "review" | "merged-pr"; sourceId: string; personaId: string } | null>(null);
   const [outcomeEvidence, setOutcomeEvidence] = useState("");
   const [prNumber, setPrNumber] = useState("");
   const [outcomeSpecialty, setOutcomeSpecialty] = useState<Specialty>("Engineering");
   const [outcomeConfirmed, setOutcomeConfirmed] = useState(false);
+  const [claudeTokenDraft, setClaudeTokenDraft] = useState("");
+  const [claudeLabelDraft, setClaudeLabelDraft] = useState("");
+  const [chatgptModels, setChatgptModels] = useState<{ id: string; name: string }[]>([]);
   const [modelDraft, setModelDraft] = useState({
     id: "", kind: "ollama" as ModelProfile["kind"], model: "", endpoint: "http://127.0.0.1:11434/v1",
+    engine: "" as "" | NonNullable<ModelProfile["engine"]>, connectionId: "",
     credentialEnv: "", wireApi: "completions" as "completions" | "responses", wireModel: "",
     maxPromptTokens: "", maxOutputTokens: "", maxContextWindowTokens: "", azureApiVersion: "",
     supportsVision: false, supportsReasoningEffort: false
@@ -344,13 +345,13 @@ function LiveOffice() {
   const roomRef = useRef<SdkRoom | null>(null);
   const room = officeRoom(sdkRoom);
   const darkTheme = themePreference === "system" ? systemDark : themePreference === "dark";
-  const mark = darkTheme ? HAPPY_MACHINES_DARK_MARK : HAPPY_MACHINES_MARK;
-
   useLayoutEffect(() => {
     document.documentElement.dataset.officeTheme = darkTheme ? "dark" : "light";
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!favicon) throw new Error("HappyMachines favicon link is missing.");
-    favicon.href = `data:image/svg+xml,${encodeURIComponent(happyMachinesFavicon(darkTheme))}`;
+    favicon.href = darkTheme ? "/brand/happymachines-icon-dark.svg" : "/brand/happymachines-icon-light.svg";
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColor) themeColor.content = darkTheme ? "#25282A" : "#F8F3E5";
   }, [darkTheme]);
   useEffect(() => {
     const preference = matchMedia("(prefers-color-scheme: dark)");
@@ -402,6 +403,84 @@ function LiveOffice() {
       setActionError(error instanceof Error ? error.message : String(error));
       return false;
     }
+  };
+  const refreshProviderConnections = async () => {
+    const response = await fetch("/api/connections", { cache: "no-store" });
+    if (!response.ok) throw new Error("Could not load provider connections.");
+    setProviderConnections(await response.json() as ProviderConnection[]);
+  };
+  useEffect(() => {
+    if (!selected && tab === "office") void refreshProviderConnections().catch(error =>
+      setActionError(error instanceof Error ? error.message : String(error)));
+  }, [selected, tab]);
+  useEffect(() => {
+    if (modelDraft.engine !== "chatgpt-plan" || !modelDraft.connectionId) {
+      setChatgptModels([]);
+      return;
+    }
+    let live = true;
+    void fetch(`/api/connections/chatgpt/models?id=${encodeURIComponent(modelDraft.connectionId)}`, { cache: "no-store" })
+      .then(async response => {
+        const result = await response.json() as { id: string; name: string }[] | { error?: string };
+        if (!response.ok || !Array.isArray(result)) throw new Error((result as { error?: string }).error ?? "Could not load ChatGPT models.");
+        if (live) {
+          setChatgptModels(result);
+          if (result.length && !result.some(item => item.id === modelDraft.model))
+            setModelDraft(draft => ({ ...draft, model: result[0].id }));
+        }
+      }).catch(error => { if (live) setActionError(error instanceof Error ? error.message : String(error)); });
+    return () => { live = false; };
+  }, [modelDraft.engine, modelDraft.connectionId]);
+  const connectChatGPT = async (connectionId?: string) => {
+    const popup = window.open("about:blank", "happymachines-chatgpt-auth", "popup,width=520,height=720");
+    if (!popup) { setActionError("Allow pop-ups to connect a ChatGPT account."); return; }
+    setProviderBusy(true);
+    try {
+      const response = await fetch("/api/connections/chatgpt/start", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(connectionId ? { connectionId } : {}) }) });
+      const result = await response.json() as { authorizeUrl?: string; error?: string };
+      if (!response.ok || !result.authorizeUrl) throw new Error(result.error ?? "Could not start ChatGPT sign-in.");
+      popup.location.href = result.authorizeUrl;
+      const start = Date.now();
+      const poll = window.setInterval(() => {
+        if (popup.closed || Date.now() - start > 120_000) {
+          window.clearInterval(poll);
+          void refreshProviderConnections().catch(error => setActionError(String(error)));
+          setProviderBusy(false);
+        }
+      }, 1000);
+    } catch (error) {
+      popup.close();
+      setActionError(error instanceof Error ? error.message : String(error));
+      setProviderBusy(false);
+    }
+  };
+  const disconnectChatGPT = async (id: string) => {
+    setProviderBusy(true);
+    try {
+      const response = await fetch("/api/connections/disconnect", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+      const result = await response.json() as { connections?: ProviderConnection[]; remoteRevoked?: boolean | null; error?: string };
+      if (!response.ok || !Array.isArray(result.connections)) throw new Error(result.error ?? "Could not disconnect the account.");
+      setProviderConnections(result.connections);
+      const provider = providerConnections.find(item => item.id === id)?.provider;
+      if (provider === "claude") setActionError("Disconnected locally. Revoke the Claude Code setup token from Claude account Settings → Claude Code.");
+      else if (result.remoteRevoked === false) setActionError("Disconnected locally. OpenAI could not confirm remote token revocation; you can also remove HappyMachines in ChatGPT Settings.");
+    } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
+    finally { setProviderBusy(false); }
+  };
+  const connectClaude = async () => {
+    setProviderBusy(true);
+    try {
+      const response = await fetch("/api/connections/claude/connect", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: claudeTokenDraft,
+          ...(claudeLabelDraft.trim() ? { label: claudeLabelDraft.trim() } : {}) }) });
+      const result = await response.json() as ProviderConnection | { error?: string };
+      if (!response.ok || !("provider" in result)) throw new Error((result as { error?: string }).error ?? "Could not connect Claude Code.");
+      setClaudeTokenDraft(""); setClaudeLabelDraft("");
+      await refreshProviderConnections();
+    } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
+    finally { setProviderBusy(false); }
   };
   const createAgent = async (deskIndex: number): Promise<boolean> => {
     const previousIds = new Set(roomRef.current?.agents.map(agent => agent.id) ?? []);
@@ -1391,21 +1470,8 @@ function LiveOffice() {
       `}</style>
       <header className="topbar">
         <div className="identity">
-          <span className="brand-icon" aria-hidden="true">
-            <svg viewBox="0 0 16 16" shapeRendering="crispEdges" focusable="false">
-              <rect width="16" height="16" rx={HAPPY_MACHINES_BADGE.radius}
-                fill={darkTheme ? HAPPY_MACHINES_BADGE.dark : HAPPY_MACHINES_BADGE.light} />
-              {mark.flatMap(({ color, rects }, layer) =>
-                rects.map(([x, y, width, height], index) =>
-                  <rect key={`${layer}-${index}`} x={x} y={y} width={width} height={height} fill={color} />))}
-            </svg>
-          </span>
-          <svg className="brand-wordmark" viewBox={`0 0 ${HAPPY_MACHINES_WORDMARK.length * 6 - 1} 7`}
-            role="img" aria-label="HappyMachines"
-            shapeRendering="crispEdges">
-            {wordmarkPaths.map((path, index) =>
-              <path key={index} d={path} fill={index < 5 ? "var(--office-text)" : "var(--office-purple)"} />)}
-          </svg>
+          <img className="brand-logo" src={darkTheme ? "/brand/happymachines-horizontal-dark.svg" : "/brand/happymachines-horizontal-light.svg"}
+            width="460" height="50" alt="HappyMachines" />
           <div className="identity-controls">
             <button type="button" className="time-preview" onClick={previewLight}
               title="Preview the next six hours of decorative office lighting"
@@ -1577,6 +1643,38 @@ function LiveOffice() {
                   <strong>SDK needs attention</strong><p>{sdkRoom?.error || connection}</p>
                   <Button type="button" disabled={!sdkRoom} onClick={() => void act("retry", {})}>Retry SDK connection</Button>
                 </div>}
+                <div className="activity-row overview-model">
+                  <div className="activity-row-heading"><strong>Subscription-backed accounts</strong>
+                    <span className="activity-tag">{providerConnections.length} connected</span></div>
+                  <p>Connect a ChatGPT plan or Claude Code account. Credentials stay local to this HappyMachines installation.</p>
+                  <Button type="button" className="overview-primary" disabled={providerBusy} onClick={() => void connectChatGPT()}>
+                    {providerBusy ? "Connecting…" : "Continue with ChatGPT"}
+                  </Button>
+                  <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
+                    <label>Claude Code setup token
+                      <input type="password" required value={claudeTokenDraft} autoComplete="off"
+                        placeholder="Paste token from claude setup-token"
+                        onChange={event => setClaudeTokenDraft(event.target.value)} />
+                    </label>
+                    <label>Account label (optional)
+                      <input maxLength={80} value={claudeLabelDraft} placeholder="Claude Code"
+                        onChange={event => setClaudeLabelDraft(event.target.value)} />
+                    </label>
+                    <Button type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim()}>
+                      Connect Claude Code
+                    </Button>
+                    <small>Create a token with <code>claude setup-token</code>. Disconnecting removes it from this installation; revoke it in Claude account settings too.</small>
+                  </form>
+                  {providerConnections.map(item => <div className="activity-row" key={item.id}>
+                    <div className="activity-row-heading"><strong>{item.name || item.label}</strong>
+                      <span className="activity-tag">{item.provider === "chatgpt" ?
+                        item.planUsage ? "ChatGPT plan connected" : "Sign-in only" : "Claude Code connected"}</span></div>
+                    <div className="overview-actions">
+                      {item.provider === "chatgpt" && <Button type="button" disabled={providerBusy} onClick={() => void connectChatGPT(item.id)}>Reconnect</Button>}
+                      <Button type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</Button>
+                    </div>
+                  </div>)}
+                </div>
                 <Disclosure.Root className="activity-row overview-model">
                   <div className="activity-row-heading"><strong>Model provider</strong>
                     <span className="activity-tag">{sdkRoom?.defaultModelProfileId ?? "copilot"}</span></div>
@@ -1584,35 +1682,50 @@ function LiveOffice() {
                     value={sdkRoom?.defaultModelProfileId ?? "copilot"}
                     onValueChange={id => void act("model-default", { id })}
                     options={(sdkRoom?.modelProfiles ?? [{ id: "copilot", kind: "copilot", model: "auto" }]).map(profile =>
-                      ({ value: profile.id, label: `${profile.id} · ${profile.kind} / ${profile.model}` }))} />
+                      ({ value: profile.id, label: `${profile.id} · ${profile.engine === "chatgpt-plan" ? "Codex / ChatGPT plan" : profile.engine === "claude-code" ? "Claude Code" : profile.kind} / ${profile.model}` }))} />
                   <Disclosure.Trigger className="overview-disclosure">Add a model profile or see provider details</Disclosure.Trigger>
                   <Disclosure.Panel className="ui-disclosure-panel overview-disclosure-panel">
                     <p>Profiles are immutable. Changing the default affects new agents only; use a new assignment to change an existing agent's model.</p>
-                    <p>Copilot requires CLI sign-in; external providers receive prompts and tool context. Use an environment variable name, never a key. GitHub authentication and tool permissions remain separate.</p>
+                    <p>Choose a subscription-backed runtime or an API/local model profile. Use an environment variable name, never a key. GitHub authentication and tool permissions remain separate.</p>
                     <form className="overview-model-form" onSubmit={event => {
                     event.preventDefault();
                     const profile: ModelProfile = {
-                      id: modelDraft.id.trim(), kind: modelDraft.kind, model: modelDraft.model.trim(),
-                      ...(modelDraft.kind !== "copilot" ? { endpoint: modelDraft.endpoint.trim() } : {}),
-                      ...(modelDraft.kind !== "copilot" && modelDraft.credentialEnv.trim() ?
+                      id: modelDraft.id.trim(),
+                      kind: modelDraft.engine === "chatgpt-plan" ? "openai" : modelDraft.engine === "claude-code" ? "anthropic" : modelDraft.kind,
+                      model: modelDraft.model.trim(),
+                      ...(modelDraft.engine ? { engine: modelDraft.engine, connectionId: modelDraft.connectionId } : {}),
+                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" ? { endpoint: modelDraft.endpoint.trim() } : {}),
+                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.credentialEnv.trim() ?
                         { credentialEnv: modelDraft.credentialEnv.trim() } : {}),
-                      ...(["openai", "azure"].includes(modelDraft.kind) ? { wireApi: modelDraft.wireApi } : {}),
-                      ...(modelDraft.kind !== "copilot" && modelDraft.wireModel.trim() ? { wireModel: modelDraft.wireModel.trim() } : {}),
-                      ...(modelDraft.azureApiVersion.trim() && modelDraft.kind === "azure" ?
+                      ...(!modelDraft.engine && ["openai", "azure"].includes(modelDraft.kind) ? { wireApi: modelDraft.wireApi } : {}),
+                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.wireModel.trim() ? { wireModel: modelDraft.wireModel.trim() } : {}),
+                      ...(!modelDraft.engine && modelDraft.azureApiVersion.trim() && modelDraft.kind === "azure" ?
                         { azureApiVersion: modelDraft.azureApiVersion.trim() } : {}),
-                      ...(modelDraft.kind !== "copilot" && modelDraft.maxPromptTokens ? { maxPromptTokens: Number(modelDraft.maxPromptTokens) } : {}),
-                      ...(modelDraft.kind !== "copilot" && modelDraft.maxOutputTokens ? { maxOutputTokens: Number(modelDraft.maxOutputTokens) } : {}),
-                      ...(modelDraft.kind !== "copilot" && modelDraft.maxContextWindowTokens ?
+                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxPromptTokens ? { maxPromptTokens: Number(modelDraft.maxPromptTokens) } : {}),
+                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxOutputTokens ? { maxOutputTokens: Number(modelDraft.maxOutputTokens) } : {}),
+                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxContextWindowTokens ?
                         { maxContextWindowTokens: Number(modelDraft.maxContextWindowTokens) } : {}),
-                      ...(modelDraft.kind !== "copilot" && modelDraft.supportsVision ? { supportsVision: true } : {}),
-                      ...(modelDraft.kind !== "copilot" && modelDraft.supportsReasoningEffort ? { supportsReasoningEffort: true } : {})
+                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.supportsVision ? { supportsVision: true } : {}),
+                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.supportsReasoningEffort ? { supportsReasoningEffort: true } : {})
                     };
                     void act("model-profile", profile);
                   }}>
                     <h3>Add immutable model profile</h3>
                     <label>Profile ID <input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} value={modelDraft.id}
                       onChange={event => setModelDraft(draft => ({ ...draft, id: event.target.value }))} /></label>
-                    <SelectField label="Provider" value={modelDraft.kind} onValueChange={kind => setModelDraft(draft => ({
+                    <SelectField label="Agent engine" value={modelDraft.engine} onValueChange={engine => setModelDraft(draft => ({
+                      ...draft, engine, connectionId: "", model: engine === "claude-code" ? "claude-sonnet-4-5" : "",
+                      kind: engine === "chatgpt-plan" ? "openai" : engine === "claude-code" ? "anthropic" : draft.kind,
+                    }))} options={[
+                      { value: "", label: "API, local, or Copilot profile" },
+                      { value: "chatgpt-plan", label: "ChatGPT plan (Codex app-server)" },
+                      { value: "claude-code", label: "Claude Code subscription" },
+                    ]} />
+                    {modelDraft.engine && <SelectField label="Signed-in account" value={modelDraft.connectionId}
+                      onValueChange={connectionId => setModelDraft(draft => ({ ...draft, connectionId, model: "" }))}
+                      options={providerConnections.filter(item => item.provider === (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : "claude"))
+                        .map(item => ({ value: item.id, label: item.name || item.label }))} />}
+                    {!modelDraft.engine && <SelectField label="Provider" value={modelDraft.kind} onValueChange={kind => setModelDraft(draft => ({
                       ...draft, kind,
                       endpoint: kind === "ollama" ? "http://127.0.0.1:11434/v1" : ""
                     }))} options={[
@@ -1621,19 +1734,24 @@ function LiveOffice() {
                       { value: "openai", label: "OpenAI-compatible HTTPS" },
                       { value: "anthropic", label: "Anthropic HTTPS" },
                       { value: "azure", label: "Azure HTTPS" },
-                    ]} />
+                    ]} />}
+                    {modelDraft.engine === "chatgpt-plan" && chatgptModels.length > 0 ?
+                      <SelectField label="Model" value={modelDraft.model}
+                        onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
+                        options={chatgptModels.map(item => ({ value: item.id, label: item.name }))} /> :
                     <label>Model ID <input required value={modelDraft.model}
                       onChange={event => setModelDraft(draft => ({ ...draft, model: event.target.value }))} /></label>
-                    {modelDraft.kind !== "copilot" && <label>Endpoint <input required type="url" value={modelDraft.endpoint}
+                    }
+                    {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>Endpoint <input required type="url" value={modelDraft.endpoint}
                       onChange={event => setModelDraft(draft => ({ ...draft, endpoint: event.target.value }))} /></label>}
-                    {modelDraft.kind !== "copilot" && <label>API key environment variable name {modelDraft.kind === "ollama" && "(optional)"}
+                    {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>API key environment variable name {modelDraft.kind === "ollama" && "(optional)"}
                       <input required={modelDraft.kind !== "ollama"} placeholder="MY_PROVIDER_API_KEY" value={modelDraft.credentialEnv}
                         onChange={event => setModelDraft(draft => ({ ...draft, credentialEnv: event.target.value }))} /></label>}
                     {["openai", "azure"].includes(modelDraft.kind) && <SelectField label="Wire API"
                       value={modelDraft.wireApi} onValueChange={wireApi => setModelDraft(draft => ({ ...draft, wireApi }))}
                       options={[{ value: "completions", label: "Chat completions" },
                         { value: "responses", label: "Responses" }]} />}
-                    {modelDraft.kind !== "copilot" && <Disclosure.Root className="overview-advanced">
+                    {!modelDraft.engine && modelDraft.kind !== "copilot" && <Disclosure.Root className="overview-advanced">
                       <Disclosure.Trigger className="overview-disclosure">Advanced model settings</Disclosure.Trigger>
                       <Disclosure.Panel className="ui-disclosure-panel overview-advanced-panel">
                       <label>Wire model / Azure deployment <input value={modelDraft.wireModel}

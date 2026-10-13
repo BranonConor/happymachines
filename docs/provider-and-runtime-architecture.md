@@ -1,0 +1,91 @@
+# Provider and agent runtime architecture
+
+## Current state
+
+HappyMachines has an application-owned runtime contract for room events, permissions,
+and session lifecycle. The Copilot SDK remains the adapter for Copilot and API-key /
+local model profiles. ChatGPT plan profiles use the documented Codex app-server
+configuration with Responses, and Claude Code profiles use Anthropic's Agent SDK.
+These engines are selected as immutable profiles and stored on assignments so resume
+does not silently change providers. Their tool catalogs are provider-native today;
+they do not yet expose every HappyMachines custom tool identically.
+
+## Recommended shape
+
+Keep credentials, model access, and agent runtimes as distinct layers:
+
+1. **Provider connection**: vendor-specific sign-in or API-key setup, refresh, revocation, and secure credential storage. A connection represents an account, not a model.
+2. **Model catalog/profile**: models exposed by that connection, capability metadata, and a selected model. Keep existing API-key and local-model profiles.
+3. **Agent runtime**: an engine that owns the tool loop and session. Give it a stable application interface for create/resume/send/abort, normalized events, tool execution, and permission decisions.
+4. **Runtime profile**: selects an engine and its model/connection. Persist this choice on an assignment so resuming a task uses its original engine.
+
+The user experience can offer one provider picker while invoking the provider's own authentication flow. There is no shared OAuth protocol that signs a user into both OpenAI and Anthropic. MCP is a useful common interface for tools; it does not standardize model authentication or agent session semantics. ACP can be evaluated as an agent-client boundary where supported, but it is not a universal inference API.
+
+### Connection and engine picker
+
+Present a single **Connect an agent provider** action with options such as **ChatGPT / Codex**, **Claude Code**, **GitHub Copilot**, **API key or gateway**, and **Local model**. Keep the interaction consistent: identify what will be used, launch the provider's supported sign-in or key entry, show the connected account and subscription/API billing mode, then select an available engine/model for new assignments. The provider-specific OAuth screens and scopes stay vendor-owned; HappyMachines standardizes the surrounding setup, status, disconnect, and assignment-selection experience.
+
+Do not collapse these options into one misleading model list. A subscription-backed coding engine (Codex or Claude Code) is a runtime choice; an API key is a model connection used by a HappyMachines-managed runtime. The picker should make that distinction clear in everyday language.
+
+## ChatGPT plan access
+
+OpenAI now documents Sign in with ChatGPT for eligible open-source/local apps. The supported implementation needs an OAuth authorization-code flow with PKCE and state, token refresh, ID-token validation, and account credentials kept server-side. The subscription token must not be presented as an API key or exposed through room state, logs, or the browser.
+
+The account panel shows the verified profile label when available and lets users
+continue with a saved registration. That reuses its issued client ID and identity
+hints; adding another account is a separate action. Keep registrations distinct
+even when their email labels match, since one person may have multiple account or
+workspace registrations.
+
+The current ChatGPT plan runtime uses the documented Codex app-server configuration:
+the account token is supplied as `ACCESS_TOKEN`, the model provider uses Responses,
+and the CLI owns the local coding loop. HappyMachines adapts app-server notifications
+and approval requests into its session and permission contract. It starts in a
+read-only sandbox and prompts before Codex escalates to command or file-change access.
+Codex app-server state is kept in a private `.local/codex` home by default, separate
+from the user's regular Codex profile; set `HAPPYMACHINES_CODEX_HOME` to override it.
+The Codex CLI must be installed and available as `codex`, or configured with
+`HAPPYMACHINES_CODEX_PATH`. ChatGPT catalog choices are fetched for the selected
+account. The interface uses ChatGPT plan consent; identity-only grants cannot run
+this engine. Codex's command environment policy is explicitly configured to keep
+token-named variables such as `ACCESS_TOKEN` out of shell tool subprocesses.
+
+## Claude Code / Agent SDK
+
+Claude Code uses a separate setup-token entry (`claude setup-token`) and stores the
+token only in the protected local connection vault. HappyMachines passes it to the
+Agent SDK as `CLAUDE_CODE_OAUTH_TOKEN`; it never reads private CLI credential files.
+Tool approval callbacks are translated to the room's permission review. The SDK's
+native tool set differs from the Copilot and Codex runtimes. When a repository
+assignment changes, HappyMachines closes the idle SDK query and resumes its
+conversation in the new working directory; custom repository research tools are
+not yet shared across runtimes.
+Review the Agent SDK's Anthropic Commercial Terms before redistributing the app.
+
+## Migration sequence
+
+1. **Implemented foundation:** application-owned runtime events and permission decisions; Copilot translation at the adapter boundary.
+2. **Implemented local connections:** private atomic credential vault; ChatGPT OAuth refresh and remote revoke; Claude setup-token storage and disconnect.
+3. **Implemented first runtimes:** ChatGPT plan through Codex app-server and Claude through Agent SDK. Continue aligning custom tools, repository grant flows, usage, and runtime-specific sandbox semantics across providers.
+4. Keep API keys, Azure, Ollama, and compatible endpoints as explicit model profiles. Consider OpenRouter-style gateways as one option, not the abstraction for subscription sign-in.
+
+## Compatibility and security invariants
+
+- Provider account tokens never enter serialized `Room` data or client-facing events.
+- Authentication, repository access, and local tool permissions remain separate decisions.
+- A runtime adapter cannot grant itself filesystem or repository permissions; all tool requests pass through HappyMachines' approval policy.
+- Runtime/session identity is persisted with assignments so resumes do not switch engines accidentally.
+- Unsupported provider features are surfaced as capabilities; they are not silently approximated.
+- Provider-native tool availability and sandbox behavior are not yet feature-identical; do not claim that a permission setting means the same thing in every engine.
+
+## References
+
+- [OpenAI Sign in with ChatGPT for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source)
+- [OpenAI registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+- [OpenAI inference requirements](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+- [OpenAI preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+- [OpenAI Codex app-server integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)
+- [Claude Code authentication](https://code.claude.com/docs/en/authentication)
+- [Claude Agent SDK with a Claude plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
+- [Agent Client Protocol](https://agentclientprotocol.com/)
+- [OpenCode provider model](https://opencode.ai/docs/providers/)

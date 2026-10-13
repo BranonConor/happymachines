@@ -14,13 +14,17 @@ export type ModelProfile = {
   maxContextWindowTokens?: number;
   supportsVision?: boolean;
   supportsReasoningEffort?: boolean;
+  /** Selects a native subscription-backed agent runtime instead of a Copilot model endpoint. */
+  engine?: "chatgpt-plan" | "claude-code";
+  /** Local account record used by the selected engine. */
+  connectionId?: string;
 };
 
 export const COPILOT_PROFILE: ModelProfile = { id: "copilot", kind: "copilot", model: "auto" };
 const kinds = ["copilot", "openai", "ollama", "anthropic", "azure"];
 const fields = new Set(["id", "kind", "model", "endpoint", "wireApi", "credentialEnv",
   "wireModel", "azureApiVersion", "maxPromptTokens", "maxOutputTokens",
-  "maxContextWindowTokens", "supportsVision", "supportsReasoningEffort"]);
+  "maxContextWindowTokens", "supportsVision", "supportsReasoningEffort", "engine", "connectionId"]);
 
 export function validateProfile(input: unknown): ModelProfile {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid model profile.");
@@ -36,6 +40,15 @@ export function validateProfile(input: unknown): ModelProfile {
       throw new Error("Copilot profiles have only an ID and model; the built-in default is immutable.");
     }
     return profile.id === "copilot" ? COPILOT_PROFILE : { ...profile };
+  }
+  if (profile.engine !== undefined) {
+    const expectedKind = profile.engine === "chatgpt-plan" ? "openai" : profile.engine === "claude-code" ? "anthropic" : undefined;
+    if (!expectedKind || profile.kind !== expectedKind || profile.id === "copilot" || !profile.connectionId ||
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(profile.connectionId) || Object.keys(value).some(key =>
+        !["id", "kind", "model", "engine", "connectionId"].includes(key))) {
+      throw new Error("Subscription-backed profiles must name a supported engine and connected local account.");
+    }
+    return { ...profile };
   }
   if (profile.id === "copilot" || typeof profile.endpoint !== "string" ||
     typeof profile.credentialEnv !== "string" && profile.credentialEnv !== undefined ||
@@ -68,6 +81,7 @@ export function validateProfile(input: unknown): ModelProfile {
 export function sessionModel(profile: ModelProfile, env: NodeJS.ProcessEnv = process.env): Pick<SessionConfigBase, "model" | "provider" | "modelCapabilities"> {
   const verified = validateProfile(profile);
   if (verified.kind === "copilot") return { model: verified.model };
+  if (verified.engine) return { model: verified.model };
   const key = verified.credentialEnv ? env[verified.credentialEnv] : undefined;
   if (verified.credentialEnv && !key) throw new Error(`Model profile ${verified.id} requires environment variable ${verified.credentialEnv}.`);
   const provider: ProviderConfig = {

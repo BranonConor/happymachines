@@ -4,9 +4,9 @@
 
 **A little 3D office for your local AI helpers.** Give each agent a desk, a
 conversation, and a job; you stay in charge of what it can read or change.
-HappyMachines runs on your machine with independent GitHub Copilot SDK sessions,
-in the original [AgentCorp](https://github.com/BranonConor/agentcorp) office.
-It does not connect to agents already running in the Copilot app or CLI.
+HappyMachines runs provider-native agent sessions in your machine, in the original
+[AgentCorp](https://github.com/BranonConor/agentcorp) office. It does not connect
+to agents already running in provider apps or CLIs.
 
 ### Take a look around
 
@@ -16,15 +16,17 @@ It does not connect to agents already running in the Copilot app or CLI.
 | **Projects & assignments** | Share verified GitHub repos for reading, or explicitly approve a separate edit worktree for one task. Start a fresh assignment without erasing the old one. |
 | **Meetings & reviews** | Hand selected agents an agenda and excerpts, approving each turn yourself. Record decisions and follow-ups. |
 | **A little progress** | Confirm outcomes or verified merged PRs to earn career XP and office credits; spend credits on decor. |
-| **Your choice of model** | Use your Copilot CLI sign-in or configure a BYOM profile (including local Ollama). Optional Brave-powered web search is opt-in. |
+| **Your choice of engine** | Use Copilot, ChatGPT plan through Codex app-server, Claude Code, or configure an API/local model profile. Optional Brave-powered web search is opt-in. |
 
 ## Get the doors open
 
 You'll need **Git, npm, Node.js 22.12+ (or 20.19+), and a WebGL-capable browser**.
 For the default Copilot profile, install and sign in to
 [Copilot CLI](https://github.com/github/copilot-sdk/blob/main/docs/getting-started.md)
-(`copilot login` if needed). There is **no in-app OAuth**. BYOM users can instead
-set up a model profile after starting the app; BYOM does not require Copilot sign-in.
+(`copilot login` if needed). ChatGPT plan use requires the Codex CLI; Claude Code
+use requires a token from `claude setup-token`. BYOM model profiles do not require
+a Copilot subscription. Provider setup and assignment selection are in the app's
+Overview settings.
 
 ```sh
 git clone https://github.com/BranonConor/happymachines.git
@@ -61,6 +63,7 @@ before enabling autonomy or sharing sensitive work.
 
 ## The handbook
 
+- [Design system](docs/design-system.md) — brand assets, color and type tokens, themes, and UI guidance.
 - [Setup, sign-in & model profiles](docs/getting-started.md) — CLI vs BYOM, ports, and optional Brave search.
 - [Office & project workflows](docs/office-guide.md) — agents, grants, worktrees, meetings, rewards, and limits.
 - [Safety, state & recovery](docs/safety-and-data.md) — permissions, privacy, backups, and the real boundaries.

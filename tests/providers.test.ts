@@ -8,6 +8,20 @@ test("Copilot account remains auto and supports explicit account models", () => 
     { model: "claude-sonnet-5" });
 });
 
+test("subscription-backed profiles select the native runtime and require a matching local account", () => {
+  const chatgpt = validateProfile({ id: "chatgpt-main", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "account_123" });
+  const claude = validateProfile({ id: "claude-main", kind: "anthropic", model: "claude-sonnet-4-5",
+    engine: "claude-code", connectionId: "account_456" });
+  assert.equal(chatgpt.engine, "chatgpt-plan");
+  assert.equal(claude.engine, "claude-code");
+  assert.deepEqual(sessionModel(chatgpt), { model: "gpt-5.4" });
+  assert.deepEqual(sessionModel(claude), { model: "claude-sonnet-4-5" });
+  assert.throws(() => validateProfile({ ...chatgpt, kind: "anthropic" }), /Subscription-backed profiles/);
+  assert.throws(() => validateProfile({ ...claude, connectionId: "" }), /Subscription-backed profiles/);
+  assert.throws(() => validateProfile({ ...chatgpt, credential: "secret" }), /Invalid model profile/);
+});
+
 test("OpenAI-compatible, Anthropic, Azure and local Ollama map to SDK provider config without persisting credentials", () => {
   const fixtures = [
     { id: "openai", kind: "openai", endpoint: "https://api.example.com/v1", credentialEnv: "OPENAI_TEST_KEY",

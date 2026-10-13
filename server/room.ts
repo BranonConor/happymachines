@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import type { PermissionRequest, PermissionRequestResult, SessionEvent } from "@github/copilot-sdk";
-import { MAX_AGENTS, type Adapter, type Agent, type AgentPersona, type LiveSession, type Meeting, type Review, type Room, type RepositoryRequest } from "./types.js";
+import { MAX_AGENTS, type Adapter, type Agent, type AgentPersona, type AgentPermissionDecision, type AgentPermissionRequest,
+  type AgentRuntimeEvent, type LiveSession, type Meeting, type Review, type Room, type RepositoryRequest } from "./types.js";
 import type { Store } from "./storage.js";
 import { createResearchWorktree, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
@@ -14,10 +14,10 @@ import { MAX_GUIDANCE_LENGTH, MAX_MEMORIES, personaGuidance } from "./persona-gu
 
 const EXPIRE_MS = 90_000;
 const MEETING_TIMEOUT_MS = 120_000;
-type Pending = { agentId: string; resolve: (decision: PermissionRequestResult) => void; timer: NodeJS.Timeout };
+type Pending = { agentId: string; resolve: (decision: AgentPermissionDecision) => void; timer: NodeJS.Timeout };
 type PendingAccess = { agentId: string; resolve: (result: string) => void; timer: NodeJS.Timeout };
 type TrustedLocal = { assignmentId: string; sessionId: string; worktreePath: string };
-const ROUTINE_TOOLS: Record<string, PermissionRequest["kind"]> = {
+const ROUTINE_TOOLS: Record<string, string> = {
   bash: "shell", apply_patch: "write", view: "read", rg: "read", glob: "read"
 };
 
@@ -36,7 +36,7 @@ export class RoomController {
   private stopping = new Set<string>();
   private armedTaskGrants = new Set<string>();
   private trustedLocal = new Map<string, TrustedLocal>();
-  private toolStarts = new Map<string, Map<string, { name: string; kind: PermissionRequest["kind"] }>>();
+  private toolStarts = new Map<string, Map<string, { name: string; kind: string }>>();
   private permissionEpochs = new Map<string, string>();
   private clones = new Map<string, AbortController>();
   private lookups = new Map<string, number>();
@@ -514,6 +514,32 @@ export class RoomController {
     await this.connect();
   }
 
+  async disconnectProviderAccount(engine: "chatgpt-plan" | "claude-code", connectionId: string): Promise<void> {
+    const affected: Agent[] = [];
+    for (const agent of this.state.agents) {
+      if (agent.archived) continue;
+      const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
+      if (assignment?.modelProfile?.engine === engine && assignment.modelProfile.connectionId === connectionId) affected.push(agent);
+    }
+    for (const agent of affected) {
+      const session = this.sessions.get(agent.id);
+      if (agent.review) this.decide(agent.id, agent.review.id, false);
+      if (agent.accessRequest) this.resolveAccess(agent.id, agent.accessRequest.id, "denied", "Provider account disconnected.");
+      this.clearTrustedLocal(agent.id);
+      this.unsubscribers.get(agent.id)?.();
+      this.unsubscribers.delete(agent.id);
+      this.sessions.delete(agent.id);
+      if (session) {
+        await session.abort().catch(() => {});
+        await session.disconnect().catch(() => {});
+      }
+      agent.phase = "error";
+      agent.activity = "Provider disconnected · reconnect the account to resume";
+      agent.updatedAt = Date.now();
+    }
+    if (affected.length) await this.publish();
+  }
+
   async listCopilotModels(): Promise<{ id: string; name: string }[]> {
     if (!this.adapter.listModels) throw new Error("Model listing is not supported by this adapter.");
     return this.adapter.listModels();
@@ -542,17 +568,26 @@ export class RoomController {
       }
       return session;
     } catch (error) {
-      if (agent.messages.length !== 0 || !(error instanceof Error) ||
-        !error.message.includes(`Session not found: ${agent.sessionId}`)) throw error;
+      const missingEmptySession = error instanceof Error && (
+        error.message.includes(`Session not found: ${agent.sessionId}`) ||
+        (profile.engine === "chatgpt-plan" && error.message.toLocaleLowerCase().includes("no rollout found for thread id"))
+      );
+      if (agent.messages.length !== 0 || !missingEmptySession) throw error;
       const assignmentId = agent.assignmentId;
       const session = await this.adapter.create(agent.workspace,
-        (request, invocation) => this.permission(agent.id, request, assignmentId, invocation, epoch), agent.sessionId, grant,
+        (request, invocation) => this.permission(agent.id, request, assignmentId, invocation, epoch),
+        profile.engine === "chatgpt-plan" ? undefined : agent.sessionId, grant,
         intent => this.requestAccessForAssignment(agent.id, assignmentId, intent),
         fullName => this.researchGrant(agent.id, assignmentId, fullName), profile,
         () => this.meetingTurns.has(agent.id), this.assignmentGuidance(agent));
-      if (session.sessionId !== agent.sessionId) {
+      if (profile.engine !== "chatgpt-plan" && session.sessionId !== agent.sessionId) {
         await session.disconnect();
         throw new Error("SDK returned a different identity for the empty-session recovery.");
+      }
+      if (profile.engine === "chatgpt-plan") {
+        agent.sessionId = session.sessionId;
+        const assignment = this.state.assignments!.find(item => item.id === assignmentId)!;
+        assignment.sessionId = session.sessionId;
       }
       agent.activity = "Empty session restored; no messages lost";
       return session;
@@ -1070,7 +1105,8 @@ export class RoomController {
     const agent = this.agent(agentId);
     if (agent.archived) throw new Error("Restore this persona before assigning new work.");
     this.availableForLifecycle(agent);
-    if (!this.sessions.has(agentId)) throw new Error("Connect this persona's SDK session before switching assignments.");
+    const previousSession = this.sessions.get(agentId);
+    if (!previousSession && agent.phase !== "error") throw new Error("Connect this persona's SDK session before switching assignments.");
     if (outcome.length > 1000) throw new Error("Outcome is too long.");
     const previous = this.state.assignments!.find(item => item.id === agent.assignmentId)!;
     if (!this.persona(agent.personaId!).setupCompleted) {
@@ -1096,16 +1132,18 @@ export class RoomController {
       if (this.state.assignments!.some(item => item.sessionId === session.sessionId)) {
         throw new Error("SDK returned an existing session identity; assignment was not changed.");
       }
-      try {
-        await this.sessions.get(agentId)!.disconnect();
-      } catch (error) {
-        await session.disconnect();
-        throw error;
+      if (previousSession) {
+        try {
+          await previousSession.disconnect();
+        } catch (error) {
+          await session.disconnect();
+          throw error;
+        }
       }
       this.unsubscribers.get(agentId)?.();
       this.sessions.delete(agentId);
       this.unsubscribers.delete(agentId);
-      previous.status = "completed";
+      previous.status = agent.phase === "error" || agent.phase === "interrupted" ? "interrupted" : "completed";
       this.clearTrustedLocal(agentId);
       previous.endedAt = Date.now();
       previous.outcome = outcome.trim();
@@ -1652,20 +1690,20 @@ export class RoomController {
     }
   }
 
-  private event(agentId: string, event: SessionEvent): void {
+  private event(agentId: string, event: AgentRuntimeEvent): void {
     const agent = this.agent(agentId);
     if (agent.archived) return;
     if (this.stopping.has(agentId) || this.stopped.has(agentId) && event.type !== "session.idle") return;
     if (event.type === "tool.execution_start" && ["thinking", "working", "permission"].includes(agent.phase)) {
       const { toolCallId, toolName, mcpServerName, mcpConfigServerName, mcpToolName } = event.data;
-      if (toolCallId && !mcpServerName && !mcpConfigServerName && !mcpToolName &&
+      if (toolCallId && toolName && !mcpServerName && !mcpConfigServerName && !mcpToolName &&
         ROUTINE_TOOLS[toolName] && !event.agentId) {
         const starts = this.toolStarts.get(agentId) ?? new Map();
         starts.set(toolCallId, { name: toolName, kind: ROUTINE_TOOLS[toolName] });
         this.toolStarts.set(agentId, starts);
       }
     }
-    if (event.type === "tool.execution_complete") this.toolStarts.get(agentId)?.delete(event.data.toolCallId);
+    if (event.type === "tool.execution_complete" && event.data.toolCallId) this.toolStarts.get(agentId)?.delete(event.data.toolCallId);
     switch (event.type) {
       case "assistant.message_delta": {
         const delta = event.data.deltaContent;
@@ -1754,14 +1792,14 @@ export class RoomController {
     }
   }
 
-  private permission(agentId: string, request: PermissionRequest, assignmentId?: string,
-    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }, epoch?: string): Promise<PermissionRequestResult> {
+  private permission(agentId: string, request: AgentPermissionRequest, assignmentId?: string,
+    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }, epoch?: string): Promise<AgentPermissionDecision> {
     const agent = this.state.agents.find(item => item.id === agentId);
     if (!agent || agent.assignmentId !== assignmentId || epoch !== this.permissionEpochs.get(agentId)) {
-      return Promise.resolve({ kind: "reject", feedback: "This SDK assignment is no longer active." });
+      return Promise.resolve({ kind: "reject", feedback: "This agent assignment is no longer active." });
     }
     if (this.stopping.has(agentId) || this.stopped.has(agentId)) {
-      return Promise.resolve({ kind: "reject", feedback: "This SDK turn was stopped." });
+      return Promise.resolve({ kind: "reject", feedback: "This agent turn was stopped." });
     }
     if (this.meetingTurns.has(agentId)) {
       return Promise.resolve({ kind: "reject", feedback: "Meeting handoffs are limited to shared material; tools require a separate ordinary turn." });
@@ -1787,7 +1825,7 @@ export class RoomController {
         content: `Trusted-local autoapproval: ${start.name} (${request.kind}), tool call ${request.toolCallId}.` });
       agent.updatedAt = Date.now();
       void this.publish().catch(error => console.error("Cannot save trusted-local decision:", error));
-      return Promise.resolve({ kind: "approve-once" });
+      return Promise.resolve({ kind: "approve" });
     }
     if (request.toolCallId) this.toolStarts.get(agentId)?.delete(request.toolCallId);
     if (!requiresHuman && invocation?.managedSettingsEnabled !== true &&
@@ -1800,15 +1838,15 @@ export class RoomController {
         Object.keys(request.args).sort().join(",") === "action,path,repository";
       if (!valid) return Promise.resolve({ kind: "reject", feedback: "Invalid bounded repository research request." });
       return Promise.resolve(this.canRead(agent, name) ?
-        { kind: "approve-once" } : { kind: "reject", feedback: "No active repository research grant." });
+        { kind: "approve" } : { kind: "reject", feedback: "No active repository research grant." });
     }
     if (!requiresHuman && invocation?.managedSettingsEnabled !== true &&
       request.kind === "custom-tool" && request.toolName === "request_repository_access") {
-      return Promise.resolve(agent && !agent.archived && !this.lifecycle.has(agentId) ? { kind: "approve-once" } :
+      return Promise.resolve(agent && !agent.archived && !this.lifecycle.has(agentId) ? { kind: "approve" } :
         { kind: "reject", feedback: "Agent unavailable." });
     }
     if (!this.listeners.size || !agent || agent.archived || this.lifecycle.has(agentId) || agent.review) {
-      return Promise.resolve({ kind: "user-not-available" });
+      return Promise.resolve({ kind: "unavailable" });
     }
     const id = randomUUID();
     const review: Review = {
@@ -1839,7 +1877,7 @@ export class RoomController {
     agent.activity = allow ? "Approved once; waiting for tool" : expired ? "Permission timed out" : "Tool denied";
     agent.updatedAt = Date.now();
     void this.publish().catch(error => console.error("Cannot save permission decision:", error));
-    pending.resolve(allow ? { kind: "approve-once" } : { kind: "reject", feedback: expired ? "No human decision before timeout." : "User denied this action." });
+    pending.resolve(allow ? { kind: "approve" } : { kind: "reject", feedback: expired ? "No human decision before timeout." : "User denied this action." });
   }
 
   private denyPending(): void {
@@ -1851,7 +1889,7 @@ export class RoomController {
     if (!this.pending.size) return;
     for (const [id, pending] of this.pending) {
       clearTimeout(pending.timer);
-      pending.resolve({ kind: "user-not-available" });
+      pending.resolve({ kind: "unavailable" });
       this.pending.delete(id);
       const agent = this.agent(pending.agentId);
       agent.review = undefined;

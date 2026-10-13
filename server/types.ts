@@ -77,26 +77,55 @@ export type LegacyRoom = {
   workspace: string;
   revision: number;
 };
-import type { SessionEvent, PermissionRequest, PermissionRequestResult } from "@github/copilot-sdk";
 import type { AccessIntent, RepositoryGrant } from "./repository.js";
+
+/** Application-owned subset of agent events consumed by the room. Runtime SDKs translate into this contract. */
+export type AgentRuntimeEvent =
+  | { type: "assistant.message_delta"; data: { deltaContent: string }; agentId?: string }
+  | { type: "assistant.message"; data: { content: string }; agentId?: string }
+  | { type: "tool.execution_start"; data: { toolCallId?: string; toolName?: string; mcpServerName?: string;
+      mcpConfigServerName?: string; mcpToolName?: string }; agentId?: string }
+  | { type: "tool.execution_complete"; data: { toolCallId?: string; error?: unknown }; agentId?: string }
+  | { type: "session.idle"; data: Record<string, never>; agentId?: string }
+  | { type: "session.error"; data: { message?: string }; agentId?: string };
+
+/** Provider-neutral permission payload. Runtime-specific fields are preserved for review and policy checks. */
+export type AgentPermissionRequest = {
+  kind: string;
+  toolCallId?: string;
+  toolName?: string;
+  args?: unknown;
+  managedApprovalRequired?: boolean;
+  requestSandboxBypass?: boolean;
+  fullCommandText?: string;
+  fileName?: string;
+  path?: string;
+  [key: string]: unknown;
+};
+export type AgentPermissionDecision =
+  | { kind: "approve" }
+  | { kind: "reject"; feedback: string }
+  | { kind: "unavailable" };
+export type AgentPermissionInvocation = { sessionId: string; managedSettingsEnabled?: boolean };
+
 export interface LiveSession {
   sessionId: string;
   send(prompt: string): Promise<void>;
   abort(): Promise<void>;
   setWorkingDirectory(path: string): Promise<void>;
   getUsage(): Promise<{ tokens: number; calls: number; filesChanged: number; startedAt: string }>;
-  onEvent(handler: (event: SessionEvent) => void): () => void;
+  onEvent(handler: (event: AgentRuntimeEvent) => void): () => void;
   disconnect(): Promise<void>;
 }
 export interface Adapter {
   probe(profile?: ModelProfile): Promise<void>;
   listModels?(): Promise<{ id: string; name: string }[]>;
   prepareWorkspace(root: string, agentId: string): Promise<string>;
-  create(workspace: string, permission: (request: PermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<PermissionRequestResult>,
+  create(workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     isMeetingTurn?: () => boolean, personaGuidance?: string): Promise<LiveSession>;
-  resume(id: string, workspace: string, permission: (request: PermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<PermissionRequestResult>,
+  resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     isMeetingTurn?: () => boolean, personaGuidance?: string): Promise<LiveSession>;

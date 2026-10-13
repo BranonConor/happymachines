@@ -1,12 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
-  <style>
-    .badge { fill: #0d202b; }
-    .ink { fill: #f1e8d6; }
-    @media (prefers-color-scheme: dark) {
-      .badge { fill: #eee8dc; }
-      .ink { fill: #28322e; }
-    }
-  </style>
-  <rect class="badge" width="16" height="16" rx="3"/>
-  <path class="ink" d="M7 4h1v8H7zM8 4h3v1H8zM11 5h1v1H11zM12 6h1v4H12zM11 10h1v1H11zM8 11h3v1H8zM3 4h2v2H3zM3 8h2v2H3zM3 10h1v1H3zM2 11h1v1H2z"/>
+<svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M10 58.238V52.3132L26.3893 45.9652V45.2727L10 38.9248V33L30.0827 41.0023V50.2357L10 58.238Z" fill="#25282A"/>
+<path d="M37.0537 66.5481V61.008H60.7528V66.5481H37.0537Z" fill="#25282A"/>
+<path d="M82.0356 57.0069L77.0727 48.5044L77.7652 45.8498L80.4967 46.0037L87.0755 53.352L82.0356 57.0069ZM73.4947 57.0069L68.4548 53.352L75.0336 46.0037L77.7652 45.8498L78.4577 48.5044L73.4947 57.0069ZM75.4953 47.3503L65.8002 45.2343L67.7623 39.3095L76.7649 43.3106L77.7652 45.8498L75.4953 47.3503ZM77.7652 45.8498L75.6492 44.1186L74.6489 34.3081H80.8815L79.8812 44.1186L77.7652 45.8498ZM80.0351 47.3503L77.7652 45.8498L78.7655 43.3106L87.768 39.3095L89.7301 45.2343L80.0351 47.3503Z" fill="#25282A"/>
 </svg>

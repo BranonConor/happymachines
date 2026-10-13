@@ -31,14 +31,22 @@ worktrees nor this consent enable a verified OS sandbox.
 
 ## Data and privacy
 
-The default Copilot profile sends prompts to GitHub Copilot; BYOM sends
-prompts, context, and tool content to the endpoint **you** configure. There
-is **no in-app OAuth**. Optional Brave web search sends **each query** to
+Copilot and API-key profiles use the Copilot SDK runtime. ChatGPT plan profiles
+send prompts to the Responses API through Codex app-server; Claude Code profiles
+use Anthropic's Agent SDK. BYOM sends prompts, context, and tool content to the
+endpoint **you** configure. OAuth/setup tokens are stored in `.local/connections.json`
+with owner-only file permissions and are never included in room state or browser
+responses. ChatGPT disconnect attempts remote refresh-token revocation before
+clearing local credentials. Optional Brave web search sends **each query** to
 Brave without an individual search prompt, and the query joins SDK tool-call
 history; leave it disabled if that is not acceptable. Private repo lookup
 may use your separate `gh` login. Do not paste secrets into prompts, notes,
 model-profile fields, or tracked files. Readable repo files may themselves
 contain sensitive information.
+
+Disconnecting Claude Code clears the setup token from the local vault. Revoke
+that token separately in Claude account Settings → Claude Code; this app does
+not have a remote revocation endpoint for Claude setup tokens.
 
 Meetings only forward excerpts you explicitly supply for each turn; prior
 replies and complete transcripts are not automatically forwarded. However,
@@ -56,7 +64,9 @@ stores history under your Copilot home. These locations are not automatically
 deleted by archive, fire, or revoke. Back them up together before moving
 installations or changing workspace paths; don't commit them.
 
-The schema is **version 6**. A migration from unversioned state or v2–v5
+The schema is **version 6**. Provider accounts live separately from room state
+in `.local/connections.json`; include it only in encrypted local backups and do
+not commit it. A migration from unversioned state or v2–v5
 keeps a non-overwritten versioned backup alongside the state file
 (`.v1.bak` through `.v5.bak`). Unknown versions and invalid ledgers are
 refused. To roll back: stop the server, copy newer state somewhere safe,

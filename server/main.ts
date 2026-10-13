@@ -9,6 +9,7 @@ import { SdkAdapter } from "./sdk.js";
 import { RoomController } from "./room.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { safeProviderError } from "./providers.js";
+import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
 
 const args = process.argv.slice(2);
 const value = (flag: string): string | undefined => {
@@ -31,11 +32,28 @@ const workspace = await (async () => {
 const port = Number(value("--port") ?? "4173");
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Port must be 1–65535.");
 const root = dirname(fileURLToPath(import.meta.url));
+process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
-const adapter = new SdkAdapter(workspace);
+const connectionStore = new ConnectionStore(resolve(root, "../.local/connections.json"));
+await connectionStore.init();
+const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
+const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
+  async id => chatGPTSignIn.planAccessToken(id).catch(() => undefined));
 const room = await RoomController.open(adapter, new FileStore(resolve(value("--state") ?? resolve(root, "../.local/state.json"))),
   workspace, resolve(root, "../.local/worktrees"),
   await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, "..")));
+
+async function useFirstChatGPTAccountForNewAgents(): Promise<void> {
+  if (room.state.agents.length || room.state.defaultModelProfileId !== "copilot" || room.state.modelProfiles?.length !== 1) return;
+  const account = connectionStore.list().find(item => item.provider === "chatgpt" && item.planUsage);
+  if (!account) return;
+  const profile = { id: `codex-${account.id.slice(0, 8)}`, kind: "openai" as const, model: "gpt-5.4",
+    engine: "chatgpt-plan" as const, connectionId: account.id };
+  await room.addModelProfile(profile);
+  await room.chooseDefaultModelProfile(profile.id);
+}
+await useFirstChatGPTAccountForNewAgents();
+
 const token = randomBytes(32).toString("hex");
 const origin = `http://127.0.0.1:${port}`;
 
@@ -62,6 +80,20 @@ const server = createServer(async (request, response) => {
   try {
     if (request.headers.host !== `127.0.0.1:${port}`) return json(response, 403, { error: "Use the printed loopback URL." });
     const url = new URL(request.url ?? "/", origin);
+    if (url.pathname === "/auth/openai/callback" && request.method === "GET") {
+      try {
+        await chatGPTSignIn.complete(url.searchParams);
+        await useFirstChatGPTAccountForNewAgents();
+        response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end('<!doctype html><title>ChatGPT connected</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT connected</h1><p>Your ChatGPT account is connected to HappyMachines. Return to the app to select it as an agent engine.</p><button onclick="window.close()">Close this window</button></main>');
+      } catch (error) {
+        response.writeHead(400, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        const detail = String(error instanceof Error ? error.message : error).replace(/[&<>"']/g, char =>
+          ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] ?? char));
+        response.end(`<!doctype html><title>Sign-in failed</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT sign-in failed</h1><p>${detail}</p><p>Return to HappyMachines and start a new sign-in.</p></main>`);
+      }
+      return;
+    }
     if (url.pathname === "/" && request.method === "GET") {
       response.setHeader("Set-Cookie", `deskbound=${token}; HttpOnly; SameSite=Strict; Path=/`);
     }
@@ -80,6 +112,36 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (url.pathname === "/api/state" && request.method === "GET") return json(response, 200, room.state);
+      if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
+      if (url.pathname === "/api/connections/chatgpt/start" && request.method === "POST") {
+        const body = await payload(request);
+        if (body.connectionId !== undefined && typeof body.connectionId !== "string") throw new Error("Invalid ChatGPT account selection.");
+        const redirectUri = `${origin}/auth/openai/callback`;
+        return json(response, 200, { authorizeUrl: chatGPTSignIn.start(redirectUri, body.connectionId as string | undefined) });
+      }
+      if (url.pathname === "/api/connections/disconnect" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.id !== "string") throw new Error("Choose an account to disconnect.");
+        const provider = connectionStore.list().find(item => item.id === body.id)?.provider;
+        if (!provider) throw new Error("Selected account was not found.");
+        await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" : "claude-code", body.id);
+        const remoteRevoked = provider === "chatgpt" ? await chatGPTSignIn.revoke(body.id) : null;
+        await connectionStore.remove(body.id);
+        return json(response, 200, { connections: connectionStore.list(), remoteRevoked });
+      }
+      if (url.pathname === "/api/connections/chatgpt/models" && request.method === "GET") {
+        const id = url.searchParams.get("id");
+        if (!id) throw new Error("Choose a ChatGPT account.");
+        return json(response, 200, await chatGPTSignIn.models(id));
+      }
+      if (url.pathname === "/api/connections/claude/connect" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.token !== "string" || body.token.length < 30 || body.token.length > 4096 || /\s/.test(body.token)) {
+          throw new Error("Paste the OAuth token generated by `claude setup-token`.");
+        }
+        if (body.label !== undefined && (typeof body.label !== "string" || body.label.length > 80)) throw new Error("Invalid Claude account label.");
+        return json(response, 200, await connectionStore.saveClaude(body.token, (body.label as string | undefined)?.trim() || "Claude Code account"));
+      }
       if (url.pathname === "/api/search-capability" && request.method === "GET") return json(response, 200, adapter.search.capability);
       if (url.pathname === "/api/create" && request.method === "POST") {
         const body = await payload(request);

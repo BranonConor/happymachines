@@ -1,0 +1,382 @@
+/* HappyMachines brand system. The rendered office scene keeps its original palette. */
+:root {
+  --hm-charcoal: #25282A;
+  --hm-cream: #F8F3E5;
+  --hm-teal: #214B43; /* legacy brand tone; not a default UI accent */
+  --hm-black: #000000;
+  --hm-charcoal-muted: #303334;
+  --hm-ivory: #FFFCF4;
+
+  --hm-page: var(--hm-cream);
+  --hm-surface: var(--hm-ivory);
+  --hm-raised: #F1EDE2;
+  --hm-input: var(--hm-ivory);
+  --hm-border: #D8D3C7;
+  --hm-text: var(--hm-charcoal);
+  --hm-secondary: #575852;
+  --hm-muted-text: #70716B;
+  --hm-accent: var(--hm-charcoal);
+  --hm-accent-soft: #EAE6DB;
+  --hm-info: #385A67;
+  --hm-info-soft: #E7EEF0;
+  --hm-success: #28604D;
+  --hm-success-soft: #E6EDE8;
+  --hm-warning: #79502A;
+  --hm-warning-soft: #F1E8D9;
+  --hm-danger: #973D38;
+  --hm-danger-soft: #F3E5E1;
+  --hm-focus: #575852;
+  --hm-shadow: rgb(37 40 42 / 9%);
+  --hm-overlay: rgb(22 25 25 / 44%);
+  --hm-font-brand: "Martian Mono", "SFMono-Regular", Menlo, monospace;
+  --hm-font-body: "Inter", "Avenir Next", system-ui, sans-serif;
+  --hm-font-data: "Martian Mono", "SFMono-Regular", Menlo, monospace;
+  --hm-space-1: 4px;
+  --hm-space-2: 8px;
+  --hm-space-3: 12px;
+  --hm-space-4: 16px;
+  --hm-space-5: 24px;
+  --hm-space-6: 32px;
+  --hm-radius-sm: 6px;
+  --hm-radius-md: 9px;
+  --hm-radius-lg: 13px;
+  --hm-control-height: 32px;
+  --hm-motion-fast: 110ms;
+  --hm-motion-standard: 180ms;
+
+  color-scheme: light;
+  background: var(--hm-page);
+  color: var(--hm-text);
+}
+
+:root[data-office-theme="dark"] {
+  --hm-page: var(--hm-charcoal);
+  --hm-surface: #2D3030;
+  --hm-raised: #383B3B;
+  --hm-input: #303334;
+  --hm-border: #505352;
+  --hm-text: var(--hm-cream);
+  --hm-secondary: #D0CCC1;
+  --hm-muted-text: #ACA99F;
+  --hm-accent: var(--hm-cream);
+  --hm-accent-soft: #3A3C3B;
+  --hm-info: #A8C9D1;
+  --hm-info-soft: #343F42;
+  --hm-success: #A5C9B4;
+  --hm-success-soft: #34423A;
+  --hm-warning: #F0C18E;
+  --hm-warning-soft: #493A2D;
+  --hm-danger: #F09B92;
+  --hm-danger-soft: #4A302F;
+  --hm-focus: #E8E2D4;
+  --hm-shadow: rgb(0 0 0 / 24%);
+  --hm-overlay: rgb(0 0 0 / 58%);
+  color-scheme: dark;
+}
+
+/* Theme the application surround; the simulation artwork and lighting remain unchanged. */
+:root { --office-canvas-bg: var(--hm-page); }
+:root[data-office-theme="dark"] { --office-canvas-bg: var(--hm-page); }
+
+.boot-message {
+  display: grid;
+  justify-items: center;
+  gap: var(--hm-space-3);
+  padding: var(--hm-space-6);
+  background: var(--hm-page);
+  color: var(--hm-text);
+  font: 500 12px/1.5 var(--hm-font-brand);
+}
+.boot-message img { width: 56px; height: 56px; object-fit: contain; }
+
+.live-shell {
+  --office-surface: var(--hm-surface);
+  --office-panel: var(--hm-page);
+  --office-muted: var(--hm-raised);
+  --office-border: var(--hm-border);
+  --office-text: var(--hm-text);
+  --office-secondary: var(--hm-secondary);
+  --office-accent: var(--hm-accent);
+  --office-accent-bg: var(--hm-accent-soft);
+  --office-purple: var(--hm-info);
+  --office-purple-bg: var(--hm-info-soft);
+  --office-warning: var(--hm-warning);
+  --office-warning-bg: var(--hm-warning-soft);
+  --office-assistant-bubble: var(--hm-raised);
+  --office-shadow: var(--hm-shadow);
+  --ui-space-1: var(--hm-space-1);
+  --ui-space-2: var(--hm-space-2);
+  --ui-space-3: var(--hm-space-3);
+  --ui-space-4: var(--hm-space-4);
+  --ui-radius-sm: var(--hm-radius-sm);
+  --ui-radius-card: var(--hm-radius-md);
+  --ui-focus: var(--hm-focus);
+  --sans: var(--hm-font-body);
+  --mono: var(--hm-font-data);
+  --panel-inline: 20px;
+  --panel-section-block: 18px;
+  color: var(--hm-text);
+  font-family: var(--hm-font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--office-canvas-bg);
+}
+
+.live-shell :is(input, textarea, select),
+.live-shell button:not(.desk-add):not(.keyboard-agent-target) { font-family: var(--hm-font-body); }
+.live-shell :is(h1, h2, h3, h4, h5, .activity-title, .activity-tabs button,
+  .overview-group-label, .eyebrow, .ui-disclosure-trigger, .ui-select-label) {
+  font-family: var(--hm-font-brand);
+}
+.live-shell :is(h1, h2, h3, h4, h5) { color: var(--hm-text); letter-spacing: -.035em; }
+.live-shell :is(p, li, label, input, textarea, select, .message-markdown) { line-height: 1.55; }
+.live-shell :is(small, .muted, .secondary, .helper-text) { color: var(--hm-muted-text); }
+
+.live-shell .identity,
+.live-shell .top-stats {
+  min-height: 42px;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-surface);
+  box-shadow: 0 2px 8px var(--hm-shadow);
+  backdrop-filter: blur(12px);
+}
+.live-shell .brand-logo { display: block; width: 230px; height: auto; flex: none; }
+.live-shell .identity-controls { gap: 7px; padding-left: 9px; }
+.live-shell .identity,
+.live-shell .top-stats { gap: 6px; padding: 4px 6px; }
+.live-shell .identity-controls { gap: 5px; padding-left: 7px; }
+.live-shell .brand-logo { width: 205px; }
+.live-shell .time-preview,
+.live-shell .theme-toggle,
+.live-shell .provider-account-chip,
+.live-shell .top-stats .add-agent-button,
+.live-shell .top-stats .system-toggle {
+  min-height: var(--hm-control-height);
+  border-color: var(--hm-border);
+  border-radius: var(--hm-radius-sm);
+  background: var(--hm-raised);
+  color: var(--hm-text);
+  transition: background-color var(--hm-motion-fast) ease, border-color var(--hm-motion-fast) ease,
+    transform var(--hm-motion-fast) ease;
+}
+.live-shell .top-stats .add-agent-button,
+.live-shell .top-stats .system-toggle {
+  height: var(--hm-control-height);
+  min-height: var(--hm-control-height);
+  padding: 4px 8px;
+  gap: 6px;
+  font-size: 11px;
+}
+.live-shell .theme-toggle { width: var(--hm-control-height); }
+.live-shell .time-preview {
+  grid-template-columns: 15px 5ch 15px;
+  height: var(--hm-control-height);
+  padding-inline: 5px;
+  gap: 3px;
+}
+.live-shell .time-preview :is(.time-icon, .time-arrow) { width: 15px; height: 15px; }
+.live-shell .theme-toggle { height: var(--hm-control-height); padding: 0; }
+.live-shell :is(.time-preview, .theme-toggle, .provider-account-chip, .add-agent-button, .system-toggle):hover:not(:disabled) {
+  border-color: var(--hm-accent);
+  background: var(--hm-accent-soft);
+}
+
+.live-shell .sidebar.activity-panel {
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-lg);
+  background: var(--hm-page);
+  box-shadow: 0 10px 34px var(--hm-shadow);
+}
+.live-shell .activity-panel .activity-header,
+.live-shell .activity-panel .activity-tabs { border-color: var(--hm-border); }
+.live-shell .activity-panel .activity-title { font-size: 12px; letter-spacing: .025em; }
+.live-shell .activity-header { padding: 12px 16px; }
+.live-shell .activity-panel .activity-tabs { gap: 6px; padding-block: 8px; }
+.live-shell .activity-panel .activity-tabs button {
+  min-height: 33px;
+  padding: 4px 8px;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-sm);
+  background: var(--hm-raised);
+  color: var(--hm-secondary);
+  font-size: 10px;
+  transition: color var(--hm-motion-fast) ease, background-color var(--hm-motion-fast) ease,
+    border-color var(--hm-motion-fast) ease;
+}
+.live-shell .activity-panel .activity-tabs button[aria-pressed="true"] {
+  border-color: var(--hm-charcoal);
+  background: var(--hm-charcoal);
+  color: var(--hm-cream);
+}
+:root[data-office-theme="dark"] .live-shell .activity-panel .activity-tabs button[aria-pressed="true"] {
+  border-color: var(--hm-cream);
+  background: var(--hm-cream);
+  color: var(--hm-charcoal);
+}
+
+.live-shell .panel-section,
+.live-shell .overview-list .activity-row,
+.live-shell .agent-setup-card,
+.live-shell .career-panel,
+.live-shell .upgrade-shop,
+.live-shell .meeting-turn,
+.live-shell .conversation-composer,
+.live-shell .overview-model-form {
+  border-color: var(--hm-border);
+}
+.live-shell .agent-setup-card,
+.live-shell .overview-model-form {
+  padding: 14px;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-surface);
+}
+.live-shell .overview-list .activity-row { padding-block: 12px; }
+.live-shell .overview-metrics strong { font-family: var(--hm-font-brand); letter-spacing: -.04em; }
+.live-shell .overview-group-label,
+.live-shell .eyebrow { color: var(--hm-muted-text); font-size: 10px; letter-spacing: .09em; }
+
+.live-shell .overview-list button:not(.desk-add):not(.keyboard-agent-target):not(.ui-select-trigger),
+.live-shell .activity-panel :is(.focus-button, .chat-back, .sidebar-close, .chat-options-toggle, .agent-menu-toggle),
+.live-shell .career-panel button,
+.live-shell .meeting-panel button,
+.live-shell .upgrade-shop button,
+.live-shell .outcome-dialog button {
+  min-height: 31px;
+  padding: 4px 8px;
+  font-size: 11px;
+  border-color: var(--hm-border);
+  border-radius: var(--hm-radius-sm);
+  background: var(--hm-raised);
+  color: var(--hm-text);
+  transition: background-color var(--hm-motion-fast) ease, border-color var(--hm-motion-fast) ease,
+    color var(--hm-motion-fast) ease, transform var(--hm-motion-fast) ease;
+}
+.live-shell .overview-list button:not(:disabled):hover,
+.live-shell .activity-panel :is(.focus-button, .chat-back, .sidebar-close, .chat-options-toggle, .agent-menu-toggle):hover,
+.live-shell .career-panel button:not(:disabled):hover,
+.live-shell .meeting-panel button:not(:disabled):hover,
+.live-shell .upgrade-shop button:not(:disabled):hover,
+.live-shell .outcome-dialog button:not(:disabled):hover {
+  border-color: var(--hm-accent);
+  background: var(--hm-accent-soft);
+}
+.live-shell :is(.add-agent-button, .overview-primary, .meeting-primary, .setup-finish,
+  .permission-buttons button:last-child, .access-actions button:last-child:not(:first-child)) {
+  border-color: var(--hm-charcoal) !important;
+  background: var(--hm-charcoal) !important;
+  color: var(--hm-cream) !important;
+}
+.live-shell .overview-list .overview-primary,
+.live-shell .agent-setup-card .setup-finish,
+.live-shell .meeting-panel .meeting-primary {
+  border-color: var(--hm-charcoal) !important;
+  background: var(--hm-charcoal) !important;
+  color: var(--hm-cream) !important;
+}
+:root[data-office-theme="dark"] .live-shell :is(.add-agent-button, .overview-primary, .meeting-primary, .setup-finish,
+  .permission-buttons button:last-child, .access-actions button:last-child:not(:first-child)) {
+  border-color: var(--hm-cream) !important;
+  background: var(--hm-cream) !important;
+  color: var(--hm-charcoal) !important;
+}
+:root[data-office-theme="dark"] .live-shell .overview-list .overview-primary,
+:root[data-office-theme="dark"] .live-shell .agent-setup-card .setup-finish,
+:root[data-office-theme="dark"] .live-shell .meeting-panel .meeting-primary {
+  border-color: var(--hm-cream) !important;
+  background: var(--hm-cream) !important;
+  color: var(--hm-charcoal) !important;
+}
+.live-shell :is(.agent-menu-danger, .stop-turn, .send-home-confirm) {
+  border-color: var(--hm-danger) !important;
+  background: var(--hm-danger-soft) !important;
+  color: var(--hm-danger) !important;
+}
+
+.live-shell :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select, .ui-select-trigger) {
+  border-color: var(--hm-border);
+  border-radius: var(--hm-radius-sm);
+  background: var(--hm-input);
+  color: var(--hm-text);
+}
+.live-shell :is(input, textarea, select, button, [role="switch"], .ui-select-trigger, .ui-disclosure-trigger):focus-visible {
+  outline: 2px solid var(--hm-focus);
+  outline-offset: 2px;
+}
+.live-shell .ui-select-popup,
+.live-shell .agent-menu,
+.live-shell .popover,
+.live-shell [role="menu"] {
+  border-color: var(--hm-border);
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-surface);
+  color: var(--hm-text);
+  box-shadow: 0 8px 28px var(--hm-shadow);
+}
+.live-shell .conversation-message.user .message-bubble { background: var(--hm-accent-soft); }
+.live-shell .conversation-message.assistant .message-bubble { background: var(--hm-raised); }
+.live-shell .conversation-composer { background: var(--hm-surface); }
+.live-shell .conversation-composer textarea { font-size: 14px; }
+.live-shell :is(.persona-actions button, .project-actions button, .overview-actions button,
+  .meeting-actions button, .send-home-buttons button, .access-actions button, .permission-buttons button,
+  .agent-action-menu button, .chat-options-menu button, .trusted-local-card button, .storage-error button,
+  .agent-setup-card button:not(.ui-select-trigger):not(.ui-disclosure-trigger)) {
+  min-height: 31px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.live-shell .overview-list button:not(.overview-disclosure):not(.ui-select-trigger) {
+  min-height: 31px;
+  padding: 4px 8px;
+}
+.live-shell :is(.ui-select-trigger, input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
+  min-height: 32px;
+  padding-block: 5px;
+}
+.live-shell .activity-panel :is(.sidebar-close, .chat-back, .chat-options-toggle, .agent-menu-toggle) {
+  width: 28px;
+  height: 28px;
+}
+.live-shell .world-callout.live-callout {
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 10px;
+}
+.live-shell .office-status-link { gap: 4px; padding-inline: 3px; font-size: 9px; }
+.live-shell .conversation-composer { padding-block: 10px 12px; }
+.live-shell .conversation-composer > div { gap: 5px; padding: 4px; }
+.live-shell .conversation-composer button { min-width: 29px; min-height: 29px; padding: 4px 7px; }
+.live-shell .world-callout.live-callout {
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-surface);
+  color: var(--hm-text);
+  box-shadow: 0 5px 20px var(--hm-shadow);
+}
+.live-shell .office-status-link { color: var(--hm-cream); }
+.live-shell .office-status-link:hover { background: rgb(248 243 229 / 12%); }
+.live-shell .sdk-status-dot { box-shadow: none; }
+.live-shell .sdk-online .sdk-status-dot { background: var(--hm-success); }
+.live-shell .sdk-connecting .sdk-status-dot { background: var(--hm-warning); box-shadow: none; }
+.live-shell .sdk-offline .sdk-status-dot,
+.live-shell .sdk-error .sdk-status-dot { background: var(--hm-danger); box-shadow: none; }
+.live-shell .callout-separator { background: color-mix(in srgb, var(--hm-cream) 28%, transparent); }
+.live-shell :is(.status-idle, .status-ready, .status-tool, .activity-tag-live, .meeting-status) {
+  background: var(--hm-success-soft);
+  color: var(--hm-success);
+}
+.live-shell :is(.status-thinking, .status-busy) { background: var(--hm-info-soft); color: var(--hm-info); }
+.live-shell :is(.status-blocked, .activity-tag-warning, .meeting-status-interrupted) { background: var(--hm-warning-soft); color: var(--hm-warning); }
+.live-shell :is(.status-error, .meeting-status-error) { background: var(--hm-danger-soft); color: var(--hm-danger); }
+.live-shell :is(.status-cancelled, .status-offline, .meeting-status-cancelled) { background: var(--hm-raised); color: var(--hm-secondary); }
+
+@media (max-width: 720px) {
+  .live-shell { --panel-inline: 16px; --panel-section-block: 15px; }
+  .live-shell .brand-logo { width: 166px; }
+  .live-shell .sidebar.activity-panel { border-radius: var(--hm-radius-md); }
+}
+@media (max-width: 420px) { .live-shell .brand-logo { width: 132px; } }
+@media (prefers-reduced-motion: reduce) {
+  .live-shell *, .live-shell *::before, .live-shell *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}

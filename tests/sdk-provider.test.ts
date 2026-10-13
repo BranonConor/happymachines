@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CopilotClient, type Tool } from "@github/copilot-sdk";
 import { sessionModel, validateProfile } from "../server/providers.js";
-import { restrictToolsDuringMeeting } from "../server/sdk.js";
+import { restrictToolsDuringMeeting, SdkAdapter } from "../server/sdk.js";
 
 test("meeting guard blocks even permission-free custom tools before external calls", async () => {
   let called = 0;
@@ -21,6 +21,23 @@ test("meeting guard blocks even permission-free custom tools before external cal
   meeting = false;
   assert.equal(await invoke(), "result");
   assert.equal(called, 1);
+});
+
+test("subscription runtimes refuse to resume from a moved or symlinked workspace", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-runtime-path-"));
+  try {
+    const actual = join(root, "actual");
+    const alias = join(root, "alias");
+    await mkdir(actual);
+    await symlink(actual, alias);
+    const adapter = new SdkAdapter(actual, undefined, () => "local-test-token");
+    const claude = validateProfile({ id: "claude-plan", kind: "anthropic", model: "claude-sonnet",
+      engine: "claude-code", connectionId: "claude-account" });
+    await assert.rejects(adapter.resume("saved-session", alias, async () => ({ kind: "approve" }),
+      undefined, undefined, undefined, claude), /became a symlink/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("unsigned SDK session streams an OpenAI-compatible local model response", { timeout: 45_000 }, async () => {
