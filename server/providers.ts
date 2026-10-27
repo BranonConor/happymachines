@@ -21,6 +21,9 @@ export type ModelProfile = {
 };
 
 export const COPILOT_PROFILE: ModelProfile = { id: "copilot", kind: "copilot", model: "auto" };
+/** Current Codex model used when a ChatGPT plan is connected without an explicit model choice. */
+export const CHATGPT_PLAN_DEFAULT_MODEL = "gpt-6.1-sol";
+export const RETIRED_CHATGPT_PLAN_MODELS = new Set(["gpt-5.4"]);
 const kinds = ["copilot", "openai", "ollama", "anthropic", "azure"];
 const fields = new Set(["id", "kind", "model", "endpoint", "wireApi", "credentialEnv",
   "wireModel", "azureApiVersion", "maxPromptTokens", "maxOutputTokens",

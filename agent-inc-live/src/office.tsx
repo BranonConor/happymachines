@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "@base-ui/react/button";
 import { Disclosure, SelectField, Toggle } from "./controls";
@@ -35,6 +35,7 @@ const LIVE_COFFEE_SPOTS = COFFEE_SPOTS.map(({ x }) => ({ x, z: LIVE_COFFEE_Z + 0
 const STEP = 1 / 30;
 const connectedStatus = "Live local agent runtime";
 const themeKey = "agentcorp-harness-theme";
+const retiredChatGPTPlanModels = new Set(["gpt-5.4"]);
 type AgentPersona = {
   id: string; name: string; artId: number; createdAt: number; updatedAt: number;
   setupCompleted?: boolean;
@@ -236,6 +237,7 @@ function LiveOffice() {
   const [sdkRoom, setSdkRoom] = useState<SdkRoom | null>(null);
   const [connection, setConnection] = useState("Connecting to local Copilot SDK…");
   const [panelOpen, setPanelOpen] = useState(false);
+  const [leftMenuOpen, setLeftMenuOpen] = useState(false);
   const [tab, setTab] = useState<"office" | "store" | "agents" | "meetings">("office");
   const [meetingKind, setMeetingKind] = useState<Meeting["kind"]>("meeting");
   const [meetingParticipants, setMeetingParticipants] = useState<string[]>([]);
@@ -248,7 +250,9 @@ function LiveOffice() {
   const [meetingSummary, setMeetingSummary] = useState("");
   const [meetingOwners, setMeetingOwners] = useState<Record<string, string>>({});
   const [meetingBusy, setMeetingBusy] = useState(false);
-  const [previewOffset, setPreviewOffset] = useState(0);
+  const [timeSettingsOpen, setTimeSettingsOpen] = useState(false);
+  const [timeLocked, setTimeLocked] = useState(false);
+  const [timeSpeed, setTimeSpeed] = useState(1);
   const [selected, setSelected] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null);
@@ -316,6 +320,13 @@ function LiveOffice() {
   const host = useRef<HTMLDivElement>(null);
   const activityToggle = useRef<HTMLButtonElement>(null);
   const activityClose = useRef<HTMLButtonElement>(null);
+  const navigationToggle = useRef<HTMLButtonElement>(null);
+  const navigationClose = useRef<HTMLButtonElement>(null);
+  const timeValueRef = useRef<HTMLSpanElement>(null);
+  const timePopoverValueRef = useRef<HTMLSpanElement>(null);
+  const projectedButtonPositions = useRef(new WeakMap<HTMLButtonElement, { x: number; y: number }>());
+  const deskAddButtonsRef = useRef(new Map<number, HTMLButtonElement>());
+  const agentFocusButtonsRef = useRef(new Map<number, HTMLButtonElement>());
   const agentDetailBack = useRef<HTMLButtonElement>(null);
   const editAgentButton = useRef<HTMLButtonElement>(null);
   const chatOptionsButton = useRef<HTMLButtonElement>(null);
@@ -341,9 +352,12 @@ function LiveOffice() {
   const focusedKey = useRef("");
   const selectedRef = useRef("");
   const returnFocus = useRef(false);
-  const previewRef = useRef(0);
+  const timeLockedRef = useRef(false);
+  const timeSpeedRef = useRef(1);
+  useEffect(() => { timeLockedRef.current = timeLocked; }, [timeLocked]);
+  useEffect(() => { timeSpeedRef.current = timeSpeed; }, [timeSpeed]);
   const roomRef = useRef<SdkRoom | null>(null);
-  const room = officeRoom(sdkRoom);
+  const room = useMemo(() => officeRoom(sdkRoom), [sdkRoom]);
   const darkTheme = themePreference === "system" ? systemDark : themePreference === "dark";
   useLayoutEffect(() => {
     document.documentElement.dataset.officeTheme = darkTheme ? "dark" : "light";
@@ -371,7 +385,7 @@ function LiveOffice() {
   };
 
   const updateRoom = (next: SdkRoom) => {
-    if (roomRef.current && next.revision < roomRef.current.revision) return;
+    if (roomRef.current && next.revision <= roomRef.current.revision) return;
     roomRef.current = next;
     const actors = deskActors(next);
     actorsRef.current = actors;
@@ -699,6 +713,19 @@ function LiveOffice() {
   }, [panelOpen, tab, selected, settingsOpen, profileEditingId, menuAgentId, chatOptionsOpen, confirmAgentId, confirmSubmitting, assignmentAgentId, assignmentSubmitting, deskChoice, deskBusy]);
 
   useEffect(() => {
+    if (!leftMenuOpen) return;
+    navigationClose.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setLeftMenuOpen(false);
+      navigationToggle.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [leftMenuOpen]);
+
+  useEffect(() => {
     if (deskChoice) deskDialogRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [deskChoice]);
 
@@ -815,6 +842,7 @@ function LiveOffice() {
     let last = performance.now();
     let accumulator = 0;
     let animationTime = last / 1000;
+    let shownClockSecond = -1;
     const onVisibility = () => {
       last = performance.now();
       accumulator = 0;
@@ -830,7 +858,11 @@ function LiveOffice() {
       const elapsed = Math.min((now - last) / 1000, 0.2);
       last = now;
       if (!document.hidden) {
-        accumulator += elapsed;
+        if (timeLockedRef.current) accumulator = 0;
+        // Keep the clock moving at the selected rate during normal frames, but
+        // cap catch-up work after a stall so one slow frame cannot trigger a
+        // long burst of simulation updates and make the next frame stutter too.
+        else accumulator += Math.min(elapsed, 0.05) * timeSpeedRef.current;
         let advanced = false;
         while (accumulator >= STEP) {
           world?.capturePositions();
@@ -840,7 +872,15 @@ function LiveOffice() {
           advanced = true;
         }
         animationTime += elapsed;
-        world?.render(animationTime, previewRef.current, accumulator / STEP, advanced);
+        world?.render(animationTime, 0, accumulator / STEP, advanced,
+          document.documentElement.dataset.officeTheme === "dark");
+        const currentClockSecond = Math.floor(scene.time);
+        if (currentClockSecond !== shownClockSecond && timeValueRef.current) {
+          const label = sampleDaylight(scene.time).label;
+          timeValueRef.current.textContent = label;
+          if (timePopoverValueRef.current) timePopoverValueRef.current.textContent = label;
+          shownClockSecond = currentClockSecond;
+        }
         if (world && host.current) {
           if (hoverDeskRef.current !== null && hoverLabelRef.current) {
             const position = world.projectAgent(hoverDeskRef.current);
@@ -850,20 +890,28 @@ function LiveOffice() {
               hoverLabelRef.current.style.top = `${position.y}px`;
             }
           }
-          host.current.querySelectorAll<HTMLButtonElement>("[data-desk-index]").forEach(button => {
-            const position = world.projectDesk(Number(button.dataset.deskIndex));
-            button.hidden = !position;
+          deskAddButtonsRef.current.forEach((button, deskIndex) => {
+            const position = world.projectDesk(deskIndex);
+            if (button.hidden === !!position) button.hidden = !position;
             if (position) {
-              button.style.left = `${position.x}px`;
-              button.style.top = `${position.y}px`;
+              const previous = projectedButtonPositions.current.get(button);
+              if (!previous || Math.abs(position.x - previous.x) > 0.35 || Math.abs(position.y - previous.y) > 0.35) {
+                button.style.left = `${position.x}px`;
+                button.style.top = `${position.y}px`;
+                projectedButtonPositions.current.set(button, position);
+              }
             }
           });
-          host.current.querySelectorAll<HTMLButtonElement>("[data-agent-desk]").forEach(button => {
-            const position = world.projectAgent(Number(button.dataset.agentDesk));
-            button.hidden = !position;
+          agentFocusButtonsRef.current.forEach((button, deskIndex) => {
+            const position = world.projectAgent(deskIndex);
+            if (button.hidden === !!position) button.hidden = !position;
             if (position) {
-              button.style.left = `${position.x}px`;
-              button.style.top = `${position.y}px`;
+              const previous = projectedButtonPositions.current.get(button);
+              if (!previous || Math.abs(position.x - previous.x) > 0.35 || Math.abs(position.y - previous.y) > 0.35) {
+                button.style.left = `${position.x}px`;
+                button.style.top = `${position.y}px`;
+                projectedButtonPositions.current.set(button, position);
+              }
             }
           });
         }
@@ -882,18 +930,20 @@ function LiveOffice() {
     };
   }, []);
 
-  const names = new Map(sdkRoom?.agents.map(agent => [agent.sessionId, agentName(sdkRoom, agent)]) ?? []);
-  const actors = roomActors(room).map(actor => ({ ...actor, name: names.get(actor.key) ?? actor.name }));
-  const activeAgents = sdkRoom?.agents.filter(isActive) ?? [];
-  const formerPersonas = (sdkRoom?.personas ?? []).filter(persona =>
-    !sdkRoom?.agents.some(agent => agent.personaId === persona.id));
-  const career = progression(sdkRoom?.progression ?? [], (sdkRoom?.personas ?? []).map(item => item.id),
-    sdkRoom?.assignments ?? [], sdkRoom?.meetings ?? []);
-  const rewardEvents = (sdkRoom?.progression ?? []).filter((event): event is Extract<ProgressEvent, { kind: "reward" }> =>
-    event.kind === "reward");
+  const names = useMemo(() => new Map(sdkRoom?.agents.map(agent => [agent.sessionId, agentName(sdkRoom, agent)]) ?? []), [sdkRoom]);
+  const actors = useMemo(() => roomActors(room).map(actor => ({ ...actor, name: names.get(actor.key) ?? actor.name })), [room, names]);
+  const activeAgents = useMemo(() => sdkRoom?.agents.filter(isActive) ?? [], [sdkRoom?.agents]);
+  const formerPersonas = useMemo(() => (sdkRoom?.personas ?? []).filter(persona =>
+    !sdkRoom?.agents.some(agent => agent.personaId === persona.id)), [sdkRoom?.personas, sdkRoom?.agents]);
+  const career = useMemo(() => progression(sdkRoom?.progression ?? [], (sdkRoom?.personas ?? []).map(item => item.id),
+    sdkRoom?.assignments ?? [], sdkRoom?.meetings ?? []),
+  [sdkRoom?.progression, sdkRoom?.personas, sdkRoom?.assignments, sdkRoom?.meetings]);
+  const rewardEvents = useMemo(() => (sdkRoom?.progression ?? [])
+    .filter((event): event is Extract<ProgressEvent, { kind: "reward" }> => event.kind === "reward"),
+  [sdkRoom?.progression]);
   const deskCount = MAX_LIVE_DESKS;
-  const firstEmptyDesk = Array.from({ length: MAX_AGENTS }, (_, index) => index)
-    .find(index => !activeAgents.some(agent => agent.deskIndex === index));
+  const firstEmptyDesk = useMemo(() => Array.from({ length: MAX_AGENTS }, (_, index) => index)
+    .find(index => !activeAgents.some(agent => agent.deskIndex === index)), [activeAgents]);
   const officeFull = activeAgents.length >= MAX_AGENTS;
   const working = actors.filter((actor) => actor.status === "thinking" || actor.status === "tool").length;
   const idle = actors.filter((actor) => actor.status === "idle").length;
@@ -923,14 +973,15 @@ function LiveOffice() {
       restoreChatScroll.current = null;
     }
   }, [selected, setupOpen, settingsOpen, tab]);
-  const previousAssignments = (sdkRoom?.assignments ?? [])
+  const previousAssignments = useMemo(() => (sdkRoom?.assignments ?? [])
     .filter(assignment => assignment.personaId === selectedPersona?.id && assignment.id !== selectedAgent?.assignmentId)
-    .sort((a, b) => b.startedAt - a.startedAt);
+    .sort((a, b) => b.startedAt - a.startedAt), [sdkRoom?.assignments, selectedPersona?.id, selectedAgent?.assignmentId]);
   const currentAssignment = sdkRoom?.assignments?.find(assignment => assignment.id === selectedAgent?.assignmentId);
-  const displayedMessages = selectedAgent?.messages.length ? selectedAgent.messages :
+  const displayedMessages = useMemo(() => selectedAgent?.messages.length ? selectedAgent.messages :
     selectedAgent && !selectedAgent.archived ?
       [{ id: `greeting-${selectedAgent.id}`, role: "assistant" as const,
-        content: greetingForPersona(agentArt(sdkRoom, selectedAgent)) }] : [];
+        content: greetingForPersona(agentArt(sdkRoom, selectedAgent)) }] : [],
+  [selectedAgent?.messages, selectedAgent?.id, selectedAgent?.archived, sdkRoom]);
   useEffect(() => {
     setProfileEditingId(null);
     if (selectedPersona) setProfileDraft({
@@ -945,26 +996,6 @@ function LiveOffice() {
   useEffect(() => {
     setGuidancePreview(null);
   }, [selectedPersona?.updatedAt, selectedAgent?.assignmentId]);
-  useLayoutEffect(() => {
-    const bubbles = Array.from(chatScroll.current?.querySelectorAll<HTMLElement>(
-      ".conversation-message:not(.access-message) .message-bubble") ?? []);
-    const measure = () => {
-      for (const bubble of bubbles) {
-        const markdown = bubble.querySelector(".message-markdown");
-        const paragraph = markdown?.children.length === 1 ? markdown.firstElementChild : null;
-        const lineHeight = paragraph ? Number.parseFloat(getComputedStyle(paragraph).lineHeight) : 0;
-        bubble.classList.toggle("single-line", paragraph?.tagName === "P" &&
-          lineHeight > 0 && paragraph.getBoundingClientRect().height <= lineHeight + 1);
-      }
-    };
-    const observer = new ResizeObserver(measure);
-    for (const bubble of bubbles) {
-      const markdown = bubble.querySelector(".message-markdown");
-      if (markdown) observer.observe(markdown);
-    }
-    measure();
-    return () => observer.disconnect();
-  }, [selected, displayedMessages]);
   useEffect(() => {
     setCopiedId("");
   }, [selected]);
@@ -1396,11 +1427,7 @@ function LiveOffice() {
       focusedKey.current = key;
     }
   }, [sdkRoom?.revision, selected]);
-  const daylight = sampleDaylight(sceneRef.current?.time ?? 0, previewOffset);
-  const previewLight = () => {
-    previewRef.current = (previewRef.current + 0.25) % 1;
-    setPreviewOffset(previewRef.current);
-  };
+  const daylight = sampleDaylight(sceneRef.current?.time ?? 0);
 
   return (
     <main className={`shell live-shell ${panelOpen ? "activity-visible" : ""}`}>
@@ -1466,20 +1493,40 @@ function LiveOffice() {
           outline: 2px solid var(--office-accent); outline-offset: 2px; }
         .live-shell .keyboard-agent-target[data-meeting-participant="true"]::after {
           content: ""; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px;
-          border: 2px solid #fff; border-radius: 50%; background: #8254b7; box-shadow: 0 0 0 1px #483068; }
+          border: 2px solid var(--hm-cream); border-radius: 50%; background: var(--hm-charcoal-muted); box-shadow: 0 0 0 1px var(--hm-charcoal); }
       `}</style>
       <header className="topbar">
         <div className="identity">
-          <img className="brand-logo" src={darkTheme ? "/brand/happymachines-horizontal-dark.svg" : "/brand/happymachines-horizontal-light.svg"}
+          <button ref={navigationToggle} type="button" className="navigation-toggle" aria-expanded={leftMenuOpen}
+            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close workspace navigation" : "Open workspace navigation"}
+            onClick={() => setLeftMenuOpen(open => !open)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          </button>
+          <img className="brand-logo" src={`/brand/happymachines-horizontal-${darkTheme ? "dark" : "light"}.svg`}
             width="460" height="50" alt="HappyMachines" />
           <div className="identity-controls">
-            <button type="button" className="time-preview" onClick={previewLight}
-              title="Preview the next six hours of decorative office lighting"
-              aria-label={`Office lighting ${daylight.label}; preview next six hours`}>
-              <span className="time-icon" aria-hidden="true">{daylight.sun > 1 ? "☼" : daylight.moon > 0.2 ? "☾" : "◑"}</span>
-              <span className="time-value">{daylight.label}</span>
-              <span className="time-arrow" aria-hidden="true">↻</span>
-            </button>
+            <div className="time-control">
+              <button type="button" className="time-preview" onClick={() => setTimeSettingsOpen(open => !open)}
+                title="Open office time settings" aria-haspopup="dialog" aria-expanded={timeSettingsOpen}
+                aria-label={`Office time ${daylight.label}; open time settings`}>
+                <span className="time-icon" aria-hidden="true">{daylight.sun > 1 ? "☼" : daylight.moon > 0.2 ? "☾" : "◑"}</span>
+                <span ref={timeValueRef} className="time-value">{daylight.label}</span>
+                <span className="time-arrow" aria-hidden="true">⌄</span>
+              </button>
+              {timeSettingsOpen && <div className="time-popover" role="dialog" aria-label="Office time settings">
+                <div className="time-popover-heading"><strong>Office time</strong><span ref={timePopoverValueRef}>{daylight.label}</span></div>
+                <div className="time-speed-options" role="group" aria-label="Time speed">
+                  {[1, 2, 4].map(speed => <button key={speed} type="button" aria-pressed={timeSpeed === speed}
+                    onClick={() => { setTimeSpeed(speed); setTimeLocked(false); }}>
+                    {speed}×{speed === 1 ? "" : " speed"}
+                  </button>)}
+                </div>
+                <button className="time-lock-toggle" type="button" aria-pressed={timeLocked}
+                  onClick={() => setTimeLocked(locked => !locked)}>
+                  <span aria-hidden="true">{timeLocked ? "▶" : "Ⅱ"}</span>{timeLocked ? "Resume time" : "Lock current time"}
+                </button>
+              </div>}
+            </div>
             <button type="button" className="theme-toggle" onClick={toggleTheme}
               aria-label={`Switch to ${darkTheme ? "light" : "dark"} theme`}
               title={`HUD appearance: ${themePreference === "system" ? "system" : themePreference}`}>
@@ -1502,20 +1549,43 @@ function LiveOffice() {
             <span className="toggle-chevron" aria-hidden="true" /></button>
         </div>
       </header>
+      <aside id="workspace-navigation" className={`workspace-navigation ${leftMenuOpen ? "workspace-navigation-open" : ""}`}
+        aria-label="Workspace navigation" aria-hidden={!leftMenuOpen} inert={!leftMenuOpen}>
+        <div className="workspace-navigation-header">
+          <span>HAPPY MACHINES</span>
+          <button ref={navigationClose} type="button" className="navigation-close" aria-label="Close workspace navigation"
+            onClick={() => { setLeftMenuOpen(false); navigationToggle.current?.focus(); }}>×</button>
+        </div>
+        <nav aria-label="Workspace views">
+          {([
+            ["office", "Overview", "⌂"], ["agents", "Agents", "▣"], ["meetings", "Meetings", "◌"], ["store", "Store", "＋"],
+          ] as const).map(([view, label, icon]) => <button key={view} type="button" className={tab === view ? "active" : ""}
+            aria-current={tab === view ? "page" : undefined}
+            onClick={() => { unfocusActor(); setTab(view); setPanelOpen(true); setLeftMenuOpen(false); }}>
+            <span aria-hidden="true">{icon}</span>{label}
+          </button>)}
+        </nav>
+      </aside>
       <div className="layout">
         <section className="world-panel" aria-label="Live Copilot office">
           <div ref={host} className="world-host">
             {hover && <div ref={hoverLabelRef} className="agent-hover" style={{ left: hover.x, top: hover.y }}>{hover.name}</div>}
             {connected && Array.from({ length: deskCount }, (_, deskIndex) =>
               activeAgents.some(agent => agent.deskIndex === deskIndex) ? null :
-                <button key={deskIndex} type="button" className="desk-add" data-desk-index={deskIndex}
+                <button key={deskIndex} ref={button => {
+                  if (button) deskAddButtonsRef.current.set(deskIndex, button);
+                  else deskAddButtonsRef.current.delete(deskIndex);
+                }} type="button" className="desk-add" data-desk-index={deskIndex}
                   aria-label={`Add independent SDK agent at empty desk ${deskIndex + 1}`}
                   title={`Add agent at desk ${deskIndex + 1}`}
                   onClick={() => void createAgent(deskIndex)}>+</button>)}
             {activeAgents.map(agent => {
               const actor = actors.find(item => item.key === agent.sessionId);
               const inMeeting = sceneMeeting?.participantIds.includes(agent.id) ?? false;
-              return <button key={agent.id} type="button" className="keyboard-agent-target"
+              return <button key={agent.id} ref={button => {
+                if (button) agentFocusButtonsRef.current.set(agent.deskIndex, button);
+                else agentFocusButtonsRef.current.delete(agent.deskIndex);
+              }} type="button" className="keyboard-agent-target"
                 data-agent-desk={agent.deskIndex}
                 data-meeting-participant={inMeeting || undefined}
                 aria-label={`Chat with ${actor?.name ?? "agent"} at desk ${agent.deskIndex + 1}${inMeeting ? `; in ${sceneMeeting?.kind}` : ""}`}
@@ -1622,7 +1692,6 @@ function LiveOffice() {
             {!selectedAgent && tab === "office" && (
               <section className="activity-view overview-list" aria-label="Office overview">
                 <div className="activity-row activity-row-first overview-office">
-                  <div className="activity-row-heading"><span className="activity-tag">{deskCount} desks</span></div>
                   <div className="overview-metrics">
                     <div><strong>{activeAgents.length}</strong><span>At desks</span></div>
                     <div><strong>{deskCount - activeAgents.length}</strong><span>Open</span></div>
@@ -1682,7 +1751,8 @@ function LiveOffice() {
                     value={sdkRoom?.defaultModelProfileId ?? "copilot"}
                     onValueChange={id => void act("model-default", { id })}
                     options={(sdkRoom?.modelProfiles ?? [{ id: "copilot", kind: "copilot", model: "auto" }]).map(profile =>
-                      ({ value: profile.id, label: `${profile.id} · ${profile.engine === "chatgpt-plan" ? "Codex / ChatGPT plan" : profile.engine === "claude-code" ? "Claude Code" : profile.kind} / ${profile.model}` }))} />
+                      ({ value: profile.id, label: `${profile.id} · ${profile.engine === "chatgpt-plan" ? "Codex / ChatGPT plan" : profile.engine === "claude-code" ? "Claude Code" : profile.kind} / ${profile.model}${profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) ? " (retired)" : ""}`,
+                        disabled: profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) }))} />
                   <Disclosure.Trigger className="overview-disclosure">Add a model profile or see provider details</Disclosure.Trigger>
                   <Disclosure.Panel className="ui-disclosure-panel overview-disclosure-panel">
                     <p>Profiles are immutable. Changing the default affects new agents only; use a new assignment to change an existing agent's model.</p>
@@ -1807,15 +1877,14 @@ function LiveOffice() {
                   </li>)}</ul>
                 </div>
                 <div className="activity-row">
-                  <div className="activity-row-heading"><strong>Scratch workspace root</strong><span className="activity-tag">Local only</span></div>
+                  <div className="activity-row-heading"><strong>Scratch workspace root</strong></div>
                   <p className="workspace-path">{sdkRoom?.workspace || "Loading…"}</p>
                   <p>{sdkRoom?.agents.some(agent => agent.workspaceKind === "root") ?
                     "An existing agent retains this root; new agents use separate subfolders." :
                     "Each agent uses a separate subfolder."} Worktrees are not OS sandboxes; review shell and write permissions.</p>
                 </div>
                 <div className="activity-row">
-                  <div className="activity-row-heading"><strong>SDK usage · all recorded agents</strong>
-                    <span className="activity-tag">On demand</span></div>
+                  <div className="activity-row-heading"><strong>SDK usage · all recorded agents</strong></div>
                   {sdkRoom?.usage ? <p>{sdkRoom.usage.status === "unavailable" ? "Usage unavailable from the SDK." :
                     `${sdkRoom.usage.tokens.toLocaleString()} tokens · ${sdkRoom.usage.calls.toLocaleString()} model calls · ${sdkRoom.usage.filesChanged.toLocaleString()} session-file counts.`}
                     {" "}Last refreshed {new Date(sdkRoom.usage.updatedAt).toLocaleString()}
@@ -2386,7 +2455,7 @@ function LiveOffice() {
               </button>
             </section>}
           {selectedAgent?.archived && <p className="archived-chat-notice">Archived · open Agents to restore this agent before sending a message.</p>}
-          {selectedAgent?.phase === "error" && !selectedAgent.archived && <button type="button" className="focus-button" onClick={() => void act("retry", {})}>Retry agent connection</button>}
+          {selectedAgent?.phase === "error" && !selectedAgent.archived && <button type="button" className="focus-button" onClick={() => void act("retry", { agentId: selectedAgent.id })}>Retry agent connection</button>}
           {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && <form className="conversation-composer" onSubmit={event => {
             event.preventDefault();
             if (!draft.trim()) return;
@@ -2471,7 +2540,8 @@ function LiveOffice() {
             value={assignmentModelProfileId || sdkRoom?.assignments?.find(item => item.id === assignmentAgent.assignmentId)?.modelProfileId || "copilot"}
             onValueChange={setAssignmentModelProfileId}
             options={(sdkRoom?.modelProfiles ?? []).map(profile => ({
-              value: profile.id, label: `${profile.id} · ${profile.kind} / ${profile.model}`,
+              value: profile.id, label: `${profile.id} · ${profile.kind} / ${profile.model}${profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) ? " (retired)" : ""}`,
+              disabled: profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model),
             }))} />
           <div className="send-home-buttons">
             <button type="button" disabled={assignmentSubmitting} onClick={() => setAssignmentAgentId(null)}>Cancel</button>
@@ -2594,4 +2664,11 @@ function LiveOffice() {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("HappyMachines office root is missing");
-createRoot(root).render(<LiveOffice />);
+if (window.location.hash === "#design") {
+  window.history.replaceState(null, "", "/design");
+}
+if (window.location.pathname.replace(/\/$/, "") === "/design") {
+  void import("./sprite-showcase").then(({ mountSpriteShowcase }) => mountSpriteShowcase(root));
+} else {
+  createRoot(root).render(<LiveOffice />);
+}

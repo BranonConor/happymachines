@@ -1,13 +1,22 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { access, chmod, mkdir } from "node:fs/promises";
+import { delimiter, join, resolve } from "node:path";
+import { constants } from "node:fs";
 import type { AgentPermissionDecision, AgentPermissionInvocation, AgentPermissionRequest, AgentRuntimeEvent, LiveSession } from "./types.js";
 
 type Permission = (request: AgentPermissionRequest, invocation: AgentPermissionInvocation) => Promise<AgentPermissionDecision>;
 type Json = Record<string, unknown>;
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout };
+
+function providerMessage(message: string): string {
+  try {
+    const parsed = JSON.parse(message) as { detail?: unknown };
+    if (typeof parsed.detail === "string") return parsed.detail;
+  } catch { /* The app-server may send plain text instead of a JSON error body. */ }
+  return message;
+}
 
 function codexEnvironment(accessToken: string, codexHome: string): NodeJS.ProcessEnv {
   const allowed = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TMPDIR",
@@ -20,6 +29,28 @@ function codexEnvironment(accessToken: string, codexHome: string): NodeJS.Proces
   return env;
 }
 
+async function codexExecutable(): Promise<string> {
+  const configured = process.env.HAPPYMACHINES_CODEX_PATH;
+  if (configured) {
+    try { await access(configured, constants.X_OK); return configured; }
+    catch { throw new Error("The Codex CLI path in HAPPYMACHINES_CODEX_PATH is not executable."); }
+  }
+  const pathEntries = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  const candidates = pathEntries.map(directory => join(directory, process.platform === "win32" ? "codex.exe" : "codex"));
+  // The desktop app bundles its Codex CLI outside the shell's standard PATH.
+  // The web server may have been launched before that PATH was initialized.
+  if (process.platform === "darwin") candidates.push(
+    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+  );
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, constants.X_OK);
+      return candidate;
+    } catch { /* Try the next installed CLI location. */ }
+  }
+  throw new Error("The Codex CLI is not available to HappyMachines. Install Codex CLI or set HAPPYMACHINES_CODEX_PATH to its executable.");
+}
+
 /** Codex app-server over its documented stdio JSON-RPC protocol. */
 export class CodexAppServerSession implements LiveSession {
   private child!: ChildProcessWithoutNullStreams;
@@ -27,6 +58,7 @@ export class CodexAppServerSession implements LiveSession {
   private pending = new Map<number, Pending>();
   private listeners = new Set<(event: AgentRuntimeEvent) => void>();
   private currentTurnId?: string;
+  private lastTurnError?: string;
   private cwd: string;
   private codexHome: string;
   private token: string;
@@ -78,8 +110,12 @@ export class CodexAppServerSession implements LiveSession {
 
   sessionId = "";
 
+  static async checkAvailable(): Promise<void> {
+    await codexExecutable();
+  }
+
   private async launch(): Promise<void> {
-    const binary = process.env.HAPPYMACHINES_CODEX_PATH || "codex";
+    const binary = await codexExecutable();
     const args = ["app-server", "--listen", "stdio://",
       "-c", "model_provider=\"openai_chatgpt_plan\"",
       "-c", "model_providers.openai_chatgpt_plan.name=\"ChatGPT plan\"",
@@ -121,7 +157,12 @@ export class CodexAppServerSession implements LiveSession {
     }
     if (typeof message.method !== "string") return;
     const params = (message.params ?? {}) as Json;
-    if (message.method === "item/agentMessage/delta") {
+    if (message.method === "error") {
+      const error = params.error as Json | undefined;
+      if (params.willRetry === false && typeof error?.message === "string") {
+        this.lastTurnError = providerMessage(error.message);
+      }
+    } else if (message.method === "item/agentMessage/delta") {
       const delta = params.delta;
       if (typeof delta === "string") this.emit({ type: "assistant.message_delta", data: { deltaContent: delta } });
     } else if (message.method === "item/started") {
@@ -142,7 +183,12 @@ export class CodexAppServerSession implements LiveSession {
       const turn = params.turn as Json | undefined;
       this.currentTurnId = undefined;
       if (turn?.status === "completed") this.emit({ type: "session.idle", data: {} });
-      else this.emit({ type: "session.error", data: { message: `Codex turn ${String(turn?.status ?? "failed")}.` } });
+      else {
+        const error = turn?.error as Json | undefined;
+        const detail = typeof error?.message === "string" ? providerMessage(error.message) : this.lastTurnError;
+        this.emit({ type: "session.error", data: { message: detail ?? `Codex turn ${String(turn?.status ?? "failed")}.` } });
+      }
+      this.lastTurnError = undefined;
     } else if (message.method === "thread/tokenUsage/updated") {
       const usage = params.tokenUsage as Json | undefined;
       this.tokens = Number(usage?.total ?? this.tokens);
@@ -194,6 +240,7 @@ export class CodexAppServerSession implements LiveSession {
     if (!this.sessionId) throw new Error("Codex thread is not initialized.");
     const nextToken = await this.getToken();
     if (nextToken !== this.token) { this.token = nextToken; await this.restart(); }
+    this.lastTurnError = undefined;
     await this.request("turn/start", { threadId: this.sessionId, input: [{ type: "text", text: prompt }] });
   }
   async abort(): Promise<void> {

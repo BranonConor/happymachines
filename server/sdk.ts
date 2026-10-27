@@ -121,6 +121,7 @@ export class SdkAdapter implements Adapter {
     }
     if (profile.engine === "chatgpt-plan") {
       if (!profile.connectionId || !await this.chatGPTAccessToken?.(profile.connectionId)) throw new Error("Connect ChatGPT with plan usage enabled before selecting this engine.");
+      await CodexAppServerSession.checkAvailable();
       return;
     }
     if (profile.kind !== "copilot") {

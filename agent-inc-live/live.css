@@ -1,54 +1,57 @@
 :root {
-  --office-canvas-bg: #eee8dc;
+  --office-canvas-bg: #f8f3e5;
   background: var(--office-canvas-bg);
 }
 
 .live-shell {
   --office-inset: 10px;
   --sans: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --office-surface: #f8eeddf2;
-  --office-panel: #f8efdf;
-  --office-muted: #eee2cf;
-  --office-border: #c9bba3;
-  --office-text: #28322e;
-  --office-secondary: #52615a;
-  --office-accent: #245b50;
-  --office-accent-bg: #dcebdd;
-  --office-purple: #5a4c78;
-  --office-purple-bg: #e9deeb;
-  --office-warning: #873f43;
-  --office-warning-bg: #f3dbd1;
-  --office-assistant-bubble: #f1e6d4;
-  --office-shadow: #3b332b36;
+  --office-surface: #fffcf4f2;
+  --office-panel: #f8f3e5;
+  --office-muted: #f1ede2;
+  --office-border: #d8d3c7;
+  --office-text: #25282a;
+  --office-secondary: #575852;
+  --office-accent: #25282a;
+  --office-accent-bg: #eae6db;
+  --office-purple: #575852;
+  --office-purple-bg: #eae6db;
+  --office-warning: #575852;
+  --office-warning-bg: #eae6db;
+  --office-assistant-bubble: #f1ede2;
+  --office-shadow: #25282a24;
   color: var(--office-text);
   font-family: var(--sans);
   background: var(--office-canvas-bg);
 }
 
-:root[data-office-theme="dark"] { color-scheme: dark; --office-canvas-bg: #0d202b; }
+:root[data-office-theme="dark"] { color-scheme: dark; --office-canvas-bg: #25282a; }
 :root[data-office-theme="dark"] .live-shell {
-  --office-surface: #132a34f2;
-  --office-panel: #192f3a;
-  --office-muted: #25414c;
-  --office-border: #4a6870;
-  --office-text: #f1e8d6;
-  --office-secondary: #bfd0cb;
-  --office-accent: #b9e4cb;
-  --office-accent-bg: #28514e;
-  --office-purple: #ead5f3;
-  --office-purple-bg: #474266;
-  --office-warning: #ffcfb5;
-  --office-warning-bg: #593c45;
-  --office-assistant-bubble: #25414a;
-  --office-shadow: #000c1bad;
+  --office-surface: #2d3030f2;
+  --office-panel: #25282a;
+  --office-muted: #383b3b;
+  --office-border: #505352;
+  --office-text: #f8f3e5;
+  --office-secondary: #d0ccc1;
+  --office-accent: #f8f3e5;
+  --office-accent-bg: #3a3c3b;
+  --office-purple: #d0ccc1;
+  --office-purple-bg: #3a3c3b;
+  --office-warning: #d0ccc1;
+  --office-warning-bg: #3a3c3b;
+  --office-assistant-bubble: #383b3b;
+  --office-shadow: #0000003d;
 }
-.world-host { background: var(--office-canvas-bg); }
+.world-host {
+  /* Keep the diorama's environment art-directed independently from HUD theme. */
+  background: radial-gradient(ellipse at 50% 42%, #fffcf4 0%, #f8f3e5 72%, #eee8dc 100%);
+}
 .world-host.static-fallback::after {
   content: "3D UNAVAILABLE · LIVE ACTIVITY REMAINS AVAILABLE";
   background: var(--office-canvas-bg);
-  color: #34484e;
+  color: #25282a;
 }
-.boot-message { color: #34484e; }
+.boot-message { color: #25282a; }
 
 .live-shell .identity, .live-shell .top-stats {
   border-color: var(--office-border);
@@ -97,8 +100,8 @@
 }
 .live-shell .office-presence .online-dot { flex: none; margin-right: 0; }
 .live-shell .office-presence .online-dot-offline {
-  background: #dcaa77;
-  box-shadow: 0 0 0 3px #dcaa7733;
+  background: #575852;
+  box-shadow: none;
 }
 .live-shell .top-stats {
   right: max(var(--office-inset), env(safe-area-inset-right));
@@ -190,9 +193,8 @@
 }
 .live-shell .theme-toggle:hover { background: var(--office-accent-bg); }
 .live-shell .time-preview, .live-shell .theme-toggle { box-sizing: border-box; }
-.sdk-status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #83e7b0; box-shadow: 0 0 9px #83e7b0; }
-.sdk-connecting .sdk-status-dot { background: #e9c377; box-shadow: 0 0 9px #e9c377; }
-.sdk-offline .sdk-status-dot, .sdk-error .sdk-status-dot { background: #ef9b82; box-shadow: 0 0 9px #ef9b82; }
+.sdk-status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #d0ccc1; box-shadow: none; }
+.sdk-connecting .sdk-status-dot, .sdk-offline .sdk-status-dot, .sdk-error .sdk-status-dot { background: #d0ccc1; box-shadow: none; }
 .office-status-link {
   display: inline-flex;
   align-items: center;
@@ -202,18 +204,18 @@
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: #e6f5e7;
+  color: #f8f3e5;
   font: 700 10px var(--mono);
   cursor: pointer;
 }
-.office-status-link:hover, .office-status-link:focus-visible { background: #53736b; }
-.office-status-link.sdk-error, .office-status-link.sdk-offline { color: #ffcfb5; }
-.callout-separator { align-self: stretch; width: 1px; background: #98b3ae80; }
+.office-status-link:hover, .office-status-link:focus-visible { background: #3a3c3b; }
+.office-status-link.sdk-error, .office-status-link.sdk-offline { color: #f8f3e5; }
+.callout-separator { align-self: stretch; width: 1px; background: #f8f3e544; }
 .live-shell .world-callout {
-  border-color: #98b3ae80;
+  border-color: #f8f3e544;
   border-radius: 9px;
-  background: #28343be8;
-  color: #f2f6ef;
+  background: #25282ae8;
+  color: #f8f3e5;
   font-size: 11px;
   line-height: 1.4;
 }
@@ -527,8 +529,8 @@
   .live-shell .time-preview { display: none; }
 }
 :root[data-office-theme="dark"] .world-host.static-fallback::after,
-:root[data-office-theme="dark"] .boot-message { color: #eef3f1; }
-:root[data-office-theme="dark"] .live-shell .time-preview span:first-child { color: #f2d3a1; }
+:root[data-office-theme="dark"] .boot-message { color: #f8f3e5; }
+:root[data-office-theme="dark"] .live-shell .time-preview span:first-child { color: #f8f3e5; }
 :root[data-office-theme="dark"] .live-shell .time-preview .time-arrow { color: var(--office-secondary); }
 @media (prefers-reduced-motion: reduce) {
   .live-shell .top-stats, .live-shell .sidebar.activity-panel { transition: none; }

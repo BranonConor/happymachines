@@ -2,12 +2,14 @@
 :root {
   --hm-charcoal: #25282A;
   --hm-cream: #F8F3E5;
-  --hm-teal: #214B43; /* legacy brand tone; not a default UI accent */
+  --hm-teal: #303334;
   --hm-black: #000000;
   --hm-charcoal-muted: #303334;
   --hm-ivory: #FFFCF4;
 
   --hm-page: var(--hm-cream);
+  --hm-world-glow: #fffcf4;
+  --hm-world-edge: #eee8dc;
   --hm-surface: var(--hm-ivory);
   --hm-raised: #F1EDE2;
   --hm-input: var(--hm-ivory);
@@ -17,14 +19,14 @@
   --hm-muted-text: #70716B;
   --hm-accent: var(--hm-charcoal);
   --hm-accent-soft: #EAE6DB;
-  --hm-info: #385A67;
-  --hm-info-soft: #E7EEF0;
-  --hm-success: #28604D;
-  --hm-success-soft: #E6EDE8;
-  --hm-warning: #79502A;
-  --hm-warning-soft: #F1E8D9;
-  --hm-danger: #973D38;
-  --hm-danger-soft: #F3E5E1;
+  --hm-info: #575852;
+  --hm-info-soft: #EAE6DB;
+  --hm-success: #414342;
+  --hm-success-soft: #EAE6DB;
+  --hm-warning: #575852;
+  --hm-warning-soft: #EAE6DB;
+  --hm-danger: #25282A;
+  --hm-danger-soft: #EAE6DB;
   --hm-focus: #575852;
   --hm-shadow: rgb(37 40 42 / 9%);
   --hm-overlay: rgb(22 25 25 / 44%);
@@ -51,6 +53,8 @@
 
 :root[data-office-theme="dark"] {
   --hm-page: var(--hm-charcoal);
+  --hm-world-glow: #303334;
+  --hm-world-edge: #1b1d1e;
   --hm-surface: #2D3030;
   --hm-raised: #383B3B;
   --hm-input: #303334;
@@ -60,14 +64,14 @@
   --hm-muted-text: #ACA99F;
   --hm-accent: var(--hm-cream);
   --hm-accent-soft: #3A3C3B;
-  --hm-info: #A8C9D1;
-  --hm-info-soft: #343F42;
-  --hm-success: #A5C9B4;
-  --hm-success-soft: #34423A;
-  --hm-warning: #F0C18E;
-  --hm-warning-soft: #493A2D;
-  --hm-danger: #F09B92;
-  --hm-danger-soft: #4A302F;
+  --hm-info: #D0CCC1;
+  --hm-info-soft: #3A3C3B;
+  --hm-success: #E8E2D4;
+  --hm-success-soft: #3A3C3B;
+  --hm-warning: #D0CCC1;
+  --hm-warning-soft: #3A3C3B;
+  --hm-danger: #F8F3E5;
+  --hm-danger-soft: #3A3C3B;
   --hm-focus: #E8E2D4;
   --hm-shadow: rgb(0 0 0 / 24%);
   --hm-overlay: rgb(0 0 0 / 58%);
@@ -77,6 +81,9 @@
 /* Theme the application surround; the simulation artwork and lighting remain unchanged. */
 :root { --office-canvas-bg: var(--hm-page); }
 :root[data-office-theme="dark"] { --office-canvas-bg: var(--hm-page); }
+.world-host {
+  background: radial-gradient(ellipse at 50% 42%, var(--hm-world-glow) 0%, var(--office-canvas-bg) 72%, var(--hm-world-edge) 100%);
+}
 
 .boot-message {
   display: grid;
@@ -120,6 +127,24 @@
   font-size: 14px;
   line-height: 1.5;
   background: var(--office-canvas-bg);
+}
+
+/* Match the legacy dark-mode selector's specificity so its old blue-green values cannot leak through. */
+:root[data-office-theme="dark"] .live-shell {
+  --office-surface: var(--hm-surface);
+  --office-panel: var(--hm-page);
+  --office-muted: var(--hm-raised);
+  --office-border: var(--hm-border);
+  --office-text: var(--hm-text);
+  --office-secondary: var(--hm-secondary);
+  --office-accent: var(--hm-accent);
+  --office-accent-bg: var(--hm-accent-soft);
+  --office-purple: var(--hm-info);
+  --office-purple-bg: var(--hm-info-soft);
+  --office-warning: var(--hm-warning);
+  --office-warning-bg: var(--hm-warning-soft);
+  --office-assistant-bubble: var(--hm-raised);
+  --office-shadow: var(--hm-shadow);
 }
 
 .live-shell :is(input, textarea, select),
@@ -376,7 +401,614 @@
   .live-shell .brand-logo { width: 166px; }
   .live-shell .sidebar.activity-panel { border-radius: var(--hm-radius-md); }
 }
+
+/* Compact, calm interaction rhythm across the live HUD and every drawer view. */
+:root {
+  --hm-canvas-dot: color-mix(in srgb, var(--hm-secondary) 12%, transparent);
+}
+.world-host {
+  background:
+    radial-gradient(circle, var(--hm-canvas-dot) .75px, transparent .95px) 0 0 / 18px 18px,
+    radial-gradient(ellipse at 50% 42%, var(--hm-world-glow) 0%, var(--office-canvas-bg) 72%, var(--hm-world-edge) 100%);
+}
+.live-shell { --panel-inline: 16px; --panel-section-block: 14px; }
+.live-shell .identity,
+.live-shell .top-stats {
+  min-height: 42px;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 11px;
+  box-shadow: 0 5px 18px var(--hm-shadow);
+}
+.live-shell .brand-logo { width: 158px; }
+.live-shell .identity-controls { gap: 5px; }
+.live-shell :is(.navigation-toggle, .navigation-close, .time-preview, .theme-toggle,
+  .provider-account-chip, .top-stats .add-agent-button, .top-stats .system-toggle) {
+  min-height: 30px;
+  border-radius: 7px;
+}
+.live-shell .navigation-toggle,
+.live-shell .theme-toggle { width: 30px; height: 30px; padding: 0; }
+.live-shell .top-stats :is(.add-agent-button, .system-toggle) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 6px 10px;
+  border: 1px solid var(--hm-border);
+  border-radius: 7px;
+  background: var(--hm-raised);
+  color: var(--hm-text);
+  box-shadow: none;
+  font: 600 11px/1.2 var(--hm-font-body);
+}
+.live-shell .top-stats :is(.add-agent-button, .system-toggle):hover:not(:disabled) {
+  border-color: var(--hm-secondary);
+  background: var(--hm-accent-soft);
+}
+.live-shell .top-stats .add-agent-button:disabled { opacity: .58; }
+.live-shell .time-control { position: relative; }
+.live-shell .time-preview {
+  grid-template-columns: 15px 5ch 12px;
+  min-height: 30px;
+  height: 30px;
+  gap: 3px;
+  padding-inline: 6px;
+}
+.live-shell .time-preview :is(.time-icon, .time-arrow) { width: 14px; height: 14px; }
+.live-shell .time-preview .time-arrow { font-size: 13px; }
+.live-shell .time-popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 218px;
+  padding: 12px;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-surface);
+  color: var(--hm-text);
+  box-shadow: 0 14px 38px var(--hm-shadow);
+}
+.time-popover-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 12px; }
+.time-popover-heading span { color: var(--hm-secondary); font-variant-numeric: tabular-nums; }
+.time-speed-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.time-popover :is(button) {
+  min-height: 30px;
+  padding: 5px 7px;
+  border: 1px solid var(--hm-border);
+  border-radius: 6px;
+  background: var(--hm-raised);
+  color: var(--hm-text);
+  font: 600 11px var(--hm-font-body);
+  cursor: pointer;
+}
+.time-popover button:hover,
+.time-popover button[aria-pressed="true"] { background: var(--hm-accent-soft); border-color: var(--hm-secondary); }
+.time-popover .time-lock-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 7px; text-align: left; }
+.live-shell .sidebar.activity-panel {
+  transform: translateY(-7px) scale(.985);
+  transform-origin: top right;
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(.2, .8, .2, 1), visibility 180ms;
+}
+.live-shell .sidebar.activity-panel.sidebar-open { transform: translateY(0) scale(1); }
+.live-shell .workspace-navigation {
+  transform: translateY(-7px) scale(.985);
+  transform-origin: top left;
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(.2, .8, .2, 1), visibility 180ms;
+}
+.live-shell .workspace-navigation.workspace-navigation-open { transform: translateY(0) scale(1); }
+.live-shell .workspace-navigation .navigation-close,
+.live-shell .sidebar-close {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--hm-border);
+  border-radius: 7px;
+  background: var(--hm-raised);
+  color: var(--hm-text);
+  font-size: 18px;
+  line-height: 1;
+}
+.live-shell .workspace-navigation .navigation-close:hover,
+.live-shell .sidebar-close:hover { border-color: var(--hm-secondary); background: var(--hm-accent-soft); }
+.live-shell .activity-header { padding: 12px 14px; }
+.live-shell .activity-title-row { gap: 8px; }
+.live-shell .activity-title-row h2 { font-size: 18px; }
+.live-shell .activity-tabs { gap: 5px; padding: 8px 12px; }
+.live-shell .activity-tabs button { min-height: 34px; padding: 7px 9px; }
+.live-shell .activity-view > .panel-section,
+.live-shell .persona-details > .panel-section,
+.live-shell .activity-view > .activity-row,
+.live-shell .overview-list > .activity-row { margin: 8px 10px; }
+.live-shell .overview-metrics { gap: 8px; margin-top: 4px; }
+.live-shell .activity-row { padding: 12px; }
+.live-shell .activity-row-heading { gap: 8px; margin-bottom: 7px; }
+.live-shell .activity-scroll.activity-list-scroll { padding-block: 6px; }
+.live-shell .conversation-row { padding-inline: 14px; }
+.live-shell .agent-row-main { gap: 9px; padding-block: 10px; }
+.live-shell .agent-actions { padding-block: 9px; }
+.live-shell .agent-setup-card,
+.live-shell .agent-setup-form,
+.live-shell .persona-details { gap: 10px; }
+.live-shell .conversation-messages { padding: 16px 30px 24px; }
+.live-shell .conversation-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+  margin: 0 0 15px;
+}
+.live-shell .conversation-message.user { align-items: flex-end; margin-left: 0; }
+.live-shell .conversation-message.assistant { align-items: flex-start; margin-right: 0; }
+.live-shell .conversation-message .message-bubble {
+  width: fit-content;
+  max-width: min(100%, 34rem);
+  box-sizing: border-box;
+}
+.live-shell .conversation-message.user .message-bubble { background: color-mix(in srgb, var(--hm-accent-soft) 74%, var(--hm-surface)); }
+.live-shell .conversation-message.assistant .message-bubble { background: var(--hm-raised); }
+.live-shell .conversation-message .copy-message {
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  left: -34px;
+  transform: translateY(-50%);
+}
+.live-shell .conversation-message.user .copy-message {
+  right: -34px;
+  left: auto;
+}
+.live-shell .conversation-composer { padding: 10px 14px 12px; }
+.live-shell .world-callout.live-callout {
+  border-color: var(--hm-border);
+  background: var(--hm-surface);
+  color: var(--hm-text);
+}
+.live-shell .office-status-link,
+.live-shell .office-status-link.sdk-error,
+.live-shell .office-status-link.sdk-offline { color: var(--hm-text); }
+.live-shell .office-status-link:hover { background: var(--hm-accent-soft); }
+.live-shell .callout-separator { background: color-mix(in srgb, var(--hm-secondary) 40%, transparent); }
+.live-shell .sdk-online .sdk-status-dot,
+.live-shell .sdk-connecting .sdk-status-dot,
+.live-shell .sdk-offline .sdk-status-dot,
+.live-shell .sdk-error .sdk-status-dot { background: var(--hm-secondary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .live-shell .sidebar.activity-panel,
+  .live-shell .workspace-navigation { transition-duration: 1ms; }
+}
+@media (max-width: 420px) {
+  .live-shell .brand-logo { width: clamp(104px, 27vw, 132px); }
+  .live-shell .identity { gap: 4px; }
+  .live-shell .time-preview { grid-template-columns: 13px 5ch 10px; padding-inline: 4px; }
+  .live-shell .top-stats :is(.add-agent-button, .system-toggle) { padding-inline: 7px; font-size: 10px; }
+}
 @media (max-width: 420px) { .live-shell .brand-logo { width: 132px; } }
 @media (prefers-reduced-motion: reduce) {
   .live-shell *, .live-shell *::before, .live-shell *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+
+/* Edge HUD and full-bleed navigation drawers inspired by the new office direction. */
+.live-shell .identity,
+.live-shell .top-stats {
+  z-index: 12;
+  min-height: 46px;
+  gap: 6px;
+  padding: 5px 7px;
+  border: 1px solid #414344;
+  border-radius: 0;
+  background: #25282a;
+  color: #f8f3e5;
+  box-shadow: 0 3px 12px rgb(18 20 21 / 22%);
+  backdrop-filter: none;
+}
+.live-shell .identity { top: 0; left: 0; }
+.live-shell .top-stats { top: 0; right: 0; }
+.live-shell .navigation-toggle,
+.live-shell .navigation-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #56595a;
+  border-radius: 0;
+  background: #303334;
+  color: #f8f3e5;
+  cursor: pointer;
+}
+.live-shell .navigation-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.live-shell .brand-logo { width: 184px; }
+.live-shell :is(.time-preview, .theme-toggle, .provider-account-chip, .top-stats .add-agent-button, .top-stats .system-toggle) {
+  border-color: #56595a;
+  border-radius: 0;
+  background: #303334;
+  color: #f8f3e5;
+}
+.live-shell :is(.time-preview, .theme-toggle, .provider-account-chip, .add-agent-button, .system-toggle):hover:not(:disabled),
+.live-shell .navigation-toggle:hover,
+.live-shell .navigation-close:hover { border-color: var(--hm-border); background: #3a3c3b; }
+.live-shell .drawer-scrim {
+  position: fixed;
+  z-index: 8;
+  inset: 0;
+  border: 0;
+  background: rgb(23 25 26 / 26%);
+  cursor: default;
+}
+.live-shell .workspace-navigation {
+  position: fixed;
+  z-index: 13;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  width: min(246px, 84vw);
+  border-right: 1px solid #414344;
+  background: #25282a;
+  color: #f8f3e5;
+  box-shadow: 8px 0 28px rgb(18 20 21 / 20%);
+  transform: translateX(-102%);
+  transition: transform .26s cubic-bezier(.2, .8, .2, 1), visibility .26s;
+  visibility: hidden;
+}
+.live-shell .workspace-navigation.workspace-navigation-open { transform: translateX(0); visibility: visible; }
+.live-shell .workspace-navigation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #414344;
+  font: 11px var(--hm-font-brand);
+  letter-spacing: .03em;
+}
+.live-shell .workspace-navigation nav { display: grid; gap: 5px; padding: 12px 9px; }
+.live-shell .workspace-navigation nav button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #e4dfd2;
+  text-align: left;
+  font: 11px var(--hm-font-body);
+  cursor: pointer;
+}
+.live-shell .workspace-navigation nav button > span { width: 18px; color: var(--hm-cream); text-align: center; font-size: 17px; }
+.live-shell .workspace-navigation nav button:hover,
+.live-shell .workspace-navigation nav button.active { border-color: #414344; background: #303334; color: #fff9ea; }
+.live-shell .sidebar.activity-panel {
+  z-index: 10;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(436px, 100vw);
+  height: 100dvh;
+  border: 0;
+  border-left: 1px solid var(--hm-border);
+  border-radius: 0;
+  transform: translateX(100%);
+  transform-origin: center right;
+  transition: transform .28s cubic-bezier(.2, .8, .2, 1), visibility .28s;
+}
+.live-shell .sidebar.activity-panel.sidebar-open { transform: translateX(0); }
+
+/* Keep every product control inside the cream-and-charcoal brand palette. */
+.live-shell .office-presence .online-dot,
+.live-shell .office-presence .online-dot-offline,
+.live-shell .sdk-status-dot,
+.live-shell .workspace-navigation nav button > span::before,
+.live-shell .activity-attention,
+.live-shell .keyboard-agent-target[data-meeting-participant="true"]::after {
+  filter: grayscale(1);
+}
+.live-shell .office-presence .online-dot,
+.live-shell .office-presence .online-dot-offline { background: var(--hm-secondary); box-shadow: none; }
+.live-shell .sdk-online .sdk-status-dot,
+.live-shell .sdk-connecting .sdk-status-dot,
+.live-shell .sdk-offline .sdk-status-dot,
+.live-shell .sdk-error .sdk-status-dot { background: var(--hm-cream); box-shadow: none; }
+.live-shell .office-status-link.sdk-error,
+.live-shell .office-status-link.sdk-offline { color: var(--hm-cream); }
+.live-shell .time-preview span:first-child { color: inherit; }
+:root[data-office-theme="dark"] .live-shell .time-preview span:first-child { color: var(--hm-cream); }
+.live-shell .workspace-navigation nav button > span { color: var(--hm-cream); }
+.live-shell .keyboard-agent-target[data-meeting-participant="true"]::after { background: var(--hm-cream); box-shadow: 0 0 0 1px var(--hm-charcoal); }
+.live-shell .welcome-back { background: rgb(37 40 42 / 72%); }
+.live-shell .welcome-card { border-color: var(--hm-border); background: var(--hm-cream); box-shadow: 8px 8px 0 var(--hm-charcoal-muted); }
+.live-shell .welcome-spark { color: var(--hm-charcoal); }
+.live-shell .welcome-card button { background: var(--hm-charcoal); color: var(--hm-cream); }
+.live-shell .storage-error { border: 1px solid var(--hm-border); border-radius: var(--hm-radius-md); background: var(--hm-charcoal); color: var(--hm-cream); }
+
+@media (max-width: 720px) {
+  .live-shell .identity { max-width: calc(100vw - 120px); }
+  .live-shell .brand-logo { width: clamp(98px, 27vw, 150px); }
+  .live-shell .top-stats { max-width: 52vw; gap: 4px; }
+  .live-shell .top-stats .add-agent-button { font-size: 0; }
+  .live-shell .top-stats .add-agent-button::before { content: "+"; font: 18px var(--hm-font-body); }
+  .live-shell .sidebar.activity-panel { border-radius: 0; }
+}
+
+/* Product chrome system: intentionally scoped away from the 3D scene. */
+.live-shell {
+  --office-inset: 16px;
+  --panel-inline: 20px;
+  --panel-section-block: 16px;
+  --hm-radius-sm: 8px;
+  --hm-radius-md: 12px;
+  --hm-radius-lg: 16px;
+  --hm-control-height: 36px;
+}
+.live-shell :is(button:not(.desk-add):not(.keyboard-agent-target), input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
+  font-family: var(--hm-font-body);
+}
+.live-shell button:not(.desk-add):not(.keyboard-agent-target) {
+  border-radius: var(--hm-radius-sm);
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease,
+    box-shadow 140ms ease, transform 140ms ease;
+}
+.live-shell :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select, .ui-select-trigger) {
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-sm);
+  background: var(--hm-input);
+  color: var(--hm-text);
+  box-shadow: inset 0 1px 2px var(--hm-shadow);
+}
+.live-shell :is(input, textarea, select, button, [role="switch"], .ui-select-trigger, .ui-disclosure-trigger):focus-visible {
+  outline: 2px solid var(--hm-focus);
+  outline-offset: 2px;
+}
+
+/* Floating HUD groups and drawers share one inset, surface, and depth recipe. */
+.live-shell .identity,
+.live-shell .top-stats {
+  top: max(var(--office-inset), env(safe-area-inset-top));
+  min-height: 48px;
+  padding: 6px 8px;
+  gap: 7px;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-lg);
+  background: color-mix(in srgb, var(--hm-surface) 96%, transparent);
+  color: var(--hm-text);
+  box-shadow: 0 8px 26px var(--hm-shadow), 0 1px 2px var(--hm-shadow);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.live-shell .identity { left: max(var(--office-inset), env(safe-area-inset-left)); }
+.live-shell .top-stats { right: max(var(--office-inset), env(safe-area-inset-right)); }
+.live-shell .navigation-toggle,
+.live-shell .navigation-close,
+.live-shell :is(.time-preview, .theme-toggle, .provider-account-chip, .top-stats .add-agent-button, .top-stats .system-toggle) {
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-sm);
+  background: var(--hm-raised);
+  color: var(--hm-text);
+}
+.live-shell :is(.navigation-toggle, .navigation-close, .time-preview, .theme-toggle):hover,
+.live-shell :is(.provider-account-chip, .top-stats .add-agent-button, .top-stats .system-toggle):hover:not(:disabled) {
+  border-color: var(--hm-secondary);
+  background: var(--hm-accent-soft);
+  color: var(--hm-text);
+}
+.live-shell .sidebar.activity-panel {
+  top: max(var(--office-inset), env(safe-area-inset-top));
+  right: max(var(--office-inset), env(safe-area-inset-right));
+  bottom: max(var(--office-inset), env(safe-area-inset-bottom));
+  width: min(460px, calc(100vw - var(--office-inset) - var(--office-inset)));
+  height: calc(100dvh - max(var(--office-inset), env(safe-area-inset-top)) - max(var(--office-inset), env(safe-area-inset-bottom)));
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-lg);
+  background: var(--hm-page);
+  box-shadow: 0 18px 54px var(--hm-shadow), 0 2px 8px var(--hm-shadow);
+  transform: translateX(calc(100% + var(--office-inset)));
+}
+.live-shell .sidebar.activity-panel.sidebar-open { transform: translateX(0); }
+.live-shell .sidebar.activity-panel.chat-open {
+  width: min(520px, calc(100vw - var(--office-inset) - var(--office-inset)));
+}
+.live-shell .workspace-navigation {
+  inset: max(var(--office-inset), env(safe-area-inset-top)) auto max(var(--office-inset), env(safe-area-inset-bottom))
+    max(var(--office-inset), env(safe-area-inset-left));
+  width: min(264px, calc(100vw - var(--office-inset) - var(--office-inset)));
+  overflow: hidden;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-lg);
+  background: var(--hm-page);
+  color: var(--hm-text);
+  box-shadow: 0 18px 54px var(--hm-shadow), 0 2px 8px var(--hm-shadow);
+  transform: translateX(calc(-100% - var(--office-inset)));
+}
+.live-shell .workspace-navigation.workspace-navigation-open { transform: translateX(0); }
+.live-shell .workspace-navigation-header { min-height: 52px; border-color: var(--hm-border); color: var(--hm-secondary); }
+.live-shell .workspace-navigation nav { gap: 4px; padding: 10px; }
+.live-shell .workspace-navigation nav button {
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: var(--hm-radius-sm);
+  color: var(--hm-secondary);
+}
+.live-shell .workspace-navigation nav button:hover,
+.live-shell .workspace-navigation nav button.active {
+  border-color: var(--hm-border);
+  background: var(--hm-raised);
+  color: var(--hm-text);
+}
+
+/* Drawer hierarchy, spacing, and controls. */
+.live-shell .activity-header { padding: 16px 18px; }
+.live-shell .activity-title-row { gap: 8px; }
+.live-shell .activity-title-row h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  line-height: 1.3;
+  letter-spacing: -.025em;
+}
+.live-shell .chat-status { flex: none; margin-left: 0; }
+.live-shell .activity-panel :is(.chat-back, .sidebar-close, .chat-options-toggle, .profile-header-edit) {
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-sm);
+  background: var(--hm-raised);
+  color: var(--hm-text);
+}
+.live-shell .activity-panel :is(.chat-back, .sidebar-close, .chat-options-toggle, .profile-header-edit):hover {
+  background: var(--hm-accent-soft);
+}
+.live-shell .activity-panel .profile-header-edit svg { width: 16px; height: 16px; }
+.live-shell .activity-panel .chat-options { flex: none; }
+.live-shell .activity-tabs {
+  gap: 6px;
+  padding: 10px 16px;
+}
+.live-shell .activity-tabs button {
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: var(--hm-radius-sm);
+  color: var(--hm-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.live-shell .activity-tabs button[aria-pressed="true"] {
+  border-color: var(--hm-border);
+  border-bottom-color: var(--hm-border);
+  background: var(--hm-raised);
+  color: var(--hm-text);
+}
+.live-shell .activity-scroll { padding: 12px 0; scrollbar-color: var(--hm-border) transparent; }
+.live-shell .activity-view > .panel-section,
+.live-shell .persona-details > .panel-section {
+  margin: 10px 14px;
+  padding: 16px;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-surface);
+}
+.live-shell .activity-view > .activity-row,
+.live-shell .overview-list > .activity-row {
+  margin: 10px 14px;
+  padding: 16px;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-surface);
+}
+.live-shell .activity-row-first { padding-top: 16px; }
+.live-shell .activity-row-heading strong,
+.live-shell .activity-usage-heading h3 { font-size: 13px; }
+.live-shell .activity-row p { font-size: 12px; line-height: 1.6; }
+.live-shell .activity-tag { border-radius: 999px; padding: 4px 9px; }
+.live-shell .overview-metrics > div,
+.live-shell .agent-setup-card,
+.live-shell .overview-model-form,
+.live-shell .career-panel,
+.live-shell .upgrade-shop,
+.live-shell .meeting-turn {
+  border-radius: var(--hm-radius-md);
+}
+.live-shell .agent-setup-card,
+.live-shell .overview-model-form { padding: 16px; }
+.live-shell .activity-panel :is(.focus-button, .agent-menu-toggle),
+.live-shell .career-panel button,
+.live-shell .meeting-panel button,
+.live-shell .upgrade-shop button,
+.live-shell .outcome-dialog button,
+.live-shell .agent-action-menu button,
+.live-shell .chat-options-menu button,
+.live-shell .agent-setup-card button:not(.ui-select-trigger):not(.ui-disclosure-trigger) {
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-sm);
+  background: var(--hm-raised);
+  color: var(--hm-text);
+  font-size: 12px;
+}
+.live-shell .activity-panel :is(.focus-button, .agent-menu-toggle):hover:not(:disabled),
+.live-shell .career-panel button:hover:not(:disabled),
+.live-shell .meeting-panel button:hover:not(:disabled),
+.live-shell .upgrade-shop button:hover:not(:disabled),
+.live-shell .outcome-dialog button:hover:not(:disabled),
+.live-shell .agent-action-menu button:hover:not(:disabled),
+.live-shell .chat-options-menu button:hover:not(:disabled) { background: var(--hm-accent-soft); }
+.live-shell :is(.add-agent-button, .overview-primary, .meeting-primary, .setup-finish,
+  .permission-buttons button:last-child, .access-actions button:last-child:not(:first-child)) {
+  border-radius: var(--hm-radius-sm) !important;
+}
+.live-shell .agent-menu,
+.live-shell .agent-action-menu,
+.live-shell .chat-options-menu,
+.live-shell .ui-select-popup,
+.live-shell .popover,
+.live-shell [role="menu"],
+.live-shell .outcome-dialog {
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-surface);
+  box-shadow: 0 14px 38px var(--hm-shadow);
+}
+.live-shell .conversation-messages { padding: 20px var(--panel-inline) 28px; }
+.live-shell .conversation-message { margin-bottom: 18px; }
+.live-shell .conversation-message > span { font-size: 10px; letter-spacing: .04em; }
+.live-shell .conversation-message .message-markdown { padding: 12px 15px; font-size: 13px; line-height: 1.65; }
+.live-shell .conversation-message .copy-message {
+  top: -8px;
+  right: -8px;
+  bottom: auto;
+  left: auto;
+  transform: none;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px var(--hm-shadow);
+}
+.live-shell .conversation-composer {
+  padding: 14px 18px 16px;
+  border-color: var(--hm-border);
+  background: var(--hm-page);
+}
+.live-shell .conversation-composer label { margin-bottom: 7px; font-size: 10px; }
+.live-shell .conversation-composer > div {
+  gap: 8px;
+  padding: 7px;
+  border-radius: var(--hm-radius-md);
+  background: var(--hm-input);
+  box-shadow: 0 2px 8px var(--hm-shadow);
+}
+.live-shell .conversation-composer textarea { padding: 8px; font-size: 14px; }
+.live-shell .conversation-composer button { min-width: 36px; min-height: 36px; border-radius: var(--hm-radius-sm); }
+.live-shell .world-callout.live-callout { border-radius: var(--hm-radius-md); box-shadow: 0 6px 22px var(--hm-shadow); }
+
+@media (max-width: 720px) {
+  .live-shell { --office-inset: 10px; --panel-inline: 16px; --panel-section-block: 14px; }
+  .live-shell .identity { max-width: calc(100vw - 120px); }
+  .live-shell .top-stats { max-width: 52vw; }
+  .live-shell .sidebar.activity-panel,
+  .live-shell .workspace-navigation { border-radius: 14px; }
+  .live-shell .sidebar.activity-panel.chat-open {
+    width: calc(100vw - var(--office-inset) - var(--office-inset));
+  }
+  .live-shell .activity-view > .panel-section,
+  .live-shell .persona-details > .panel-section,
+  .live-shell .activity-view > .activity-row,
+  .live-shell .overview-list > .activity-row { margin-inline: 10px; }
 }

@@ -6,7 +6,7 @@ import type { Store } from "./storage.js";
 import { createResearchWorktree, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
 import { CACHE_AGE_MS, validateRemoteRepository, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "./github-repositories.js";
-import { COPILOT_PROFILE, safeProviderError, sessionModel, validateProfile, type ModelProfile } from "./providers.js";
+import { CHATGPT_PLAN_DEFAULT_MODEL, COPILOT_PROFILE, RETIRED_CHATGPT_PLAN_MODELS, safeProviderError, sessionModel, validateProfile, type ModelProfile } from "./providers.js";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
   type ProgressEvent, type Specialty, type UpgradeId } from "./progression.js";
 import { verifyMergedPullRequest, type MergedPullRequest } from "./merged-pr.js";
@@ -287,6 +287,23 @@ export class RoomController {
     if (new Set(state.modelProfiles.map(profile => profile.id)).size !== state.modelProfiles.length) {
       throw new Error("Saved model profiles contain duplicate IDs; state was not changed.");
     }
+    // Preserve retired profile snapshots for completed assignments while giving active
+    // ChatGPT-plan agents a model that the connected account currently supports.
+    for (const oldProfile of [...state.modelProfiles]) {
+      if (oldProfile.engine !== "chatgpt-plan" || !RETIRED_CHATGPT_PLAN_MODELS.has(oldProfile.model)) continue;
+      const nextId = `${oldProfile.id.slice(0, 57)}-gpt61`;
+      let nextProfile = state.modelProfiles.find(profile => profile.id === nextId);
+      if (!nextProfile) {
+        nextProfile = validateProfile({ ...oldProfile, id: nextId, model: CHATGPT_PLAN_DEFAULT_MODEL });
+        state.modelProfiles.push(nextProfile);
+      }
+      for (const assignment of state.assignments!) {
+        if (assignment.status !== "active" || assignment.modelProfileId !== oldProfile.id) continue;
+        assignment.modelProfileId = nextProfile.id;
+        assignment.modelProfile = structuredClone(nextProfile);
+      }
+      if (state.defaultModelProfileId === oldProfile.id) state.defaultModelProfileId = nextProfile.id;
+    }
     if (!state.modelProfiles.some(profile => profile.id === "copilot")) state.modelProfiles.unshift(COPILOT_PROFILE);
     state.defaultModelProfileId ??= "copilot";
     if (!state.modelProfiles.some(profile => profile.id === state.defaultModelProfileId) ||
@@ -471,7 +488,7 @@ export class RoomController {
     }
 
     for (const agent of this.state.agents) {
-      if (agent.archived) continue;
+      if (agent.archived || this.lifecycle.has(agent.id)) continue;
       if (this.sessions.has(agent.id) && agent.phase !== "error") continue;
       try {
         if (this.sessions.has(agent.id)) {
@@ -491,6 +508,42 @@ export class RoomController {
       }
     }
     await this.publish();
+  }
+
+  async retryAgent(agentId: string): Promise<void> {
+    const agent = this.agent(agentId);
+    if (agent.archived) throw new Error("Archived agents do not have a live connection to retry.");
+    if (this.lifecycle.has(agentId)) throw new Error("This agent is already reconnecting or changing state.");
+    if (["thinking", "working", "permission"].includes(agent.phase)) {
+      throw new Error("Wait for the active turn or permission request to finish before reconnecting.");
+    }
+    this.lifecycle.add(agentId);
+    try {
+      const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
+      if (!assignment) throw new Error("The agent's model assignment is unavailable; its session was not changed.");
+      const profile = this.profile(assignment.modelProfileId!);
+      this.unsubscribers.get(agentId)?.();
+      this.unsubscribers.delete(agentId);
+      const current = this.sessions.get(agentId);
+      this.sessions.delete(agentId);
+      if (current) await current.disconnect().catch(() => {});
+      agent.activity = "Reconnecting to provider…";
+      agent.updatedAt = Date.now();
+      await this.publish();
+      await this.adapter.probe(profile);
+      const session = await this.resumeAgent(agent);
+      this.attach(agentId, session);
+      agent.phase = "idle";
+      agent.activity = "Ready to chat";
+      agent.updatedAt = Date.now();
+      agent.idleSince = agent.updatedAt;
+      await this.publish();
+    } catch (error) {
+      this.report(error, agent);
+      throw error;
+    } finally {
+      this.lifecycle.delete(agentId);
+    }
   }
 
   private profile(id: string): ModelProfile {

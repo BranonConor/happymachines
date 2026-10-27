@@ -8,7 +8,7 @@ import { FileStore } from "./storage.js";
 import { SdkAdapter } from "./sdk.js";
 import { RoomController } from "./room.js";
 import { GitHubRepositories } from "./github-repositories.js";
-import { safeProviderError } from "./providers.js";
+import { CHATGPT_PLAN_DEFAULT_MODEL, safeProviderError } from "./providers.js";
 import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
 
 const args = process.argv.slice(2);
@@ -47,7 +47,7 @@ async function useFirstChatGPTAccountForNewAgents(): Promise<void> {
   if (room.state.agents.length || room.state.defaultModelProfileId !== "copilot" || room.state.modelProfiles?.length !== 1) return;
   const account = connectionStore.list().find(item => item.provider === "chatgpt" && item.planUsage);
   if (!account) return;
-  const profile = { id: `codex-${account.id.slice(0, 8)}`, kind: "openai" as const, model: "gpt-5.4",
+  const profile = { id: `codex-${account.id.slice(0, 8)}`, kind: "openai" as const, model: CHATGPT_PLAN_DEFAULT_MODEL,
     engine: "chatgpt-plan" as const, connectionId: account.id };
   await room.addModelProfile(profile);
   await room.chooseDefaultModelProfile(profile.id);
@@ -195,8 +195,13 @@ const server = createServer(async (request, response) => {
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/retry" && request.method === "POST") {
-        await payload(request);
-        await room.connect();
+        const body = await payload(request);
+        if (body.agentId !== undefined) {
+          if (typeof body.agentId !== "string") throw new Error("Choose an agent to reconnect.");
+          await room.retryAgent(body.agentId);
+        } else {
+          await room.connect();
+        }
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/archive" && request.method === "POST") {
@@ -405,7 +410,9 @@ const server = createServer(async (request, response) => {
       return json(response, 404, { error: "Unknown API route." });
     }
     if (request.method !== "GET" || url.pathname.includes("..")) return json(response, 404, { error: "Not found." });
-    const file = resolve(staticDir, `.${url.pathname === "/" ? "/index.html" : url.pathname}`);
+    const staticPath = url.pathname === "/" || url.pathname === "/design" || url.pathname === "/design/"
+      ? "/index.html" : url.pathname;
+    const file = resolve(staticDir, `.${staticPath}`);
     if (!file.startsWith(staticDir + "/")) return json(response, 404, { error: "Not found." });
     try {
       const data = await readFile(file);
