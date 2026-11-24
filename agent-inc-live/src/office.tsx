@@ -2731,6 +2731,15 @@ function LiveOffice() {
                           setCanvasLayoutOpen(true);
                         }
                         return act("send", { agentId: selectedAgent.id, prompt: goal, requestId });
+                      }}
+                      onReviewTask={task => {
+                        if (!task.branch) return;
+                        selectedDiffBranchRef.current = task.branch;
+                        setSelectedDiffBranch(task.branch);
+                        try { window.localStorage.setItem(`hm:agent-diff-branch:${selectedAgent.id}`, task.branch); }
+                        catch { /* Keep the selected review branch for this session. */ }
+                        setCanvasOpen(true);
+                        setCanvasLayoutOpen(true);
                       }} />
                     {selectedAgent.accessRequest && <div className="conversation-message assistant access-message">
                       <img className="message-avatar" src={agentPortrait(agentArt(sdkRoom, selectedAgent))}

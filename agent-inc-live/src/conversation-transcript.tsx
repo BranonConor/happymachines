@@ -20,10 +20,12 @@ type Props = {
   showThinking: boolean;
   setActionError: Dispatch<SetStateAction<string>>;
   onRetryTask: (goal: string, requestId: string) => Promise<boolean>;
+  onReviewTask: (task: AgentTask) => void;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
   sessionId, messages, name, artId, trace = [], tasks = [], showThinking, setActionError, onRetryTask,
+  onReviewTask,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -106,7 +108,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
         </ShadcnMessage>;
       })}
       </MessageGroup>
-      {run.task && <TaskProgress task={run.task} onRetry={onRetryTask} />}
+      {run.task && <TaskProgress task={run.task} onRetry={onRetryTask} onReview={onReviewTask} />}
     </MessageScrollerItem>)}
     {thinkingWithoutMessage && <Trace className="conversation-trace" aria-label="Agent progress">
       <TraceLine className="conversation-thinking-trace" status="running">
@@ -118,12 +120,16 @@ export const ConversationTranscript = memo(function ConversationTranscript({
   </>;
 });
 
-function TaskProgress({ task, onRetry }: { task: AgentTask; onRetry: (goal: string, requestId: string) => Promise<boolean> }) {
+function TaskProgress({ task, onRetry, onReview }: {
+  task: AgentTask;
+  onRetry: (goal: string, requestId: string) => Promise<boolean>;
+  onReview: (task: AgentTask) => void;
+}) {
   const [retrying, setRetrying] = useState(false);
   const [retryStarted, setRetryStarted] = useState(false);
   const retryRequestId = useRef("");
   const taskTrace = task.trace;
-  if (!taskTrace.length && task.status !== "failed" && task.status !== "interrupted" && task.status !== "cancelled") return null;
+  if (!taskTrace.length && !task.branch && task.status !== "failed" && task.status !== "interrupted" && task.status !== "cancelled") return null;
   const statusText = task.status === "running" ? "In progress" : task.status === "completed" ? "Complete" :
     task.status === "cancelled" ? "Stopped" : task.status === "interrupted" ? "Interrupted" : "Needs attention";
   const statusIcon = task.status === "running" ? <LoaderCircleIcon className="animate-spin" /> :
@@ -137,6 +143,11 @@ function TaskProgress({ task, onRetry }: { task: AgentTask; onRetry: (goal: stri
       <TraceDescription>{statusText}</TraceDescription>
     </TraceLine>
     {subtitle && <TraceLine className="conversation-task-context"><TraceIcon /><TraceTitle>{subtitle}</TraceTitle></TraceLine>}
+    {task.repository && task.branch && <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <AppButton type="button" className="conversation-task-review" variant="outline" onClick={() => onReview(task)}>
+        Open task branch
+      </AppButton>
+    </div>}
     {task.error && <TraceLine status="error" className="conversation-task-error">
       <TraceIcon><CircleAlertIcon /></TraceIcon><TraceTitle>{task.error}</TraceTitle>
     </TraceLine>}
