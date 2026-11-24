@@ -69,7 +69,6 @@ export class ClaudeCodeSession {
             ["Write", "Edit"].includes(toolName) ? { kind: "write", fileName: String(toolInput.file_path ?? "") } : { kind: "claude-tool" };
           const decision = await options.permission({ ...normalized, toolCallId, toolName, args: toolInput,
             ...(permissionOptions.blockedPath ? { path: permissionOptions.blockedPath } : {}) }, { sessionId: currentSessionId });
-          for (const listener of listeners) listener({ type: "tool.execution_complete", data: { toolCallId, ...(decision.kind === "reject" ? { error: decision.feedback } : {}) } });
           return decision.kind === "approve" ? { behavior: "allow" as const } :
             { behavior: "deny" as const, message: decision.kind === "reject" ? decision.feedback : "User is unavailable." };
         }
@@ -89,6 +88,21 @@ export class ClaudeCodeSession {
               const content = message.message.content.filter(item => item.type === "text").map(item => item.text).join("");
               if (content) for (const listener of listeners) listener({ type: "assistant.message", data: { content } });
               filesChanged += message.message.content.filter(item => item.type === "tool_use" && ["Edit", "Write"].includes(item.name)).length;
+            }
+            if (message.type === "user" && Array.isArray(message.message.content)) {
+              // The permission callback only decides whether a tool may run. A tool
+              // result is the provider's actual completion signal, so keep trace
+              // state running until this message arrives.
+              for (const block of message.message.content) {
+                if (!block || typeof block !== "object" || (block as { type?: unknown }).type !== "tool_result") continue;
+                const result = block as { tool_use_id?: unknown; is_error?: unknown; content?: unknown };
+                if (typeof result.tool_use_id !== "string") continue;
+                for (const listener of listeners) listener({ type: "tool.execution_complete", data: {
+                  toolCallId: result.tool_use_id,
+                  ...(result.is_error ? { error: result.content ?? "Tool execution failed." } :
+                    { result: result.content ?? message.tool_use_result }),
+                } });
+              }
             }
             if (message.type === "result") {
               const result = message as Extract<SDKMessage, { type: "result" }>;

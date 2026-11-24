@@ -190,7 +190,14 @@ export class CodexAppServerSession implements LiveSession {
     } else if (message.method === "item/completed") {
       const item = params.item as Json | undefined;
       if (item?.type === "fileChange") this.filesChanged++;
-      if (item?.type === "commandExecution") this.emit({ type: "tool.execution_complete", data: { toolCallId: String(item.id ?? "") } });
+      if (item?.type === "commandExecution") {
+        const exitCode = typeof item.exitCode === "number" ? item.exitCode : undefined;
+        const status = typeof item.status === "string" ? item.status : undefined;
+        const failed = exitCode !== undefined ? exitCode !== 0 : status === "failed" || status === "error";
+        this.emit({ type: "tool.execution_complete", data: { toolCallId: String(item.id ?? ""),
+          ...(failed ? { error: { ...(exitCode !== undefined ? { exitCode } : {}), ...(status ? { status } : {}) } } :
+            { result: { ...(exitCode !== undefined ? { exitCode } : {}), ...(status ? { status } : {}) } }) } });
+      }
       if (item?.type === "agentMessage" && typeof item.text === "string") this.emit({ type: "assistant.message", data: { content: item.text } });
     } else if (message.method === "turn/started") {
       const turn = params.turn as Json | undefined;
@@ -220,14 +227,10 @@ export class CodexAppServerSession implements LiveSession {
       const toolCallId = typeof params.approvalId === "string" ? params.approvalId : itemId;
       const toolName = isFileChange ? "apply_patch" : "bash";
       const reason = typeof params.reason === "string" ? params.reason : "Codex requests permission to act outside its read-only sandbox.";
-      this.emit({ type: "tool.execution_start", data: { toolCallId, toolName,
-        toolTitle: isFileChange ? "Edit files" : "Run command",
-        arguments: { ...(command ? { command } : { reason }), cwd } } });
       const decision = await this.permission({ kind: isFileChange ? "write" : "shell", toolCallId, toolName,
         ...(command ? { fullCommandText: command } : { fullCommandText: reason }),
         ...(isFileChange ? { fileName: typeof params.grantRoot === "string" ? params.grantRoot : cwd } : { path: cwd }),
         args: params, requestSandboxBypass: method === "item/permissions/requestApproval" }, { sessionId: this.sessionId });
-      this.emit({ type: "tool.execution_complete", data: { toolCallId, ...(decision.kind === "reject" ? { error: decision.feedback } : {}) } });
       const response = decision.kind === "approve" ? { decision: "accept" } : { decision: "decline" };
       this.reply(id, response);
       return;
