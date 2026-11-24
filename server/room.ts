@@ -1669,7 +1669,12 @@ export class RoomController {
     const agent = this.agent(agentId);
     if (!this.canWrite(agent, fullName)) throw new Error("No effective write eligibility for this verified project.");
     const current = agent.repository;
-    if (!freshWorktree && current?.scope === "edit" && current.configuredProject?.toLowerCase() === fullName.toLowerCase() && current.worktree) {
+    if (!freshWorktree && current?.scope === "edit" && current.configuredProject?.toLowerCase() === fullName.toLowerCase() &&
+      current.worktree && (!requestedBranch || current.worktree.branch === requestedBranch)) {
+      await validateResearchWorktree(current);
+      if (requestedBranch && current.worktree.branch !== requestedBranch) {
+        throw new Error(`Saved branch ${requestedBranch} changed identity; the previous attempt was preserved and could not be resumed safely.`);
+      }
       return current;
     }
     if (agent.archived || this.lifecycle.has(agentId) || agent.review || agent.accessRequest ||
@@ -1695,11 +1700,24 @@ export class RoomController {
         throw new Error("Edit access changed while preparing the code workspace.");
       }
       const repository = await validateRepository(snapshot.path);
-      const next = await createResearchWorktree(this.worktreeRoot,
-        { ...repository, name: snapshot.fullName, remote: snapshot, scope: "edit" }, agentId, requestedBranch);
+      const repositoryGrant: RepositoryGrant = { ...repository, name: snapshot.fullName,
+        remote: snapshot, scope: "edit", configuredProject: verified.fullName };
+      let next: RepositoryGrant;
+      if (!freshWorktree && requestedBranch) {
+        const savedTree = this.state.worktrees!.find(tree => tree.agentId === agentId &&
+          tree.repository.toLowerCase() === snapshot.fullName.toLowerCase() && tree.branch === requestedBranch);
+        if (!savedTree) throw new Error(`Saved branch ${requestedBranch} is unavailable; the previous attempt was preserved and could not be resumed safely.`);
+        next = { ...repositoryGrant, worktree: { path: savedTree.path, branch: savedTree.branch } };
+        await validateResearchWorktree(next);
+        if (next.worktree?.branch !== requestedBranch) {
+          throw new Error(`Saved branch ${requestedBranch} changed identity; the previous attempt was preserved and could not be resumed safely.`);
+        }
+      } else {
+        next = await createResearchWorktree(this.worktreeRoot, repositoryGrant, agentId, requestedBranch);
+        this.state.worktrees!.push({ agentId, repository: snapshot.fullName,
+          path: next.worktree!.path, branch: next.worktree!.branch });
+      }
       next.configuredProject = verified.fullName;
-      this.state.worktrees!.push({ agentId, repository: snapshot.fullName,
-        path: next.worktree!.path, branch: next.worktree!.branch });
       if (controller.signal.aborted || !this.canWrite(agent, fullName)) {
         throw new Error("Edit access was removed while preparing the branch; its files remain preserved.");
       }
@@ -2113,7 +2131,12 @@ export class RoomController {
     });
     const activeProject = editableProjects.find(project => project.repository.fullName.toLowerCase() ===
       agent.repository?.configuredProject?.toLowerCase());
-    const projectToPrepare = mentionedProjects.length === 1 ? mentionedProjects[0] :
+    const retryProject = retryParent?.repository ? editableProjects.find(project =>
+      project.repository.fullName.toLowerCase() === retryParent!.repository!.toLowerCase()) : undefined;
+    if (retryParent?.repository && !retryProject) {
+      throw new Error("Edit access to the task repository is no longer available. Restore Edit access before retrying this task.");
+    }
+    const projectToPrepare = retryParent ? retryProject : mentionedProjects.length === 1 ? mentionedProjects[0] :
       mentionedProjects.length === 0 && CODE_TASK.test(prompt) ? activeProject ??
         (editableProjects.length === 1 ? editableProjects[0] : undefined) : undefined;
     // Every code task gets a run-specific worktree so its branch, diff, and trace
@@ -2162,12 +2185,14 @@ export class RoomController {
       if (needsWorktree) {
         const taskSlug = prompt.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "task";
         const taskBranch = `agentcorp/${agentId.slice(0, 8)}/${taskSlug}-${task.id.slice(0, 8)}`;
-        const grant = await this.prepareProjectWorktree(agentId, projectToPrepare.repository.fullName, true, taskBranch);
+        const resumeBranch = retryParent?.branch;
+        const grant = await this.prepareProjectWorktree(agentId, projectToPrepare.repository.fullName,
+          !resumeBranch, resumeBranch ?? taskBranch);
         if (this.stopping.has(agentId) || this.stopped.has(agentId)) throw new Error("Turn stopped while preparing the code workspace.");
         if (setupStep) {
           setupStep.status = "done";
           setupStep.completedAt = Date.now();
-          setupStep.outputSummary = `Ready on ${grant.worktree?.branch ?? "agent branch"}`;
+          setupStep.outputSummary = `${resumeBranch ? "Resumed" : "Ready"} on ${grant.worktree?.branch ?? "agent branch"}`;
           this.saveTaskTrace(task, setupStep);
         }
         task.repository = grant.configuredProject ?? grant.name;
