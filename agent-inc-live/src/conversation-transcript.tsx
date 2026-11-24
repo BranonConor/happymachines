@@ -19,7 +19,7 @@ type Props = {
   tasks?: readonly AgentTask[];
   showThinking: boolean;
   setActionError: Dispatch<SetStateAction<string>>;
-  onRetryTask: (goal: string, requestId: string) => Promise<boolean>;
+  onRetryTask: (task: AgentTask, requestId: string) => Promise<boolean>;
   onReviewTask: (task: AgentTask) => void;
 };
 
@@ -122,7 +122,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
 
 function TaskProgress({ task, onRetry, onReview }: {
   task: AgentTask;
-  onRetry: (goal: string, requestId: string) => Promise<boolean>;
+  onRetry: (task: AgentTask, requestId: string) => Promise<boolean>;
   onReview: (task: AgentTask) => void;
 }) {
   const [retrying, setRetrying] = useState(false);
@@ -145,7 +145,7 @@ function TaskProgress({ task, onRetry, onReview }: {
     <TraceLine status={statusKind}>
       <TraceIcon>{statusIcon}</TraceIcon>
       <TraceTitle title={task.goal}>{task.goal.length > 96 ? `${task.goal.slice(0, 93)}…` : task.goal}</TraceTitle>
-      <TraceDescription>{statusText}</TraceDescription>
+      <TraceDescription>{task.attempt && task.attempt > 1 ? `Attempt ${task.attempt} · ` : ""}{statusText}</TraceDescription>
     </TraceLine>
     {subtitle && <TraceLine className="conversation-task-context"><TraceIcon /><TraceTitle>{subtitle}</TraceTitle></TraceLine>}
     {task.repository && task.branch && <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -162,11 +162,11 @@ function TaskProgress({ task, onRetry, onReview }: {
           onClick={() => {
             retryRequestId.current ||= crypto.randomUUID();
             setRetrying(true);
-            void onRetry(task.goal, retryRequestId.current).then(ok => setRetryStarted(ok)).finally(() => setRetrying(false));
+            void onRetry(task, retryRequestId.current).then(ok => setRetryStarted(ok)).finally(() => setRetrying(false));
           }}>
-          {retrying ? "Starting…" : retryStarted ? "New attempt started" : "Run this request again"}
+          {retrying ? "Starting…" : retryStarted ? "New attempt started" : `Try again · Attempt ${(task.attempt ?? 1) + 1}`}
         </AppButton>
-        {!retryStarted && <span>A fresh attempt will appear below.</span>}
+        {!retryStarted && <span>This starts a new attempt and keeps this one in the history.</span>}
       </div> : null}
     {orderedTrace.map(step => {
       const stepEvents = (task.events ?? []).filter(event => event.traceStepId === step.id);

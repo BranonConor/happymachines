@@ -2724,13 +2724,13 @@ function LiveOffice() {
                       tasks={sdkRoom?.tasks?.filter(task => task.assignmentId === selectedAgent.assignmentId)}
                       showThinking={!selectedAgent.accessRequest && !selectedAgent.review &&
                         ["thinking", "working"].includes(selectedAgent.phase)} setActionError={setActionError}
-                      onRetryTask={async (goal, requestId) => {
+                      onRetryTask={async (task, requestId) => {
                         if (["thinking", "working", "permission"].includes(selectedAgent.phase)) return false;
-                        if (codeCanvasAvailable && /\b(code|implement|build|fix|refactor|edit|change|branch|pull request|pr)\b/i.test(goal)) {
+                        if (codeCanvasAvailable && /\b(code|implement|build|fix|refactor|edit|change|branch|pull request|pr)\b/i.test(task.goal)) {
                           setCanvasOpen(true);
                           setCanvasLayoutOpen(true);
                         }
-                        return act("send", { agentId: selectedAgent.id, prompt: goal, requestId });
+                        return act("send", { agentId: selectedAgent.id, prompt: task.goal, requestId, retryOfTaskId: task.id });
                       }}
                       onReviewTask={task => {
                         if (!task.branch) return;

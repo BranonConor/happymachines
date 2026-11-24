@@ -218,7 +218,8 @@ const server = createServer(async (request, response) => {
         const body = await payload(request);
         if (typeof body.prompt !== "string" || typeof body.agentId !== "string") throw new Error("Choose an agent and a text prompt.");
         if (body.requestId !== undefined && typeof body.requestId !== "string") throw new Error("Invalid send request ID.");
-        await room.send(body.agentId, body.prompt, undefined, body.requestId as string | undefined);
+        if (body.retryOfTaskId !== undefined && typeof body.retryOfTaskId !== "string") throw new Error("Invalid previous task ID.");
+        await room.send(body.agentId, body.prompt, undefined, body.requestId as string | undefined, body.retryOfTaskId as string | undefined);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/meeting-create" && request.method === "POST") {
