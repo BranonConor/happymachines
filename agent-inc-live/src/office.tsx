@@ -28,7 +28,7 @@ import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon } from "lucide-react";
-import { MAX_AGENTS, type Agent as ServerAgent, type Room as ServerRoom } from "../../server/types";
+import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Room as ServerRoom } from "../../server/types";
 import {
   COFFEE_SPOTS, DESKS, initialProgress, Simulation,
 } from "../../agent-inc/game/simulation";
@@ -103,7 +103,7 @@ type AgentDiffSnapshot = { available: boolean; reason?: string; repository?: str
   files?: AgentDiffFile[]; truncated?: boolean; pullRequestUrl?: string;
   branches?: { branch: string; label?: string; current: boolean }[] };
 type DiffRow = { kind: "add" | "delete" | "context" | "hunk"; oldNumber: string; newNumber: string; content: string };
-type DeskActor = Actor & { idleSince?: number };
+type DeskActor = Actor & { idleSince?: number; activeTask?: AgentTask };
 function highlightCode(content: string): ReactNode[] {
   const tokenPattern = /(\/\/.*|\/\*[\s\S]*?\*\/|<!--.*?-->|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:async|await|break|case|catch|class|const|continue|default|delete|do|else|export|extends|false|for|from|function|if|implements|import|in|instanceof|interface|let|new|null|of|return|static|super|switch|this|throw|true|try|type|typeof|undefined|var|void|while|with|yield)\b|\b\d+(?:\.\d+)?\b)/g;
   const output: ReactNode[] = [];
@@ -183,11 +183,20 @@ function deskActors(room: SdkRoom): (DeskActor | null)[] {
     ...actor, name: names.get(actor.key) ?? actor.name
   }]));
   const active = room.agents.filter(isActive);
+  const activeTasks = new Map<string, AgentTask>();
+  for (const task of room.tasks ?? []) {
+    if (task.status !== "running") continue;
+    const key = `${task.agentId}:${task.assignmentId}`;
+    const current = activeTasks.get(key);
+    if (!current || task.updatedAt > current.updatedAt) activeTasks.set(key, task);
+  }
   const slots: (DeskActor | null)[] = Array.from({ length: Math.max(0, ...active.map(agent => agent.deskIndex + 1)) }, () => null);
   for (const agent of active) {
     const actor = bySession.get(agent.sessionId);
     slots[agent.deskIndex] = actor ? {
-      ...actor, idleSince: agent.phase === "idle" ? agent.idleSince ?? agent.updatedAt : undefined,
+      ...actor,
+      idleSince: agent.phase === "idle" ? agent.idleSince ?? agent.updatedAt : undefined,
+      activeTask: agent.assignmentId ? activeTasks.get(`${agent.personaId ?? agent.id}:${agent.assignmentId}`) : undefined,
     } : null;
   }
   return slots;
@@ -240,7 +249,7 @@ function applyRoom(scene: Simulation, actors: (DeskActor | null)[], occupied: bo
   scene.agents.length = Math.max(MIN_LIVE_DESKS, shown.length);
   scene.progress.capacity = shown.length;
   scene.requests = [];
-  const activity = shown.map(actor => actor ? projectWorldActivity(actor, now) : null);
+  const activity = shown.map(actor => actor ? projectWorldActivity(actor, now, actor.activeTask) : null);
   const presence = shown.map(actor => actor ? deskPresence(actor.status, actor.idleSince, now) : null);
   const loungeSpots = assignLoungeSpots(presence.slice(MIN_LIVE_DESKS).map(value => value === "break"));
   shown.forEach((actor, id) => {
@@ -960,7 +969,7 @@ function LiveOffice() {
         },
         noticeActivityForStation(index) {
           const actor = actorsRef.current[index];
-          return actor ? projectWorldActivity(actor).workstationNotice : null;
+          return actor ? projectWorldActivity(actor, Date.now(), actor.activeTask).workstationNotice : null;
         },
       });
       worldRef.current = world;
