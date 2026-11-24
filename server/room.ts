@@ -460,6 +460,13 @@ export class RoomController {
 
   subscribeStream(listener: (update: StreamedMessage) => void): () => void {
     this.streamListeners.add(listener);
+    // EventSource reconnects do not replay custom events by default. Seed the
+    // live stream with each in-flight assistant message so a dropped connection
+    // cannot leave the chat frozen at an older partial response.
+    for (const agent of this.state.agents) {
+      const pending = [...agent.messages].reverse().find(message => message.role === "assistant" && message.pending);
+      if (pending) listener({ sessionId: agent.sessionId, message: pending as StreamedMessage["message"] });
+    }
     return () => this.streamListeners.delete(listener);
   }
 
