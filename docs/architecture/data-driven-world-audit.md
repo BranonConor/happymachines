@@ -17,7 +17,7 @@ This audit has moved from proposal into implementation on `feat/personified-agen
 - Workstation object offsets, rendered dimensions, and shadow behavior now live in the definition and are consumed by the Three.js workstation builder. The coordinates remain the same as before this extraction.
 - `agent-inc/game/character-content.ts` defines and validates the existing coworker sprite frame, render anchor/size, facings, pose list, and idle motion values. The renderer consumes its character dimensions and a shared deterministic state-to-pose resolver; it does not change harness state.
 - `agent-inc/game/live-layout.ts` projects its existing compatibility exports from that content record, and the small simulation mode reads its starting desks from the same source. Existing authored coordinates remain unchanged.
-- `agent-inc-live/src/world-activity.ts` now maps the current provider-neutral actor snapshot into a small presentation-only intent and existing workstation notice. It is rebuildable from current state and has no path back into the execution harness.
+- `agent-inc-live/src/world-activity.ts` maps the current provider-neutral actor snapshot into presentation-only presence and workstation notice. The room-to-scene adapter consumes both to update the local simulation and monitor cues; it remains rebuildable from current state and has no path back into the execution harness.
 
 Next architecture increment: complete the explicit room-to-world presentation adapter and describe remaining object anchors/footprints in content, then extend the workbench validation so contributors can inspect definitions alongside the existing asset previews. A second environment should wait until the first environment content contract is complete and exercised.
 

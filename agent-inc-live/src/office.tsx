@@ -240,6 +240,7 @@ function applyRoom(scene: Simulation, actors: (DeskActor | null)[], occupied: bo
   scene.agents.length = Math.max(MIN_LIVE_DESKS, shown.length);
   scene.progress.capacity = shown.length;
   scene.requests = [];
+  const activity = shown.map(actor => actor ? projectWorldActivity(actor, now) : null);
   const presence = shown.map(actor => actor ? deskPresence(actor.status, actor.idleSince, now) : null);
   const loungeSpots = assignLoungeSpots(presence.slice(MIN_LIVE_DESKS).map(value => value === "break"));
   shown.forEach((actor, id) => {
@@ -254,7 +255,8 @@ function applyRoom(scene: Simulation, actors: (DeskActor | null)[], occupied: bo
       agent.deskIdle = false;
       return;
     }
-    const busy = presence[id] === "working";
+    const projectedPresence = activity[id]?.presence;
+    const busy = projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
     const destination = presence[id] !== "break" ? LIVE_DESKS[id] :
       id < MIN_LIVE_DESKS ? LIVE_COFFEE_SPOTS[id] : loungeSpots[id - MIN_LIVE_DESKS];
     if (!destination) throw new Error(`Missing idle destination for worker ${id}`);
@@ -270,8 +272,8 @@ function applyRoom(scene: Simulation, actors: (DeskActor | null)[], occupied: bo
     agent.target = { ...destination };
     if (busy) {
       agent.taskId = id + 1;
-      const status: Request["status"] = actor.status === "blocked" ? "failed" :
-        actor.status === "thinking" ? "assigned" : "working";
+      const status: Request["status"] = projectedPresence === "blocked" ? "failed" :
+        projectedPresence === "thinking" ? "assigned" : "working";
       scene.requests.push({
         id: id + 1, stationId: id, title: actor.activity, kind: "chat",
         status, progress: 0, reward: 0,
