@@ -604,7 +604,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     throw new Error("Live office needs a notice activity source.");
   }
   const room = isLive ? LIVE_ROOM : gameRoom;
-  const windowXs = isLive ? [-6.4, -2.05, 2.05, 6.4] : gameWindowXs;
+  const windowXs = isLive ? LIVE_OFFICE_ENVIRONMENT.wall.windowCenters : gameWindowXs;
   const cameraBase = isLive ? new THREE.Vector3(0, 18, 26) : gameCameraBase;
   const coffeeZ = isLive ? LIVE_COFFEE_Z : 3.55;
   const stationPositions = isLive ? [...DESKS, ...EXTRA_DESKS] : DESKS;
@@ -815,7 +815,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     isLive ? 0x657582 : palette.wallTop);
   if (isLive) liveWallMeshes.push(wallCap);
   if (isLive) {
-    for (const x of [-5.2, -3.2, -0.95, 0.95, 3.2, 5.2]) {
+    for (const x of LIVE_OFFICE_ENVIRONMENT.wall.structuralSeams) {
       block(scene, x, 1.68, room.back + 0.12, 0.035, 2.05, 0.03, 0x52616c);
     }
   }
@@ -892,7 +892,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     cutout(scene, track(posterArt(i)), x, 1.65, room.back + 0.17, 0.66, 0.81);
   }
   const wallWashMap = isLive ? track(sconceWashTexture()) : null;
-  const sconces = (isLive ? [-4.2, 4.2] : [-2.4, 2.4]).map((x) => {
+  const sconces = (isLive ? LIVE_OFFICE_ENVIRONMENT.wall.sconceCenters : [-2.4, 2.4]).map((x) => {
     const wash = wallWashMap ? new THREE.Mesh(
       new THREE.PlaneGeometry(2.35, 2.5),
       new THREE.MeshBasicMaterial({
@@ -962,7 +962,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
         block(scene, x, 1.24, z, 0.26, 0.76, 0.17, palette.cream);
       }
     }
-    for (const [index, x] of [-8.3, 8.3].entries()) {
+    for (const [index, x] of LIVE_OFFICE_ENVIRONMENT.wall.bookcaseCenters.entries()) {
       block(scene, x, 1.12, room.back + 0.32, 1.38, 2.24, 0.3, 0x614e60);
       cutout(scene, track(bookcaseArt(index)), x, 1.13, room.back + 0.49, 1.27, 2.12);
     }

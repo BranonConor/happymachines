@@ -6,6 +6,12 @@ export type WorldEnvironmentDefinition = {
   version: 1;
   name: string;
   room: { halfWidth: number; back: number; front: number; windowY: number };
+  wall: {
+    windowCenters: readonly number[];
+    structuralSeams: readonly number[];
+    sconceCenters: readonly number[];
+    bookcaseCenters: readonly number[];
+  };
   defaultDeskCount: number;
   desks: readonly Point[];
   workstation: WorkstationDefinition;
@@ -66,6 +72,12 @@ export const LIVE_OFFICE_ENVIRONMENT: WorldEnvironmentDefinition = {
   version: 1,
   name: "HappyMachines Office",
   room: { halfWidth: 9.4, back: -6.4, front: 7.2, windowY: 1.72 },
+  wall: {
+    windowCenters: [-6.4, -2.05, 2.05, 6.4],
+    structuralSeams: [-5.2, -3.2, -0.95, 0.95, 3.2, 5.2],
+    sconceCenters: [-4.2, 4.2],
+    bookcaseCenters: [-8.3, 8.3],
+  },
   defaultDeskCount: baseDesks.length,
   desks: [...baseDesks, ...extraDesks],
   workstation: {
@@ -87,7 +99,7 @@ export const LIVE_OFFICE_ENVIRONMENT: WorldEnvironmentDefinition = {
 /** Fail early for malformed authored content while keeping the renderer fallback-free. */
 export function validateEnvironmentDefinition(environment: WorldEnvironmentDefinition): void {
   if (!environment.id.trim() || !environment.name.trim()) throw new Error("Environment id and name are required.");
-  const { room, desks, divider, lounge } = environment;
+  const { room, desks, divider, lounge, wall } = environment;
   if (!(room.halfWidth > 0) || !(room.front > room.back) || !Number.isFinite(room.windowY)) {
     throw new RangeError(`Environment ${environment.id} has invalid room bounds.`);
   }
@@ -97,6 +109,10 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
   }
   const uniqueDeskPositions = new Set(desks.map(({ x, z }) => `${x},${z}`));
   if (uniqueDeskPositions.size !== desks.length) throw new RangeError(`Environment ${environment.id} has duplicate workstation positions.`);
+  const wallCenters = [...wall.windowCenters, ...wall.structuralSeams, ...wall.sconceCenters, ...wall.bookcaseCenters];
+  if (wallCenters.some(x => !Number.isFinite(x) || Math.abs(x) > room.halfWidth)) {
+    throw new RangeError(`Environment ${environment.id} has wall fixtures outside its room bounds.`);
+  }
   const workstationObjects = new Set(environment.workstation.objects.map((object) => object.id));
   if (!environment.workstation.id.trim() || !workstationObjects.has("desk") || !workstationObjects.has("chair") ||
       !workstationObjects.has("computer") ||
