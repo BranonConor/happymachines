@@ -455,7 +455,8 @@ const server = createServer(async (request, response) => {
       if (url.pathname === "/api/stop" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.agentId !== "string") throw new Error("Choose an agent to stop.");
-        await room.stop(body.agentId);
+        if (body.requestId !== undefined && typeof body.requestId !== "string") throw new Error("Invalid stop request ID.");
+        await room.stop(body.agentId, "user", body.requestId as string | undefined);
         return json(response, 200, room.state);
       }
       return json(response, 404, { error: "Unknown API route." });

@@ -368,6 +368,7 @@ function LiveOffice() {
   const [sceneDeskPopover, setSceneDeskPopover] = useState<{ deskIndex: number; x: number; y: number } | null>(null);
   const [draft, setDraft] = useState("");
   const sendRequestIds = useRef(new Map<string, string>());
+  const stopRequestIds = useRef(new Map<string, string>());
   const [repoHint, setRepoHint] = useState("");
   const [projectHint, setProjectHint] = useState("");
   const [projectCandidates, setProjectCandidates] = useState<RemoteRepository[]>([]);
@@ -2864,7 +2865,13 @@ function LiveOffice() {
               disabled={!connected || ["thinking", "working", "permission", "error"].includes(selectedAgent.phase)} />
               {["thinking", "working", "permission"].includes(selectedAgent.phase) ?
                 <IconButton type="button" className="stop-turn" aria-label="Stop agent response"
-                  onClick={() => void act("stop", { agentId: selectedAgent.id })}><SquareIcon aria-hidden="true" /></IconButton> :
+                  onClick={() => {
+                    const requestId = stopRequestIds.current.get(selectedAgent.id) ?? crypto.randomUUID();
+                    stopRequestIds.current.set(selectedAgent.id, requestId);
+                    void act("stop", { agentId: selectedAgent.id, requestId }).then(ok => {
+                      if (ok) stopRequestIds.current.delete(selectedAgent.id);
+                    });
+                  }}><SquareIcon aria-hidden="true" /></IconButton> :
                 <IconButton type="submit" disabled={!connected || !draft.trim() || selectedAgent.phase === "error"}
                   aria-label="Send message"><ArrowUpRightIcon aria-hidden="true" /></IconButton>}
             </div>

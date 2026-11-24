@@ -23,7 +23,7 @@ export type NewAgentProfile = { name?: string; workingStyle?: string; instructio
 export type AgentTaskStatus = "running" | "completed" | "cancelled" | "failed" | "interrupted";
 /** Durable user intent and outcome for one conversational work turn. */
 export type AgentTask = {
-  id: string; agentId: string; assignmentId: string; userMessageId: string; goal: string; requestId?: string;
+  id: string; agentId: string; assignmentId: string; userMessageId: string; goal: string; requestId?: string; stopRequestId?: string;
   status: AgentTaskStatus; startedAt: number; updatedAt: number; completedAt?: number;
   repository?: string; branch?: string; traceIds: string[]; trace: AgentTraceStep[]; error?: string;
 };
@@ -83,7 +83,7 @@ export type AgentTraceStep = {
   startedAt: number;
   completedAt?: number;
 };
-export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; personas?: AgentPersona[]; assignments?: Assignment[];
+export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10; personas?: AgentPersona[]; assignments?: Assignment[];
   tasks?: AgentTask[];
   meetings?: Meeting[];
   progression?: ProgressEvent[];

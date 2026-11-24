@@ -106,7 +106,7 @@ export class RoomController {
     const saved = await store.read();
     if (saved && saved.workspace !== workspace) throw new Error(`Saved sessions belong to ${saved.workspace}. Choose that workspace or move .local/state.json aside deliberately.`);
     if (saved && !("agents" in saved) && !("agent" in saved)) throw new Error("Unrecognized saved room format; state was not changed.");
-    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8 && saved.schemaVersion !== 9) {
+    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8 && saved.schemaVersion !== 9 && saved.schemaVersion !== 10) {
       throw new Error("Unknown state schema; state was not changed.");
     }
     const now = Date.now();
@@ -287,7 +287,8 @@ export class RoomController {
       state.schemaVersion = 8;
     }
     if (state.schemaVersion === 8) state.schemaVersion = 9;
-    if (state.schemaVersion !== undefined) state.schemaVersion = 9;
+    if (state.schemaVersion === 9) state.schemaVersion = 10;
+    if (state.schemaVersion !== undefined) state.schemaVersion = 10;
     if (!Array.isArray(state.tasks) || state.tasks.length > 500 || state.tasks.some((task, index) =>
       !task?.id || state.tasks!.findIndex(other => other.id === task.id) !== index ||
       !state.personas!.some(persona => persona.id === task.agentId) ||
@@ -296,6 +297,8 @@ export class RoomController {
       typeof task.goal !== "string" || !task.goal.trim() || task.goal.length > 12000 ||
       task.requestId !== undefined && (typeof task.requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(task.requestId) ||
         state.tasks!.some((other, otherIndex) => otherIndex !== index && other?.requestId === task.requestId)) ||
+      task.stopRequestId !== undefined && (typeof task.stopRequestId !== "string" || !/^[0-9a-f-]{36}$/i.test(task.stopRequestId) ||
+        state.tasks!.some((other, otherIndex) => otherIndex !== index && other?.stopRequestId === task.stopRequestId)) ||
       !["running", "completed", "cancelled", "failed", "interrupted"].includes(task.status) ||
       !Number.isFinite(task.startedAt) || !Number.isFinite(task.updatedAt) ||
       task.completedAt !== undefined && !Number.isFinite(task.completedAt) ||
@@ -1898,18 +1901,27 @@ export class RoomController {
     }
   }
 
-  async stop(agentId: string, reason = "user"): Promise<void> {
+  async stop(agentId: string, reason = "user", requestId?: string): Promise<void> {
     const agent = this.agent(agentId);
+    if (requestId !== undefined) {
+      if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new Error("Invalid stop request ID.");
+      if (this.state.tasks?.some(task => task.agentId === agentId && task.stopRequestId === requestId)) return;
+    }
     if (agent.archived || (this.lifecycle.has(agentId) && !this.clones.has(agentId) && agent.accessRequest?.status !== "cloning") ||
       !["thinking", "working", "permission"].includes(agent.phase)) {
       throw new Error("No active turn to stop for this agent.");
     }
+    const task = this.activeTask(agentId);
     const session = this.sessions.get(agentId);
     if (!session) throw new Error("Agent SDK session is unavailable; cannot confirm cancellation.");
     this.lifecycle.add(agentId);
     this.stopping.add(agentId);
     const message = reason === "user" ? "Turn stopped by user" : `Turn stopped: ${reason}`;
     try {
+      if (requestId && task) {
+        task.stopRequestId = requestId;
+        await this.publish();
+      }
       this.clones.get(agentId)?.abort();
       const abort = session.abort();
       for (const [id, pending] of this.pending) {
@@ -1929,7 +1941,6 @@ export class RoomController {
       this.stopped.add(agentId);
       agent.phase = "idle";
       agent.activity = `${message} · ready to chat`;
-      const task = this.activeTask(agentId);
       if (task) {
         task.status = "cancelled";
         task.updatedAt = task.completedAt = Date.now();
@@ -1955,6 +1966,10 @@ export class RoomController {
       agent.idleSince = agent.updatedAt;
       await this.publish();
     } catch (error) {
+      if (requestId && task?.stopRequestId === requestId && task.status === "running") {
+        delete task.stopRequestId;
+        try { await this.publish(); } catch (persistError) { console.error("Cannot clear failed stop request ID:", persistError); }
+      }
       this.endMeetingTurn(agentId, "Could not stop handoff: " + this.redact(error));
       this.report(error, agent);
       throw error;
