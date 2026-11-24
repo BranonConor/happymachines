@@ -160,6 +160,12 @@
 .persona-form label, .assignment-outcome { display: grid; gap: 4px; }
 .persona-form input, .persona-form textarea, .assignment-outcome input { width: 100%; min-width: 0; }
 .persona-form textarea { resize: vertical; }
+.new-agent-project { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--office-border); }
+.new-agent-project-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.new-agent-project-heading > span, .new-agent-project > p, .new-agent-project > small { color: var(--office-secondary); }
+.new-agent-project > p { margin: 0; font-size: .9em; line-height: 1.45; }
+.new-agent-project .repository-access-switch { justify-self: start; }
+.new-agent-project > small { font-size: .82em; }
 .persona-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .persona-notes ul, .assignment-history ul { list-style: none; margin: 8px 0; padding: 0; }
 .persona-notes li, .assignment-history li { display: grid; gap: 4px; padding: 9px 0; overflow-wrap: anywhere; }

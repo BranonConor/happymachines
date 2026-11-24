@@ -385,6 +385,8 @@ function LiveOffice() {
   }, []);
   const [deskBusy, setDeskBusy] = useState(false);
   const [agentCreationPending, setAgentCreationPending] = useState(false);
+  const [newHireOpen, setNewHireOpen] = useState(false);
+  const [newHireDraft, setNewHireDraft] = useState({ name: "", workingStyle: "", instructions: "", project: "", projectAccess: "read" as "read" | "edit" });
   const chatOptionsOpen = useRef(false);
   const [editingRepoHint, setEditingRepoHint] = useState(false);
   const [confirmAgentId, setConfirmAgentId] = useState<string | null>(null);
@@ -620,7 +622,8 @@ function LiveOffice() {
     } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
     finally { setProviderBusy(false); }
   };
-  const createAgent = async (deskIndex: number): Promise<boolean> => {
+  const createAgent = async (deskIndex: number, profile?: { name: string; workingStyle: string; instructions: string;
+    project?: { fullName: string; access: "read" | "edit" } }): Promise<boolean> => {
     const previousIds = new Set(roomRef.current?.agents.map(agent => agent.id) ?? []);
     setAgentCreationPending(true);
     setActionError("");
@@ -633,10 +636,11 @@ function LiveOffice() {
     setTab("agents");
     setPanelOpen(true);
     try {
-      const next = await post("create", { deskIndex });
+      const next = await post("create", { deskIndex, ...(profile ? { profile } : {}) });
       updateRoom(next);
       const created = next.agents.find(agent => !previousIds.has(agent.id));
       if (!created) throw new Error("Agent created, but the new agent was not found in the office response.");
+      setNewHireOpen(false);
       selectActor(created.sessionId);
       return true;
     } catch (error) {
@@ -730,6 +734,7 @@ function LiveOffice() {
   const backToActivity = () => {
     closeCanvasImmediately();
     unfocusActor();
+    setNewHireOpen(false);
     setTab("agents");
   };
   const backToConversation = () => {
@@ -761,6 +766,7 @@ function LiveOffice() {
   };
   const closeActivity = () => {
     unfocusActor();
+    setNewHireOpen(false);
     if (tab === "store") setTab("agents");
     returnFocus.current = true;
     setPanelOpen(false);
@@ -1119,6 +1125,20 @@ function LiveOffice() {
     signKind === "connecting" ? "Connecting…" : "SDK offline";
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
   const selectedPersona = personaFor(sdkRoom, selectedAgent);
+  const openNewHire = () => {
+    if (firstEmptyDesk === undefined) return;
+    setActionError("");
+    setNewHireDraft({ name: "", workingStyle: "", instructions: "", project: "", projectAccess: "read" });
+    setSettingsOpen(false);
+    setProfileEditingId(null);
+    setSelected("");
+    selectedRef.current = "";
+    unfocusActor();
+    closeCanvasImmediately();
+    setTab("agents");
+    setNewHireOpen(true);
+    setPanelOpen(true);
+  };
   useEffect(() => {
     let rememberedBranch = "";
     if (selectedAgent?.id) {
@@ -1178,7 +1198,8 @@ function LiveOffice() {
   }, [panelOpen, selectedAgent?.id, selectedAgent?.repository?.scope, selectedAgent?.repository?.worktree?.path]);
   const diffSnapshot = agentDiff.snapshot;
   const diffFiles = diffSnapshot?.available ? diffSnapshot.files ?? [] : [];
-  const codeCanvasAvailable = selectedAgent?.repository?.scope === "edit" && !!selectedAgent.repository.worktree;
+  const codeCanvasAvailable = !!selectedAgent && (selectedAgent.repository?.scope === "edit" ||
+    effectiveProjectAccess(sdkRoom?.projects ?? [], selectedPersona?.repositoryPolicies).some(project => project.write));
   const activeDiffFile = diffFiles.find(file => file.path === selectedDiffPath) ?? diffFiles[0];
   const branchOptions = diffSnapshot?.branches?.map(branch => ({ value: branch.branch,
     label: <span className="canvas-branch-option-label" title={branch.branch}>{branch.branch}</span> })) ?? [];
@@ -1939,10 +1960,10 @@ function LiveOffice() {
           </div>
         </div>
         <div className="top-stats" aria-hidden={panelOpen} inert={panelOpen}>
-          <Button type="button" size="sm" className="add-agent-button" disabled={!connected || firstEmptyDesk === undefined}
+          <Button type="button" size="sm" className="add-agent-button" disabled={firstEmptyDesk === undefined}
             aria-label={officeFull ? `Office full (${MAX_AGENTS} desks)` : "Add agent"}
             title={officeFull ? `All ${MAX_AGENTS} office desks are occupied` : "Create an agent and open its setup"}
-            onClick={() => { if (firstEmptyDesk !== undefined) void createAgent(firstEmptyDesk); }}>
+            onClick={openNewHire}>
             {officeFull ? <>Office full <span className="desk-capacity">({MAX_AGENTS} desks)</span></> : "+ Add agent"}
           </Button>
           <Button size="sm" ref={activityToggle} type="button" className="system-toggle" aria-expanded={panelOpen} aria-controls="system-panel"
@@ -2210,10 +2231,11 @@ function LiveOffice() {
                 onClick={setupOpen && selectedPersona?.setupCompleted === false ? backToActivity :
                   setupOpen || settingsOpen ? backToConversation : backToActivity}
                 aria-label={setupOpen && selectedPersona?.setupCompleted === false ? "Back to agents" :
-                  setupOpen || settingsOpen ? "Back to conversation" : "Back to agents"}><ArrowLeftIcon aria-hidden="true" /></IconButton> : tab === "store" &&
-                <IconButton ref={storeBack} type="button" className="chat-back" onClick={backToOverview}
-                  aria-label="Back to Overview"><ArrowLeftIcon aria-hidden="true" /></IconButton>}
-              <h2>{selectedAgent ? settingsOpen ? "Agent settings" : setupOpen && selectedPersona?.setupCompleted !== false ?
+                  setupOpen || settingsOpen ? "Back to conversation" : "Back to agents"}><ArrowLeftIcon aria-hidden="true" /></IconButton> : (tab === "store" || newHireOpen) &&
+                <IconButton ref={storeBack} type="button" className="chat-back"
+                  onClick={() => { if (newHireOpen) { setNewHireOpen(false); setActionError(""); } else backToOverview(); }}
+                  aria-label={newHireOpen ? "Back to agents" : "Back to Overview"}><ArrowLeftIcon aria-hidden="true" /></IconButton>}
+              <h2>{newHireOpen ? "Add agent" : selectedAgent ? settingsOpen ? "Agent settings" : setupOpen && selectedPersona?.setupCompleted !== false ?
                 "Edit agent" : selectedActor?.name : tab === "store" ? "Store" : tab === "meetings" ? "Meetings" : "Agents"}</h2>
               {selectedAgent && <Badge variant="secondary" className={`activity-tag chat-status status-${selectedActor?.status}`}>
                 {selectedAgent.archived ? "Archived" : selectedAgent.phase}</Badge>}
@@ -2235,7 +2257,7 @@ function LiveOffice() {
               </DrawerClose>
             </div>
           </div>
-          {!selectedAgent && tab !== "store" && <Tabs className="activity-tabs-shell" value={tab}
+          {!selectedAgent && !newHireOpen && tab !== "store" && <Tabs className="activity-tabs-shell" value={tab}
             onValueChange={value => { if (value === "agents" || value === "meetings") setTab(value); }}>
             <TabsList aria-label="Manage views" className="activity-tabs-list">
               <TabsTab value="agents" className="activity-tab">Agents</TabsTab>
@@ -2252,13 +2274,53 @@ function LiveOffice() {
               followTail.current = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 70;
             }}>
           <MessageScrollerContent className="!gap-0">
-            {agentCreationPending && !selectedAgent && <section className="activity-view agent-creation-pending" aria-live="polite" role="status">
-              <div className="agent-creation-pending-heading"><span className="creation-spinner"><LoaderCircleIcon aria-hidden="true" /></span>
-                <div><strong>Preparing your new agent</strong><p>Opening the setup panel while its conversation session starts.</p></div></div>
-              <div className="creation-skeleton creation-skeleton-title" />
-              <div className="creation-skeleton" />
-              <div className="creation-skeleton creation-skeleton-short" />
-              <div className="creation-skeleton creation-skeleton-large" />
+            {newHireOpen && <section className="activity-view agent-setup new-agent-setup" aria-label="Add an agent">
+              <div className="agent-setup-intro panel-section">
+                <span className="overview-group-label">New coworker</span>
+                <h3>Who should join the office?</h3>
+                <p>Give your agent a name and a little direction. They’ll have their own desk and a persistent conversation.</p>
+              </div>
+              <form className="persona-form panel-section" onSubmit={event => {
+                event.preventDefault();
+                if (firstEmptyDesk === undefined || agentCreationPending) return;
+                const { project: fullName, projectAccess, ...profile } = newHireDraft;
+                void createAgent(firstEmptyDesk, { ...profile, ...(fullName ? { project: { fullName, access: projectAccess } } : {}) });
+              }}>
+                <label>Name <Input maxLength={80} autoFocus value={newHireDraft.name} placeholder="Leave blank for a suggested name"
+                  onChange={event => setNewHireDraft({ ...newHireDraft, name: event.target.value })} /></label>
+                <label>Working style <Textarea rows={3} maxLength={2000} value={newHireDraft.workingStyle}
+                  placeholder="Thoughtful, direct, detail-oriented…"
+                  onChange={event => setNewHireDraft({ ...newHireDraft, workingStyle: event.target.value })} /></label>
+                <label>Instructions <Textarea rows={4} maxLength={600} value={newHireDraft.instructions}
+                  placeholder="What should this agent focus on?"
+                  onChange={event => setNewHireDraft({ ...newHireDraft, instructions: event.target.value })} /></label>
+                <section className="new-agent-project" aria-label="Repository access">
+                  <div className="new-agent-project-heading"><strong>Project access</strong><span>Optional</span></div>
+                  <p>Give this agent access to a verified office repository now. Edit access lets them create branches and change code when you ask.</p>
+                  <Select value={newHireDraft.project || "__no_project__"} onValueChange={value => {
+                    if (value === null) return;
+                    setNewHireDraft({ ...newHireDraft, project: value === "__no_project__" ? "" : value });
+                  }}>
+                    <SelectTrigger size="sm" aria-label="Choose an office repository"><SelectValue placeholder="Choose a repository" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__no_project__">No project yet</SelectItem>
+                      {(sdkRoom?.projects ?? []).map(project => <SelectItem key={project.repository.fullName}
+                        value={project.repository.fullName}>{project.repository.fullName}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  {newHireDraft.project && <RepositoryAccessSwitch value={newHireDraft.projectAccess} disabled={agentCreationPending}
+                    repository={newHireDraft.project} onChange={projectAccess => setNewHireDraft({ ...newHireDraft, projectAccess })} />}
+                  {!sdkRoom?.projects?.length && <small>Add and verify a repository in agent settings to make it available here.</small>}
+                </section>
+                {actionError && <p className="agent-setup-error" role="alert">{actionError}</p>}
+                {agentCreationPending && <p className="agent-setup-progress" role="status"><LoaderCircleIcon aria-hidden="true" /> Starting their first conversation…</p>}
+                <div className="persona-actions">
+                  <AppButton type="button" disabled={agentCreationPending} onClick={backToActivity}>Cancel</AppButton>
+                  <Button type="submit" size="sm" disabled={agentCreationPending || !connected || firstEmptyDesk === undefined}>
+                    {agentCreationPending ? "Starting…" : "Create agent"}
+                  </Button>
+                </div>
+              </form>
             </section>}
             {!selectedAgent && tab === "store" && (
               <section className="activity-view overview-list store-view" aria-label="Office Store">
@@ -2770,6 +2832,10 @@ function LiveOffice() {
             if (!draft.trim()) return;
             const prompt = draft;
             setDraft("");
+            if (codeCanvasAvailable && /\b(code|implement|build|fix|refactor|edit|change|branch|pull request|pr)\b/i.test(prompt)) {
+              setCanvasOpen(true);
+              setCanvasLayoutOpen(true);
+            }
             void act("send", { agentId: selectedAgent.id, prompt }).then(ok => { if (!ok) setDraft(prompt); });
           }}>
             <div><Textarea id="chat-prompt" value={draft} onChange={event => setDraft(event.target.value)}

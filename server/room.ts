@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { realpath } from "node:fs/promises";
-import { MAX_AGENTS, type Adapter, type Agent, type AgentPersona, type AgentPermissionDecision, type AgentPermissionRequest,
-  type AgentRuntimeEvent, type LiveSession, type Meeting, type Review, type Room, type RepositoryRequest } from "./types.js";
+import { MAX_AGENTS, type Adapter, type Agent, type AgentPersona, type AgentPermissionDecision, type AgentPermissionRequest, type NewAgentProfile,
+  type AgentRuntimeEvent, type AgentTraceStep, type LiveSession, type Meeting, type Review, type Room, type RepositoryRequest } from "./types.js";
 import type { Store } from "./storage.js";
 import { createResearchWorktree, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
@@ -760,10 +760,23 @@ export class RoomController {
     await this.publish();
   }
 
-  async create(deskIndex: number): Promise<Agent> {
+  async create(deskIndex: number, newProfile?: NewAgentProfile): Promise<Agent> {
     if (!Number.isInteger(deskIndex) || deskIndex < 0 || deskIndex >= MAX_AGENTS) throw new Error("Invalid desk.");
     if (this.state.agents.filter(agent => !agent.archived).length + this.creating.size >= MAX_AGENTS) throw new Error("All office desks are occupied.");
     if (this.availableDesk(deskIndex) !== deskIndex) throw new Error("This desk is already occupied.");
+    const requestedName = newProfile?.name?.trim() ?? "";
+    const workingStyle = newProfile?.workingStyle?.trim() ?? "";
+    const instructions = newProfile?.instructions?.trim() ?? "";
+    const initialProject = newProfile?.project ? this.project(newProfile.project.fullName) : undefined;
+    if (newProfile?.project && (!initialProject || !["read", "edit"].includes(newProfile.project.access))) {
+      throw new Error("Choose a verified office project and Read or Edit access.");
+    }
+    if (requestedName.length > 80) throw new Error("Agent names must be 80 characters or fewer.");
+    if (workingStyle.length > 2000) throw new Error("Working style must be 2,000 characters or fewer.");
+    if (instructions.length > 600) throw new Error("Instructions must be 600 characters or fewer.");
+    if (requestedName && this.state.personas!.some(item => item.name.toLocaleLowerCase() === requestedName.toLocaleLowerCase())) {
+      throw new Error("That agent name is already in use. Choose another name.");
+    }
     this.creating.add(deskIndex);
     const id = randomUUID();
     const epoch = randomUUID();
@@ -776,7 +789,7 @@ export class RoomController {
         intent => this.requestAccessForAssignment(id, id, intent),
         fullName => this.researchGrant(id, id, fullName), profile, () => this.meetingTurns.has(id),
         personaGuidance({
-          profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] }));
+          profile: { instructions, workingStyle, specialties: [], title: "", rank: "" }, memories: [] }));
       if (this.state.assignments!.some(assignment => assignment.sessionId === session.sessionId)) {
         throw new Error("SDK returned a session identity already assigned in recorded history.");
       }
@@ -790,7 +803,7 @@ export class RoomController {
       }
       const persona = choices[Math.floor(Math.random() * choices.length)];
       const names = new Set(this.state.personas!.map(item => item.name));
-      let name = uniqueAgentName(session.sessionId, names);
+      let name = requestedName || uniqueAgentName(session.sessionId, names);
       while (this.state.personas!.some(item => item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
         names.add(name);
         name = uniqueAgentName(session.sessionId, names);
@@ -798,8 +811,10 @@ export class RoomController {
       const agent: Agent = { id, deskIndex, archived: false, workspace, workspaceKind: "scratch", createdAt: now, updatedAt: now, idleSince: now, sessionId: session.sessionId, persona, name,
         personaId: id, assignmentId: id, phase: "idle", activity: "Ready to chat", messages: [] };
       this.state.agents.push(agent);
-      this.state.personas!.push({ id, name, artId: persona, createdAt: now, updatedAt: now, setupCompleted: false,
-        profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [], repositoryPolicies: [] });
+      this.state.personas!.push({ id, name, artId: persona, createdAt: now, updatedAt: now, setupCompleted: !!newProfile,
+        profile: { instructions, workingStyle, specialties: [], title: "", rank: "" }, memories: [], repositoryPolicies:
+          initialProject ? [{ fullName: initialProject.repository.fullName, read: true,
+            ...(newProfile!.project!.access === "edit" ? { write: true } : {}), excluded: false }] : [] });
       this.state.assignments!.push({ id, personaId: id, sessionId: session.sessionId, workspace,
         modelProfileId: profile.id, modelProfile: structuredClone(profile),
         personaGuidance: personaGuidance(this.persona(id)),
@@ -1805,7 +1820,7 @@ export class RoomController {
 
   async stop(agentId: string, reason = "user"): Promise<void> {
     const agent = this.agent(agentId);
-    if (agent.archived || (this.lifecycle.has(agentId) && agent.accessRequest?.status !== "cloning") ||
+    if (agent.archived || (this.lifecycle.has(agentId) && !this.clones.has(agentId) && agent.accessRequest?.status !== "cloning") ||
       !["thinking", "working", "permission"].includes(agent.phase)) {
       throw new Error("No active turn to stop for this agent.");
     }
@@ -1834,7 +1849,16 @@ export class RoomController {
       this.stopped.add(agentId);
       agent.phase = "idle";
       agent.activity = `${message} · ready to chat`;
-      agent.messages.push({ id: randomUUID(), role: "system", content: `${message}.` });
+      agent.trace ??= [];
+      for (const step of agent.trace) {
+        if (step.status === "running") {
+          step.status = "done";
+          step.outputSummary = "Stopped by user";
+          step.completedAt = Date.now();
+        }
+      }
+      agent.trace.push({ id: randomUUID(), title: message, status: "done", startedAt: Date.now(), completedAt: Date.now() });
+      agent.trace = agent.trace.slice(-32);
       agent.updatedAt = Date.now();
       agent.idleSince = agent.updatedAt;
       await this.publish();
@@ -1867,11 +1891,9 @@ export class RoomController {
     });
     const projectToPrepare = mentionedProjects.length === 1 ? mentionedProjects[0] :
       mentionedProjects.length === 0 && editableProjects.length === 1 && CODE_TASK.test(prompt) ? editableProjects[0] : undefined;
-    if (projectToPrepare && !(agent.repository?.scope === "edit" &&
+    const needsWorktree = !!projectToPrepare && !(agent.repository?.scope === "edit" &&
       agent.repository.configuredProject?.toLowerCase() === projectToPrepare.repository.fullName.toLowerCase() &&
-      agent.repository.worktree)) {
-      await this.prepareProjectWorktree(agentId, projectToPrepare.repository.fullName);
-    }
+      agent.repository.worktree);
     const session = this.sessions.get(agentId);
     if (!session) throw new Error("Session unavailable. Retry connection before sending.");
     this.stopped.delete(agentId);
@@ -1882,14 +1904,46 @@ export class RoomController {
     agent.lastUserMessageAt = sentAt;
     if (this.state.usage) this.state.usage.stale = true;
     agent.phase = "thinking";
-    agent.activity = "Thinking";
+    agent.activity = needsWorktree ? `Preparing code workspace · ${projectToPrepare.repository.fullName}` : "Thinking";
     agent.updatedAt = sentAt;
+    let setupStep: AgentTraceStep | undefined;
+    if (needsWorktree) {
+      setupStep = { id: randomUUID(), title: "Preparing code workspace", toolName: "workspace.setup",
+        inputSummary: projectToPrepare.repository.fullName, status: "running", startedAt: sentAt };
+      agent.trace ??= [];
+      agent.trace.push(setupStep);
+      agent.trace = agent.trace.slice(-32);
+    }
     await this.publish();
     try {
+      if (needsWorktree) {
+        const grant = await this.prepareProjectWorktree(agentId, projectToPrepare.repository.fullName);
+        if (this.stopping.has(agentId) || this.stopped.has(agentId)) throw new Error("Turn stopped while preparing the code workspace.");
+        if (setupStep) {
+          setupStep.status = "done";
+          setupStep.completedAt = Date.now();
+          setupStep.outputSummary = `Ready on ${grant.worktree?.branch ?? "agent branch"}`;
+        }
+      }
+      if (this.stopping.has(agentId) || this.stopped.has(agentId)) throw new Error("Turn stopped before the message was sent.");
+      agent.activity = "Thinking";
+      agent.updatedAt = Date.now();
+      await this.publish();
       await session.send(prompt);
     } catch (error) {
-      agent.activity = "Message was not sent";
-      this.report(error, agent);
+      const wasStopped = this.stopping.has(agentId) || this.stopped.has(agentId);
+      if (setupStep?.status === "running") {
+        setupStep.status = wasStopped ? "done" : "error";
+        setupStep.completedAt = Date.now();
+        setupStep.outputSummary = wasStopped ? "Stopped by user" : this.redact(error);
+      }
+      if (!wasStopped) {
+        agent.phase = "error";
+        agent.activity = "Message was not sent";
+        this.report(error, agent);
+      }
+      agent.updatedAt = Date.now();
+      await this.publish().catch(() => {});
       throw error;
     }
   }
@@ -1926,7 +1980,12 @@ export class RoomController {
       }
       case "tool.execution_start": {
         const actualToolName = event.data.mcpToolName || event.data.toolName || "tool";
-        const readableTool = actualToolName.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+        const knownToolTitles: Record<string, string> = {
+          bash: "Run command", apply_patch: "Edit files", view: "Read file", read: "Read file",
+          glob: "Find files", rg: "Search files", grep: "Search files",
+        };
+        const readableTool = knownToolTitles[actualToolName.toLowerCase()] ??
+          actualToolName.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
         const title = event.data.toolTitle?.trim() || readableTool.slice(0, 64);
         agent.trace ??= [];
         const input = summarizeToolPayload(event.data.arguments);
@@ -1935,7 +1994,7 @@ export class RoomController {
           ...(input ? { inputSummary: this.redact(input) } : {}), status: "running", startedAt: Date.now() });
         agent.trace = agent.trace.slice(-32);
         agent.phase = "working";
-        agent.activity = `Using ${event.data.toolName || "a tool"}`;
+        agent.activity = title;
         break;
       }
       case "tool.execution_complete": {

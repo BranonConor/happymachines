@@ -40,7 +40,8 @@ export const ConversationTranscript = memo(function ConversationTranscript({
     !(message.role === "system" && message.content.trim() === "Turn stopped by user.") &&
     !message.content.startsWith("Trusted-local autonomy enabled") &&
     !message.content.startsWith("Trusted-local autoapproval:"));
-  const detailedTrace = trace.filter(step => step.toolName || step.inputSummary || step.outputSummary);
+  const detailedTrace = trace.filter(step => step.toolName || step.inputSummary || step.outputSummary ||
+    step.title.startsWith("Turn stopped"));
   const messageRuns: { role: Message["role"]; messages: Message[] }[] = [];
   for (const message of conversationMessages) {
     const previousRun = messageRuns.at(-1);
@@ -103,7 +104,8 @@ export const ConversationTranscript = memo(function ConversationTranscript({
           <TraceLine status={step.status === "done" ? undefined : step.status === "error" ? "error" : "running"}>
             <TraceIcon>{step.status === "done" ? <CheckIcon /> : step.status === "error" ? <CircleAlertIcon /> : <LoaderCircleIcon className="animate-spin" />}</TraceIcon>
             <TraceTitle>{step.inputSummary ? `${step.title} · ${step.inputSummary.slice(0, 88)}` : step.title}</TraceTitle>
-            <TraceDescription>{step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : "Done"}</TraceDescription>
+            <TraceDescription>{step.title.startsWith("Turn stopped") ? "Stopped" :
+              step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : "Done"}</TraceDescription>
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="conversation-trace-detail">

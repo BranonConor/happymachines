@@ -6,6 +6,7 @@
 - `agent-inc-live/src/components/ui/` contains the installed shadcn/Base UI source components. Reuse these before adding custom primitives.
 - `agent-inc-live/src/shadcn.css` owns shadcn tokens and component defaults; `design-system.css` and the other `agent-inc-live/*.css` files own app layout. Prefer semantic tokens and small, scoped layout rules over global overrides.
 - `agent-inc/game/` owns the office scene and simulation. Do not change the scene, assets, or simulation while working on HUD and drawer UI unless the request calls for it.
+- For pixel-art assets and scene-art direction, follow `.agents/skills/happymachines-pixel-art/SKILL.md`. Production pixels must come from Pixel Lab or `pxl`; preserve approved assets, stage additions as review candidates, and record provenance. Do not hand-draw production sprites.
 - `server/` owns provider adapters, repository/worktree policy, persistent room state, and HTTP/SSE. `AgentRuntimeEvent` in `server/types.ts` is the provider-neutral stream contract; `RoomController` in `server/room.ts` owns session and room orchestration.
 
 ## UI standards
@@ -23,6 +24,7 @@
 - `web-design-guidelines` and `frontend-design`: accessibility and layout review; follow the product's shadcn-first direction when these conflict with visual experimentation.
 - `systematic-debugging` and `verification-before-completion`: trace UI/state issues to their source and verify claims with fresh evidence.
 - `subagent-driven-development`: use only when the task and the active coding environment permit delegation.
+- `happymachines-pixel-art`: load for sprite, animation, prop, effect, or scene-art work; it defines the approved pixel sources, style/scale rules, provenance, and review gate.
 
 ## Project commands
 

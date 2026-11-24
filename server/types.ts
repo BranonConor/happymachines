@@ -18,6 +18,8 @@ export type AgentPersona = {
   memories: PersonaMemory[];
   repositoryPolicies?: { fullName: string; read: boolean; write?: boolean; excluded: boolean }[];
 };
+export type NewAgentProfile = { name?: string; workingStyle?: string; instructions?: string;
+  project?: { fullName: string; access: "read" | "edit" } };
 export type ProjectPolicy = { repository: RemoteRepository; sharedRead: boolean; sharedWrite?: boolean };
 export type Assignment = {
   id: string; personaId: string; sessionId: string; workspace: string;

@@ -11,6 +11,7 @@ import { GitHubRepositories } from "./github-repositories.js";
 import { CHATGPT_PLAN_DEFAULT_MODEL, safeProviderError } from "./providers.js";
 import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
 import { listWorktreeBranches, readWorktreeDiff } from "./repository.js";
+import type { NewAgentProfile } from "./types.js";
 
 const args = process.argv.slice(2);
 const value = (flag: string): string | undefined => {
@@ -177,7 +178,24 @@ const server = createServer(async (request, response) => {
       if (url.pathname === "/api/create" && request.method === "POST") {
         const body = await payload(request);
         if (!Number.isInteger(body.deskIndex)) throw new Error("Choose an empty desk.");
-        await room.create(body.deskIndex as number);
+        let profile: NewAgentProfile | undefined;
+        if (body.profile !== undefined) {
+          if (!body.profile || typeof body.profile !== "object" || Array.isArray(body.profile)) throw new Error("Invalid agent profile.");
+          const candidate = body.profile as Record<string, unknown>;
+          if (candidate.name !== undefined && typeof candidate.name !== "string") throw new Error("Invalid agent name.");
+          if (candidate.workingStyle !== undefined && typeof candidate.workingStyle !== "string") throw new Error("Invalid working style.");
+          if (candidate.instructions !== undefined && typeof candidate.instructions !== "string") throw new Error("Invalid agent instructions.");
+          let project: NewAgentProfile["project"];
+          if (candidate.project !== undefined) {
+            if (!candidate.project || typeof candidate.project !== "object" || Array.isArray(candidate.project)) throw new Error("Invalid project access.");
+            const selected = candidate.project as Record<string, unknown>;
+            if (typeof selected.fullName !== "string" || !["read", "edit"].includes(String(selected.access))) throw new Error("Choose a verified project and Read or Edit access.");
+            project = { fullName: selected.fullName, access: selected.access as "read" | "edit" };
+          }
+          profile = { name: candidate.name as string | undefined, workingStyle: candidate.workingStyle as string | undefined,
+            instructions: candidate.instructions as string | undefined, project };
+        }
+        await room.create(body.deskIndex as number, profile);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/send" && request.method === "POST") {

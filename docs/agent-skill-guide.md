@@ -15,6 +15,7 @@ Skills are a task-time reference library, not a prompt bundle to load wholesale.
 | `systematic-debugging` | A bug, regression, or inconsistent UI behavior needs diagnosis. | Identify the active and legacy rule/source before changing it. |
 | `verification-before-completion` | Before reporting a code task complete. | Verify the actual requested outcome and state any unrelated existing failures. |
 | `webapp-testing` | The user asks for tests, or a task explicitly requires browser-level test coverage. | Follow repository instructions; do not add or run tests unless asked. |
+| `happymachines-pixel-art` | Any sprite, animation, prop, VFX, atlas, or scene-art direction work. | Use Pixel Lab for posed characters/clips and pxl for props/effects. Do not overwrite approved assets; stage review candidates with provenance. |
 | `subagent-driven-development` | A task is explicitly delegated or parallel work is authorized and allowed. | Follow the active collaboration instructions; do not spawn agents by default. |
 
 ## Minimal loading sets
@@ -23,6 +24,7 @@ Skills are a task-time reference library, not a prompt bundle to load wholesale.
 - **Bug fix:** project skill + systematic debugging; add React best practices for React-specific changes; verify the fix before reporting.
 - **Harness/runtime:** project skill + the provider/event architecture references; add systematic debugging and verification as needed.
 - **New visual direction:** frontend-design + shadcn, with explicit app and user constraints carried forward.
+- **Pixel art or scene assets:** happymachines-pixel-art + happymachines-engineering; read the manifest, approved style anchors, and scale contract before producing anything. Pixel Lab generation requires a balance check, and generated assets remain review candidates until the user approves them.
 
 The current install retains the prior React, design, debugging, composition, and verification skills because they address different stages of work. They should be loaded selectively using the sets above rather than all at once.
 

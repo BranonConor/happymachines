@@ -58,7 +58,12 @@ export class ClaudeCodeSession {
           const roomToolName = toolName === "Bash" ? "bash" : toolName === "Read" ? "view" :
             toolName === "Edit" || toolName === "Write" ? "apply_patch" : toolName === "Glob" ? "glob" :
             toolName === "Grep" ? "rg" : toolName;
-          for (const listener of listeners) listener({ type: "tool.execution_start", data: { toolCallId, toolName: roomToolName } });
+          for (const listener of listeners) listener({ type: "tool.execution_start", data: {
+            toolCallId, toolName: roomToolName, toolTitle: toolName === "Bash" ? "Run command" :
+              toolName === "Read" ? "Read file" : toolName === "Edit" || toolName === "Write" ? "Edit files" :
+              toolName === "Glob" ? "Find files" : toolName === "Grep" ? "Search files" : toolName,
+            arguments: toolInput,
+          } });
           const normalized = toolName === "Bash" ? { kind: "shell", fullCommandText: String(toolInput.command ?? ""), path: cwd } :
             ["Read", "Glob", "Grep"].includes(toolName) ? { kind: "read", path: String(toolInput.file_path ?? toolInput.path ?? "") } :
             ["Write", "Edit"].includes(toolName) ? { kind: "write", fileName: String(toolInput.file_path ?? "") } : { kind: "claude-tool" };

@@ -1,0 +1,65 @@
+# HappyMachines product direction
+
+## North star
+
+HappyMachines is a small, legible office for doing real work with persistent AI coworkers. The office scene is the primary navigation surface: people have desks, their computers open their work, and conversations keep the relationship and context continuous. The scene should make work feel present and approachable without turning the product into a game that hides what the agent is doing.
+
+The user speaks in outcomes. HappyMachines carries the operational burden: choosing a capable agent, routing work, managing sessions and branches, and presenting the result with enough evidence to trust it. Lists and settings exist where they are useful, but they are supporting views around the office rather than the product's organizing metaphor.
+
+## Experience principles
+
+- **People first, machinery second.** Persistent agents have names, a recognizable presence, a desk, and a continuing conversation. Branches, sessions, worktrees, and provider mechanics stay available in the computer/work view when useful, not as required concepts in the main flow.
+- **The room is useful navigation.** A computer opens that agent's work; a desk changes who sits there. Hover and focus explain scene affordances, while the Agents panel provides an accessible, searchable alternative.
+- **Chat starts the work.** The user describes the outcome in the conversation. The agent can clarify when blocked, then proceeds under the Read or Edit repository capability already granted.
+- **Work has a visible home.** The computer view is a resizable workspace for code, preview, terminal, and run evidence. Code changes, branch identity, and pull requests belong together there.
+- **Progress is grounded.** The conversation remains human-readable. A compact trace shows real tool activity, safe summaries, and status; it never fabricates hidden reasoning or generic tool claims.
+- **Autonomy stays understandable.** The harness handles ordinary setup and recovery. Users see clear status, blockers, and consequential choices instead of a parade of technical prompts.
+- **The scene earns its pixels.** Character animation and small ambient reactions reflect meaningful states—arriving, focused work, interruption, completion—without making the user wait or obscuring controls.
+- **Polish comes from consistency.** Use the installed shadcn components, predictable spacing, stable panel geometry, and restrained motion. Keep the pixel-art office visually distinct from the clean work surfaces inside the computer.
+
+## The core loop
+
+1. The user adds or returns to a coworker from the office.
+2. A new coworker gets a name, a working style, and an open desk immediately; session startup happens only when the user submits the setup.
+3. The user describes work in chat. The agent responds conversationally while the trace records real activity.
+4. The computer view becomes available as soon as useful work context exists and follows the agent's active task/branch by default.
+5. The user inspects the diff, preview, verification, and pull request in the computer view, then continues the conversation or starts another task.
+
+## Product shape
+
+### Office
+
+Keep the room visually calm and recognizable. Use the HUD for the few global actions people need, the Agents drawer as an accessible roster, and in-world computers/desks for direct navigation. Avoid duplicating scene affordances with floating buttons on every piece of furniture. New sprites and props should communicate a useful state or interaction, not decorate around unclear flows.
+
+### Coworker conversation
+
+Keep one durable conversation per agent, with messages grouped by speaker and compact spacing. The agent's name and avatar establish who is speaking; progress details live in a trace aligned with the messages. Composer, stop action, and message copy behavior should remain stable as the work area resizes.
+
+### Agent computer
+
+Treat this as a workspace window attached to the coworker, not a second app-wide drawer. It should open from the computer affordance, remember a sensible user-selected width, and default to giving the work artifact most of the space. Start with code review; add preview and terminal only when the runtime can provide dependable, task-scoped content. Branch selection should be short and readable, with the active task branch selected by default.
+
+### Work orchestration
+
+The manager/harness owns the lifecycle described in [the orchestration proposal](agent-harness-orchestration-proposal.md): durable task identity, isolated run attempts, real event history, recovery, verification, and delivery. Build dependable single-agent runs first; introduce delegation only after start/stop/reconnect and event replay are reliable. Parallel work should be based on task dependencies and conflict awareness, not a fixed swarm of agents.
+
+## Delivery sequence
+
+1. **Remove friction in the coworker loop.** Make first-time setup immediate; assign open desks automatically; preserve identity and guidance into the initial session. Keep errors in the setup surface so a transient startup failure does not discard the user's draft.
+2. **Make the computer trustworthy.** Give every visible diff a stable task/run/branch identity, keep it refreshing during work, and show meaningful empty, loading, stale, and failure states. Preserve a deliberate default split and remembered resize.
+3. **Make activity durable.** Persist provider-neutral run events and cursors; reconnect without losing progress; make stop, retry, and resume safe and explicit.
+4. **Add outcome evidence.** Attach verification results, checkpoints, changed files, and pull request links to the run and show them beside the diff.
+5. **Add a manager and a small team.** Have a manager create a plan and delegate independent work only when it helps. Keep ownership, dependencies, review, and handoff visible in the same task.
+6. **Grow scene expression carefully.** Add only a few purposeful animations and props after the state model is dependable. Stage new art as review candidates and retain provenance; never replace approved sprites without approval.
+
+## What to optimize for
+
+- Time from clicking **Add agent** to seeing a useful configuration surface.
+- Time from describing a task to the first trustworthy progress signal.
+- Percentage of runs that survive refresh, server restart, and provider reconnect without losing identity or artifacts.
+- Whether a user can explain what the agent changed and why from the diff, trace, and verification record.
+- Whether an unfamiliar user can operate the office without knowing what a worktree or provider session is.
+
+## Current implementation step
+
+The current step on `feat/personified-agent-workspace` keeps setup in one place: users can name a coworker, set working guidance, and optionally choose a verified repository with Read or Edit access before creating the session. The first open desk is assigned automatically, and the guidance and repository policy persist with the persona. Code-oriented requests from an Edit-enabled coworker open the computer view as the work begins. Runtime adapters also pass real command and file-tool inputs into the trace, so progress can say what the agent is doing instead of showing a generic tool label.

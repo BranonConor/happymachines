@@ -184,7 +184,8 @@ export class CodexAppServerSession implements LiveSession {
       const item = params.item as Json | undefined;
       if (item?.type === "commandExecution") {
         this.calls++;
-        this.emit({ type: "tool.execution_start", data: { toolCallId: String(item.id ?? ""), toolName: "bash" } });
+        this.emit({ type: "tool.execution_start", data: { toolCallId: String(item.id ?? ""), toolName: "bash",
+          toolTitle: "Run command", arguments: { command: String(item.command ?? ""), cwd: String(item.cwd ?? this.cwd) } } });
       }
     } else if (message.method === "item/completed") {
       const item = params.item as Json | undefined;
@@ -219,7 +220,9 @@ export class CodexAppServerSession implements LiveSession {
       const toolCallId = typeof params.approvalId === "string" ? params.approvalId : itemId;
       const toolName = isFileChange ? "apply_patch" : "bash";
       const reason = typeof params.reason === "string" ? params.reason : "Codex requests permission to act outside its read-only sandbox.";
-      this.emit({ type: "tool.execution_start", data: { toolCallId, toolName } });
+      this.emit({ type: "tool.execution_start", data: { toolCallId, toolName,
+        toolTitle: isFileChange ? "Edit files" : "Run command",
+        arguments: { ...(command ? { command } : { reason }), cwd } } });
       const decision = await this.permission({ kind: isFileChange ? "write" : "shell", toolCallId, toolName,
         ...(command ? { fullCommandText: command } : { fullCommandText: reason }),
         ...(isFileChange ? { fileName: typeof params.grantRoot === "string" ? params.grantRoot : cwd } : { path: cwd }),
