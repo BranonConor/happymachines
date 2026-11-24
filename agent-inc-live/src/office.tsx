@@ -1151,6 +1151,9 @@ function LiveOffice() {
     setSelectedDiffBranch(rememberedBranch);
     setSelectedDiffPath("");
   }, [selectedAgent?.id]);
+  const latestCodeTask = [...(sdkRoom?.tasks ?? [])].reverse().find(task => task.agentId === selectedAgent?.personaId &&
+    task.assignmentId === selectedAgent?.assignmentId && !!task.repository && !!task.branch &&
+    !["cancelled", "failed", "interrupted"].includes(task.status));
   useEffect(() => {
     const canReviewCode = selectedAgent?.repository?.scope === "edit" && !!selectedAgent.repository.worktree;
     if (!panelOpen || !selectedAgent || !canReviewCode) {
@@ -1164,9 +1167,13 @@ function LiveOffice() {
       if (inFlight) return;
       inFlight = true;
       try {
-        const query = new URLSearchParams({ agentId: selectedAgent.id });
-        if (selectedDiffBranchRef.current) query.set("branch", selectedDiffBranchRef.current);
-        const response = await apiFetch(`/api/agent-diff?${query}`, { cache: "no-store" });
+        const requestedBranch = selectedDiffBranchRef.current || latestCodeTask?.branch || "";
+        const useTaskEvidence = !!latestCodeTask && requestedBranch === latestCodeTask.branch;
+        const response = useTaskEvidence
+          ? await apiFetch("/api/task-diff", { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ taskId: latestCodeTask.id }) })
+          : await apiFetch(`/api/agent-diff?${new URLSearchParams({ agentId: selectedAgent.id,
+              ...(requestedBranch ? { branch: requestedBranch } : {}) })}`, { cache: "no-store" });
         const result = await response.json() as AgentDiffSnapshot & { error?: string };
         if (!response.ok) throw new Error(result.error ?? "Could not load code changes.");
         if (live) {
@@ -1197,7 +1204,8 @@ function LiveOffice() {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 4000);
     return () => { live = false; window.clearInterval(timer); };
-  }, [panelOpen, selectedAgent?.id, selectedAgent?.repository?.scope, selectedAgent?.repository?.worktree?.path]);
+  }, [panelOpen, selectedAgent?.id, selectedAgent?.repository?.scope, selectedAgent?.repository?.worktree?.path,
+    latestCodeTask?.id, latestCodeTask?.branch]);
   const diffSnapshot = agentDiff.snapshot;
   const diffFiles = diffSnapshot?.available ? diffSnapshot.files ?? [] : [];
   const codeCanvasAvailable = !!selectedAgent && (selectedAgent.repository?.scope === "edit" ||

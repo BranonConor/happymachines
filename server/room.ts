@@ -106,7 +106,7 @@ export class RoomController {
     const saved = await store.read();
     if (saved && saved.workspace !== workspace) throw new Error(`Saved sessions belong to ${saved.workspace}. Choose that workspace or move .local/state.json aside deliberately.`);
     if (saved && !("agents" in saved) && !("agent" in saved)) throw new Error("Unrecognized saved room format; state was not changed.");
-    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8 && saved.schemaVersion !== 9 && saved.schemaVersion !== 10 && saved.schemaVersion !== 11 && saved.schemaVersion !== 12) {
+    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8 && saved.schemaVersion !== 9 && saved.schemaVersion !== 10 && saved.schemaVersion !== 11 && saved.schemaVersion !== 12 && saved.schemaVersion !== 13) {
       throw new Error("Unknown state schema; state was not changed.");
     }
     const now = Date.now();
@@ -299,7 +299,8 @@ export class RoomController {
       state.schemaVersion = 11;
     }
     if (state.schemaVersion === 11) state.schemaVersion = 12;
-    if (state.schemaVersion !== undefined) state.schemaVersion = 12;
+    if (state.schemaVersion === 12) state.schemaVersion = 13;
+    if (state.schemaVersion !== undefined) state.schemaVersion = 13;
     for (const task of state.tasks ?? []) {
       task.runGroupId ??= task.id;
       task.attempt ??= 1;
@@ -337,10 +338,19 @@ export class RoomController {
       task.events.some((event, eventIndex) => !event?.id || task.events!.findIndex(other => other.id === event.id) !== eventIndex ||
         !Number.isSafeInteger(event.sequence) || event.sequence < 1 ||
         event.sequence > task.eventSequence! || (eventIndex > 0 && task.events![eventIndex - 1].sequence >= event.sequence) ||
-        typeof event.type !== "string" || !["task.started", "workspace.started", "workspace.ready", "tool.started", "tool.completed",
+        typeof event.type !== "string" || !["task.started", "workspace.started", "workspace.ready", "tool.started", "tool.completed", "task.diff.updated",
           "tool.failed", "task.completed", "task.cancelled", "task.failed", "task.interrupted"].includes(event.type) ||
         !Number.isFinite(event.occurredAt) || typeof event.summary !== "string" || event.summary.length > 1000 ||
         event.traceStepId !== undefined && (typeof event.traceStepId !== "string" || !event.traceStepId || event.traceStepId.length > 200)) ||
+      task.diffSnapshot !== undefined && (!task.diffSnapshot || typeof task.diffSnapshot.repository !== "string" ||
+        !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(task.diffSnapshot.repository) ||
+        task.diffSnapshot.repository !== task.repository || typeof task.diffSnapshot.branch !== "string" ||
+        task.diffSnapshot.branch !== task.branch || task.diffSnapshot.branch.length > 200 ||
+        !Number.isFinite(task.diffSnapshot.updatedAt) || typeof task.diffSnapshot.truncated !== "boolean" ||
+        !Array.isArray(task.diffSnapshot.files) || task.diffSnapshot.files.length > 60 ||
+        task.diffSnapshot.files.some(file => !file || typeof file.path !== "string" || !file.path.trim() ||
+          file.path.length > 1024 || file.path.includes("\0") || !["added", "modified", "deleted", "renamed"].includes(file.status) ||
+          !Number.isSafeInteger(file.additions) || file.additions < 0 || !Number.isSafeInteger(file.deletions) || file.deletions < 0)) ||
       task.error !== undefined && (typeof task.error !== "string" || task.error.length > 1000) ||
       task.status === "running" && state.tasks!.some((other, otherIndex) => otherIndex !== index && !!other &&
         other.agentId === task.agentId && other.status === "running"))) {
@@ -958,6 +968,22 @@ export class RoomController {
     task.events.push({ id: randomUUID(), sequence: task.eventSequence, type, occurredAt: Date.now(),
       summary: this.redact(summary).slice(0, 1000), ...(traceStepId ? { traceStepId } : {}) });
     if (task.events.length > 256) task.events.splice(0, task.events.length - 256);
+  }
+
+  async recordTaskDiffSnapshot(taskId: string, snapshot: AgentTask["diffSnapshot"]): Promise<void> {
+    const task = this.state.tasks?.find(item => item.id === taskId);
+    if (!task || !snapshot || task.status === "cancelled" || task.status === "failed" || task.status === "interrupted") return;
+    const normalized = { ...snapshot, updatedAt: Date.now(), files: snapshot.files.slice(0, 60).map(file => ({ ...file })) };
+    const previous = task.diffSnapshot;
+    const same = previous && previous.repository === normalized.repository && previous.branch === normalized.branch &&
+      previous.truncated === normalized.truncated && JSON.stringify(previous.files) === JSON.stringify(normalized.files);
+    if (same) return;
+    task.diffSnapshot = normalized;
+    task.updatedAt = normalized.updatedAt;
+    const additions = normalized.files.reduce((sum, file) => sum + file.additions, 0);
+    const deletions = normalized.files.reduce((sum, file) => sum + file.deletions, 0);
+    this.recordTaskEvent(task, "task.diff.updated", `${normalized.files.length} ${normalized.files.length === 1 ? "file" : "files"} changed · +${additions}/−${deletions}`);
+    await this.publish();
   }
 
   private saveTaskTrace(task: AgentTask | undefined, step: AgentTraceStep): void {

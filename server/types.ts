@@ -22,14 +22,17 @@ export type NewAgentProfile = { name?: string; workingStyle?: string; instructio
   project?: { fullName: string; access: "read" | "edit" } };
 export type AgentTaskStatus = "running" | "completed" | "cancelled" | "failed" | "interrupted";
 export type AgentTaskEventType = "task.started" | "workspace.started" | "workspace.ready" | "tool.started" |
-  "tool.completed" | "tool.failed" | "task.completed" | "task.cancelled" | "task.failed" | "task.interrupted";
+  "tool.completed" | "tool.failed" | "task.diff.updated" | "task.completed" | "task.cancelled" | "task.failed" | "task.interrupted";
 /** Event links are opaque IDs: event history can outlive the bounded detailed trace snapshot. */
 export type AgentTaskEvent = { id: string; sequence: number; type: AgentTaskEventType; occurredAt: number;
   summary: string; traceStepId?: string };
+export type AgentTaskDiffSnapshot = { repository: string; branch: string; updatedAt: number; truncated: boolean;
+  files: { path: string; status: "added" | "modified" | "deleted" | "renamed"; additions: number; deletions: number }[] };
 /** Durable user intent and outcome for one conversational work turn. */
 export type AgentTask = {
   id: string; agentId: string; assignmentId: string; userMessageId: string; goal: string; requestId?: string; stopRequestId?: string;
   runGroupId?: string; attempt?: number; retryOfTaskId?: string;
+  diffSnapshot?: AgentTaskDiffSnapshot;
   eventSequence?: number; events?: AgentTaskEvent[];
   status: AgentTaskStatus; startedAt: number; updatedAt: number; completedAt?: number;
   repository?: string; branch?: string; traceIds: string[]; trace: AgentTraceStep[]; error?: string;
@@ -90,7 +93,7 @@ export type AgentTraceStep = {
   startedAt: number;
   completedAt?: number;
 };
-export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12; personas?: AgentPersona[]; assignments?: Assignment[];
+export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13; personas?: AgentPersona[]; assignments?: Assignment[];
   tasks?: AgentTask[];
   meetings?: Meeting[];
   progression?: ProgressEvent[];

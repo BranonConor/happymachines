@@ -160,6 +160,35 @@ const server = createServer(async (request, response) => {
           branches: branches.map(item => ({ branch: item.branch, label: item.label ?? item.branch, current: item.current === true })),
           ...(pullRequestUrl ? { pullRequestUrl } : {}) });
       }
+      if (url.pathname === "/api/task-diff" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.taskId !== "string" || body.taskId.length > 100) throw new Error("Choose a task to review.");
+        const task = room.state.tasks?.find(item => item.id === body.taskId);
+        if (!task) return json(response, 404, { error: "Task not found." });
+        const agent = room.state.agents.find(item => item.id === task.agentId);
+        if (!agent || !agent.repository?.worktree || agent.repository.scope !== "edit") {
+          return json(response, 200, { available: false, reason: "This task has no approved edit worktree." });
+        }
+        const repositoryName = agent.repository.remote?.fullName?.toLowerCase();
+        if (!repositoryName || !task.repository || task.repository.toLowerCase() !== repositoryName || !task.branch) {
+          return json(response, 200, { available: false, reason: "The task branch is not ready to review." });
+        }
+        const candidates = (room.state.worktrees ?? []).filter(tree => tree.agentId === agent.id &&
+          tree.repository.toLowerCase() === repositoryName);
+        const branches = await listWorktreeBranches(agent.repository, candidates);
+        const selected = branches.find(item => item.branch === task.branch);
+        if (!selected) return json(response, 404, { error: "The task branch is no longer available." });
+        const diff = await readWorktreeDiff({ ...agent.repository,
+          worktree: { path: selected.path, branch: selected.branch } }, selected.branch);
+        await room.recordTaskDiffSnapshot(task.id, { repository: task.repository, branch: diff.branch,
+          updatedAt: Date.now(), truncated: diff.truncated,
+          files: diff.files.map(file => ({ path: file.path, status: file.status, additions: file.additions, deletions: file.deletions })) });
+        const pullRequestUrl = agent.repository.remote ?
+          await repositories.pullRequestUrl(agent.repository.remote.fullName, diff.branch) : undefined;
+        return json(response, 200, { available: true, ...diff,
+          branches: branches.map(item => ({ branch: item.branch, label: item.branch, current: item.current === true })),
+          taskId: task.id, ...(pullRequestUrl ? { pullRequestUrl } : {}) });
+      }
       if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
       if (url.pathname === "/api/connections/chatgpt/start" && request.method === "POST") {
         const body = await payload(request);
