@@ -15,13 +15,19 @@ export type WorldEnvironmentDefinition = {
 };
 
 export type WorkstationTargetKind = "computer" | "chair";
+export type WorkstationObjectDefinition = {
+  id: "desk" | WorkstationTargetKind;
+  assetId: "desk-full" | "chair-full" | "monitor-live";
+  target?: WorkstationTargetKind;
+  /** Local [x, y, z] offset from the authored workstation position. */
+  offset: readonly [number, number, number];
+  /** World-space width and height used by the current cutout renderer. */
+  size: readonly [number, number];
+  castsShadow?: boolean;
+};
 export type WorkstationDefinition = {
   id: string;
-  objects: readonly {
-    id: "desk" | WorkstationTargetKind;
-    assetId: "desk-full" | "chair-full" | "monitor-live";
-    target?: WorkstationTargetKind;
-  }[];
+  objects: readonly WorkstationObjectDefinition[];
 };
 
 const baseDesks = [
@@ -65,9 +71,9 @@ export const LIVE_OFFICE_ENVIRONMENT: WorldEnvironmentDefinition = {
   workstation: {
     id: "happymachines.standard-workstation",
     objects: [
-      { id: "desk", assetId: "desk-full" },
-      { id: "chair", assetId: "chair-full", target: "chair" },
-      { id: "computer", assetId: "monitor-live", target: "computer" },
+      { id: "desk", assetId: "desk-full", offset: [0, 0.58, -0.56], size: [1.55, 1.23], castsShadow: true },
+      { id: "chair", assetId: "chair-full", target: "chair", offset: [0.35, 0.49, 0.37], size: [0.66, 0.94], castsShadow: true },
+      { id: "computer", assetId: "monitor-live", target: "computer", offset: [-0.1, 1.14, -0.6], size: [0.88, 0.88] },
     ],
   },
   coffee: { z: -4.75, counter: { width: 3.12, height: 1.82, y: 0.92 } },
@@ -96,12 +102,20 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       !workstationObjects.has("computer") ||
       workstationObjects.size !== environment.workstation.objects.length ||
       environment.workstation.objects.some((object) => !object.assetId.trim() ||
-        (object.target !== undefined && object.id !== object.target))) {
+        (object.target !== undefined && object.id !== object.target) ||
+        object.offset.some((coordinate) => !Number.isFinite(coordinate)) ||
+        object.size.some((dimension) => !Number.isFinite(dimension) || dimension <= 0))) {
     throw new RangeError(`Environment ${environment.id} has an incomplete or invalid workstation definition.`);
   }
   if (!(divider.endZ > divider.startZ) || !(lounge.seatsPerWing > 0) || lounge.seats.length < lounge.seatsPerWing * 2) {
     throw new RangeError(`Environment ${environment.id} has invalid divider or lounge definitions.`);
   }
+}
+
+export function workstationObject(id: WorkstationObjectDefinition["id"], definition = LIVE_OFFICE_ENVIRONMENT.workstation): WorkstationObjectDefinition {
+  const object = definition.objects.find((candidate) => candidate.id === id);
+  if (!object) throw new RangeError(`Workstation ${definition.id} is missing its ${id} object.`);
+  return object;
 }
 
 validateEnvironmentDefinition(LIVE_OFFICE_ENVIRONMENT);

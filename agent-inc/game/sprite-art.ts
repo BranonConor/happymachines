@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import type { DeskProp } from "./live-layout";
 
-type Pose = "idle" | "stepA" | "stepB" | "working" | "coffee" | "sitting";
+export type CharacterPose = "idle" | "stepA" | "stepB" | "working" | "coffee" | "sitting";
 export type Facing = "left" | "right" | "away";
-export type AgentArt = Record<Pose, Record<Facing, THREE.CanvasTexture>>;
+export type AgentArt = Record<CharacterPose, Record<Facing, THREE.CanvasTexture>>;
 
 const workers = [
   { coat: "#79bda5", shade: "#568b8d", deep: "#426a7e", hair: "#49445e", hairLight: "#756480", skin: "#e7af8f", skinLight: "#ffd2a6", accent: "#f5e2a2" },
@@ -94,7 +94,7 @@ function drawHappyMachinesMark(ctx: CanvasRenderingContext2D, x: number, y: numb
   }
 }
 
-function drawAgent(ctx: CanvasRenderingContext2D, id: number, pose: Pose, facing: Facing) {
+function drawAgent(ctx: CanvasRenderingContext2D, id: number, pose: CharacterPose, facing: Facing) {
   const { coat, shade, deep, hair, hairLight, skin, skinLight, accent } = workers[id % workers.length];
   const step = pose === "stepA" ? -2 : pose === "stepB" ? 2 : 0;
   const working = pose === "working";
@@ -214,7 +214,7 @@ function drawAgent(ctx: CanvasRenderingContext2D, id: number, pose: Pose, facing
 }
 
 export function agentArt(id: number): AgentArt {
-  const draw = (pose: Pose): Record<Facing, THREE.CanvasTexture> => ({
+  const draw = (pose: CharacterPose): Record<Facing, THREE.CanvasTexture> => ({
     left: texture(32, 40, (ctx) => drawAgent(ctx, id, pose, "left")),
     right: texture(32, 40, (ctx) => drawAgent(ctx, id, pose, "right")),
     away: texture(32, 40, (ctx) => drawAgent(ctx, id, pose, "away")),

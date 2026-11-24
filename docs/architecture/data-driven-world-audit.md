@@ -14,10 +14,12 @@ This audit has moved from proposal into implementation on `feat/personified-agen
 
 - `agent-inc/game/environment-content.ts` now defines a typed, versioned live-office content record for room bounds, all workstation positions, coffee, divider/aisle, and lounge seats. It validates bounds and unique finite workstation positions.
 - The same content record describes the standard workstation's desk, chair, and computer using existing pixel asset IDs and names the chair/computer interaction targets. `agent-inc/game/world.ts` consumes the shared target kind and resolves interaction semantics from that definition.
+- Workstation object offsets, rendered dimensions, and shadow behavior now live in the definition and are consumed by the Three.js workstation builder. The coordinates remain the same as before this extraction.
+- `agent-inc/game/character-content.ts` defines and validates the existing coworker sprite frame, render anchor/size, facings, pose list, and idle motion values. The renderer consumes its character dimensions and a shared deterministic state-to-pose resolver; it does not change harness state.
 - `agent-inc/game/live-layout.ts` projects its existing compatibility exports from that content record, and the small simulation mode reads its starting desks from the same source. Existing authored coordinates remain unchanged.
 - `agent-inc-live/src/world-activity.ts` now maps the current provider-neutral actor snapshot into a small presentation-only intent and existing workstation notice. It is rebuildable from current state and has no path back into the execution harness.
 
-Next architecture increment: define semantic workstation/interaction anchors from existing objects, then move actor-to-intent wiring to the room-to-world boundary while preserving the current renderer output. A visual change or new environment is intentionally not part of this first slice.
+Next architecture increment: complete the explicit room-to-world presentation adapter and describe remaining object anchors/footprints in content, then extend the workbench validation so contributors can inspect definitions alongside the existing asset previews. A second environment should wait until the first environment content contract is complete and exercised.
 
 ## Existing architecture at a glance
 

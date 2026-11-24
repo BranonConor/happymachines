@@ -19,7 +19,8 @@ import {
   monsteraArt, posterArt, stackArt, stationNoticeArt, statusLightArt, workflowKitArt,
 } from "./sprite-art";
 import type { AgentArt, Facing, LiveNoticeActivity } from "./sprite-art";
-import { LIVE_OFFICE_ENVIRONMENT, type WorkstationTargetKind } from "./environment-content";
+import { LIVE_OFFICE_ENVIRONMENT, workstationObject, type WorkstationObjectDefinition, type WorkstationTargetKind } from "./environment-content";
+import { characterPoseFor, LIVE_COWORKER_CHARACTER } from "./character-content";
 
 const palette = {
   edge: 0x5e5263,
@@ -520,10 +521,23 @@ function label(text: string, color = "#4e4762") {
 
 function desk(scene: THREE.Object3D, x: number, z: number, index: number,
   track: (art: THREE.CanvasTexture) => THREE.CanvasTexture, variant: "game" | "live",
-  equipment: THREE.Object3D = scene) {
-  cutout(scene, track(deskArt(index)), x, 0.58, z - 0.56, 1.55, 1.23, true);
-  const monitor = cutout(equipment, track(monitorArt(index, true, variant)), x - 0.1, 1.14, z - 0.6, 0.88, 0.88);
-  const chair = cutout(equipment, track(chairArt()), x + 0.35, 0.49, z + 0.37, 0.66, 0.94, true);
+  equipment: THREE.Object3D = scene, workstation = LIVE_OFFICE_ENVIRONMENT.workstation) {
+  const place = (object: WorkstationObjectDefinition) => ({
+    x: x + object.offset[0], y: object.offset[1], z: z + object.offset[2],
+    width: object.size[0], height: object.size[1],
+  });
+  const deskObject = workstationObject("desk", workstation);
+  const computerObject = workstationObject("computer", workstation);
+  const chairObject = workstationObject("chair", workstation);
+  const deskPosition = place(deskObject);
+  const computerPosition = place(computerObject);
+  const chairPosition = place(chairObject);
+  cutout(scene, track(deskArt(index)), deskPosition.x, deskPosition.y, deskPosition.z,
+    deskPosition.width, deskPosition.height, deskObject.castsShadow);
+  const monitor = cutout(equipment, track(monitorArt(index, true, variant)), computerPosition.x, computerPosition.y,
+    computerPosition.z, computerPosition.width, computerPosition.height, computerObject.castsShadow);
+  const chair = cutout(equipment, track(chairArt()), chairPosition.x, chairPosition.y,
+    chairPosition.z, chairPosition.width, chairPosition.height, chairObject.castsShadow);
   if (variant === "live") {
     for (const [slot, kind] of deskPropsFor(index).entries()) {
       const prop = cutout(equipment, track(deskDetailArt(kind, index)),
@@ -535,13 +549,21 @@ function desk(scene: THREE.Object3D, x: number, z: number, index: number,
 }
 
 function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt) {
+  const frameImage = frames.idle.away.image;
+  if (frameImage instanceof HTMLCanvasElement && (frameImage.width !== LIVE_COWORKER_CHARACTER.frame.width ||
+      frameImage.height !== LIVE_COWORKER_CHARACTER.frame.height)) {
+    throw new RangeError(`Coworker sprite frame must be ${LIVE_COWORKER_CHARACTER.frame.width}×${LIVE_COWORKER_CHARACTER.frame.height}px.`);
+  }
   const group = new THREE.Group();
-  const backing = cutout(group, frames.idle.away, 0.035, 0.68, -0.065, 0.99, 1.35);
+  const character = LIVE_COWORKER_CHARACTER;
+  const backing = cutout(group, frames.idle.away, 0.035, character.render.y + 0.01, -0.065,
+    character.render.width + 0.04, character.render.height + 0.03);
   (backing.material as THREE.MeshStandardMaterial).color.setHex(0x766577);
   (backing.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
   backing.castShadow = false;
   backing.receiveShadow = false;
-  const figure = cutout(group, frames.idle.away, 0, 0.67, 0, 0.95, 1.32, true);
+  const figure = cutout(group, frames.idle.away, 0, character.render.y, character.render.z,
+    character.render.width, character.render.height, true);
   backing.rotation.y = 0;
   figure.rotation.y = 0;
   group.rotation.y = cutoutYaw;
@@ -1094,11 +1116,12 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     contact(equipment, x + 0.35, z + 0.37, 0.48, 0.32, 0.065, 0.42);
     return furniture.monitor;
   });
-  const monitorHeight = 0.88;
-  const monitorAnchorY = 0.72;
+  const computerDefinition = workstationObject("computer");
+  const monitorHeight = computerDefinition.size[1];
+  const monitorAnchorY = computerDefinition.offset[1] - monitorHeight / 2 + 0.02;
   // Keep the monitor sprite in front of the desk cutout so its base reads as
   // resting on the desktop instead of slipping behind the wood surface.
-  const monitorAnchorZOffset = -0.42;
+  const monitorAnchorZOffset = computerDefinition.offset[2] + 0.18;
   const workingScreenFrames = stationPositions.map((_, index) => track(monitorWorkingScreenArt(index)));
   const monitorScreens = stationPositions.map(({ x, z }, index) => {
     const screenMaterial = new THREE.MeshStandardMaterial({
@@ -1109,7 +1132,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     const screen = new THREE.Mesh(
       new THREE.PlaneGeometry(monitorHeight * (40 / 48), monitorHeight * (21 / 48)), screenMaterial,
     );
-    screen.position.set(x - 0.1, monitorAnchorY + ((46 - 23) / 48) * monitorHeight,
+      screen.position.set(x + computerDefinition.offset[0], monitorAnchorY + ((46 - 23) / 48) * monitorHeight,
       z + monitorAnchorZOffset + 0.012);
     screen.visible = false;
     deskEquipment[index].add(screen);
@@ -1146,7 +1169,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     }
     track(texture);
     monitors.forEach((fallback, index) => {
-      const anchor: readonly [number, number, number] = [stationPositions[index].x - 0.1, monitorAnchorY,
+      const anchor: readonly [number, number, number] = [stationPositions[index].x + computerDefinition.offset[0], monitorAnchorY,
         stationPositions[index].z + monitorAnchorZOffset];
       const monitor = HD2DProp(deskEquipment[index], asset, texture, anchor, monitorHeight,
         { lighting: "scene", castShadow: true, receiveShadow: true });
@@ -1832,11 +1855,11 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
           (atDesk || index >= DESKS.length && isLoungeSeat(agent.target));
         model.idleBlend = THREE.MathUtils.damp(model.idleBlend, agent.state === "idle" ? 1 : 0, 5, frameDelta);
         model.group.position.set(position.x,
-          (seated ? 0.14 : 0) + (reducedMotion ? 0 : Math.sin(animationTime * 1.6 + index) *
-            (seated ? 0.01 : isLive ? 0.04 : 0.085) * model.idleBlend),
+          (seated ? 0.14 : 0) + (reducedMotion ? 0 : Math.sin(animationTime * LIVE_COWORKER_CHARACTER.idle.speed + index) *
+          (seated ? 0.01 : isLive ? LIVE_COWORKER_CHARACTER.idle.bobAmplitude : 0.085) * model.idleBlend),
           position.z);
         model.group.rotation.z = reducedMotion ? 0 : Math.sin(animationTime * 1.05 + index) *
-          (seated ? 0.007 : 0.014) * model.idleBlend;
+          (seated ? 0.007 : LIVE_COWORKER_CHARACTER.idle.swayAmplitude) * model.idleBlend;
         model.shadow.position.set(position.x, 0.095, position.z);
         model.shadow.scale.setScalar(index === selectedAgent && isLive ? 1.22 : 1);
         (model.shadow.material as THREE.MeshBasicMaterial).opacity =
@@ -1866,9 +1889,8 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
           model.mugSteam.visible = index < simulation.progress.capacity && agent.state === "idle" && !seated;
           model.mugSteam.position.x = model.facing === "left" ? -0.35 : 0.35;
         }
-        const pose: keyof AgentArt = agent.state === "working" ? "working" :
-          agent.state === "idle" ? seated ? "sitting" : "coffee" :
-          !reducedMotion && Math.sin(animationTime * 8 + index) > 0 ? "stepA" : "stepB";
+        const pose = characterPoseFor(agent.state === "working" ? "working" :
+          agent.state === "idle" ? "idle" : "moving", seated, animationTime * 8 + index, reducedMotion);
         const frame = model.frames[pose][model.facing];
         if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {
           (model.figure.material as THREE.MeshStandardMaterial).map = frame;
