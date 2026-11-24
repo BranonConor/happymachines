@@ -23,6 +23,7 @@ export type NewAgentProfile = { name?: string; workingStyle?: string; instructio
 export type AgentTaskStatus = "running" | "completed" | "cancelled" | "failed" | "interrupted";
 export type AgentTaskEventType = "task.started" | "workspace.started" | "workspace.ready" | "tool.started" |
   "tool.completed" | "tool.failed" | "task.completed" | "task.cancelled" | "task.failed" | "task.interrupted";
+/** Event links are opaque IDs: event history can outlive the bounded detailed trace snapshot. */
 export type AgentTaskEvent = { id: string; sequence: number; type: AgentTaskEventType; occurredAt: number;
   summary: string; traceStepId?: string };
 /** Durable user intent and outcome for one conversational work turn. */

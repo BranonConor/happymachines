@@ -327,13 +327,14 @@ export class RoomController {
         !["running", "done", "error"].includes(step.status) || !Number.isFinite(step.startedAt) ||
         step.completedAt !== undefined && !Number.isFinite(step.completedAt)) ||
       !Number.isSafeInteger(task.eventSequence) || task.eventSequence! < 0 || !Array.isArray(task.events) || task.events.length > 256 ||
+      (task.events.length === 0 ? task.eventSequence !== 0 : task.events.at(-1)!.sequence !== task.eventSequence) ||
       task.events.some((event, eventIndex) => !event?.id || task.events!.findIndex(other => other.id === event.id) !== eventIndex ||
         !Number.isSafeInteger(event.sequence) || event.sequence < 1 ||
         event.sequence > task.eventSequence! || (eventIndex > 0 && task.events![eventIndex - 1].sequence >= event.sequence) ||
         typeof event.type !== "string" || !["task.started", "workspace.started", "workspace.ready", "tool.started", "tool.completed",
           "tool.failed", "task.completed", "task.cancelled", "task.failed", "task.interrupted"].includes(event.type) ||
         !Number.isFinite(event.occurredAt) || typeof event.summary !== "string" || event.summary.length > 1000 ||
-        event.traceStepId !== undefined && (typeof event.traceStepId !== "string" || !task.traceIds.includes(event.traceStepId))) ||
+        event.traceStepId !== undefined && (typeof event.traceStepId !== "string" || !event.traceStepId || event.traceStepId.length > 200)) ||
       task.error !== undefined && (typeof task.error !== "string" || task.error.length > 1000) ||
       task.status === "running" && state.tasks!.some((other, otherIndex) => otherIndex !== index && !!other &&
         other.agentId === task.agentId && other.status === "running"))) {
