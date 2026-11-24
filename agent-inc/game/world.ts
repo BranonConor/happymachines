@@ -1132,7 +1132,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     const screen = new THREE.Mesh(
       new THREE.PlaneGeometry(monitorHeight * (40 / 48), monitorHeight * (21 / 48)), screenMaterial,
     );
-      screen.position.set(x + computerDefinition.offset[0], monitorAnchorY + ((46 - 23) / 48) * monitorHeight,
+    screen.position.set(x + computerDefinition.offset[0], monitorAnchorY + ((46 - 23) / 48) * monitorHeight,
       z + monitorAnchorZOffset + 0.012);
     screen.visible = false;
     deskEquipment[index].add(screen);
