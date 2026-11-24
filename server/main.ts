@@ -51,6 +51,15 @@ async function useFirstChatGPTAccountForNewAgents(): Promise<void> {
   if (!account) return;
   const profile = { id: `codex-${account.id.slice(0, 8)}`, kind: "openai" as const, model: CHATGPT_PLAN_DEFAULT_MODEL,
     engine: "chatgpt-plan" as const, connectionId: account.id };
+  try {
+    // A stored connection can be expired or revoked while still appearing in the
+    // local account list. Probe it before making it the default so stale account
+    // state cannot prevent a fresh room from starting.
+    await adapter.probe(profile);
+  } catch (error) {
+    console.warn("Skipping automatic ChatGPT agent setup:", safeProviderError(error, process.env));
+    return;
+  }
   await room.addModelProfile(profile);
   await room.chooseDefaultModelProfile(profile.id);
 }
