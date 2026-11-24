@@ -2721,7 +2721,15 @@ function LiveOffice() {
                       trace={selectedAgent.trace}
                       tasks={sdkRoom?.tasks?.filter(task => task.assignmentId === selectedAgent.assignmentId)}
                       showThinking={!selectedAgent.accessRequest && !selectedAgent.review &&
-                        ["thinking", "working"].includes(selectedAgent.phase)} setActionError={setActionError} />
+                        ["thinking", "working"].includes(selectedAgent.phase)} setActionError={setActionError}
+                      onRetryTask={async goal => {
+                        if (["thinking", "working", "permission"].includes(selectedAgent.phase)) return false;
+                        if (codeCanvasAvailable && /\b(code|implement|build|fix|refactor|edit|change|branch|pull request|pr)\b/i.test(goal)) {
+                          setCanvasOpen(true);
+                          setCanvasLayoutOpen(true);
+                        }
+                        return act("send", { agentId: selectedAgent.id, prompt: goal });
+                      }} />
                     {selectedAgent.accessRequest && <div className="conversation-message assistant access-message">
                       <img className="message-avatar" src={agentPortrait(agentArt(sdkRoom, selectedAgent))}
                         alt="" width="28" height="28" />

@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore, 
 import type { AgentTask, AgentTraceStep, Message } from "../../server/types";
 import { agentPortrait } from "../../agent-inc/game/sprite-art";
 import { SafeMarkdown } from "./markdown";
-import { IconButton } from "./controls";
+import { AppButton, IconButton } from "./controls";
 import { clearStreamedMessage, getStreamedMessage, subscribeToStreamedMessage } from "./streamed-message-store";
 import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./components/ui/trace";
 import { MessageGroup, Message as ShadcnMessage, MessageAvatar, MessageContent } from "./components/ui/message";
@@ -19,10 +19,11 @@ type Props = {
   tasks?: readonly AgentTask[];
   showThinking: boolean;
   setActionError: Dispatch<SetStateAction<string>>;
+  onRetryTask: (goal: string) => Promise<boolean>;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
-  sessionId, messages, name, artId, trace = [], tasks = [], showThinking, setActionError,
+  sessionId, messages, name, artId, trace = [], tasks = [], showThinking, setActionError, onRetryTask,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -105,7 +106,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
         </ShadcnMessage>;
       })}
       </MessageGroup>
-      {run.task && <TaskProgress task={run.task} />}
+      {run.task && <TaskProgress task={run.task} onRetry={onRetryTask} />}
     </MessageScrollerItem>)}
     {thinkingWithoutMessage && <Trace className="conversation-trace" aria-label="Agent progress">
       <TraceLine className="conversation-thinking-trace" status="running">
@@ -117,7 +118,9 @@ export const ConversationTranscript = memo(function ConversationTranscript({
   </>;
 });
 
-function TaskProgress({ task }: { task: AgentTask }) {
+function TaskProgress({ task, onRetry }: { task: AgentTask; onRetry: (goal: string) => Promise<boolean> }) {
+  const [retrying, setRetrying] = useState(false);
+  const [retryStarted, setRetryStarted] = useState(false);
   const taskTrace = task.trace;
   if (!taskTrace.length && task.status !== "failed" && task.status !== "interrupted" && task.status !== "cancelled") return null;
   const statusText = task.status === "running" ? "In progress" : task.status === "completed" ? "Complete" :
@@ -129,13 +132,24 @@ function TaskProgress({ task }: { task: AgentTask }) {
   return <Trace className="conversation-trace conversation-task-trace" aria-label={`Task progress: ${task.goal}`}>
     <TraceLine status={statusKind}>
       <TraceIcon>{statusIcon}</TraceIcon>
-      <TraceTitle>Work on this request</TraceTitle>
+      <TraceTitle title={task.goal}>{task.goal.length > 96 ? `${task.goal.slice(0, 93)}…` : task.goal}</TraceTitle>
       <TraceDescription>{statusText}</TraceDescription>
     </TraceLine>
     {subtitle && <TraceLine className="conversation-task-context"><TraceIcon /><TraceTitle>{subtitle}</TraceTitle></TraceLine>}
     {task.error && <TraceLine status="error" className="conversation-task-error">
       <TraceIcon><CircleAlertIcon /></TraceIcon><TraceTitle>{task.error}</TraceTitle>
     </TraceLine>}
+    {task.status === "failed" || task.status === "interrupted" || task.status === "cancelled" ?
+      <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <AppButton type="button" className="conversation-task-retry" variant="outline" disabled={retrying || retryStarted}
+          onClick={() => {
+            setRetrying(true);
+            void onRetry(task.goal).then(ok => setRetryStarted(ok)).finally(() => setRetrying(false));
+          }}>
+          {retrying ? "Starting…" : retryStarted ? "New attempt started" : "Run this request again"}
+        </AppButton>
+        {!retryStarted && <span>A fresh attempt will appear below.</span>}
+      </div> : null}
     {taskTrace.map(step => <TraceCollapsible key={step.id} className="conversation-trace-step">
         <TraceCollapsibleTrigger aria-label={`${step.title}: ${step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : "Done"}`}>
           <TraceLine status={step.status === "done" ? undefined : step.status === "error" ? "error" : "running"}>
