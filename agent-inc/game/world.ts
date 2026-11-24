@@ -19,6 +19,7 @@ import {
   monsteraArt, posterArt, stackArt, stationNoticeArt, statusLightArt, workflowKitArt,
 } from "./sprite-art";
 import type { AgentArt, Facing, LiveNoticeActivity } from "./sprite-art";
+import { LIVE_OFFICE_ENVIRONMENT, type WorkstationTargetKind } from "./environment-content";
 
 const palette = {
   edge: 0x5e5263,
@@ -41,6 +42,12 @@ const moonAmbient = new THREE.Color(0xb8cbea);
 const moonBounce = new THREE.Color(0xb4ccf4);
 const warmAmbient = new THREE.Color(0xffdac1);
 const nightFoliage = new THREE.Color(0x728baa);
+
+function workstationTarget(id: WorkstationTargetKind): WorkstationTargetKind {
+  const target = LIVE_OFFICE_ENVIRONMENT.workstation.objects.find((object) => object.id === id)?.target;
+  if (!target) throw new Error(`Live office workstation object ${id} has no interaction target.`);
+  return target;
+}
 
 function material(color: number, emissive = 0, intensity = 0) {
   return new THREE.MeshStandardMaterial({
@@ -561,8 +568,8 @@ export type World = {
 export type WorldInteraction = {
   onAgentHover: (index: number | null, clientX: number, clientY: number) => void;
   onAgentSelect: (index: number) => void;
-  onDeskHover?: (index: number | null, kind: "computer" | "chair", clientX: number, clientY: number) => void;
-  onDeskSelect?: (index: number, kind: "computer" | "chair", clientX: number, clientY: number) => void;
+  onDeskHover?: (index: number | null, kind: WorkstationTargetKind, clientX: number, clientY: number) => void;
+  onDeskSelect?: (index: number, kind: WorkstationTargetKind, clientX: number, clientY: number) => void;
   onEmptySelect?: (clientX: number, clientY: number) => void;
   onFocusCleared?: (clientX: number, clientY: number) => void;
   noticeActivityForStation?: (index: number) => LiveNoticeActivity | null;
@@ -1149,7 +1156,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       if (Array.isArray(fallbackMaterial)) fallbackMaterial.forEach((item) => item.dispose());
       else fallbackMaterial.dispose();
       monitors[index] = monitor;
-      deskTargets.set(monitor, { index, kind: "computer" });
+      deskTargets.set(monitor, { index, kind: workstationTarget("computer") });
     });
   }).catch((error: unknown) => console.warn("Could not load the proposed workstation monitor sprite:", error));
   const haloMap = lampHaloMap;
@@ -1425,12 +1432,12 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   const pointer = new THREE.Vector2();
   const pickableFigures: THREE.Object3D[] = [];
   const figureIndices = new WeakMap<THREE.Object3D, number>();
-  const deskTargets = new WeakMap<THREE.Object3D, { index: number; kind: "computer" | "chair" }>();
-  chairs.forEach((chair, index) => deskTargets.set(chair, { index, kind: "chair" }));
-  monitors.forEach((monitor, index) => deskTargets.set(monitor, { index, kind: "computer" }));
+  const deskTargets = new WeakMap<THREE.Object3D, { index: number; kind: WorkstationTargetKind }>();
+  chairs.forEach((chair, index) => deskTargets.set(chair, { index, kind: workstationTarget("chair") }));
+  monitors.forEach((monitor, index) => deskTargets.set(monitor, { index, kind: workstationTarget("computer") }));
   const spriteAlphaMasks = new WeakMap<HTMLCanvasElement, Uint8Array>();
   let pickableCapacity = -1;
-  const pickTarget = (event: PointerEvent): { kind: "agent" | "computer" | "chair"; index: number } | null => {
+  const pickTarget = (event: PointerEvent): { kind: "agent"; index: number } | ({ kind: WorkstationTargetKind; index: number }) | null => {
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
       -(event.clientY - rect.top) / rect.height * 2 + 1);

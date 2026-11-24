@@ -8,9 +8,20 @@ export type WorldEnvironmentDefinition = {
   room: { halfWidth: number; back: number; front: number; windowY: number };
   defaultDeskCount: number;
   desks: readonly Point[];
+  workstation: WorkstationDefinition;
   coffee: { z: number; counter: { width: number; height: number; y: number } };
   divider: { x: number; startZ: number; endZ: number; aisleZ: number; plants: readonly Point[] };
   lounge: { rugX: number; z: number; sofaX: number; seatsPerWing: number; seats: readonly Point[] };
+};
+
+export type WorkstationTargetKind = "computer" | "chair";
+export type WorkstationDefinition = {
+  id: string;
+  objects: readonly {
+    id: "desk" | WorkstationTargetKind;
+    assetId: "desk-full" | "chair-full" | "monitor-live";
+    target?: WorkstationTargetKind;
+  }[];
 };
 
 const baseDesks = [
@@ -51,6 +62,14 @@ export const LIVE_OFFICE_ENVIRONMENT: WorldEnvironmentDefinition = {
   room: { halfWidth: 9.4, back: -6.4, front: 7.2, windowY: 1.72 },
   defaultDeskCount: baseDesks.length,
   desks: [...baseDesks, ...extraDesks],
+  workstation: {
+    id: "happymachines.standard-workstation",
+    objects: [
+      { id: "desk", assetId: "desk-full" },
+      { id: "chair", assetId: "chair-full", target: "chair" },
+      { id: "computer", assetId: "monitor-live", target: "computer" },
+    ],
+  },
   coffee: { z: -4.75, counter: { width: 3.12, height: 1.82, y: 0.92 } },
   divider: {
     x: 3.45, startZ: 0.25, endZ: 5.15, aisleZ: -1.05,
@@ -72,6 +91,14 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
   }
   const uniqueDeskPositions = new Set(desks.map(({ x, z }) => `${x},${z}`));
   if (uniqueDeskPositions.size !== desks.length) throw new RangeError(`Environment ${environment.id} has duplicate workstation positions.`);
+  const workstationObjects = new Set(environment.workstation.objects.map((object) => object.id));
+  if (!environment.workstation.id.trim() || !workstationObjects.has("desk") || !workstationObjects.has("chair") ||
+      !workstationObjects.has("computer") ||
+      workstationObjects.size !== environment.workstation.objects.length ||
+      environment.workstation.objects.some((object) => !object.assetId.trim() ||
+        (object.target !== undefined && object.id !== object.target))) {
+    throw new RangeError(`Environment ${environment.id} has an incomplete or invalid workstation definition.`);
+  }
   if (!(divider.endZ > divider.startZ) || !(lounge.seatsPerWing > 0) || lounge.seats.length < lounge.seatsPerWing * 2) {
     throw new RangeError(`Environment ${environment.id} has invalid divider or lounge definitions.`);
   }

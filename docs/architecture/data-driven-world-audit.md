@@ -13,6 +13,7 @@ This is an audit and implementation proposal, not a recommendation to replace th
 This audit has moved from proposal into implementation on `feat/personified-agent-workspace`:
 
 - `agent-inc/game/environment-content.ts` now defines a typed, versioned live-office content record for room bounds, all workstation positions, coffee, divider/aisle, and lounge seats. It validates bounds and unique finite workstation positions.
+- The same content record describes the standard workstation's desk, chair, and computer using existing pixel asset IDs and names the chair/computer interaction targets. `agent-inc/game/world.ts` consumes the shared target kind and resolves interaction semantics from that definition.
 - `agent-inc/game/live-layout.ts` projects its existing compatibility exports from that content record, and the small simulation mode reads its starting desks from the same source. Existing authored coordinates remain unchanged.
 - `agent-inc-live/src/world-activity.ts` now maps the current provider-neutral actor snapshot into a small presentation-only intent and existing workstation notice. It is rebuildable from current state and has no path back into the execution harness.
 
