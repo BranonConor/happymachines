@@ -367,6 +367,7 @@ function LiveOffice() {
   const [furnitureHover, setFurnitureHover] = useState<{ deskIndex: number; kind: "computer" | "chair"; x: number; y: number } | null>(null);
   const [sceneDeskPopover, setSceneDeskPopover] = useState<{ deskIndex: number; x: number; y: number } | null>(null);
   const [draft, setDraft] = useState("");
+  const sendRequestIds = useRef(new Map<string, string>());
   const [repoHint, setRepoHint] = useState("");
   const [projectHint, setProjectHint] = useState("");
   const [projectCandidates, setProjectCandidates] = useState<RemoteRepository[]>([]);
@@ -2722,13 +2723,13 @@ function LiveOffice() {
                       tasks={sdkRoom?.tasks?.filter(task => task.assignmentId === selectedAgent.assignmentId)}
                       showThinking={!selectedAgent.accessRequest && !selectedAgent.review &&
                         ["thinking", "working"].includes(selectedAgent.phase)} setActionError={setActionError}
-                      onRetryTask={async goal => {
+                      onRetryTask={async (goal, requestId) => {
                         if (["thinking", "working", "permission"].includes(selectedAgent.phase)) return false;
                         if (codeCanvasAvailable && /\b(code|implement|build|fix|refactor|edit|change|branch|pull request|pr)\b/i.test(goal)) {
                           setCanvasOpen(true);
                           setCanvasLayoutOpen(true);
                         }
-                        return act("send", { agentId: selectedAgent.id, prompt: goal });
+                        return act("send", { agentId: selectedAgent.id, prompt: goal, requestId });
                       }} />
                     {selectedAgent.accessRequest && <div className="conversation-message assistant access-message">
                       <img className="message-avatar" src={agentPortrait(agentArt(sdkRoom, selectedAgent))}
@@ -2840,12 +2841,18 @@ function LiveOffice() {
             event.preventDefault();
             if (!draft.trim()) return;
             const prompt = draft;
+            const requestId = sendRequestIds.current.get(prompt) ?? crypto.randomUUID();
+            sendRequestIds.current.set(prompt, requestId);
+            if (sendRequestIds.current.size > 12) sendRequestIds.current.delete(sendRequestIds.current.keys().next().value!);
             setDraft("");
             if (codeCanvasAvailable && /\b(code|implement|build|fix|refactor|edit|change|branch|pull request|pr)\b/i.test(prompt)) {
               setCanvasOpen(true);
               setCanvasLayoutOpen(true);
             }
-            void act("send", { agentId: selectedAgent.id, prompt }).then(ok => { if (!ok) setDraft(prompt); });
+            void act("send", { agentId: selectedAgent.id, prompt, requestId }).then(ok => {
+              if (ok) sendRequestIds.current.delete(prompt);
+              else setDraft(prompt);
+            });
           }}>
             <div><Textarea id="chat-prompt" value={draft} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {

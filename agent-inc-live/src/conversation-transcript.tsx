@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import type { AgentTask, AgentTraceStep, Message } from "../../server/types";
 import { agentPortrait } from "../../agent-inc/game/sprite-art";
 import { SafeMarkdown } from "./markdown";
@@ -19,7 +19,7 @@ type Props = {
   tasks?: readonly AgentTask[];
   showThinking: boolean;
   setActionError: Dispatch<SetStateAction<string>>;
-  onRetryTask: (goal: string) => Promise<boolean>;
+  onRetryTask: (goal: string, requestId: string) => Promise<boolean>;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
@@ -118,9 +118,10 @@ export const ConversationTranscript = memo(function ConversationTranscript({
   </>;
 });
 
-function TaskProgress({ task, onRetry }: { task: AgentTask; onRetry: (goal: string) => Promise<boolean> }) {
+function TaskProgress({ task, onRetry }: { task: AgentTask; onRetry: (goal: string, requestId: string) => Promise<boolean> }) {
   const [retrying, setRetrying] = useState(false);
   const [retryStarted, setRetryStarted] = useState(false);
+  const retryRequestId = useRef("");
   const taskTrace = task.trace;
   if (!taskTrace.length && task.status !== "failed" && task.status !== "interrupted" && task.status !== "cancelled") return null;
   const statusText = task.status === "running" ? "In progress" : task.status === "completed" ? "Complete" :
@@ -143,8 +144,9 @@ function TaskProgress({ task, onRetry }: { task: AgentTask; onRetry: (goal: stri
       <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <AppButton type="button" className="conversation-task-retry" variant="outline" disabled={retrying || retryStarted}
           onClick={() => {
+            retryRequestId.current ||= crypto.randomUUID();
             setRetrying(true);
-            void onRetry(task.goal).then(ok => setRetryStarted(ok)).finally(() => setRetrying(false));
+            void onRetry(task.goal, retryRequestId.current).then(ok => setRetryStarted(ok)).finally(() => setRetrying(false));
           }}>
           {retrying ? "Starting…" : retryStarted ? "New attempt started" : "Run this request again"}
         </AppButton>

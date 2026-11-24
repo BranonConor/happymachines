@@ -24,7 +24,7 @@ export class FileStore implements Store {
     const snapshot = JSON.stringify(room);
     const next = this.queue.then(async () => {
       await mkdir(dirname(this.file), { recursive: true });
-      if (room.schemaVersion === 2 || room.schemaVersion === 3 || room.schemaVersion === 4 || room.schemaVersion === 5 || room.schemaVersion === 6 || room.schemaVersion === 7 || room.schemaVersion === 8) {
+      if (room.schemaVersion === 2 || room.schemaVersion === 3 || room.schemaVersion === 4 || room.schemaVersion === 5 || room.schemaVersion === 6 || room.schemaVersion === 7 || room.schemaVersion === 8 || room.schemaVersion === 9) {
         try {
           const previous = JSON.parse(await readFile(this.file, "utf8")) as { schemaVersion?: number };
           if (previous.schemaVersion === undefined ||

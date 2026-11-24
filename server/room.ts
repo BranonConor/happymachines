@@ -106,7 +106,7 @@ export class RoomController {
     const saved = await store.read();
     if (saved && saved.workspace !== workspace) throw new Error(`Saved sessions belong to ${saved.workspace}. Choose that workspace or move .local/state.json aside deliberately.`);
     if (saved && !("agents" in saved) && !("agent" in saved)) throw new Error("Unrecognized saved room format; state was not changed.");
-    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8) {
+    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8 && saved.schemaVersion !== 9) {
       throw new Error("Unknown state schema; state was not changed.");
     }
     const now = Date.now();
@@ -286,12 +286,16 @@ export class RoomController {
       }
       state.schemaVersion = 8;
     }
+    if (state.schemaVersion === 8) state.schemaVersion = 9;
+    if (state.schemaVersion !== undefined) state.schemaVersion = 9;
     if (!Array.isArray(state.tasks) || state.tasks.length > 500 || state.tasks.some((task, index) =>
       !task?.id || state.tasks!.findIndex(other => other.id === task.id) !== index ||
       !state.personas!.some(persona => persona.id === task.agentId) ||
       !state.assignments!.some(assignment => assignment.id === task.assignmentId && assignment.personaId === task.agentId &&
         assignment.messages.some(message => message.id === task.userMessageId && message.role === "user")) ||
       typeof task.goal !== "string" || !task.goal.trim() || task.goal.length > 12000 ||
+      task.requestId !== undefined && (typeof task.requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(task.requestId) ||
+        state.tasks!.some((other, otherIndex) => otherIndex !== index && other?.requestId === task.requestId)) ||
       !["running", "completed", "cancelled", "failed", "interrupted"].includes(task.status) ||
       !Number.isFinite(task.startedAt) || !Number.isFinite(task.updatedAt) ||
       task.completedAt !== undefined && !Number.isFinite(task.completedAt) ||
@@ -1960,7 +1964,7 @@ export class RoomController {
     }
   }
 
-  async send(agentId: string, text: string, meetingId?: string): Promise<void> {
+  async send(agentId: string, text: string, meetingId?: string, requestId?: string): Promise<void> {
     const agent = this.agent(agentId);
     if (!this.persona(agent.personaId!).setupCompleted) throw new Error("Complete this persona's setup before chatting.");
     if (agent.archived || this.lifecycle.has(agentId)) throw new Error("This agent is not active in the office.");
@@ -1969,6 +1973,14 @@ export class RoomController {
     const prompt = text.trim();
     if (!prompt || prompt.length > 12000) throw new Error("Prompt must contain 1–12000 characters.");
     if (this.redact(prompt) !== prompt) throw new Error("Prompt contains a configured credential; remove it before sending.");
+    if (requestId !== undefined) {
+      if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new Error("Invalid send request ID.");
+      const previous = this.state.tasks?.find(task => task.requestId === requestId);
+      if (previous) {
+        if (previous.agentId !== agentId || previous.goal !== prompt) throw new Error("This send request ID was already used for different work.");
+        return;
+      }
+    }
     if (["thinking", "working", "permission"].includes(agent.phase)) throw new Error("Wait for the current turn to finish.");
     const editableProjects = this.state.projects!.filter(project => this.canWrite(agent, project.repository.fullName));
     const loweredPrompt = prompt.toLocaleLowerCase();
@@ -1990,7 +2002,7 @@ export class RoomController {
     const messageId = randomUUID();
     agent.messages.push({ id: messageId, role: "user", content: prompt });
     const task: AgentTask = { id: randomUUID(), agentId, assignmentId: agent.assignmentId!, userMessageId: messageId,
-      goal: prompt, status: "running", startedAt: sentAt, updatedAt: sentAt,
+      goal: prompt, ...(requestId ? { requestId } : {}), status: "running", startedAt: sentAt, updatedAt: sentAt,
       ...(projectToPrepare ? { repository: projectToPrepare.repository.fullName } :
         agent.repository?.configuredProject ? { repository: agent.repository.configuredProject } : {}),
       ...(agent.repository?.worktree?.branch ? { branch: agent.repository.worktree.branch } : {}), traceIds: [], trace: [] };

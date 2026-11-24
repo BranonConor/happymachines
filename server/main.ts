@@ -201,7 +201,8 @@ const server = createServer(async (request, response) => {
       if (url.pathname === "/api/send" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.prompt !== "string" || typeof body.agentId !== "string") throw new Error("Choose an agent and a text prompt.");
-        await room.send(body.agentId, body.prompt);
+        if (body.requestId !== undefined && typeof body.requestId !== "string") throw new Error("Invalid send request ID.");
+        await room.send(body.agentId, body.prompt, undefined, body.requestId as string | undefined);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/meeting-create" && request.method === "POST") {
