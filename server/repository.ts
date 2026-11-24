@@ -15,10 +15,11 @@ export type RepositoryGrant = { path: string; name: string; scope?: "task" | "se
   worktree?: { path: string; branch: string }; remote?: RepositorySnapshot; configuredProject?: string };
 export type AccessIntent = { repoHint: string; purpose: string; scope: "read" | "edit" };
 
-export async function createResearchWorktree(root: string, grant: RepositoryGrant, agentId: string): Promise<RepositoryGrant> {
+export async function createResearchWorktree(root: string, grant: RepositoryGrant, agentId: string, requestedBranch?: string): Promise<RepositoryGrant> {
   const checked = await validateRepository(grant.path);
   if (checked.path !== grant.path) throw new Error("Repository root changed; refusing to create a worktree.");
-  const branch = `agentcorp/${agentId}/${randomUUID()}`;
+  const branch = requestedBranch ?? `agentcorp/${agentId}/${randomUUID()}`;
+  await git("git", ["-C", grant.path, "check-ref-format", "--branch", branch], { timeout: 3000 });
   const parent = join(root, agentId);
   await mkdir(parent, { recursive: true });
   if (await realpath(parent) !== parent) throw new Error("Worktree parent must not be a symlink.");

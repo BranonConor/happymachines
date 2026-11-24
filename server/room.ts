@@ -1665,11 +1665,11 @@ export class RoomController {
     return request;
   }
 
-  async prepareProjectWorktree(agentId: string, fullName: string): Promise<RepositoryGrant> {
+  async prepareProjectWorktree(agentId: string, fullName: string, freshWorktree = false, requestedBranch?: string): Promise<RepositoryGrant> {
     const agent = this.agent(agentId);
     if (!this.canWrite(agent, fullName)) throw new Error("No effective write eligibility for this verified project.");
     const current = agent.repository;
-    if (current?.scope === "edit" && current.configuredProject?.toLowerCase() === fullName.toLowerCase() && current.worktree) {
+    if (!freshWorktree && current?.scope === "edit" && current.configuredProject?.toLowerCase() === fullName.toLowerCase() && current.worktree) {
       return current;
     }
     if (agent.archived || this.lifecycle.has(agentId) || agent.review || agent.accessRequest ||
@@ -1696,7 +1696,7 @@ export class RoomController {
       }
       const repository = await validateRepository(snapshot.path);
       const next = await createResearchWorktree(this.worktreeRoot,
-        { ...repository, name: snapshot.fullName, remote: snapshot, scope: "edit" }, agentId);
+        { ...repository, name: snapshot.fullName, remote: snapshot, scope: "edit" }, agentId, requestedBranch);
       next.configuredProject = verified.fullName;
       this.state.worktrees!.push({ agentId, repository: snapshot.fullName,
         path: next.worktree!.path, branch: next.worktree!.branch });
@@ -2111,11 +2111,14 @@ export class RoomController {
       const shortName = fullName.split("/").at(-1)!;
       return loweredPrompt.includes(fullName) || loweredPrompt.includes(shortName);
     });
+    const activeProject = editableProjects.find(project => project.repository.fullName.toLowerCase() ===
+      agent.repository?.configuredProject?.toLowerCase());
     const projectToPrepare = mentionedProjects.length === 1 ? mentionedProjects[0] :
-      mentionedProjects.length === 0 && editableProjects.length === 1 && CODE_TASK.test(prompt) ? editableProjects[0] : undefined;
-    const needsWorktree = !!projectToPrepare && !(agent.repository?.scope === "edit" &&
-      agent.repository.configuredProject?.toLowerCase() === projectToPrepare.repository.fullName.toLowerCase() &&
-      agent.repository.worktree);
+      mentionedProjects.length === 0 && CODE_TASK.test(prompt) ? activeProject ??
+        (editableProjects.length === 1 ? editableProjects[0] : undefined) : undefined;
+    // Every code task gets a run-specific worktree so its branch, diff, and trace
+    // have the same durable identity. Non-code conversation stays on the current workspace.
+    const needsWorktree = !!projectToPrepare;
     const session = this.sessions.get(agentId);
     if (!session) throw new Error("Session unavailable. Retry connection before sending.");
     this.stopped.delete(agentId);
@@ -2130,7 +2133,7 @@ export class RoomController {
       eventSequence: 0, events: [], status: "running", startedAt: sentAt, updatedAt: sentAt,
       ...(projectToPrepare ? { repository: projectToPrepare.repository.fullName } :
         agent.repository?.configuredProject ? { repository: agent.repository.configuredProject } : {}),
-      ...(agent.repository?.worktree?.branch ? { branch: agent.repository.worktree.branch } : {}), traceIds: [], trace: [] };
+      ...(!needsWorktree && agent.repository?.worktree?.branch ? { branch: agent.repository.worktree.branch } : {}), traceIds: [], trace: [] };
     this.state.tasks ??= [];
     this.state.tasks.push(task);
     this.recordTaskEvent(task, "task.started", prompt);
@@ -2157,7 +2160,9 @@ export class RoomController {
     await this.publish();
     try {
       if (needsWorktree) {
-        const grant = await this.prepareProjectWorktree(agentId, projectToPrepare.repository.fullName);
+        const taskSlug = prompt.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "task";
+        const taskBranch = `agentcorp/${agentId.slice(0, 8)}/${taskSlug}-${task.id.slice(0, 8)}`;
+        const grant = await this.prepareProjectWorktree(agentId, projectToPrepare.repository.fullName, true, taskBranch);
         if (this.stopping.has(agentId) || this.stopped.has(agentId)) throw new Error("Turn stopped while preparing the code workspace.");
         if (setupStep) {
           setupStep.status = "done";
