@@ -106,7 +106,7 @@ export class RoomController {
     const saved = await store.read();
     if (saved && saved.workspace !== workspace) throw new Error(`Saved sessions belong to ${saved.workspace}. Choose that workspace or move .local/state.json aside deliberately.`);
     if (saved && !("agents" in saved) && !("agent" in saved)) throw new Error("Unrecognized saved room format; state was not changed.");
-    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7) {
+    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8) {
       throw new Error("Unknown state schema; state was not changed.");
     }
     const now = Date.now();
@@ -275,6 +275,17 @@ export class RoomController {
       state.tasks = [];
       state.schemaVersion = 7;
     }
+    if (state.schemaVersion === 7) {
+      for (const task of state.tasks ?? []) {
+        task.trace ??= state.agents.find(agent => agent.id === task.agentId)?.trace
+          ?.filter(step => task.traceIds.includes(step.id)).map(step => ({ ...step, title: step.title.slice(0, 200),
+            ...(step.toolName ? { toolName: step.toolName.slice(0, 100) } : {}),
+            ...(step.toolCallId ? { toolCallId: step.toolCallId.slice(0, 200) } : {}),
+            ...(step.inputSummary ? { inputSummary: step.inputSummary.slice(0, 1000) } : {}),
+            ...(step.outputSummary ? { outputSummary: step.outputSummary.slice(0, 1000) } : {}) })) ?? [];
+      }
+      state.schemaVersion = 8;
+    }
     if (!Array.isArray(state.tasks) || state.tasks.length > 500 || state.tasks.some((task, index) =>
       !task?.id || state.tasks!.findIndex(other => other.id === task.id) !== index ||
       !state.personas!.some(persona => persona.id === task.agentId) ||
@@ -287,6 +298,13 @@ export class RoomController {
       task.repository !== undefined && (typeof task.repository !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(task.repository)) ||
       task.branch !== undefined && (typeof task.branch !== "string" || task.branch.length > 200) ||
       !Array.isArray(task.traceIds) || task.traceIds.length > 64 || task.traceIds.some(id => typeof id !== "string" || !id) ||
+      !Array.isArray(task.trace) || task.trace.length > 64 || task.trace.some(step => !step?.id || !task.traceIds.includes(step.id) || typeof step.title !== "string" ||
+        step.title.length > 200 || step.toolName !== undefined && (typeof step.toolName !== "string" || step.toolName.length > 100) ||
+        step.toolCallId !== undefined && (typeof step.toolCallId !== "string" || step.toolCallId.length > 200) ||
+        step.inputSummary !== undefined && (typeof step.inputSummary !== "string" || step.inputSummary.length > 1000) ||
+        step.outputSummary !== undefined && (typeof step.outputSummary !== "string" || step.outputSummary.length > 1000) ||
+        !["running", "done", "error"].includes(step.status) || !Number.isFinite(step.startedAt) ||
+        step.completedAt !== undefined && !Number.isFinite(step.completedAt)) ||
       task.error !== undefined && (typeof task.error !== "string" || task.error.length > 1000) ||
       task.status === "running" && state.tasks!.some((other, otherIndex) => otherIndex !== index && !!other &&
         other.agentId === task.agentId && other.status === "running"))) {
@@ -412,6 +430,12 @@ export class RoomController {
         task.status = "interrupted";
         task.error = "The server restarted before this task completed.";
         task.updatedAt = task.completedAt = Date.now();
+        for (const step of task.trace) {
+          if (step.status !== "running") continue;
+          step.status = "error";
+          step.outputSummary = task.error;
+          step.completedAt = task.completedAt;
+        }
       }
     }
     await room.publish();
@@ -873,6 +897,24 @@ export class RoomController {
 
   private activeTask(agentId: string): AgentTask | undefined {
     return [...(this.state.tasks ?? [])].reverse().find(task => task.agentId === agentId && task.status === "running");
+  }
+
+  private saveTaskTrace(task: AgentTask | undefined, step: AgentTraceStep): void {
+    if (!task) return;
+    const saved: AgentTraceStep = { ...step, title: step.title.slice(0, 200),
+      ...(step.toolName ? { toolName: step.toolName.slice(0, 100) } : {}),
+      ...(step.toolCallId ? { toolCallId: step.toolCallId.slice(0, 200) } : {}),
+      ...(step.inputSummary ? { inputSummary: step.inputSummary.slice(0, 1000) } : {}),
+      ...(step.outputSummary ? { outputSummary: step.outputSummary.slice(0, 1000) } : {}) };
+    const index = task.trace.findIndex(item => item.id === step.id);
+    if (index >= 0) task.trace[index] = saved;
+    else task.trace.push(saved);
+    task.trace = task.trace.slice(-64);
+  }
+
+  private syncTaskTrace(task: AgentTask | undefined, steps: readonly AgentTraceStep[]): void {
+    if (!task) return;
+    for (const step of steps) if (task.traceIds.includes(step.id)) this.saveTaskTrace(task, step);
   }
 
   private persona(personaId: string): AgentPersona {
@@ -1901,6 +1943,8 @@ export class RoomController {
       if (task) {
         task.traceIds.push(stoppedStep.id);
         task.traceIds = task.traceIds.slice(-64);
+        this.saveTaskTrace(task, stoppedStep);
+        this.syncTaskTrace(task, agent.trace);
       }
       agent.trace = agent.trace.slice(-32);
       agent.updatedAt = Date.now();
@@ -1949,7 +1993,7 @@ export class RoomController {
       goal: prompt, status: "running", startedAt: sentAt, updatedAt: sentAt,
       ...(projectToPrepare ? { repository: projectToPrepare.repository.fullName } :
         agent.repository?.configuredProject ? { repository: agent.repository.configuredProject } : {}),
-      ...(agent.repository?.worktree?.branch ? { branch: agent.repository.worktree.branch } : {}), traceIds: [] };
+      ...(agent.repository?.worktree?.branch ? { branch: agent.repository.worktree.branch } : {}), traceIds: [], trace: [] };
     this.state.tasks ??= [];
     this.state.tasks.push(task);
     if (this.state.tasks.length > 500) {
@@ -1968,6 +2012,7 @@ export class RoomController {
       agent.trace ??= [];
       agent.trace.push(setupStep);
       task.traceIds.push(setupStep.id);
+      this.saveTaskTrace(task, setupStep);
       task.traceIds = task.traceIds.slice(-64);
       agent.trace = agent.trace.slice(-32);
     }
@@ -1980,6 +2025,7 @@ export class RoomController {
           setupStep.status = "done";
           setupStep.completedAt = Date.now();
           setupStep.outputSummary = `Ready on ${grant.worktree?.branch ?? "agent branch"}`;
+          this.saveTaskTrace(task, setupStep);
         }
         task.repository = grant.configuredProject ?? grant.name;
         task.branch = grant.worktree?.branch;
@@ -1996,6 +2042,7 @@ export class RoomController {
         setupStep.status = wasStopped ? "done" : "error";
         setupStep.completedAt = Date.now();
         setupStep.outputSummary = wasStopped ? "Stopped by user" : this.redact(error);
+        this.saveTaskTrace(task, setupStep);
       }
       if (!wasStopped) {
         agent.phase = "error";
@@ -2060,6 +2107,7 @@ export class RoomController {
         if (task) {
           task.traceIds.push(traceStep.id);
           task.traceIds = task.traceIds.slice(-64);
+          this.saveTaskTrace(task, traceStep);
         }
         agent.trace = agent.trace.slice(-32);
         agent.phase = "working";
@@ -2074,6 +2122,7 @@ export class RoomController {
           runningStep.completedAt = Date.now();
           const output = summarizeToolPayload(event.data.error ?? event.data.result);
           if (output) runningStep.outputSummary = this.redact(output);
+          this.saveTaskTrace(this.activeTask(agentId), runningStep);
         }
         agent.phase = "thinking";
         agent.activity = event.data.error ? "Tool finished with an error" : "Tool finished";
@@ -2086,6 +2135,7 @@ export class RoomController {
         if (agent.repository?.scope === "task" && !this.armedTaskGrants.has(agentId)) agent.repository = undefined;
         const completedTask = this.activeTask(agentId);
         if (completedTask) {
+          this.syncTaskTrace(completedTask, agent.trace ?? []);
           completedTask.status = "completed";
           completedTask.updatedAt = completedTask.completedAt = Date.now();
         }
@@ -2102,6 +2152,7 @@ export class RoomController {
         agent.activity = event.data.message ? this.redact(event.data.message) : "SDK session error";
         const failedTask = this.activeTask(agentId);
         if (failedTask) {
+          this.syncTaskTrace(failedTask, agent.trace ?? []);
           failedTask.status = "failed";
           failedTask.error = agent.activity.slice(0, 1000);
           failedTask.updatedAt = failedTask.completedAt = Date.now();

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
-import type { AgentTraceStep, Message } from "../../server/types";
+import type { AgentTask, AgentTraceStep, Message } from "../../server/types";
 import { agentPortrait } from "../../agent-inc/game/sprite-art";
 import { SafeMarkdown } from "./markdown";
 import { IconButton } from "./controls";
@@ -16,12 +16,13 @@ type Props = {
   name: string;
   artId: number;
   trace?: readonly AgentTraceStep[];
+  tasks?: readonly AgentTask[];
   showThinking: boolean;
   setActionError: Dispatch<SetStateAction<string>>;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
-  sessionId, messages, name, artId, trace = [], showThinking, setActionError,
+  sessionId, messages, name, artId, trace = [], tasks = [], showThinking, setActionError,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -34,20 +35,32 @@ export const ConversationTranscript = memo(function ConversationTranscript({
     if (!messages[index].pending || messages[index].content.length >= streamed.message.content.length) return messages;
     return messages.map((message, messageIndex) => messageIndex === index ? streamed.message : message);
   }, [messages, streamed]);
-  const stoppedMessages = displayedMessages.filter(message =>
-    message.role === "system" && message.content.trim() === "Turn stopped by user.");
   const conversationMessages = displayedMessages.filter(message =>
     !(message.role === "system" && message.content.trim() === "Turn stopped by user.") &&
     !message.content.startsWith("Trusted-local autonomy enabled") &&
     !message.content.startsWith("Trusted-local autoapproval:"));
   const detailedTrace = trace.filter(step => step.toolName || step.inputSummary || step.outputSummary ||
     step.title.startsWith("Turn stopped"));
-  const messageRuns: { role: Message["role"]; messages: Message[] }[] = [];
+  const messageRuns: { role: Message["role"]; messages: Message[]; task?: AgentTask }[] = [];
   for (const message of conversationMessages) {
     const previousRun = messageRuns.at(-1);
     if (previousRun?.role === message.role) previousRun.messages.push(message);
     else messageRuns.push({ role: message.role, messages: [message] });
   }
+  const taskByUserMessage = new Map(tasks.map(task => [task.userMessageId, task]));
+  let pendingTask: AgentTask | undefined;
+  let pendingUserRun: typeof messageRuns[number] | undefined;
+  for (const run of messageRuns) {
+    if (run.role === "user") {
+      pendingUserRun = run;
+      pendingTask = taskByUserMessage.get(run.messages.at(-1)!.id);
+    } else if (run.role === "assistant" && pendingTask) {
+      run.task = pendingTask;
+      pendingTask = undefined;
+      pendingUserRun = undefined;
+    }
+  }
+  if (pendingTask && pendingUserRun) pendingUserRun.task = pendingTask;
   const thinkingWithoutMessage = showThinking &&
     !conversationMessages.some(message => message.pending && message.role === "assistant") &&
     !detailedTrace.some(step => step.status === "running");
@@ -92,14 +105,38 @@ export const ConversationTranscript = memo(function ConversationTranscript({
         </ShadcnMessage>;
       })}
       </MessageGroup>
+      {run.task && <TaskProgress task={run.task} />}
     </MessageScrollerItem>)}
-    {(!!detailedTrace.length || !!stoppedMessages.length || thinkingWithoutMessage) && <Trace className="conversation-trace" aria-label="Agent progress">
-      {stoppedMessages.map(message => <TraceLine key={message.id} className="conversation-stop-trace">
-        <TraceIcon><CheckIcon /></TraceIcon>
-        <TraceTitle>Turn stopped by user</TraceTitle>
-        <TraceDescription>Stopped</TraceDescription>
-      </TraceLine>)}
-      {detailedTrace.slice(-4).map(step => <TraceCollapsible key={step.id} className="conversation-trace-step">
+    {thinkingWithoutMessage && <Trace className="conversation-trace" aria-label="Agent progress">
+      <TraceLine className="conversation-thinking-trace" status="running">
+        <TraceIcon><LoaderCircleIcon className="animate-spin" /></TraceIcon>
+        <TraceTitle>Thinking through the next step</TraceTitle>
+        <TraceDescription>Working</TraceDescription>
+      </TraceLine>
+    </Trace>}
+  </>;
+});
+
+function TaskProgress({ task }: { task: AgentTask }) {
+  const taskTrace = task.trace;
+  if (!taskTrace.length && task.status !== "failed" && task.status !== "interrupted" && task.status !== "cancelled") return null;
+  const statusText = task.status === "running" ? "In progress" : task.status === "completed" ? "Complete" :
+    task.status === "cancelled" ? "Stopped" : task.status === "interrupted" ? "Interrupted" : "Needs attention";
+  const statusIcon = task.status === "running" ? <LoaderCircleIcon className="animate-spin" /> :
+    task.status === "failed" || task.status === "interrupted" ? <CircleAlertIcon /> : <CheckIcon />;
+  const statusKind = task.status === "running" ? "running" : task.status === "failed" || task.status === "interrupted" ? "error" : undefined;
+  const subtitle = [task.repository, task.branch].filter(Boolean).join(" · ");
+  return <Trace className="conversation-trace conversation-task-trace" aria-label={`Task progress: ${task.goal}`}>
+    <TraceLine status={statusKind}>
+      <TraceIcon>{statusIcon}</TraceIcon>
+      <TraceTitle>Work on this request</TraceTitle>
+      <TraceDescription>{statusText}</TraceDescription>
+    </TraceLine>
+    {subtitle && <TraceLine className="conversation-task-context"><TraceIcon /><TraceTitle>{subtitle}</TraceTitle></TraceLine>}
+    {task.error && <TraceLine status="error" className="conversation-task-error">
+      <TraceIcon><CircleAlertIcon /></TraceIcon><TraceTitle>{task.error}</TraceTitle>
+    </TraceLine>}
+    {taskTrace.map(step => <TraceCollapsible key={step.id} className="conversation-trace-step">
         <TraceCollapsibleTrigger aria-label={`${step.title}: ${step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : "Done"}`}>
           <TraceLine status={step.status === "done" ? undefined : step.status === "error" ? "error" : "running"}>
             <TraceIcon>{step.status === "done" ? <CheckIcon /> : step.status === "error" ? <CircleAlertIcon /> : <LoaderCircleIcon className="animate-spin" />}</TraceIcon>
@@ -116,11 +153,5 @@ export const ConversationTranscript = memo(function ConversationTranscript({
             (step.status === "running" ? "The agent is working on this step." : step.status === "error" ? "This step needs attention." : "This step is complete.")}
         </TraceCollapsibleContent>
       </TraceCollapsible>)}
-      {thinkingWithoutMessage && <TraceLine className="conversation-thinking-trace" status="running">
-        <TraceIcon><LoaderCircleIcon className="animate-spin" /></TraceIcon>
-        <TraceTitle>Thinking through the next step</TraceTitle>
-        <TraceDescription>Working</TraceDescription>
-      </TraceLine>}
-    </Trace>}
-  </>;
-});
+  </Trace>;
+}

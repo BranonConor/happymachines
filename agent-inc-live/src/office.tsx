@@ -28,7 +28,7 @@ import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon } from "lucide-react";
-import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Room as ServerRoom } from "../../server/types";
+import { MAX_AGENTS, type Agent as ServerAgent, type Room as ServerRoom } from "../../server/types";
 import {
   COFFEE_SPOTS, DESKS, initialProgress, Simulation,
 } from "../../agent-inc/game/simulation";
@@ -1125,8 +1125,6 @@ function LiveOffice() {
     signKind === "connecting" ? "Connecting…" : "SDK offline";
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
   const selectedPersona = personaFor(sdkRoom, selectedAgent);
-  const selectedTask = sdkRoom?.tasks?.filter(task => task.agentId === selectedAgent?.id)
-    .reduce((latest, task) => !latest || task.startedAt > latest.startedAt ? task : latest, undefined as AgentTask | undefined);
   const openNewHire = () => {
     if (firstEmptyDesk === undefined) return;
     setActionError("");
@@ -2720,7 +2718,8 @@ function LiveOffice() {
                       <p className="activity-empty conversation-empty">No messages yet.</p>}
                     <ConversationTranscript sessionId={selectedAgent.sessionId} messages={displayedMessages}
                       name={agentName(sdkRoom, selectedAgent)} artId={agentArt(sdkRoom, selectedAgent)}
-                      trace={selectedTask ? selectedAgent.trace?.filter(step => selectedTask.traceIds.includes(step.id)) : selectedAgent.trace}
+                      trace={selectedAgent.trace}
+                      tasks={sdkRoom?.tasks?.filter(task => task.assignmentId === selectedAgent.assignmentId)}
                       showThinking={!selectedAgent.accessRequest && !selectedAgent.review &&
                         ["thinking", "working"].includes(selectedAgent.phase)} setActionError={setActionError} />
                     {selectedAgent.accessRequest && <div className="conversation-message assistant access-message">

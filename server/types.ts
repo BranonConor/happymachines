@@ -25,7 +25,7 @@ export type AgentTaskStatus = "running" | "completed" | "cancelled" | "failed" |
 export type AgentTask = {
   id: string; agentId: string; assignmentId: string; userMessageId: string; goal: string;
   status: AgentTaskStatus; startedAt: number; updatedAt: number; completedAt?: number;
-  repository?: string; branch?: string; traceIds: string[]; error?: string;
+  repository?: string; branch?: string; traceIds: string[]; trace: AgentTraceStep[]; error?: string;
 };
 export type ProjectPolicy = { repository: RemoteRepository; sharedRead: boolean; sharedWrite?: boolean };
 export type Assignment = {
@@ -83,7 +83,7 @@ export type AgentTraceStep = {
   startedAt: number;
   completedAt?: number;
 };
-export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7; personas?: AgentPersona[]; assignments?: Assignment[];
+export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8; personas?: AgentPersona[]; assignments?: Assignment[];
   tasks?: AgentTask[];
   meetings?: Meeting[];
   progression?: ProgressEvent[];

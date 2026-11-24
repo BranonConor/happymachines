@@ -122,6 +122,8 @@ The user-facing policy remains simple: repository Read or Edit. The server shoul
 - Refresh file changes and diff snapshots while the agent is working, not only after it exits.
 - Make the current trace and code canvas consume the same event/run identifiers.
 
+Implementation status on `feat/personified-agent-workspace`: task identity is persisted for each user work turn, linked to the originating message and assignment, and carries repository/branch context plus a bounded snapshot of its real tool trace. The live agent trace remains capped for UI/runtime efficiency, while each task keeps its own event details after later turns or restart. Stop, completion, failure, and restart interruption update task status explicitly. The next Phase 1 work is idempotent retries, reconnect/replay cursors, and task-linked diff snapshots so task progress and code evidence share a stable run identity.
+
 **Exit condition:** a local run survives browser refresh and server restart, and the user can inspect the accurate branch diff throughout the run.
 
 ### Phase 2: manager plans and one worker
