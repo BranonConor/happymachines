@@ -116,6 +116,22 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (url.pathname === "/api/state" && request.method === "GET") return json(response, 200, room.state);
+      if (url.pathname === "/api/task-events" && request.method === "GET") {
+        const taskId = url.searchParams.get("taskId");
+        const after = Number(url.searchParams.get("after") ?? 0);
+        const limit = Number(url.searchParams.get("limit") ?? 100);
+        if (!taskId || !Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 256) {
+          throw new Error("Choose a task and a valid event cursor.");
+        }
+        const task = room.state.tasks?.find(item => item.id === taskId);
+        if (!task) return json(response, 404, { error: "Task not found." });
+        const history = task.events ?? [];
+        const events = history.filter(event => event.sequence > after).slice(0, limit);
+        const oldestSequence = history[0]?.sequence ?? (task.eventSequence ?? 0) + 1;
+        return json(response, 200, { taskId, after, cursor: task.eventSequence ?? 0, oldestSequence, events,
+          hasMore: events.at(-1)?.sequence !== undefined && events.at(-1)!.sequence < (task.eventSequence ?? 0),
+          truncated: after < oldestSequence - 1 });
+      }
       if (url.pathname === "/api/agent-diff" && request.method === "GET") {
         const agentId = url.searchParams.get("agentId");
         if (!agentId) throw new Error("Choose an agent to review.");

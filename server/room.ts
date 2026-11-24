@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { realpath } from "node:fs/promises";
-import { MAX_AGENTS, type Adapter, type Agent, type AgentPersona, type AgentTask, type AgentPermissionDecision, type AgentPermissionRequest, type NewAgentProfile,
+import { MAX_AGENTS, type Adapter, type Agent, type AgentPersona, type AgentTask, type AgentTaskEventType, type AgentPermissionDecision, type AgentPermissionRequest, type NewAgentProfile,
   type AgentRuntimeEvent, type AgentTraceStep, type LiveSession, type Meeting, type Review, type Room, type RepositoryRequest } from "./types.js";
 import type { Store } from "./storage.js";
 import { createResearchWorktree, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
@@ -106,7 +106,7 @@ export class RoomController {
     const saved = await store.read();
     if (saved && saved.workspace !== workspace) throw new Error(`Saved sessions belong to ${saved.workspace}. Choose that workspace or move .local/state.json aside deliberately.`);
     if (saved && !("agents" in saved) && !("agent" in saved)) throw new Error("Unrecognized saved room format; state was not changed.");
-    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8 && saved.schemaVersion !== 9 && saved.schemaVersion !== 10) {
+    if (saved && "schemaVersion" in saved && saved.schemaVersion !== undefined && saved.schemaVersion !== 2 && saved.schemaVersion !== 3 && saved.schemaVersion !== 4 && saved.schemaVersion !== 5 && saved.schemaVersion !== 6 && saved.schemaVersion !== 7 && saved.schemaVersion !== 8 && saved.schemaVersion !== 9 && saved.schemaVersion !== 10 && saved.schemaVersion !== 11) {
       throw new Error("Unknown state schema; state was not changed.");
     }
     const now = Date.now();
@@ -288,7 +288,21 @@ export class RoomController {
     }
     if (state.schemaVersion === 8) state.schemaVersion = 9;
     if (state.schemaVersion === 9) state.schemaVersion = 10;
-    if (state.schemaVersion !== undefined) state.schemaVersion = 10;
+    if (state.schemaVersion === 10) {
+      for (const task of state.tasks ?? []) {
+        const oldTrace = task.trace ?? [];
+        task.events = oldTrace.map((step, index) => ({ id: `migrated-${step.id}`, sequence: index + 1,
+          type: step.status === "running" ? "tool.started" : step.status === "error" ? "tool.failed" : "tool.completed",
+          occurredAt: step.completedAt ?? step.startedAt, summary: step.title.slice(0, 1000), traceStepId: step.id }));
+        task.eventSequence = task.events.length;
+      }
+      state.schemaVersion = 11;
+    }
+    if (state.schemaVersion !== undefined) state.schemaVersion = 11;
+    for (const task of state.tasks ?? []) {
+      task.events ??= [];
+      task.eventSequence ??= task.events.at(-1)?.sequence ?? 0;
+    }
     if (!Array.isArray(state.tasks) || state.tasks.length > 500 || state.tasks.some((task, index) =>
       !task?.id || state.tasks!.findIndex(other => other.id === task.id) !== index ||
       !state.personas!.some(persona => persona.id === task.agentId) ||
@@ -312,6 +326,14 @@ export class RoomController {
         step.outputSummary !== undefined && (typeof step.outputSummary !== "string" || step.outputSummary.length > 1000) ||
         !["running", "done", "error"].includes(step.status) || !Number.isFinite(step.startedAt) ||
         step.completedAt !== undefined && !Number.isFinite(step.completedAt)) ||
+      !Number.isSafeInteger(task.eventSequence) || task.eventSequence! < 0 || !Array.isArray(task.events) || task.events.length > 256 ||
+      task.events.some((event, eventIndex) => !event?.id || task.events!.findIndex(other => other.id === event.id) !== eventIndex ||
+        !Number.isSafeInteger(event.sequence) || event.sequence < 1 ||
+        event.sequence > task.eventSequence! || (eventIndex > 0 && task.events![eventIndex - 1].sequence >= event.sequence) ||
+        typeof event.type !== "string" || !["task.started", "workspace.started", "workspace.ready", "tool.started", "tool.completed",
+          "tool.failed", "task.completed", "task.cancelled", "task.failed", "task.interrupted"].includes(event.type) ||
+        !Number.isFinite(event.occurredAt) || typeof event.summary !== "string" || event.summary.length > 1000 ||
+        event.traceStepId !== undefined && (typeof event.traceStepId !== "string" || !task.traceIds.includes(event.traceStepId))) ||
       task.error !== undefined && (typeof task.error !== "string" || task.error.length > 1000) ||
       task.status === "running" && state.tasks!.some((other, otherIndex) => otherIndex !== index && !!other &&
         other.agentId === task.agentId && other.status === "running"))) {
@@ -443,6 +465,7 @@ export class RoomController {
           step.outputSummary = task.error;
           step.completedAt = task.completedAt;
         }
+        room.recordTaskEvent(task, "task.interrupted", task.error);
       }
     }
     await room.publish();
@@ -913,6 +936,15 @@ export class RoomController {
     return [...(this.state.tasks ?? [])].reverse().find(task => task.agentId === agentId && task.status === "running");
   }
 
+  private recordTaskEvent(task: AgentTask | undefined, type: AgentTaskEventType, summary: string, traceStepId?: string): void {
+    if (!task) return;
+    task.eventSequence = (task.eventSequence ?? 0) + 1;
+    task.events ??= [];
+    task.events.push({ id: randomUUID(), sequence: task.eventSequence, type, occurredAt: Date.now(),
+      summary: this.redact(summary).slice(0, 1000), ...(traceStepId ? { traceStepId } : {}) });
+    if (task.events.length > 256) task.events.splice(0, task.events.length - 256);
+  }
+
   private saveTaskTrace(task: AgentTask | undefined, step: AgentTraceStep): void {
     if (!task) return;
     const saved: AgentTraceStep = { ...step, title: step.title.slice(0, 200),
@@ -921,9 +953,18 @@ export class RoomController {
       ...(step.inputSummary ? { inputSummary: step.inputSummary.slice(0, 1000) } : {}),
       ...(step.outputSummary ? { outputSummary: step.outputSummary.slice(0, 1000) } : {}) };
     const index = task.trace.findIndex(item => item.id === step.id);
+    const previous = index >= 0 ? task.trace[index] : undefined;
     if (index >= 0) task.trace[index] = saved;
     else task.trace.push(saved);
     task.trace = task.trace.slice(-64);
+    const workspaceStep = saved.toolName === "workspace.setup";
+    const summary = [saved.title, saved.inputSummary].filter(Boolean).join(" · ");
+    if (!previous) this.recordTaskEvent(task, workspaceStep ? "workspace.started" : "tool.started", summary, saved.id);
+    else if (previous.status !== saved.status && saved.status !== "running") {
+      this.recordTaskEvent(task, workspaceStep ? (saved.status === "error" ? "tool.failed" : "workspace.ready") :
+        saved.status === "error" ? "tool.failed" : "tool.completed",
+      [saved.title, saved.inputSummary, saved.outputSummary].filter(Boolean).join(" · "), saved.id);
+    }
   }
 
   private syncTaskTrace(task: AgentTask | undefined, steps: readonly AgentTraceStep[]): void {
@@ -1951,6 +1992,7 @@ export class RoomController {
       if (task) {
         task.status = "cancelled";
         task.updatedAt = task.completedAt = Date.now();
+        this.recordTaskEvent(task, "task.cancelled", message);
       }
       agent.trace ??= [];
       for (const step of agent.trace) {
@@ -2024,12 +2066,13 @@ export class RoomController {
     const messageId = randomUUID();
     agent.messages.push({ id: messageId, role: "user", content: prompt });
     const task: AgentTask = { id: randomUUID(), agentId, assignmentId: agent.assignmentId!, userMessageId: messageId,
-      goal: prompt, ...(requestId ? { requestId } : {}), status: "running", startedAt: sentAt, updatedAt: sentAt,
+      goal: prompt, ...(requestId ? { requestId } : {}), eventSequence: 0, events: [], status: "running", startedAt: sentAt, updatedAt: sentAt,
       ...(projectToPrepare ? { repository: projectToPrepare.repository.fullName } :
         agent.repository?.configuredProject ? { repository: agent.repository.configuredProject } : {}),
       ...(agent.repository?.worktree?.branch ? { branch: agent.repository.worktree.branch } : {}), traceIds: [], trace: [] };
     this.state.tasks ??= [];
     this.state.tasks.push(task);
+    this.recordTaskEvent(task, "task.started", prompt);
     if (this.state.tasks.length > 500) {
       const oldestTerminal = this.state.tasks.findIndex(item => item.status !== "running");
       if (oldestTerminal >= 0) this.state.tasks.splice(oldestTerminal, 1);
@@ -2083,9 +2126,12 @@ export class RoomController {
         agent.activity = "Message was not sent";
         this.report(error, agent);
       }
+      const wasRunning = task.status === "running";
       task.status = wasStopped ? "cancelled" : "failed";
       task.error = wasStopped ? undefined : this.redact(error).slice(0, 1000);
       task.updatedAt = task.completedAt = Date.now();
+      if (wasRunning) this.recordTaskEvent(task, wasStopped ? "task.cancelled" : "task.failed",
+        wasStopped ? "Turn stopped by user" : task.error ?? "Task failed");
       agent.updatedAt = Date.now();
       await this.publish().catch(() => {});
       throw error;
@@ -2172,6 +2218,7 @@ export class RoomController {
           this.syncTaskTrace(completedTask, agent.trace ?? []);
           completedTask.status = "completed";
           completedTask.updatedAt = completedTask.completedAt = Date.now();
+          this.recordTaskEvent(completedTask, "task.completed", "Agent finished this task.");
         }
         if (agent.phase !== "idle") agent.idleSince = Date.now();
         agent.phase = "idle";
@@ -2190,6 +2237,7 @@ export class RoomController {
           failedTask.status = "failed";
           failedTask.error = agent.activity.slice(0, 1000);
           failedTask.updatedAt = failedTask.completedAt = Date.now();
+          this.recordTaskEvent(failedTask, "task.failed", failedTask.error);
         }
         this.endMeetingTurn(agentId, agent.activity);
         break;
