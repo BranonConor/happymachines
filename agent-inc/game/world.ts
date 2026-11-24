@@ -405,9 +405,9 @@ function createSignMascot(): { texture: THREE.CanvasTexture; animate: (time: num
       ? mix(1, 0.06, blinkProgress / 0.48) : mix(0.06, 1, (blinkProgress - 0.48) / 0.52);
     const starProgress = starStarted < 0 ? -1 : (time - starStarted) / 0.59;
     const starRotation = starProgress < 0 || starProgress >= 1 ? 0
-      : (starProgress < 0.83 ? mix(0, 380, easeOut(starProgress / 0.83)) : mix(380, 360, (starProgress - 0.83) / 0.17)) * Math.PI / 180;
+      : easeOut(Math.min(1, starProgress)) * Math.PI * 2;
     ctx.fillStyle = "#f1e8d6";
-    ctx.font = "700 42px 'Martian Mono', monospace";
+    ctx.font = "700 42px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.save();
@@ -434,7 +434,7 @@ function createSignMascot(): { texture: THREE.CanvasTexture; animate: (time: num
       ctx.fillText("_", 192, 53);
     }
     ctx.save();
-    ctx.translate(236, 46);
+    ctx.translate(236, 48);
     ctx.rotate(starRotation);
     ctx.fillText("*", 0, 0);
     ctx.restore();
@@ -516,7 +516,7 @@ function desk(scene: THREE.Object3D, x: number, z: number, index: number,
   equipment: THREE.Object3D = scene) {
   cutout(scene, track(deskArt(index)), x, 0.58, z - 0.56, 1.55, 1.23, true);
   const monitor = cutout(equipment, track(monitorArt(index, true, variant)), x - 0.1, 1.14, z - 0.6, 0.88, 0.88);
-  cutout(equipment, track(chairArt()), x + 0.35, 0.49, z + 0.37, 0.66, 0.94, true);
+  const chair = cutout(equipment, track(chairArt()), x + 0.35, 0.49, z + 0.37, 0.66, 0.94, true);
   if (variant === "live") {
     for (const [slot, kind] of deskPropsFor(index).entries()) {
       const prop = cutout(equipment, track(deskDetailArt(kind, index)),
@@ -524,7 +524,7 @@ function desk(scene: THREE.Object3D, x: number, z: number, index: number,
       if (kind === "plant") prop.rotation.x = PLANT_SPRITE_PITCH;
     }
   }
-  return monitor;
+  return { monitor, chair };
 }
 
 function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt) {
@@ -561,8 +561,10 @@ export type World = {
 export type WorldInteraction = {
   onAgentHover: (index: number | null, clientX: number, clientY: number) => void;
   onAgentSelect: (index: number) => void;
+  onDeskHover?: (index: number | null, kind: "computer" | "chair", clientX: number, clientY: number) => void;
+  onDeskSelect?: (index: number, kind: "computer" | "chair", clientX: number, clientY: number) => void;
   onEmptySelect?: (clientX: number, clientY: number) => void;
-  onFocusCleared?: () => void;
+  onFocusCleared?: (clientX: number, clientY: number) => void;
   noticeActivityForStation?: (index: number) => LiveNoticeActivity | null;
 };
 
@@ -1075,13 +1077,15 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     stations[index].add(equipment);
     return equipment;
   });
+  const chairs: THREE.Mesh[] = [];
   const monitors = stationPositions.map(({ x, z }, index) => {
     const station = stations[index];
     const equipment = deskEquipment[index];
-    const monitor = desk(station, x, z, index, track, variant, equipment);
+    const furniture = desk(station, x, z, index, track, variant, equipment);
+    chairs.push(furniture.chair);
     contact(equipment, x, z - 0.56, 1.24, 0.52);
     contact(equipment, x + 0.35, z + 0.37, 0.48, 0.32, 0.065, 0.42);
-    return monitor;
+    return furniture.monitor;
   });
   const monitorHeight = 0.88;
   const monitorAnchorY = 0.72;
@@ -1145,6 +1149,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       if (Array.isArray(fallbackMaterial)) fallbackMaterial.forEach((item) => item.dispose());
       else fallbackMaterial.dispose();
       monitors[index] = monitor;
+      deskTargets.set(monitor, { index, kind: "computer" });
     });
   }).catch((error: unknown) => console.warn("Could not load the proposed workstation monitor sprite:", error));
   const haloMap = lampHaloMap;
@@ -1411,6 +1416,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   let pointerTravel = 0;
   let selectedAgent: number | null = null;
   let focusIndex: number | null = null;
+  let focusCameraPanned = false;
   let focusedZoom = isLive ? 1.45 : 1.3;
   type CameraView = { panX: number; panZ: number; zoom: number };
   let viewBeforeFocus: CameraView | null = null;
@@ -1419,9 +1425,12 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   const pointer = new THREE.Vector2();
   const pickableFigures: THREE.Object3D[] = [];
   const figureIndices = new WeakMap<THREE.Object3D, number>();
+  const deskTargets = new WeakMap<THREE.Object3D, { index: number; kind: "computer" | "chair" }>();
+  chairs.forEach((chair, index) => deskTargets.set(chair, { index, kind: "chair" }));
+  monitors.forEach((monitor, index) => deskTargets.set(monitor, { index, kind: "computer" }));
   const spriteAlphaMasks = new WeakMap<HTMLCanvasElement, Uint8Array>();
   let pickableCapacity = -1;
-  const pickAgent = (event: PointerEvent): number | null => {
+  const pickTarget = (event: PointerEvent): { kind: "agent" | "computer" | "chair"; index: number } | null => {
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
       -(event.clientY - rect.top) / rect.height * 2 + 1);
@@ -1436,10 +1445,14 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
         figureIndices.set(figure, index);
       }
     }
-    for (const hit of raycaster.intersectObjects(pickableFigures)) {
-      const index = figureIndices.get(hit.object) ?? -1;
+    const targets = [...pickableFigures, ...monitors, ...chairs];
+    for (const hit of raycaster.intersectObjects(targets)) {
+      const deskTarget = deskTargets.get(hit.object);
+      const index = deskTarget?.index ?? figureIndices.get(hit.object) ?? -1;
       const map = (hit.object as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>).material.map;
-      if (index < 0 || !hit.uv || !map || !(map.image instanceof HTMLCanvasElement)) continue;
+      if (index < 0) continue;
+      if (deskTarget && (!hit.uv || !map || !(map.image instanceof HTMLCanvasElement))) return { ...deskTarget };
+      if (!hit.uv || !map || !(map.image instanceof HTMLCanvasElement)) continue;
       const image = map.image;
       const x = Math.min(image.width - 1, Math.floor(hit.uv.x * image.width));
       const y = Math.min(image.height - 1, Math.floor((1 - hit.uv.y) * image.height));
@@ -1451,18 +1464,9 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
         for (let pixel = 0; pixel < alpha.length; pixel += 1) alpha[pixel] = pixels[pixel * 4 + 3];
         spriteAlphaMasks.set(image, alpha);
       }
-      if (alpha[y * image.width + x] > 48) return index;
+      if (alpha[y * image.width + x] > 48) return deskTarget ? { ...deskTarget } : { kind: "agent", index };
     }
     return null;
-  };
-  const clearFocusForCameraInteraction = () => {
-    focusIndex = null;
-    returningView = null;
-    viewBeforeFocus = null;
-    if (selectedAgent !== null) {
-      selectedAgent = null;
-      interaction?.onFocusCleared?.();
-    }
   };
   const onDown = (event: PointerEvent) => {
     dragging = true;
@@ -1473,17 +1477,20 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   };
   const onMove = (event: PointerEvent) => {
     if (interaction && !dragging) {
-      const index = pickAgent(event);
-      renderer.domElement.style.cursor = index === null ? "grab" : "pointer";
-      interaction.onAgentHover(index, event.clientX, event.clientY);
+      const target = pickTarget(event);
+      renderer.domElement.style.cursor = target ? "pointer" : "grab";
+      interaction.onAgentHover(target?.kind === "agent" ? target.index : null, event.clientX, event.clientY);
+      interaction.onDeskHover?.(target && target.kind !== "agent" ? target.index : null,
+        target?.kind === "chair" ? "chair" : "computer", event.clientX, event.clientY);
     }
     if (!dragging) return;
     const dx = event.clientX - previousX;
     const dy = event.clientY - previousY;
     pointerTravel += Math.hypot(dx, dy);
     if (interaction && pointerTravel <= 5) return;
-    clearFocusForCameraInteraction();
+    if (focusIndex !== null) focusCameraPanned = true;
     interaction?.onAgentHover(null, event.clientX, event.clientY);
+    interaction?.onDeskHover?.(null, "chair", event.clientX, event.clientY);
     panX = THREE.MathUtils.clamp(panX - dx * 0.012 / zoom, isLive ? -7.8 : -2.5, isLive ? 7.8 : 2.5);
     panZ = THREE.MathUtils.clamp(panZ - dy * 0.014 / zoom, isLive ? -4.8 : -2, isLive ? 4.8 : 2);
     previousX = event.clientX;
@@ -1491,13 +1498,27 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   };
   const onUp = (event: PointerEvent) => {
     if (interaction && dragging && pointerTravel <= 5 && event.type === "pointerup") {
-      const index = pickAgent(event);
-      if (index !== null) interaction.onAgentSelect(index);
-      else interaction.onEmptySelect?.(event.clientX, event.clientY);
+      const target = pickTarget(event);
+      if (target?.kind === "agent") interaction.onAgentSelect(target.index);
+      else if (target) interaction.onDeskSelect?.(target.index, target.kind, event.clientX, event.clientY);
+      else {
+        if (focusIndex !== null) {
+          focusIndex = null;
+          selectedAgent = null;
+          returningView = isLive ? viewBeforeFocus : null;
+          viewBeforeFocus = null;
+          focusCameraPanned = false;
+          interaction.onFocusCleared?.(event.clientX, event.clientY);
+        }
+        interaction.onEmptySelect?.(event.clientX, event.clientY);
+      }
     }
     dragging = false;
   };
-  const onLeave = () => interaction?.onAgentHover(null, 0, 0);
+  const onLeave = () => {
+    interaction?.onAgentHover(null, 0, 0);
+    interaction?.onDeskHover?.(null, "chair", 0, 0);
+  };
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
     const current = focusIndex !== null ? focusedZoom : zoom;
@@ -1572,6 +1593,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       }
       if (next !== null) returningView = null;
       if (next !== null && next !== selectedAgent) focusedZoom = isLive ? 1.45 : 1.3;
+      if (next !== selectedAgent) focusCameraPanned = false;
       selectedAgent = next;
       focusIndex = selectedAgent;
     },
@@ -1854,7 +1876,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
         speck.position.y = 2.2 + (reducedMotion ? 0 : Math.sin(animationTime * 1.2 + i * 2.1) * 0.15);
         speck.visible = busy || i % 3 === 0;
       });
-      if (focusIndex !== null && focusIndex < simulation.progress.capacity) {
+      if (focusIndex !== null && focusIndex < simulation.progress.capacity && !focusCameraPanned) {
         const agent = simulation.agents[focusIndex];
         const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
         panX = THREE.MathUtils.lerp(panX, THREE.MathUtils.clamp(agent.x + 1.15, isLive ? -7.8 : -5.5, isLive ? 7.8 : 5.5), easing);

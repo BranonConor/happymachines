@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { AppButton } from "./controls";
+import { Input } from "./components/ui/input";
 import { approvedSpriteUrl, createPixelAsset, loadApprovedSpriteManifest, PIXEL_ASSET_REGISTRY,
   type ApprovedSpriteAsset, type PixelAssetDefinition, type PixelAssetId } from "../../agent-inc/game/asset-registry";
 import "../sprite-showcase.css";
@@ -93,12 +95,12 @@ function Showcase() {
 
     <section className="hm-showcase-controls" aria-label="Sprite library filters">
       <div className="hm-showcase-mode" role="tablist" aria-label="Asset version">
-        <button role="tab" aria-selected={mode === "proposed"} onClick={() => { setMode("proposed"); setCategory("All"); setSelectedId("office-monstera-01"); }}>Proposed <span>{assets.length || "—"}</span></button>
-        <button role="tab" aria-selected={mode === "current"} onClick={() => { setMode("current"); setCategory("All"); setSelectedId("plant-floor"); }}>Current <span>{currentEntries.length}</span></button>
+        <AppButton role="tab" aria-selected={mode === "proposed"} onClick={() => { setMode("proposed"); setCategory("All"); setSelectedId("office-monstera-01"); }}>Proposed <span>{assets.length || "—"}</span></AppButton>
+        <AppButton role="tab" aria-selected={mode === "current"} onClick={() => { setMode("current"); setCategory("All"); setSelectedId("plant-floor"); }}>Current <span>{currentEntries.length}</span></AppButton>
       </div>
-      <label className="hm-showcase-search"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a sprite" aria-label="Find a sprite" /></label>
+      <label className="hm-showcase-search"><span aria-hidden="true">⌕</span><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a sprite" aria-label="Find a sprite" /></label>
       <div className="hm-showcase-categories" aria-label="Sprite categories">
-        {categories.map((item) => <button key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}
+        {categories.map((item) => <AppButton key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</AppButton>)}
       </div>
     </section>
 
@@ -110,10 +112,10 @@ function Showcase() {
             const selected = item.id === selectedId;
             const name = itemName(item);
             const isCurrent = mode === "current";
-            return <button key={item.id} className={`hm-sprite-card ${selected ? "is-selected" : ""}`} aria-pressed={selected} onClick={() => selectItem(item)}>
+            return <AppButton key={item.id} className={`hm-sprite-card ${selected ? "is-selected" : ""}`} aria-pressed={selected} onClick={() => selectItem(item)}>
               <span className="hm-sprite-card-image"><img src={itemUrl(item)} alt="" loading="lazy" /></span>
               <span className="hm-sprite-card-meta"><strong>{name}</strong><small>{itemDimensions(item)} px · {isCurrent ? "Current" : "Proposed"}</small></span>
-            </button>;
+            </AppButton>;
           })}</div>}
       </section>
 

@@ -1,19 +1,39 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { Button } from "@base-ui/react/button";
-import { Disclosure, SelectField, Toggle } from "./controls";
+import { AppButton, IconButton, Disclosure, SelectField, Toggle } from "./controls";
+import "./shadcn.css";
 import "../../agent-inc/app/styles.css";
 import "../live.css";
 import "../sdk-chat.css";
 import "../overview.css";
 import "../controls.css";
 import "../design-system.css";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./components/ui/popover";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from "./components/ui/empty";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "./components/ui/alert";
+import { Badge } from "./components/ui/badge";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { Input } from "./components/ui/input";
+import { Textarea } from "./components/ui/textarea";
+import { CodeBlock, CodeBlockActions, CodeBlockCopyButton, CodeBlockHeader, CodeBlockTitle } from "./components/ui/code-block";
+import { MessageScrollerProvider, MessageScroller, MessageScrollerViewport, MessageScrollerContent, MessageScrollerButton } from "./components/ui/message-scroller";
+import { Drawer, DrawerContent, DrawerTrigger, DrawerClose } from "./components/ui/drawer";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
+import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "./components/ui/resizable";
+import type { GroupImperativeHandle } from "react-resizable-panels";
+import { Checkbox } from "./components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
+import { Slider } from "./components/ui/slider";
+import { Button } from "./components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
+import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type Room as ServerRoom } from "../../server/types";
 import {
   COFFEE_SPOTS, DESKS, initialProgress, Simulation,
 } from "../../agent-inc/game/simulation";
 import type { Agent, Request } from "../../agent-inc/game/simulation";
-import { sampleDaylight } from "../../agent-inc/game/lighting";
+import { DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
 import { deskPresence, nextDeskBreak } from "../../agent-inc/game/desk-behavior";
 import {
   EXTRA_DESKS, LIVE_COFFEE_Z, MAX_LIVE_DESKS, MIN_LIVE_DESKS,
@@ -21,9 +41,11 @@ import {
 } from "../../agent-inc/game/live-layout";
 import { agentPortrait } from "../../agent-inc/game/sprite-art";
 import { createWorld } from "../../agent-inc/game/world";
-import { effectiveProjectAccess, groupedProjectAccess, noticeActivityForActor, roomActors } from "./room";
+import { effectiveProjectAccess, noticeActivityForActor, roomActors } from "./room";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { SafeMarkdown } from "./markdown";
+import { ConversationTranscript } from "./conversation-transcript";
+import { publishStreamedMessage, type StreamedAssistantMessage } from "./streamed-message-store";
 import { greetingForPersona } from "./greeting";
 import type { ModelProfile } from "../../server/providers";
 import type { RemoteRepository } from "../../server/github-repositories";
@@ -50,6 +72,19 @@ type Assignment = {
   messages: ServerAgent["messages"]; modelProfileId?: string; modelProfile?: ModelProfile;
 };
 type SdkAgent = ServerAgent & { personaId?: string; assignmentId?: string };
+function RepositoryAccessSwitch({ value, disabled, repository, onChange }: {
+  value: "none" | "read" | "edit"; disabled: boolean; repository: string; onChange: (value: "read" | "edit") => void;
+}) {
+  return <RadioGroup value={value === "none" ? "" : value} disabled={disabled}
+    onValueChange={next => { if (next === "read" || next === "edit") onChange(next); }}
+    className={`repository-access-switch ${value === "edit" ? "is-edit" : ""} ${value === "none" ? "is-none" : ""}`}
+    aria-label={`Repository access for ${repository}`}>
+    {(["read", "edit"] as const).map(access => <label className="repository-access-option" key={access}>
+      <RadioGroupItem value={access} aria-label={`${access === "read" ? "Read" : "Edit"} access for ${repository}`} />
+      <span>{access === "read" ? "Read" : "Edit"}</span>
+    </label>)}
+  </RadioGroup>;
+}
 type Meeting = {
   id: string; kind: "meeting" | "review"; status: "open" | "running" | "completed" | "cancelled" | "interrupted";
   agenda: string; participantIds: string[]; sharedText: string; repository?: string; maxTurns: number;
@@ -59,9 +94,54 @@ type Meeting = {
 };
 type SdkRoom = ServerRoom & { agents: SdkAgent[]; personas?: AgentPersona[]; assignments?: Assignment[];
   projects?: ProjectPolicy[]; meetings?: Meeting[] };
+type DeskChoice = { kind: "create" } | { kind: "move"; agentId: string; deskIndex: number } |
+  { kind: "restore"; agentId: string };
+type DeskDrag = { source: DeskChoice; startX: number; startY: number; x: number; y: number; targetIndex: number | null };
 type ProviderConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number;
   planUsage: boolean; email?: string; name?: string };
+type AgentDiffFile = { path: string; status: "added" | "modified" | "deleted" | "renamed";
+  additions: number; deletions: number; patch: string; binary?: boolean };
+type AgentDiffSnapshot = { available: boolean; reason?: string; repository?: string; branch?: string;
+  files?: AgentDiffFile[]; truncated?: boolean; pullRequestUrl?: string;
+  branches?: { branch: string; label?: string; current: boolean }[] };
+type DiffRow = { kind: "add" | "delete" | "context" | "hunk"; oldNumber: string; newNumber: string; content: string };
 type DeskActor = Actor & { idleSince?: number };
+function highlightCode(content: string): ReactNode[] {
+  const tokenPattern = /(\/\/.*|\/\*[\s\S]*?\*\/|<!--.*?-->|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:async|await|break|case|catch|class|const|continue|default|delete|do|else|export|extends|false|for|from|function|if|implements|import|in|instanceof|interface|let|new|null|of|return|static|super|switch|this|throw|true|try|type|typeof|undefined|var|void|while|with|yield)\b|\b\d+(?:\.\d+)?\b)/g;
+  const output: ReactNode[] = [];
+  let cursor = 0;
+  for (const match of content.matchAll(tokenPattern)) {
+    const start = match.index ?? 0;
+    if (start > cursor) output.push(content.slice(cursor, start));
+    const token = match[0];
+    const kind = /^(?:\/\/|\/\*|<!--)/.test(token) ? "comment" :
+      /^(?:['"`])/.test(token) ? "string" : /^\d/.test(token) ? "number" : "keyword";
+    output.push(<span className={`diff-token-${kind}`} key={`${start}-${kind}`}>{token}</span>);
+    cursor = start + token.length;
+  }
+  if (cursor < content.length) output.push(content.slice(cursor));
+  return output.length ? output : [content || " "];
+}
+function diffRows(patch: string): DiffRow[] {
+  let oldNumber = 0;
+  let newNumber = 0;
+  const rows: DiffRow[] = [];
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) continue;
+    if (line.startsWith("@@")) {
+      const match = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (match) { oldNumber = Number(match[1]); newNumber = Number(match[2]); }
+      rows.push({ kind: "hunk", oldNumber: "", newNumber: "", content: line });
+    } else if (line.startsWith("+") && !line.startsWith("+++")) {
+      rows.push({ kind: "add", oldNumber: "", newNumber: String(newNumber++), content: line.slice(1) });
+    } else if (line.startsWith("-") && !line.startsWith("---")) {
+      rows.push({ kind: "delete", oldNumber: String(oldNumber++), newNumber: "", content: line.slice(1) });
+    } else {
+      rows.push({ kind: "context", oldNumber: String(oldNumber++), newNumber: String(newNumber++), content: line.startsWith(" ") ? line.slice(1) : line });
+    }
+  }
+  return rows;
+}
 function personaFor(room: SdkRoom | null, agent: SdkAgent | undefined): AgentPersona | undefined {
   return room?.personas?.find(persona => persona.id === agent?.personaId);
 }
@@ -115,8 +195,19 @@ function deskActors(room: SdkRoom): (DeskActor | null)[] {
   return slots;
 }
 
+async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const response = await fetch(input, init);
+  if (response.status !== 403) return response;
+  const body = await response.clone().json().catch(() => null) as { error?: string } | null;
+  if (body?.error !== "Open the app at the printed URL first.") return response;
+  // A restarted local server rotates its in-memory session token. Refresh the
+  // same-origin cookie and retry once so an already-open UI recovers cleanly.
+  await fetch("/", { cache: "no-store" });
+  return fetch(input, init);
+}
+
 async function post(path: string, body: Record<string, unknown>): Promise<SdkRoom> {
-  const response = await fetch(`/api/${path}`, {
+  const response = await apiFetch(`/api/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -135,6 +226,8 @@ function makeAgent(id: number): Agent {
 
 function makeScene() {
   const scene = new Simulation(initialProgress());
+  // Keep the live office in a calm morning state on first load.
+  scene.time = ((8 / 24 - 0.35 + 1) % 1) * DAY_LENGTH_SECONDS;
   scene.agents = Array.from({ length: MIN_LIVE_DESKS }, (_, id) => makeAgent(id));
   scene.requests = [];
   scene.progress.capacity = 0;
@@ -237,8 +330,25 @@ function LiveOffice() {
   const [sdkRoom, setSdkRoom] = useState<SdkRoom | null>(null);
   const [connection, setConnection] = useState("Connecting to local Copilot SDK…");
   const [panelOpen, setPanelOpen] = useState(false);
+  const [canvasOpen, setCanvasOpen] = useState(false);
+  const [canvasLayoutOpen, setCanvasLayoutOpen] = useState(false);
+  const [preferredChatWidth, setPreferredChatWidth] = useState(() => {
+    try {
+      // Keep chat compact beside the code diff by default. Preserve an explicit
+      // user resize from earlier sessions.
+      const saved = Number(window.localStorage.getItem("hm:code-chat-width-v2"));
+      return Number.isFinite(saved) && saved >= 320 && saved <= 760 ? saved : 420;
+    } catch { return 420; }
+  });
+  const canvasGroupRef = useRef<GroupImperativeHandle | null>(null);
+  const [agentDiff, setAgentDiff] = useState<{ snapshot: AgentDiffSnapshot | null; loading: boolean; error: string | null; updatedAt: number | null }>({
+    snapshot: null, loading: false, error: null, updatedAt: null,
+  });
+  const [selectedDiffPath, setSelectedDiffPath] = useState("");
+  const [selectedDiffBranch, setSelectedDiffBranch] = useState("");
+  const selectedDiffBranchRef = useRef("");
   const [leftMenuOpen, setLeftMenuOpen] = useState(false);
-  const [tab, setTab] = useState<"office" | "store" | "agents" | "meetings">("office");
+  const [tab, setTab] = useState<"store" | "agents" | "meetings" | "desks">("agents");
   const [meetingKind, setMeetingKind] = useState<Meeting["kind"]>("meeting");
   const [meetingParticipants, setMeetingParticipants] = useState<string[]>([]);
   const [meetingAgenda, setMeetingAgenda] = useState("");
@@ -251,11 +361,13 @@ function LiveOffice() {
   const [meetingOwners, setMeetingOwners] = useState<Record<string, string>>({});
   const [meetingBusy, setMeetingBusy] = useState(false);
   const [timeSettingsOpen, setTimeSettingsOpen] = useState(false);
+  const [timeSliderValue, setTimeSliderValue] = useState<number[]>([480]);
   const [timeLocked, setTimeLocked] = useState(false);
-  const [timeSpeed, setTimeSpeed] = useState(1);
+  const [, forceClockRender] = useState(0);
   const [selected, setSelected] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null);
+  const [sceneDeskPopover, setSceneDeskPopover] = useState<{ deskIndex: number; x: number; y: number } | null>(null);
   const [draft, setDraft] = useState("");
   const [repoHint, setRepoHint] = useState("");
   const [projectHint, setProjectHint] = useState("");
@@ -267,15 +379,19 @@ function LiveOffice() {
   const [projectSaving, setProjectSaving] = useState(false);
   const [selectedRepository, setSelectedRepository] = useState("");
   const [freshSnapshot, setFreshSnapshot] = useState(false);
-  const [copiedId, setCopiedId] = useState("");
   const [actionError, setActionError] = useState("");
   const [searchCapability, setSearchCapability] = useState("Checking web search availability…");
   const [menuAgentId, setMenuAgentId] = useState<string | null>(null);
-  const [deskChoice, setDeskChoice] = useState<{ kind: "create" } |
-    { kind: "move"; agentId: string; deskIndex: number } | { kind: "restore"; agentId: string } | null>(null);
-  const [deskTarget, setDeskTarget] = useState<{ index: number; occupantId: string | null } | null>(null);
+  const [drawerPortalContainer, setDrawerPortalContainer] = useState<HTMLElement | null>(null);
+  const attachDrawerPortal = useCallback((node: HTMLDivElement | null) => {
+    setDrawerPortalContainer(current => current === node ? current : node);
+  }, []);
+  const [deskChoice, setDeskChoice] = useState<DeskChoice | null>(null);
+  const [deskDrag, setDeskDrag] = useState<DeskDrag | null>(null);
+  const [deskLinkPaths, setDeskLinkPaths] = useState<{ id: string; path: string; startX: number; startY: number; endX: number; endY: number }[]>([]);
   const [deskBusy, setDeskBusy] = useState(false);
-  const [chatOptionsOpen, setChatOptionsOpen] = useState(false);
+  const [agentCreationPending, setAgentCreationPending] = useState(false);
+  const chatOptionsOpen = useRef(false);
   const [editingRepoHint, setEditingRepoHint] = useState(false);
   const [confirmAgentId, setConfirmAgentId] = useState<string | null>(null);
   const [confirmIdentity, setConfirmIdentity] = useState("");
@@ -288,9 +404,8 @@ function LiveOffice() {
   const [assignmentSubmitting, setAssignmentSubmitting] = useState(false);
   const [providerConnections, setProviderConnections] = useState<ProviderConnection[]>([]);
   const [providerBusy, setProviderBusy] = useState(false);
-  const [outcomeTarget, setOutcomeTarget] = useState<{ source: "assignment" | "review" | "merged-pr"; sourceId: string; personaId: string } | null>(null);
+  const [outcomeTarget, setOutcomeTarget] = useState<{ source: "assignment" | "review"; sourceId: string; personaId: string } | null>(null);
   const [outcomeEvidence, setOutcomeEvidence] = useState("");
-  const [prNumber, setPrNumber] = useState("");
   const [outcomeSpecialty, setOutcomeSpecialty] = useState<Specialty>("Engineering");
   const [outcomeConfirmed, setOutcomeConfirmed] = useState(false);
   const [claudeTokenDraft, setClaudeTokenDraft] = useState("");
@@ -324,11 +439,12 @@ function LiveOffice() {
   const navigationClose = useRef<HTMLButtonElement>(null);
   const timeValueRef = useRef<HTMLSpanElement>(null);
   const timePopoverValueRef = useRef<HTMLSpanElement>(null);
+  const timeSliderRef = useRef<HTMLDivElement>(null);
+  const timeSliderActive = useRef(false);
+  const timeSettingsOpenRef = useRef(false);
   const projectedButtonPositions = useRef(new WeakMap<HTMLButtonElement, { x: number; y: number }>());
-  const deskAddButtonsRef = useRef(new Map<number, HTMLButtonElement>());
   const agentFocusButtonsRef = useRef(new Map<number, HTMLButtonElement>());
   const agentDetailBack = useRef<HTMLButtonElement>(null);
-  const editAgentButton = useRef<HTMLButtonElement>(null);
   const chatOptionsButton = useRef<HTMLButtonElement>(null);
   const restoreChatScroll = useRef<number | null>(null);
   const returnAgentFocus = useRef<"edit" | "settings" | null>(null);
@@ -337,15 +453,74 @@ function LiveOffice() {
   const returnStoreFocus = useRef(false);
   const sceneRef = useRef<Simulation | null>(null);
   const worldRef = useRef<ReturnType<typeof createWorld> | null>(null);
+  const preserveFocusUntil = useRef(0);
   const actorsRef = useRef<(DeskActor | null)[]>([]);
   const nextBreakRef = useRef(Infinity);
   const occupiedRef = useRef<boolean[]>(Array(MIN_LIVE_DESKS).fill(false));
   const hoverDeskRef = useRef<number | null>(null);
+  const sceneFurnitureHoverRef = useRef<{ index: number; kind: "computer" | "chair" } | null>(null);
   const hoverLabelRef = useRef<HTMLDivElement>(null);
   const confirmCheckboxRef = useRef<HTMLInputElement>(null);
   const confirmTriggerRef = useRef<HTMLButtonElement>(null);
-  const deskTriggerRef = useRef<HTMLElement | null>(null);
-  const deskDialogRef = useRef<HTMLDivElement>(null);
+  const agentMenuTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
+  const deskPanelRef = useRef<HTMLElement>(null);
+  const deskScrollRef = useRef<HTMLDivElement>(null);
+  const deskDragRef = useRef<DeskDrag | null>(null);
+  const deskPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const deskAutoScrollFrame = useRef(0);
+  const suppressDeskClick = useRef(false);
+  useLayoutEffect(() => {
+    if (tab !== "desks") { setDeskLinkPaths([]); return; }
+    let disposed = false;
+    let animationFrame = 0;
+    let board: HTMLElement | null = null;
+    const resizeObserver = new ResizeObserver(() => update());
+    const mutationObserver = new MutationObserver(() => {
+      if (!board) attach();
+      else update();
+    });
+    const update = () => {
+      if (disposed || !board) return;
+      const currentBoard = board;
+      const paths = (sdkRoom?.agents ?? []).filter(agent => !agent.archived && agent.deskIndex != null)
+        .flatMap(agent => {
+          const source = currentBoard.querySelector<HTMLElement>(`[data-agent-source="${CSS.escape(agent.id)}"]`);
+          const target = currentBoard.querySelector<HTMLElement>(`[data-desk-target="${agent.deskIndex}"]`);
+          if (!source || !target) return [];
+          const a = source.getBoundingClientRect();
+          const b = target.getBoundingClientRect();
+          const bounds = currentBoard.getBoundingClientRect();
+          const x1 = a.right - bounds.left, y1 = a.top + a.height / 2 - bounds.top;
+          const x2 = b.left - bounds.left, y2 = b.top + b.height / 2 - bounds.top;
+          return [{ id: agent.id, path: `M ${x1} ${y1} C ${x1 + 52} ${y1}, ${x2 - 52} ${y2}, ${x2} ${y2}`,
+            startX: x1, startY: y1, endX: x2, endY: y2 }];
+        });
+      setDeskLinkPaths(current => JSON.stringify(current) === JSON.stringify(paths) ? current : paths);
+    };
+    const attach = () => {
+      if (disposed) return;
+      board = deskPanelRef.current?.querySelector<HTMLElement>(".desk-assignment-board") ?? null;
+      if (!board) { animationFrame = requestAnimationFrame(attach); return; }
+      resizeObserver.observe(board);
+      if (deskScrollRef.current) resizeObserver.observe(deskScrollRef.current);
+      board.querySelectorAll<HTMLElement>("[data-agent-source], [data-desk-target]").forEach(element => resizeObserver.observe(element));
+      mutationObserver.observe(board, { childList: true, subtree: true });
+      deskScrollRef.current?.addEventListener("scroll", update, true);
+      update();
+    };
+    attach();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(animationFrame);
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      deskScrollRef.current?.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [tab, sdkRoom]);
   const chatScroll = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
   const seenReviews = useRef(new Set<string>());
@@ -353,9 +528,20 @@ function LiveOffice() {
   const selectedRef = useRef("");
   const returnFocus = useRef(false);
   const timeLockedRef = useRef(false);
-  const timeSpeedRef = useRef(1);
   useEffect(() => { timeLockedRef.current = timeLocked; }, [timeLocked]);
-  useEffect(() => { timeSpeedRef.current = timeSpeed; }, [timeSpeed]);
+  useEffect(() => { timeSettingsOpenRef.current = timeSettingsOpen; }, [timeSettingsOpen]);
+  useLayoutEffect(() => {
+    if (!canvasLayoutOpen) {
+      canvasGroupRef.current?.setLayout({ codeCanvas: 0, conversation: 100 });
+      return;
+    }
+    // The drawer animates from its chat width to the canvas width. Measuring the
+    // split during that transition can see the old narrow width and clamp chat
+    // to 65% for the whole session. Size against the drawer's final viewport width.
+    const targetWidth = Math.max(1, window.innerWidth - 24);
+    const chatPercent = Math.max(18, Math.min(65, preferredChatWidth / targetWidth * 100));
+    canvasGroupRef.current?.setLayout({ codeCanvas: 100 - chatPercent, conversation: chatPercent });
+  }, [canvasLayoutOpen, preferredChatWidth]);
   const roomRef = useRef<SdkRoom | null>(null);
   const room = useMemo(() => officeRoom(sdkRoom), [sdkRoom]);
   const darkTheme = themePreference === "system" ? systemDark : themePreference === "dark";
@@ -365,7 +551,7 @@ function LiveOffice() {
     if (!favicon) throw new Error("HappyMachines favicon link is missing.");
     favicon.href = darkTheme ? "/brand/happymachines-icon-dark.svg" : "/brand/happymachines-icon-light.svg";
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (themeColor) themeColor.content = darkTheme ? "#25282A" : "#F8F3E5";
+    if (themeColor) themeColor.content = darkTheme ? "#171717" : "#ffffff";
   }, [darkTheme]);
   useEffect(() => {
     const preference = matchMedia("(prefers-color-scheme: dark)");
@@ -419,21 +605,21 @@ function LiveOffice() {
     }
   };
   const refreshProviderConnections = async () => {
-    const response = await fetch("/api/connections", { cache: "no-store" });
+    const response = await apiFetch("/api/connections", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not load provider connections.");
     setProviderConnections(await response.json() as ProviderConnection[]);
   };
   useEffect(() => {
-    if (!selected && tab === "office") void refreshProviderConnections().catch(error =>
+    if (!selected && leftMenuOpen) void refreshProviderConnections().catch(error =>
       setActionError(error instanceof Error ? error.message : String(error)));
-  }, [selected, tab]);
+  }, [selected, leftMenuOpen]);
   useEffect(() => {
     if (modelDraft.engine !== "chatgpt-plan" || !modelDraft.connectionId) {
       setChatgptModels([]);
       return;
     }
     let live = true;
-    void fetch(`/api/connections/chatgpt/models?id=${encodeURIComponent(modelDraft.connectionId)}`, { cache: "no-store" })
+    void apiFetch(`/api/connections/chatgpt/models?id=${encodeURIComponent(modelDraft.connectionId)}`, { cache: "no-store" })
       .then(async response => {
         const result = await response.json() as { id: string; name: string }[] | { error?: string };
         if (!response.ok || !Array.isArray(result)) throw new Error((result as { error?: string }).error ?? "Could not load ChatGPT models.");
@@ -450,7 +636,7 @@ function LiveOffice() {
     if (!popup) { setActionError("Allow pop-ups to connect a ChatGPT account."); return; }
     setProviderBusy(true);
     try {
-      const response = await fetch("/api/connections/chatgpt/start", { method: "POST",
+      const response = await apiFetch("/api/connections/chatgpt/start", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(connectionId ? { connectionId } : {}) }) });
       const result = await response.json() as { authorizeUrl?: string; error?: string };
       if (!response.ok || !result.authorizeUrl) throw new Error(result.error ?? "Could not start ChatGPT sign-in.");
@@ -472,7 +658,7 @@ function LiveOffice() {
   const disconnectChatGPT = async (id: string) => {
     setProviderBusy(true);
     try {
-      const response = await fetch("/api/connections/disconnect", { method: "POST",
+      const response = await apiFetch("/api/connections/disconnect", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       const result = await response.json() as { connections?: ProviderConnection[]; remoteRevoked?: boolean | null; error?: string };
       if (!response.ok || !Array.isArray(result.connections)) throw new Error(result.error ?? "Could not disconnect the account.");
@@ -486,7 +672,7 @@ function LiveOffice() {
   const connectClaude = async () => {
     setProviderBusy(true);
     try {
-      const response = await fetch("/api/connections/claude/connect", { method: "POST",
+      const response = await apiFetch("/api/connections/claude/connect", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: claudeTokenDraft,
           ...(claudeLabelDraft.trim() ? { label: claudeLabelDraft.trim() } : {}) }) });
       const result = await response.json() as ProviderConnection | { error?: string };
@@ -498,8 +684,17 @@ function LiveOffice() {
   };
   const createAgent = async (deskIndex: number): Promise<boolean> => {
     const previousIds = new Set(roomRef.current?.agents.map(agent => agent.id) ?? []);
+    setAgentCreationPending(true);
+    setActionError("");
+    setSettingsOpen(false);
+    setProfileEditingId(null);
+    setSelected("");
+    selectedRef.current = "";
+    unfocusActor();
+    closeCanvasImmediately();
+    setTab("agents");
+    setPanelOpen(true);
     try {
-      setActionError("");
       const next = await post("create", { deskIndex });
       updateRoom(next);
       const created = next.agents.find(agent => !previousIds.has(agent.id));
@@ -509,46 +704,110 @@ function LiveOffice() {
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
       return false;
-    }
+    } finally { setAgentCreationPending(false); }
   };
   const openDeskChoice = (choice: NonNullable<typeof deskChoice>, trigger: HTMLElement) => {
-    deskTriggerRef.current = trigger.closest("[data-agent-menu]")?.querySelector<HTMLElement>(".agent-menu-toggle") ?? trigger;
-    setPanelOpen(true);
-    setDeskTarget(null);
+    void trigger;
+    setDeskDrag(null);
+    deskDragRef.current = null;
     setActionError("");
     setMenuAgentId(null);
     setDeskChoice(choice);
+    setSelected("");
+    selectedRef.current = "";
+    unfocusActor();
+    closeCanvasImmediately();
+    setSettingsOpen(false);
+    setProfileEditingId(null);
+    setTab("desks");
+    setPanelOpen(true);
   };
-  const closeDeskChoice = (restoreFocus = true) => {
+  const closeDeskChoice = () => {
     setDeskChoice(null);
-    setDeskTarget(null);
-    if (restoreFocus) window.setTimeout(() => deskTriggerRef.current?.focus(), 0);
+    setDeskDrag(null);
+    deskDragRef.current = null;
+    deskPointerRef.current = null;
+    cancelAnimationFrame(deskAutoScrollFrame.current);
   };
-  const chooseDesk = async (index: number, occupantId: string | null) => {
-    if (!deskChoice || deskBusy) return;
-    const agent = deskChoice.kind === "create" ? undefined :
-      roomRef.current?.agents.find(item => item.id === deskChoice.agentId);
-    if (deskChoice.kind !== "create" && !agent) {
+  const chooseDesk = async (index: number, occupantId: string | null, sourceChoice: DeskChoice | null = deskChoice) => {
+    if (!sourceChoice || deskBusy) return;
+    const agent = sourceChoice.kind === "create" ? undefined :
+      roomRef.current?.agents.find(item => item.id === sourceChoice.agentId);
+    if (sourceChoice.kind !== "create" && !agent) {
       setActionError("Agent no longer exists. Reopen the seating plan.");
-      return;
-    }
-    if (deskChoice.kind === "move" && occupantId && (!deskTarget || deskTarget.index !== index)) {
-      setDeskTarget({ index, occupantId });
       return;
     }
     setDeskBusy(true);
     try {
       setActionError("");
-      if (deskChoice.kind === "create") {
-        if (await createAgent(index)) closeDeskChoice(false);
-      } else if (deskChoice.kind === "restore") {
+      if (sourceChoice.kind === "create") {
+        if (await createAgent(index)) closeDeskChoice();
+      } else if (sourceChoice.kind === "restore") {
         if (await act("restore", { agentId: agent!.id, deskIndex: index })) closeDeskChoice();
       } else if (await act("move-desk", { agentId: agent!.id, deskIndex: index,
-        expectedDeskIndex: deskChoice.deskIndex, expectedOccupantId: occupantId })) {
+        expectedDeskIndex: sourceChoice.deskIndex, expectedOccupantId: occupantId })) {
         closeDeskChoice();
       }
     } finally {
       setDeskBusy(false);
+    }
+  };
+  const startDeskDrag = (event: React.PointerEvent<HTMLButtonElement>, source: DeskChoice) => {
+    if (event.button !== 0 || deskBusy) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const board = deskPanelRef.current?.querySelector<HTMLElement>(".desk-assignment-board")?.getBoundingClientRect();
+    const drag = { source, startX: rect.right - (board?.left ?? 0), startY: rect.top + rect.height / 2 - (board?.top ?? 0),
+      x: event.clientX - (board?.left ?? 0), y: event.clientY - (board?.top ?? 0), targetIndex: null } satisfies DeskDrag;
+    deskDragRef.current = drag;
+    deskPointerRef.current = { x: event.clientX, y: event.clientY };
+    setDeskChoice(source);
+    setDeskDrag(drag);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    cancelAnimationFrame(deskAutoScrollFrame.current);
+    const autoScroll = () => {
+      const point = deskPointerRef.current;
+      const scroller = deskScrollRef.current;
+      if (!deskDragRef.current || !point || !scroller) return;
+      const bounds = scroller.getBoundingClientRect();
+      const edge = 64;
+      const velocity = point.y > bounds.bottom - edge ? Math.ceil((point.y - (bounds.bottom - edge)) / 4) :
+        point.y < bounds.top + edge ? -Math.ceil(((bounds.top + edge) - point.y) / 4) : 0;
+      if (velocity) {
+        scroller.scrollTop += Math.max(-18, Math.min(18, velocity));
+        updateDeskDragPosition(point.x, point.y);
+      }
+      deskAutoScrollFrame.current = requestAnimationFrame(autoScroll);
+    };
+    deskAutoScrollFrame.current = requestAnimationFrame(autoScroll);
+    event.preventDefault();
+  };
+  const updateDeskDragPosition = (clientX: number, clientY: number) => {
+    const current = deskDragRef.current;
+    if (!current) return;
+    deskPointerRef.current = { x: clientX, y: clientY };
+    const hovered = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-desk-target]");
+    const candidate = hovered && !hovered.hasAttribute("disabled") ? Number(hovered.dataset.deskTarget) : NaN;
+    const board = deskPanelRef.current?.querySelector<HTMLElement>(".desk-assignment-board")?.getBoundingClientRect();
+    const next = { ...current, x: clientX - (board?.left ?? 0), y: clientY - (board?.top ?? 0),
+      targetIndex: Number.isInteger(candidate) ? candidate : null };
+    deskDragRef.current = next;
+    setDeskDrag(next);
+  };
+  const moveDeskDrag = (event: React.PointerEvent<HTMLElement>) => {
+    updateDeskDragPosition(event.clientX, event.clientY);
+  };
+  const endDeskDrag = (_event: React.PointerEvent<HTMLElement>) => {
+    const current = deskDragRef.current;
+    if (!current) return;
+    deskDragRef.current = null;
+    deskPointerRef.current = null;
+    cancelAnimationFrame(deskAutoScrollFrame.current);
+    setDeskDrag(null);
+    if (current.targetIndex !== null) {
+      suppressDeskClick.current = true;
+      window.setTimeout(() => { suppressDeskClick.current = false; }, 0);
+      const occupant = roomRef.current?.agents.find(item => !item.archived && item.deskIndex === current.targetIndex);
+      void chooseDesk(current.targetIndex, occupant?.id ?? null, current.source);
     }
   };
   const meetingAction = async (path: string, body: Record<string, unknown>): Promise<SdkRoom | null> => {
@@ -571,7 +830,7 @@ function LiveOffice() {
     setProjectCandidate("");
     setActionError("");
     try {
-      const response = await fetch("/api/project-lookup", {
+      const response = await apiFetch("/api/project-lookup", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ hint: projectHint.trim() }),
       });
@@ -587,15 +846,34 @@ function LiveOffice() {
     }
   };
 
+  const closeCanvasImmediately = () => {
+    setCanvasOpen(false);
+    setCanvasLayoutOpen(false);
+  };
+  const toggleCanvas = () => {
+    const nextOpen = !canvasOpen;
+    setCanvasOpen(nextOpen);
+    setCanvasLayoutOpen(nextOpen);
+  };
+  const rememberChatWidth = () => {
+    requestAnimationFrame(() => {
+      const width = document.getElementById("conversation")?.getBoundingClientRect().width;
+      if (!width || !Number.isFinite(width)) return;
+      const nextWidth = Math.round(Math.max(320, Math.min(760, width)));
+      setPreferredChatWidth(nextWidth);
+      try { window.localStorage.setItem("hm:code-chat-width-v2", String(nextWidth)); } catch { /* Storage is optional. */ }
+    });
+  };
   const clearSelection = () => {
     selectedRef.current = "";
     focusedKey.current = ":-1";
     setSelected("");
+    closeCanvasImmediately();
     setSettingsOpen(false);
     setProfileEditingId(null);
     restoreChatScroll.current = null;
     returnAgentFocus.current = null;
-    setChatOptionsOpen(false);
+    chatOptionsOpen.current = false;
     setHover(null);
     hoverDeskRef.current = null;
   };
@@ -604,6 +882,7 @@ function LiveOffice() {
     clearSelection();
   };
   const backToActivity = () => {
+    closeCanvasImmediately();
     unfocusActor();
     setTab("agents");
   };
@@ -611,33 +890,37 @@ function LiveOffice() {
     returnAgentFocus.current = settingsOpen ? "settings" : "edit";
     setSettingsOpen(false);
     setProfileEditingId(null);
-    setChatOptionsOpen(false);
+    chatOptionsOpen.current = false;
   };
   const openSettings = () => {
+    closeCanvasImmediately();
     restoreChatScroll.current = chatScroll.current?.scrollTop ?? 0;
     followTail.current = false;
-    setChatOptionsOpen(false);
+    chatOptionsOpen.current = false;
     setSettingsOpen(true);
   };
   useLayoutEffect(() => {
     if (!panelOpen || !selected) return;
     if (settingsOpen || profileEditingId) agentDetailBack.current?.focus();
     else if (returnAgentFocus.current) {
-      (returnAgentFocus.current === "edit" ? editAgentButton : chatOptionsButton).current?.focus();
+      chatOptionsButton.current?.focus();
       returnAgentFocus.current = null;
     }
   }, [panelOpen, selected, settingsOpen, profileEditingId]);
   const backToOverview = () => {
     returnStoreFocus.current = true;
-    setTab("office");
+    setPanelOpen(false);
+    setTab("agents");
+    setLeftMenuOpen(true);
   };
   const closeActivity = () => {
     unfocusActor();
-    if (tab === "store") setTab("office");
+    if (tab === "store") setTab("agents");
     returnFocus.current = true;
     setPanelOpen(false);
+    closeCanvasImmediately();
     setMenuAgentId(null);
-    setChatOptionsOpen(false);
+    chatOptionsOpen.current = false;
   };
   const closeConfirmation = () => {
     setConfirmAgentId(null);
@@ -666,11 +949,12 @@ function LiveOffice() {
     }
     focusedKey.current = `${key}:${agent.archived ? "archived" : index}`;
     setSelected(key);
+    closeCanvasImmediately();
     setSettingsOpen(false);
     setPanelOpen(true);
     setTab("agents");
     setMenuAgentId(null);
-    setChatOptionsOpen(false);
+    chatOptionsOpen.current = false;
   };
 
   useEffect(() => {
@@ -697,8 +981,8 @@ function LiveOffice() {
           if (!confirmSubmitting) closeConfirmation();
         } else if (assignmentAgentId && !assignmentSubmitting) {
           setAssignmentAgentId(null);
-        } else if (chatOptionsOpen) {
-          setChatOptionsOpen(false);
+        } else if (chatOptionsOpen.current) {
+          chatOptionsOpen.current = false;
           chatOptionsButton.current?.focus();
         }
         else if (menuAgentId) setMenuAgentId(null);
@@ -710,7 +994,7 @@ function LiveOffice() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [panelOpen, tab, selected, settingsOpen, profileEditingId, menuAgentId, chatOptionsOpen, confirmAgentId, confirmSubmitting, assignmentAgentId, assignmentSubmitting, deskChoice, deskBusy]);
+  }, [panelOpen, tab, selected, settingsOpen, profileEditingId, menuAgentId, confirmAgentId, confirmSubmitting, assignmentAgentId, assignmentSubmitting, deskChoice, deskBusy]);
 
   useEffect(() => {
     if (!leftMenuOpen) return;
@@ -726,39 +1010,21 @@ function LiveOffice() {
   }, [leftMenuOpen]);
 
   useEffect(() => {
-    if (deskChoice) deskDialogRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    if (deskChoice) deskPanelRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [deskChoice]);
 
   useLayoutEffect(() => {
-    if (!panelOpen || selected) return;
-    if (tab === "store") storeBack.current?.focus();
-    else if (tab === "office" && returnStoreFocus.current) {
+    if (selected) return;
+    if (panelOpen && tab === "store") storeBack.current?.focus();
+    else if (leftMenuOpen && returnStoreFocus.current) {
       returnStoreFocus.current = false;
       storeEntry.current?.focus();
     }
-  }, [panelOpen, selected, tab]);
+  }, [panelOpen, selected, tab, leftMenuOpen]);
 
   useEffect(() => {
     if (confirmAgentId) confirmCheckboxRef.current?.focus();
   }, [confirmAgentId]);
-
-  useEffect(() => {
-    if (!menuAgentId) return;
-    const outside = (event: PointerEvent) => {
-      if (!(event.target instanceof Element && event.target.closest("[data-agent-menu]"))) setMenuAgentId(null);
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [menuAgentId]);
-
-  useEffect(() => {
-    if (!chatOptionsOpen) return;
-    const outside = (event: PointerEvent) => {
-      if (!(event.target instanceof Element && event.target.closest("[data-chat-options]"))) setChatOptionsOpen(false);
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [chatOptionsOpen]);
 
   useLayoutEffect(() => {
     if (!panelOpen || !selected || settingsOpen || setupOpen || !chatScroll.current?.querySelector(".conversation-view")) return;
@@ -766,6 +1032,12 @@ function LiveOffice() {
     const scroll = chatScroll.current;
     if (scroll) scroll.scrollTop = scroll.scrollHeight;
   }, [selected, panelOpen]);
+
+  useEffect(() => {
+    if (!panelOpen || selected || tab === "store") return;
+    const frame = window.requestAnimationFrame(() => chatScroll.current?.scrollTo({ top: 0, behavior: "instant" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [panelOpen, selected, tab]);
 
   useLayoutEffect(() => {
     const scroll = chatScroll.current;
@@ -795,7 +1067,41 @@ function LiveOffice() {
           const actor = actorsRef.current[index];
           if (actor) selectActor(actor.key);
         },
-        onFocusCleared() {
+        onDeskHover(index, kind) {
+          const previous = sceneFurnitureHoverRef.current;
+          if ((index === null && previous === null) || (previous?.index === index && previous.kind === kind)) return;
+          sceneFurnitureHoverRef.current = index === null ? null : { index, kind };
+          hoverDeskRef.current = null;
+          if (index === null) {
+            if (!selectedRef.current) setHover(null);
+            return;
+          }
+          const position = world?.projectDesk(index);
+          if (!position) return;
+          const occupant = roomRef.current?.agents.find(agent => isActive(agent) && agent.deskIndex === index);
+          const occupantName = occupant ? agentName(roomRef.current, occupant).split(/\s+/)[0] : "Desk";
+          setHover({ name: kind === "computer" && occupant ? `${occupantName}'s computer` : `Desk ${index + 1}`, ...position });
+        },
+        onDeskSelect(index, kind, clientX, clientY) {
+          if (kind === "computer") {
+            const occupant = roomRef.current?.agents.find(agent => isActive(agent) && agent.deskIndex === index);
+            if (!occupant) return;
+            selectActor(occupant.sessionId);
+            setCanvasOpen(true);
+            setCanvasLayoutOpen(true);
+            return;
+          }
+          setSceneDeskPopover({ deskIndex: index, x: clientX, y: clientY });
+        },
+        onEmptySelect(clientX, clientY) {
+          // The floating canvas dock overlaps the scene edge visually. If a
+          // pointer event reaches the scene underneath it, keep the focused
+          // agent selected so the dock behaves as a normal panel control.
+          if (Date.now() < preserveFocusUntil.current || document.elementFromPoint(clientX, clientY)?.closest(".canvas-tabber")) return;
+          if (selectedRef.current) unfocusActor();
+        },
+        onFocusCleared(clientX, clientY) {
+          if (Date.now() < preserveFocusUntil.current || document.elementFromPoint(clientX, clientY)?.closest(".canvas-tabber")) return;
           clearSelection();
         },
         noticeActivityForStation(index) {
@@ -808,8 +1114,12 @@ function LiveOffice() {
       host.current.classList.add("static-fallback");
       setConnection(`3D office unavailable; live status remains visible. ${error instanceof Error ? error.message : String(error)}`);
     }
-    const feed = new EventSource("/api/events");
-    feed.onmessage = (event) => {
+    let feed: EventSource | null = null;
+    let disposed = false;
+    void fetch("/", { cache: "no-store" }).then(() => {
+      if (disposed) return;
+      feed = new EventSource("/api/events");
+      feed.onmessage = (event) => {
       try {
         const update = JSON.parse(event.data) as SdkRoom;
         if (typeof update.revision !== "number" || typeof update.workspace !== "string") {
@@ -819,18 +1129,31 @@ function LiveOffice() {
       } catch (error) {
         setConnection(`Office update failed: ${error instanceof Error ? error.message : String(error)}`);
       }
-    };
-    feed.addEventListener("error", () => {
-      setConnection("Connection interrupted; reconnecting to the local SDK office…");
-    });
-    void fetch("/api/state").then(async response => {
+      };
+      feed.addEventListener("stream-message", event => {
+      try {
+        const update = JSON.parse((event as MessageEvent<string>).data) as StreamedAssistantMessage;
+        if (typeof update.sessionId !== "string" || !update.message ||
+          typeof update.message.id !== "string" || update.message.role !== "assistant" ||
+          typeof update.message.content !== "string" || update.message.pending !== true) return;
+        publishStreamedMessage(update);
+      } catch (error) {
+        console.error("Invalid streamed message update:", error);
+      }
+      });
+      feed.addEventListener("error", () => {
+        setConnection("Connection interrupted; reconnecting to the local SDK office…");
+      });
+      return apiFetch("/api/state");
+    }).then(async response => {
+      if (!response) return;
       if (!response.ok) throw new Error(`Local server returned ${response.status}`);
       const initial = await response.json() as SdkRoom;
       if (!roomRef.current || initial.revision >= roomRef.current.revision) {
         updateRoom(initial);
       }
     }).catch(error => setConnection(`Cannot reach local SDK office: ${error instanceof Error ? error.message : String(error)}`));
-    void fetch("/api/search-capability").then(async response => {
+    void apiFetch("/api/search-capability").then(async response => {
       if (!response.ok) throw new Error(`Local server returned ${response.status}`);
       const capability: unknown = await response.json();
       if (!capability || typeof capability !== "object" || !("reason" in capability) ||
@@ -862,7 +1185,7 @@ function LiveOffice() {
         // Keep the clock moving at the selected rate during normal frames, but
         // cap catch-up work after a stall so one slow frame cannot trigger a
         // long burst of simulation updates and make the next frame stutter too.
-        else accumulator += Math.min(elapsed, 0.05) * timeSpeedRef.current;
+        else accumulator += Math.min(elapsed, 0.05);
         let advanced = false;
         while (accumulator >= STEP) {
           world?.capturePositions();
@@ -879,6 +1202,9 @@ function LiveOffice() {
           const label = sampleDaylight(scene.time).label;
           timeValueRef.current.textContent = label;
           if (timePopoverValueRef.current) timePopoverValueRef.current.textContent = label;
+          if (timeSettingsOpenRef.current && !timeSliderActive.current) {
+            setTimeSliderValue([Math.round(sampleDaylight(scene.time).time * 48) * 30 % 1440]);
+          }
           shownClockSecond = currentClockSecond;
         }
         if (world && host.current) {
@@ -890,18 +1216,6 @@ function LiveOffice() {
               hoverLabelRef.current.style.top = `${position.y}px`;
             }
           }
-          deskAddButtonsRef.current.forEach((button, deskIndex) => {
-            const position = world.projectDesk(deskIndex);
-            if (button.hidden === !!position) button.hidden = !position;
-            if (position) {
-              const previous = projectedButtonPositions.current.get(button);
-              if (!previous || Math.abs(position.x - previous.x) > 0.35 || Math.abs(position.y - previous.y) > 0.35) {
-                button.style.left = `${position.x}px`;
-                button.style.top = `${position.y}px`;
-                projectedButtonPositions.current.set(button, position);
-              }
-            }
-          });
           agentFocusButtonsRef.current.forEach((button, deskIndex) => {
             const position = world.projectAgent(deskIndex);
             if (button.hidden === !!position) button.hidden = !position;
@@ -923,7 +1237,8 @@ function LiveOffice() {
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", onVisibility);
-      feed.close();
+      disposed = true;
+      feed?.close();
       world?.dispose();
       worldRef.current = null;
       sceneRef.current = null;
@@ -945,19 +1260,77 @@ function LiveOffice() {
   const firstEmptyDesk = useMemo(() => Array.from({ length: MAX_AGENTS }, (_, index) => index)
     .find(index => !activeAgents.some(agent => agent.deskIndex === index)), [activeAgents]);
   const officeFull = activeAgents.length >= MAX_AGENTS;
-  const working = actors.filter((actor) => actor.status === "thinking" || actor.status === "tool").length;
-  const idle = actors.filter((actor) => actor.status === "idle").length;
   const blocked = actors.filter((actor) => actor.status === "blocked").length;
-  const unavailable = activeAgents.length - working - idle - blocked;
   const connected = sdkRoom?.connected === true && connection === connectedStatus;
   const signKind = connected ? "online" : sdkRoom?.error ? "error" :
     connection.startsWith("Connecting") ? "connecting" : "offline";
   const signLabel = connected ? "SDK online" : sdkRoom?.error ? "SDK needs attention" :
     signKind === "connecting" ? "Connecting…" : "SDK offline";
-  const compactStatus = connected ? "Online" : sdkRoom?.error ? "Error" :
-    signKind === "connecting" ? "Connecting" : "Offline";
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
   const selectedPersona = personaFor(sdkRoom, selectedAgent);
+  useEffect(() => {
+    let rememberedBranch = "";
+    if (selectedAgent?.id) {
+      try { rememberedBranch = window.localStorage.getItem(`hm:agent-diff-branch:${selectedAgent.id}`) ?? ""; }
+      catch { /* Keep the branch preference session-only when storage is unavailable. */ }
+    }
+    selectedDiffBranchRef.current = rememberedBranch;
+    setSelectedDiffBranch(rememberedBranch);
+    setSelectedDiffPath("");
+  }, [selectedAgent?.id]);
+  useEffect(() => {
+    const canReviewCode = selectedAgent?.repository?.scope === "edit" && !!selectedAgent.repository.worktree;
+    if (!panelOpen || !selectedAgent || !canReviewCode) {
+      setAgentDiff({ snapshot: null, loading: false, error: null, updatedAt: null });
+      setSelectedDiffPath("");
+      return;
+    }
+    let live = true;
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const query = new URLSearchParams({ agentId: selectedAgent.id });
+        if (selectedDiffBranchRef.current) query.set("branch", selectedDiffBranchRef.current);
+        const response = await apiFetch(`/api/agent-diff?${query}`, { cache: "no-store" });
+        const result = await response.json() as AgentDiffSnapshot & { error?: string };
+        if (!response.ok) throw new Error(result.error ?? "Could not load code changes.");
+        if (live) {
+          setAgentDiff({ snapshot: result, loading: false, error: null, updatedAt: Date.now() });
+          setSelectedDiffPath(current => result.files?.some(file => file.path === current) ? current : result.files?.[0]?.path ?? "");
+          const requestedBranch = selectedDiffBranchRef.current;
+          if (requestedBranch && !result.branches?.some(item => item.branch === requestedBranch)) {
+            selectedDiffBranchRef.current = "";
+            setSelectedDiffBranch("");
+            try { window.localStorage.removeItem(`hm:agent-diff-branch:${selectedAgent.id}`); } catch { /* Storage is optional. */ }
+          }
+        }
+      } catch (error) {
+        if (live) {
+          const staleBranch = selectedDiffBranchRef.current;
+          setAgentDiff(current => staleBranch ? ({ ...current, snapshot: null, loading: true, error: null }) :
+            ({ ...current, loading: false, error: error instanceof Error ? error.message : "Could not load code changes." }));
+          if (staleBranch) {
+            selectedDiffBranchRef.current = "";
+            setSelectedDiffBranch("");
+            try { window.localStorage.removeItem(`hm:agent-diff-branch:${selectedAgent.id}`); } catch { /* Storage is optional. */ }
+            window.setTimeout(() => { if (live) void refresh(); }, 0);
+          }
+        }
+      } finally { inFlight = false; }
+    };
+    setAgentDiff(current => ({ ...current, loading: true, error: null }));
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 4000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [panelOpen, selectedAgent?.id, selectedAgent?.repository?.scope, selectedAgent?.repository?.worktree?.path]);
+  const diffSnapshot = agentDiff.snapshot;
+  const diffFiles = diffSnapshot?.available ? diffSnapshot.files ?? [] : [];
+  const codeCanvasAvailable = selectedAgent?.repository?.scope === "edit" && !!selectedAgent.repository.worktree;
+  const activeDiffFile = diffFiles.find(file => file.path === selectedDiffPath) ?? diffFiles[0];
+  const branchOptions = diffSnapshot?.branches?.map(branch => ({ value: branch.branch,
+    label: <span className="canvas-branch-option-label" title={branch.branch}>{branch.branch}</span> })) ?? [];
   useEffect(() => {
     if (selectedAgent?.accessRequest || selectedAgent?.review) {
       setSettingsOpen(false);
@@ -996,9 +1369,6 @@ function LiveOffice() {
   useEffect(() => {
     setGuidancePreview(null);
   }, [selectedPersona?.updatedAt, selectedAgent?.assignmentId]);
-  useEffect(() => {
-    setCopiedId("");
-  }, [selected]);
   useEffect(() => {
     setRepoHint(selectedAgent?.accessRequest?.repoHint ?? "");
     setSelectedRepository("");
@@ -1122,7 +1492,7 @@ function LiveOffice() {
     setGuidanceLoading(true);
     setGuidancePreview(null);
     try {
-      const response = await fetch(`/api/persona-guidance?personaId=${encodeURIComponent(persona.id)}`);
+      const response = await apiFetch(`/api/persona-guidance?personaId=${encodeURIComponent(persona.id)}`);
       const result: { next?: string; current?: string | null; error?: string } = await response.json();
       if (!response.ok) throw new Error(result.error || `Guidance preview failed (${response.status})`);
       if (typeof result.next !== "string") throw new Error("Invalid guidance preview response.");
@@ -1137,34 +1507,34 @@ function LiveOffice() {
     event.preventDefault();
     void saveProfile(persona);
   }}>
-    <label>Name <input required maxLength={80} value={profileDraft.name}
+    <label>Name <Input required maxLength={80} value={profileDraft.name}
       onChange={event => setProfileDraft({ ...profileDraft, name: event.target.value })} /></label>
-    <label>Working style <textarea rows={3} value={profileDraft.workingStyle}
+    <label>Working style <Textarea rows={3} value={profileDraft.workingStyle}
       onChange={event => setProfileDraft({ ...profileDraft, workingStyle: event.target.value })} /></label>
-    <label>Instructions for future assignments <textarea rows={3} maxLength={600} value={profileDraft.instructions}
+    <label>Instructions for future assignments <Textarea rows={3} maxLength={600} value={profileDraft.instructions}
       placeholder="How should this agent approach work?"
       onChange={event => setProfileDraft({ ...profileDraft, instructions: event.target.value })} /></label>
     <Disclosure.Root className="profile-extras">
       <Disclosure.Trigger className="overview-disclosure">More profile details</Disclosure.Trigger>
       <Disclosure.Panel className="ui-disclosure-panel profile-extras-panel">
-        <label>Portrait number <input required type="number" min="0" max={MAX_AGENTS - 1} step="1" value={profileDraft.artId}
+        <label>Portrait number <Input required type="number" min="0" max={MAX_AGENTS - 1} step="1" value={profileDraft.artId}
           onChange={event => setProfileDraft({ ...profileDraft, artId: Number(event.target.value) })} /></label>
-        <label>Title <input maxLength={1000} value={profileDraft.title}
+        <label>Title <Input maxLength={1000} value={profileDraft.title}
           onChange={event => setProfileDraft({ ...profileDraft, title: event.target.value })} /></label>
-        <label>Specialties (comma-separated) <input value={profileDraft.specialties}
+        <label>Specialties (comma-separated) <Input value={profileDraft.specialties}
           onChange={event => setProfileDraft({ ...profileDraft, specialties: event.target.value })} /></label>
       </Disclosure.Panel>
     </Disclosure.Root>
     <div className="persona-actions">
-      <button type="button" disabled={profileBusy} onClick={() => {
+      <AppButton type="button" disabled={profileBusy} onClick={() => {
         if (persona.setupCompleted === false) backToActivity();
         else setProfileEditingId(null);
-      }}>{persona.setupCompleted === false ? "Set up later" : "Cancel"}</button>
-      <button type="submit" disabled={profileBusy || !profileDraft.name.trim()}>Save profile</button>
-      {persona.setupCompleted === false && <Button type="button" className="setup-finish"
+      }}>{persona.setupCompleted === false ? "Set up later" : "Cancel"}</AppButton>
+      <AppButton type="submit" disabled={profileBusy || !profileDraft.name.trim()}>Save profile</AppButton>
+      {persona.setupCompleted === false && <AppButton type="button" className="setup-finish"
         disabled={profileBusy || selectedAgent?.archived || !profileDraft.name.trim() ||
           (!profileDraft.workingStyle.trim() && !profileDraft.instructions.trim())}
-        onClick={() => void finishSetup(persona)}>Save & start chat</Button>}
+        onClick={() => void finishSetup(persona)}>Save & start chat</AppButton>}
     </div>
   </form>;
   const addNote = async (persona: AgentPersona) => {
@@ -1192,7 +1562,7 @@ function LiveOffice() {
     <ul>{persona.memories.map(memory => <li key={memory.id}>
       <span>{memory.text}</span>
       <small>Source: {memory.provenance} · {new Date(memory.approvedAt).toLocaleDateString()}</small>
-      <button type="button" disabled={profileBusy} aria-label={`Remove note: ${memory.text}`}
+      <AppButton type="button" disabled={profileBusy} aria-label={`Remove note: ${memory.text}`}
         onClick={() => {
           if (window.confirm("Remove this curated note?")) {
             followTail.current = false;
@@ -1200,21 +1570,21 @@ function LiveOffice() {
             void act("persona-memory-remove", { personaId: persona.id, memoryId: memory.id })
               .finally(() => setProfileBusy(false));
           }
-        }}>Remove note</button>
+        }}>Remove note</AppButton>
     </li>)}</ul>
     <form className="persona-form" onSubmit={event => {
       event.preventDefault();
       void addNote(persona);
     }}>
-      <label>New curated note <textarea required rows={2} maxLength={500} value={note.text}
+      <label>New curated note <Textarea required rows={2} maxLength={500} value={note.text}
         onChange={event => setNoteDrafts(drafts => ({
           ...drafts, [persona.id]: { ...note, text: event.target.value },
         }))} /></label>
-      <label>Provenance (where this came from) <input required maxLength={160} value={note.provenance}
+      <label>Provenance (where this came from) <Input required maxLength={160} value={note.provenance}
         onChange={event => setNoteDrafts(drafts => ({
           ...drafts, [persona.id]: { ...note, provenance: event.target.value },
         }))} /></label>
-      <button type="submit" disabled={profileBusy || !note.text.trim() || !note.provenance.trim()}>Add note</button>
+      <AppButton type="submit" disabled={profileBusy || !note.text.trim() || !note.provenance.trim()}>Add note</AppButton>
     </form>
   </div>;
   };
@@ -1228,9 +1598,6 @@ function LiveOffice() {
         .map(item => ({ source: "review" as const, sourceId: item.id, label: `Review: ${item.agenda}` })),
     ].filter(item => !career.rewards.has(`${item.source}:${item.sourceId}:${item.source === "review" ? persona.id : ""}`) &&
       (item.source !== "assignment" || !career.rewards.has(`pr-assignment:${item.sourceId}`)));
-    const prAssignments = (sdkRoom?.assignments ?? []).filter(item =>
-      item.personaId === persona.id && !!item.repository?.remote &&
-      !career.rewards.has(`assignment:${item.id}:`) && !career.rewards.has(`pr-assignment:${item.id}`));
     const evidence = rewardEvents.filter(event => event.personaId === persona.id);
     return <section className="career-panel panel-section" aria-label={`${persona.name} career`}>
       <h4>Career · {RANKS[level].name}</h4>
@@ -1241,16 +1608,15 @@ function LiveOffice() {
       <p>Earned specialties: {[...career.specialties.get(persona.id) ?? []]
         .map(([name, points]) => `${name} ${points} XP`).join(" · ") || "None yet"}</p>
       {level + 1 < RANKS.length && earned >= RANKS[level + 1].xp &&
-        <button type="button" onClick={() => {
+        <AppButton type="button" onClick={() => {
           if (window.confirm(`Promote ${persona.name} to ${RANKS[level + 1].name}? Cosmetic title only; no permissions change.`)) {
             void act("promotion", { personaId: persona.id, rank: level + 1, confirmed: true });
           }
-        }}>Confirm promotion to {RANKS[level + 1].name}</button>}
+        }}>Confirm promotion to {RANKS[level + 1].name}</AppButton>}
       <h4>Outcome evidence</h4>
       {!evidence.length && <p>No confirmed outcomes yet. Existing completion labels do not award XP.</p>}
       <ul>{evidence.map(event => <li key={event.id}>
-        <strong>{event.source === "review" ? "Review" : event.source === "merged-pr" ? "GitHub-verified merged PR" :
-          "Assignment"} · {event.specialty} · +{event.xp} XP</strong>
+        <strong>{event.source === "review" ? "Review" : "Assignment"} · {event.specialty} · +{event.xp} XP</strong>
         <span>{event.evidence} · {new Date(event.at).toLocaleString()}</span>
         <small>Source ID: {event.sourceId}{event.verifiedPr && ` · merge ${event.verifiedPr.mergeSha.slice(0, 12)}`}</small>
       </li>)}</ul>
@@ -1258,37 +1624,28 @@ function LiveOffice() {
         <h4>Confirm completed work</h4>
         <p>Only you can confirm an outcome. A prompt/response or completed review is required;
           a completion label alone is not evidence. Maximum three rewards per persona per UTC day.</p>
-        {candidates.map(item => <button type="button" key={`${item.source}:${item.sourceId}`}
+        {candidates.map(item => <AppButton type="button" key={`${item.source}:${item.sourceId}`}
           onClick={() => {
             setOutcomeTarget({ source: item.source, sourceId: item.sourceId, personaId: persona.id });
             setOutcomeEvidence(""); setOutcomeConfirmed(false);
             setOutcomeSpecialty(item.source === "review" ? "Review" : "Engineering");
-          }}>Review {item.label}…</button>)}
-      </div>}
-      {prAssignments.length > 0 && <div className="career-candidates">
-        <h4>Verify merged pull request</h4>
-        <p>Requires a recorded assignment repository, your explicit attribution and a live GitHub API check.
-          One PR award per assignment; an assignment outcome cannot also earn a separate award.</p>
-        {prAssignments.map(item => <button type="button" key={item.id} onClick={() => {
-          setOutcomeTarget({ source: "merged-pr", sourceId: item.id, personaId: persona.id });
-          setOutcomeEvidence(""); setOutcomeConfirmed(false); setPrNumber(""); setOutcomeSpecialty("Engineering");
-        }}>Verify PR for {item.repository?.remote?.fullName} · {item.outcome || "assignment"}…</button>)}
+          }}>Review {item.label}…</AppButton>)}
       </div>}
     </section>;
   };
   const projectChooser = (persona?: AgentPersona) => <div className="project-chooser">
-    <button type="button" className="project-chooser-toggle" aria-expanded={projectChooserOpen}
+    <AppButton type="button" className="project-chooser-toggle" aria-expanded={projectChooserOpen}
       onClick={() => setProjectChooserOpen(open => !open)}>
-      {persona ? "Select GitHub Repos" : "Assign projects globally"}</button>
+      {persona ? "Select GitHub Repos" : "Assign projects globally"}</AppButton>
     {projectChooserOpen && <div className="project-chooser-content">
-      <p>Find a repository on GitHub, then select its verified identity. Paths and unverified names cannot grant access.</p>
+      <p>Find a repository on GitHub, then choose it to add it {persona ? "to this agent" : "to the office"}.</p>
       <form className="project-lookup" onSubmit={event => { event.preventDefault(); void lookupProject(); }}>
-        <label>Repository name or owner/repo <input value={projectHint} placeholder="owner/repo"
+        <label>Repository name or owner/repo <Input value={projectHint} placeholder="owner/repo"
           maxLength={150} onChange={event => {
             setProjectHint(event.target.value); setProjectCandidates([]); setProjectCandidate("");
           }} /></label>
-        <button type="submit" disabled={!connected || !projectHint.trim() || projectLookingUp}>
-          {projectLookingUp ? "Looking up…" : "Find on GitHub"}</button>
+        <AppButton type="submit" disabled={!connected || !projectHint.trim() || projectLookingUp}>
+          {projectLookingUp ? "Looking up…" : "Find on GitHub"}</AppButton>
       </form>
       {projectCandidates.length > 0 && <div className="project-confirm">
         <SelectField label="Verified repository" value={projectCandidate} onValueChange={setProjectCandidate}
@@ -1296,15 +1653,15 @@ function LiveOffice() {
             ...(projectCandidates.length > 1 ? [{ value: "", label: "Select owner/repo…" }] : []),
             ...projectCandidates.map(candidate => ({
               value: candidate.fullName,
-              label: `${candidate.fullName} · ${candidate.privacy} · ${candidate.defaultBranch}`,
+              label: candidate.fullName,
             })),
           ]} />
-        {persona && <SelectField label="Agent access" value={projectAccessChoice}
+      <SelectField label={persona ? "Access for this agent" : "Access for all agents"} value={projectAccessChoice}
           onValueChange={setProjectAccessChoice} options={[
-            { value: "read", label: "Read for this agent" },
-            { value: "write", label: "Eligible for task worktree (manual tools prompt by default)" },
-          ]} />}
-        <button type="button" disabled={!connected || !projectCandidate || projectSaving}
+            { value: "read", label: "Read access" },
+            { value: "write", label: "Edit access" },
+          ]} />
+        <AppButton type="button" disabled={!connected || !projectCandidate || projectSaving}
           onClick={() => void (async () => {
             const repository = projectCandidates.find(item => item.fullName === projectCandidate);
             if (!repository) { setActionError("Select a verified repository."); return; }
@@ -1312,62 +1669,59 @@ function LiveOffice() {
             try {
               const exists = sdkRoom?.projects?.find(item =>
                 item.repository.fullName.toLowerCase() === repository.fullName.toLowerCase());
-              if (!exists && !await act("project-policy", { repository, sharedRead: !persona })) return;
-              if (exists && !persona && !exists.sharedRead &&
-                !await act("project-share", { fullName: repository.fullName, sharedRead: true })) return;
+              if (!exists && !await act("project-policy", { repository,
+                sharedRead: !persona && projectAccessChoice === "read",
+                sharedWrite: !persona && projectAccessChoice === "write" })) return;
+              if (exists && !persona && !await act("project-access", {
+                fullName: repository.fullName, access: projectAccessChoice === "write" ? "edit" : "read",
+              })) return;
               if (persona && !await act("persona-project", {
                 personaId: persona.id, fullName: repository.fullName, choice: projectAccessChoice,
               })) return;
+              if (projectAccessChoice === "write" && selectedAgent && !selectedAgent.archived &&
+                selectedAgent.phase === "idle" && (!persona || selectedAgent.personaId === persona.id)) {
+                if (!await act("project-worktree", { agentId: selectedAgent.id, fullName: repository.fullName })) return;
+              }
               setProjectCandidates([]); setProjectCandidate(""); setProjectHint(""); setProjectChooserOpen(false);
             } finally { setProjectSaving(false); }
-          })()}>{projectSaving ? "Saving…" : persona ? "Assign to agent" : "Share read with all agents"}</button>
+          })()}>{projectSaving ? "Saving…" : persona ? "Assign to agent" :
+            sdkRoom?.projects?.some(item => item.repository.fullName.toLowerCase() === projectCandidate.toLowerCase()) ?
+              "Save access" : "Add project"}</AppButton>
       </div>}
-      <p className="project-edit-notice">Edit via task worktree; manual tools prompt by default. A worktree is not an OS sandbox.</p>
+      <p className="project-edit-notice">Edit access lets the agent make and share code changes for this repository.</p>
     </div>}
   </div>;
   const personaProjects = (persona: AgentPersona) => <div className="persona-projects panel-section">
     <h4>Assign projects</h4>
-    <p>Choose verified repositories for this agent. Office access applies unless excluded.</p>
+    <p>Choose Read or Edit access for each repository. Removing a repository turns off access for this agent.</p>
     {projectChooser(persona)}
     {!sdkRoom?.projects?.length && <p>No verified repositories yet.</p>}
-    {(["agent", "global"] as const).map(group => {
-      const items = groupedProjectAccess(effectiveProjectAccess(sdkRoom?.projects ?? [], persona.repositoryPolicies,
-        sdkRoom?.agents.find(agent => agent.personaId === persona.id)?.repository))[group];
-      if (!items.length) return null;
-      return <section className="project-group" key={group}>
-        {group === "agent" && <h5>Agent</h5>}
-        <ul>{items.map(({ project, read, write, source }) => {
+    <ul className="persona-project-list">{effectiveProjectAccess(sdkRoom?.projects ?? [], persona.repositoryPolicies,
+        sdkRoom?.agents.find(agent => agent.personaId === persona.id)?.repository).filter(item => item.read).map(({ project, write }) => {
       const fullName = project.repository.fullName;
-      const policy = persona.repositoryPolicies?.find(item => item.fullName.toLowerCase() === fullName.toLowerCase());
       const change = (choice: "read" | "write" | "remove" | "exclude" | "inherit") =>
-        void act("persona-project", { personaId: persona.id, fullName, choice });
+        void (async () => {
+          if (!await act("persona-project", { personaId: persona.id, fullName, choice })) return;
+          if (choice === "write" && selectedAgent?.personaId === persona.id && selectedAgent.phase === "idle") {
+            await act("project-worktree", { agentId: selectedAgent.id, fullName });
+          }
+        })();
       return <li key={fullName}>
-        <div><strong>{fullName}</strong><span>{write ? "Eligible for task worktree · manual by default" : read ?
-          source === "persona" ? "Read · agent" : source === "assignment" ? "Read · current task" : "Read" :
-          source === "excluded" ? "Not readable · excluded" : "Not readable"}</span></div>
-        <div className="project-actions">
-          {!policy?.read ? <button type="button" disabled={!connected}
-            onClick={() => change("read")}>Give read</button> :
-            <button type="button" disabled={!connected}
-              onClick={() => change("remove")}>Remove agent access</button>}
-          {(!write || policy?.write) && <button type="button" disabled={!connected}
-            onClick={() => change(policy?.write ? "read" : "write")}>
-            {policy?.write ? project.sharedWrite ? "Remove direct write (global remains)" : "Keep read only" :
-              "Allow task worktrees"}</button>}
-          {write && selectedAgent?.personaId === persona.id && <button type="button"
-            disabled={!connected || selectedAgent.archived || selectedAgent.phase !== "idle" ||
-              !!selectedAgent.accessRequest || !!selectedAgent.review}
-            onClick={() => void act("project-worktree", { agentId: selectedAgent.id, fullName })}>
-            Review Edit worktree for this task</button>}
-          {!policy?.excluded && project.sharedRead ? <button type="button" disabled={!connected}
-            onClick={() => change("exclude")}>Exclude agent</button> : policy?.excluded ?
-            <button type="button" disabled={!connected}
-              onClick={() => change("inherit")}>Restore global read</button> : null}
+        <div className="persona-project-heading"><strong>{fullName}</strong>
+        </div>
+        <div className="persona-project-controls">
+          <RepositoryAccessSwitch value={write ? "edit" : "read"} disabled={!connected} repository={fullName}
+            onChange={access => change(access === "edit" ? "write" : "read")} />
+          <IconButton type="button" className="remove-project-button" disabled={!connected}
+            aria-label={`Remove ${fullName} from ${persona.name}`} title="Remove repository"
+            onClick={() => change("remove")}>
+          <Trash2Icon aria-hidden="true" />
+          </IconButton>
+        </div>
+        <div className="persona-project-secondary">
         </div>
       </li>;
-        })}</ul>
-      </section>;
-    })}
+    })}</ul>
   </div>;
   const newAssignment = async () => {
     if (!assignmentAgent || !canStartAssignment(assignmentAgent) || assignmentSubmitting) return;
@@ -1429,156 +1783,379 @@ function LiveOffice() {
   }, [sdkRoom?.revision, selected]);
   const daylight = sampleDaylight(sceneRef.current?.time ?? 0);
 
+  const overviewContent = (
+            <section className="activity-view overview-list" aria-label="Office overview">
+              <div className="activity-row activity-row-first overview-office">
+                <div className="overview-metrics">
+                  <div><strong>{activeAgents.length}</strong><span>At desks</span></div>
+                  <div><strong>{deskCount - activeAgents.length}</strong><span>Open</span></div>
+                  <div><strong>{(sdkRoom?.agents.length ?? 0) - activeAgents.length}</strong><span>Archived</span></div>
+                  <div className={blocked ? "attention" : ""}><strong>{blocked}</strong><span>Attention</span></div>
+                </div>
+                {!sdkRoom && <p role="status">Connecting to the local office…</p>}
+                {sdkRoom && !activeAgents.length && <p>No agents yet. Add one at an empty desk or from the top bar.</p>}
+              </div>
+              <div className="activity-row overview-store-entry">
+                <div className="activity-row-heading"><strong>Store</strong>
+                  <Badge variant="secondary" className="activity-tag">{career.balance} credits</Badge></div>
+                <p>Decorative office upgrades · {career.purchases.size} installed</p>
+                <AppButton ref={storeEntry} type="button" onClick={() => { setTab("store"); setPanelOpen(true); setLeftMenuOpen(false); }}>Open Store →</AppButton>
+              </div>
+              <div className="overview-group-label">Configuration</div>
+              {!connected && <div className="activity-row overview-connection" role="status">
+                <strong>SDK needs attention</strong><p>{sdkRoom?.error || connection}</p>
+                <AppButton type="button" disabled={!sdkRoom} onClick={() => void act("retry", {})}>Retry SDK connection</AppButton>
+              </div>}
+              <div className="activity-row overview-model">
+                <div className="activity-row-heading"><strong>Subscription-backed accounts</strong>
+                  <Badge variant="secondary" className="activity-tag">{providerConnections.length} connected</Badge></div>
+                <p>Connect a ChatGPT plan or Claude Code account. Credentials stay local to this HappyMachines installation.</p>
+                <AppButton type="button" className="overview-primary" disabled={providerBusy} onClick={() => void connectChatGPT()}>
+                  {providerBusy ? "Connecting…" : "Continue with ChatGPT"}
+                </AppButton>
+                <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
+                  <label>Claude Code setup token
+                    <Input type="password" required value={claudeTokenDraft} autoComplete="off"
+                      placeholder="Paste token from claude setup-token"
+                      onChange={event => setClaudeTokenDraft(event.target.value)} />
+                  </label>
+                  <label>Account label (optional)
+                    <Input maxLength={80} value={claudeLabelDraft} placeholder="Claude Code"
+                      onChange={event => setClaudeLabelDraft(event.target.value)} />
+                  </label>
+                  <AppButton type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim()}>
+                    Connect Claude Code
+                  </AppButton>
+                  <small>Create a token with <code>claude setup-token</code>. Disconnecting removes it from this installation; revoke it in Claude account settings too.</small>
+                </form>
+                {providerConnections.map(item => <div className="activity-row" key={item.id}>
+                  <div className="activity-row-heading"><strong>{item.name || item.label}</strong>
+                    <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
+                      item.planUsage ? "ChatGPT plan connected" : "Sign-in only" : "Claude Code connected"}</Badge></div>
+                  <div className="overview-actions">
+                    {item.provider === "chatgpt" && <AppButton type="button" disabled={providerBusy} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
+                    <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>
+                  </div>
+                </div>)}
+              </div>
+              <Disclosure.Root className="activity-row overview-model">
+                <div className="activity-row-heading"><strong>Model provider</strong>
+                  <Badge variant="secondary" className="activity-tag">{sdkRoom?.defaultModelProfileId ?? "copilot"}</Badge></div>
+                <SelectField label="Default for new agents" disabled={!sdkRoom || !connected}
+                  value={sdkRoom?.defaultModelProfileId ?? "copilot"}
+                  onValueChange={id => void act("model-default", { id })}
+                  options={(sdkRoom?.modelProfiles ?? [{ id: "copilot", kind: "copilot", model: "auto" }]).map(profile =>
+                    ({ value: profile.id, label: `${profile.id} · ${profile.engine === "chatgpt-plan" ? "Codex / ChatGPT plan" : profile.engine === "claude-code" ? "Claude Code" : profile.kind} / ${profile.model}${profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) ? " (retired)" : ""}`,
+                      disabled: profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) }))} />
+                <Disclosure.Trigger className="overview-disclosure">Add a model profile or see provider details</Disclosure.Trigger>
+                <Disclosure.Panel className="ui-disclosure-panel overview-disclosure-panel">
+                  <p>Profiles are immutable. Changing the default affects new agents only; use a new assignment to change an existing agent's model.</p>
+                  <p>Choose a subscription-backed runtime or an API/local model profile. Use an environment variable name, never a key. GitHub authentication and tool permissions remain separate.</p>
+                  <form className="overview-model-form" onSubmit={event => {
+                  event.preventDefault();
+                  const profile: ModelProfile = {
+                    id: modelDraft.id.trim(),
+                    kind: modelDraft.engine === "chatgpt-plan" ? "openai" : modelDraft.engine === "claude-code" ? "anthropic" : modelDraft.kind,
+                    model: modelDraft.model.trim(),
+                    ...(modelDraft.engine ? { engine: modelDraft.engine, connectionId: modelDraft.connectionId } : {}),
+                    ...(!modelDraft.engine && modelDraft.kind !== "copilot" ? { endpoint: modelDraft.endpoint.trim() } : {}),
+                    ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.credentialEnv.trim() ?
+                      { credentialEnv: modelDraft.credentialEnv.trim() } : {}),
+                    ...(!modelDraft.engine && ["openai", "azure"].includes(modelDraft.kind) ? { wireApi: modelDraft.wireApi } : {}),
+                    ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.wireModel.trim() ? { wireModel: modelDraft.wireModel.trim() } : {}),
+                    ...(!modelDraft.engine && modelDraft.azureApiVersion.trim() && modelDraft.kind === "azure" ?
+                      { azureApiVersion: modelDraft.azureApiVersion.trim() } : {}),
+                    ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxPromptTokens ? { maxPromptTokens: Number(modelDraft.maxPromptTokens) } : {}),
+                    ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxOutputTokens ? { maxOutputTokens: Number(modelDraft.maxOutputTokens) } : {}),
+                    ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxContextWindowTokens ?
+                      { maxContextWindowTokens: Number(modelDraft.maxContextWindowTokens) } : {}),
+                    ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.supportsVision ? { supportsVision: true } : {}),
+                    ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.supportsReasoningEffort ? { supportsReasoningEffort: true } : {})
+                  };
+                  void act("model-profile", profile);
+                }}>
+                  <h3>Add immutable model profile</h3>
+                  <label>Profile ID <Input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} value={modelDraft.id}
+                    onChange={event => setModelDraft(draft => ({ ...draft, id: event.target.value }))} /></label>
+                  <SelectField label="Agent engine" value={modelDraft.engine} onValueChange={engine => setModelDraft(draft => ({
+                    ...draft, engine, connectionId: "", model: engine === "claude-code" ? "claude-sonnet-4-5" : "",
+                    kind: engine === "chatgpt-plan" ? "openai" : engine === "claude-code" ? "anthropic" : draft.kind,
+                  }))} options={[
+                    { value: "", label: "API, local, or Copilot profile" },
+                    { value: "chatgpt-plan", label: "ChatGPT plan (Codex app-server)" },
+                    { value: "claude-code", label: "Claude Code subscription" },
+                  ]} />
+                  {modelDraft.engine && <SelectField label="Signed-in account" value={modelDraft.connectionId}
+                    onValueChange={connectionId => setModelDraft(draft => ({ ...draft, connectionId, model: "" }))}
+                    options={providerConnections.filter(item => item.provider === (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : "claude"))
+                      .map(item => ({ value: item.id, label: item.name || item.label }))} />}
+                  {!modelDraft.engine && <SelectField label="Provider" value={modelDraft.kind} onValueChange={kind => setModelDraft(draft => ({
+                    ...draft, kind,
+                    endpoint: kind === "ollama" ? "http://127.0.0.1:11434/v1" : ""
+                  }))} options={[
+                    { value: "copilot", label: "Copilot account model" },
+                    { value: "ollama", label: "Local Ollama" },
+                    { value: "openai", label: "OpenAI-compatible HTTPS" },
+                    { value: "anthropic", label: "Anthropic HTTPS" },
+                    { value: "azure", label: "Azure HTTPS" },
+                  ]} />}
+                  {modelDraft.engine === "chatgpt-plan" && chatgptModels.length > 0 ?
+                    <SelectField label="Model" value={modelDraft.model}
+                      onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
+                      options={chatgptModels.map(item => ({ value: item.id, label: item.name }))} /> :
+                  <label>Model ID <Input required value={modelDraft.model}
+                    onChange={event => setModelDraft(draft => ({ ...draft, model: event.target.value }))} /></label>
+                  }
+                  {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>Endpoint <Input required type="url" value={modelDraft.endpoint}
+                    onChange={event => setModelDraft(draft => ({ ...draft, endpoint: event.target.value }))} /></label>}
+                  {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>API key environment variable name {modelDraft.kind === "ollama" && "(optional)"}
+                    <Input required={modelDraft.kind !== "ollama"} placeholder="MY_PROVIDER_API_KEY" value={modelDraft.credentialEnv}
+                      onChange={event => setModelDraft(draft => ({ ...draft, credentialEnv: event.target.value }))} /></label>}
+                  {["openai", "azure"].includes(modelDraft.kind) && <SelectField label="Wire API"
+                    value={modelDraft.wireApi} onValueChange={wireApi => setModelDraft(draft => ({ ...draft, wireApi }))}
+                    options={[{ value: "completions", label: "Chat completions" },
+                      { value: "responses", label: "Responses" }]} />}
+                  {!modelDraft.engine && modelDraft.kind !== "copilot" && <Disclosure.Root className="overview-advanced">
+                    <Disclosure.Trigger className="overview-disclosure">Advanced model settings</Disclosure.Trigger>
+                    <Disclosure.Panel className="ui-disclosure-panel overview-advanced-panel">
+                    <label>Wire model / Azure deployment <Input value={modelDraft.wireModel}
+                      onChange={event => setModelDraft(draft => ({ ...draft, wireModel: event.target.value }))} /></label>
+                    {modelDraft.kind === "azure" && <label>Azure API version <Input placeholder="2024-10-21" value={modelDraft.azureApiVersion}
+                      onChange={event => setModelDraft(draft => ({ ...draft, azureApiVersion: event.target.value }))} /></label>}
+                    <label>Max prompt tokens <Input type="number" min="1024" value={modelDraft.maxPromptTokens}
+                      onChange={event => setModelDraft(draft => ({ ...draft, maxPromptTokens: event.target.value }))} /></label>
+                    <label>Max output tokens <Input type="number" min="1" value={modelDraft.maxOutputTokens}
+                      onChange={event => setModelDraft(draft => ({ ...draft, maxOutputTokens: event.target.value }))} /></label>
+                    <label>Context window tokens <Input type="number" min="1024" value={modelDraft.maxContextWindowTokens}
+                      onChange={event => setModelDraft(draft => ({ ...draft, maxContextWindowTokens: event.target.value }))} /></label>
+                    <div className="ui-toggle-row"><Toggle label="Model supports vision" checked={modelDraft.supportsVision}
+                      onCheckedChange={supportsVision => setModelDraft(draft => ({ ...draft, supportsVision }))} />
+                      <span>Model supports vision</span></div>
+                    <div className="ui-toggle-row"><Toggle label="Model supports reasoning effort" checked={modelDraft.supportsReasoningEffort}
+                      onCheckedChange={supportsReasoningEffort => setModelDraft(draft => ({ ...draft, supportsReasoningEffort }))} />
+                      <span>Model supports reasoning effort</span></div>
+                    </Disclosure.Panel>
+                  </Disclosure.Root>}
+                  <AppButton type="submit" className="overview-primary">Save profile (no secrets)</AppButton>
+                </form>
+                <AppButton type="button" className="overview-model-list" onClick={() => void apiFetch("/api/copilot-models").then(async response => {
+                  const result: unknown = await response.json();
+                  if (!response.ok) throw new Error((result as { error?: string }).error ?? `Model list returned ${response.status}`);
+                  if (!Array.isArray(result)) throw new Error("Invalid model list.");
+                  setCopilotModels(result as { id: string; name: string }[]);
+                }).catch(error => setActionError(`Copilot model list unavailable: ${error instanceof Error ? error.message : String(error)}`))}>
+                  List Copilot account models</AppButton>
+                {copilotModels && <p role="status">{copilotModels.length ? copilotModels.map(model => `${model.name} (${model.id})`).join(", ") :
+                  "No Copilot account models returned."}</p>}
+                </Disclosure.Panel>
+              </Disclosure.Root>
+              <div className="activity-row project-configurations">
+                <div className="activity-row-heading"><strong>Global project access</strong>
+                  <Badge variant="secondary" className="activity-tag">{sdkRoom?.projects?.length ?? 0} verified</Badge></div>
+                <p>Choose Read access or Edit access for each project. Agents can have a different access level in their profile.</p>
+                {projectChooser()}
+                {!sdkRoom?.projects?.length && <p>No verified repositories yet.</p>}
+                <ul className="project-list">{sdkRoom?.projects?.map(project => <li key={project.repository.fullName}>
+                  <div><strong>{project.repository.fullName}</strong>
+                    <small>GitHub · {project.repository.privacy} · {project.repository.defaultBranch}</small></div>
+                  <SelectField label="Access for all agents"
+                    value={project.sharedWrite ? "edit" : project.sharedRead ? "read" : "none"}
+                    disabled={!connected} onValueChange={access => void (async () => {
+                      if (!await act("project-access", { fullName: project.repository.fullName, access })) return;
+                      if (access === "edit" && selectedAgent && !selectedAgent.archived && selectedAgent.phase === "idle") {
+                        await act("project-worktree", { agentId: selectedAgent.id, fullName: project.repository.fullName });
+                      }
+                    })()} options={[
+                      { value: "none", label: "No access" },
+                      { value: "read", label: "Read access" },
+                      { value: "edit", label: "Edit access" },
+                    ]} />
+                </li>)}</ul>
+              </div>
+              <div className="activity-row">
+                <div className="activity-row-heading"><strong>SDK usage · all recorded agents</strong></div>
+                {sdkRoom?.usage ? <p>{sdkRoom.usage.status === "unavailable" ? "Usage unavailable from the SDK." :
+                  `${sdkRoom.usage.tokens.toLocaleString()} tokens · ${sdkRoom.usage.calls.toLocaleString()} model calls · ${sdkRoom.usage.filesChanged.toLocaleString()} session-file counts.`}
+                  {" "}Last refreshed {new Date(sdkRoom.usage.updatedAt).toLocaleString()}
+                  {sdkRoom.usage.status === "partial" ? ` · Partial: ${sdkRoom.usage.measured}/${sdkRoom.usage.total} sessions measured.` : ""}
+                  {sdkRoom.usage.stale ? " · Outdated; refresh for recent work." : ""}</p> :
+                  <p>Usage not loaded yet.</p>}
+                <AppButton type="button" className="focus-button" disabled={!connected} onClick={() => void act("usage", {})}>Refresh SDK usage</AppButton>
+              </div>
+            </section>
+  );
+
   return (
-    <main className={`shell live-shell ${panelOpen ? "activity-visible" : ""}`}>
+    <Drawer open={panelOpen} disablePointerDismissal onOpenChange={open => {
+      if (open) setPanelOpen(true);
+      else if (Date.now() >= preserveFocusUntil.current) closeActivity();
+    }} modal={false} swipeDirection="right">
+    <main className={`shell live-shell ${panelOpen ? "activity-visible" : ""} ${canvasLayoutOpen ? "canvas-layout" : ""} ${canvasOpen ? "canvas-open" : ""}`}>
+      <div className="drawer-portal-container" ref={attachDrawerPortal} />
+      <Drawer open={leftMenuOpen} onOpenChange={setLeftMenuOpen} modal={false} swipeDirection="left">
       <style>{`
-        .live-shell .activity-tabs { grid-template-columns: repeat(3, 1fr); }
-        .career-panel, .upgrade-shop { display: grid; gap: 8px; padding: 12px; margin: 12px 0;
-          border: 1px solid var(--office-border); border-radius: 8px; background: var(--office-panel); }
+        .live-shell .activity-tabs { grid-template-columns: repeat(2, 1fr); }
+        .career-panel, .upgrade-shop { display: grid; gap: 8px; padding: 12px; margin: 12px 0; }
         .career-panel h4, .upgrade-shop h4 { margin: 4px 0; }
         .career-panel p, .upgrade-shop p { margin: 0; }
         .career-panel ul { display: grid; gap: 8px; padding-left: 17px; }
         .career-panel li span, .career-panel li small { display: block; overflow-wrap: anywhere; }
-        .career-meter { height: 8px; border-radius: 8px; background: var(--office-muted); overflow: hidden; }
-        .career-meter span { display: block; height: 100%; background: var(--office-accent); }
+        .career-meter { height: 8px; overflow: hidden; }
+        .career-meter span { display: block; height: 100%; }
         .career-candidates, .upgrade-shop ul { display: grid; gap: 7px; }
-        .career-panel button, .upgrade-shop button, .outcome-dialog button { min-height: 30px; padding: 5px 9px;
-          border: 1px solid var(--office-border); border-radius: 5px; color: var(--office-text);
-          background: var(--office-muted); cursor: pointer; }
+        .career-panel button, .upgrade-shop button, .outcome-dialog button { cursor: pointer; }
         .career-panel button:disabled, .upgrade-shop button:disabled { opacity: .5; cursor: not-allowed; }
         .upgrade-shop ul { padding: 0; margin: 0; list-style: none; }
-        .upgrade-shop li { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--office-border);
-          border-radius: 6px; }
+        .upgrade-shop li { display: grid; gap: 4px; padding: 8px; }
         .outcome-dialog { display: grid; gap: 12px; }
         .outcome-dialog label { display: grid; gap: 5px; }
-        .outcome-dialog textarea, .outcome-dialog select { width: 100%; padding: 7px; box-sizing: border-box;
-          background: var(--office-muted); color: var(--office-text); border: 1px solid var(--office-border); }
+        .outcome-dialog textarea, .outcome-dialog select { width: 100%; }
         .meeting-panel { display: grid; gap: 0; padding: 0 0 32px; }
-        .meeting-panel h3 { margin: 0; font-size: 15px; }
-        .meeting-intro h3 { margin: 6px 0 8px; font-size: 19px; }
-        .meeting-panel p, .meeting-panel small { color: var(--office-secondary); font-size: 11px; line-height: 1.5; }
+        .meeting-panel h3 { margin: 0; }
+        .meeting-intro h3 { margin: 6px 0 8px; }
         .meeting-panel p { margin: 0; }
         .meeting-panel form, .meeting-detail { display: grid; gap: 13px; }
-        .meeting-panel label { display: grid; gap: 5px; font-size: 11px; font-weight: 600; }
+        .meeting-panel label { display: grid; gap: 5px; }
         .meeting-panel input:not([type="checkbox"]), .meeting-panel textarea {
-          width: 100%; min-width: 0; box-sizing: border-box; padding: 7px; border: 1px solid var(--office-border);
-          border-radius: 5px; color: var(--office-text); background: var(--office-muted); font: 12px var(--sans); }
+          width: 100%; min-width: 0; }
         .meeting-panel textarea { resize: vertical; }
-        .meeting-panel fieldset { display: grid; gap: 8px; margin: 0; padding: 12px 0;
-          border: 0; border-top: 1px solid var(--office-border); border-bottom: 1px solid var(--office-border); }
-        .meeting-panel legend { font-size: 11px; font-weight: 650; }
-        .meeting-panel fieldset label { display: flex; align-items: center; gap: 7px; font-weight: 400; }
+        .meeting-panel fieldset { display: grid; gap: 8px; margin: 0; padding: 12px 0; }
+        .meeting-panel fieldset label { display: flex; align-items: center; gap: 7px; }
         .meeting-panel fieldset input { flex: none; }
         .meeting-panel .meeting-owners label { display: grid; }
-        .meeting-panel button { min-height: 30px; padding: 5px 8px; border: 1px solid var(--office-border);
-          border-radius: 5px; color: var(--office-text); background: var(--office-muted); cursor: pointer; }
+        .meeting-panel button { cursor: pointer; }
         .meeting-panel button:disabled { opacity: .55; cursor: not-allowed; }
         .meeting-panel .meeting-list { display: grid; gap: 5px; }
-        .meeting-panel .meeting-list button { text-align: left; overflow-wrap: anywhere; }
-        .meeting-panel .meeting-list button[aria-current="true"] { border-color: var(--office-accent); background: var(--office-accent-bg); }
         .meeting-panel .meeting-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-        .meeting-panel .meeting-turn { padding: 11px 0 11px 13px; border-left: 2px solid var(--office-accent);
-          background: transparent; overflow-wrap: anywhere; }
-        .meeting-panel .meeting-turn strong { font-size: 11px; }
-        .meeting-panel .meeting-turn .message-markdown { font-size: 12px; }
-        .meeting-panel .meeting-turn .message-markdown p { color: var(--office-text); }
-        .meeting-panel .meeting-status { width: fit-content; padding: 6px 9px; border-radius: 5px;
-          background: var(--office-accent-bg); color: var(--office-accent); font-weight: 650; text-transform: capitalize; }
-        .meeting-panel .meeting-status-interrupted { background: var(--office-warning-bg); color: var(--office-warning); }
-        .meeting-panel .meeting-status-cancelled { background: var(--office-muted); color: var(--office-secondary); }
-        .meeting-panel .meeting-primary { justify-self: start; background: var(--office-accent-bg); color: var(--office-accent); }
+        .meeting-panel .meeting-turn { padding: 11px 0 11px 13px; overflow-wrap: anywhere; }
+        .meeting-panel .meeting-status { width: fit-content; padding: 6px 9px; }
         .meeting-options-panel { display: grid; gap: 11px; padding: 10px 0; }
         .meeting-options-panel[hidden] { display: none; }
-        .meeting-panel :is(button, input, textarea, select, summary):focus-visible {
-          outline: 2px solid var(--office-accent); outline-offset: 2px; }
-        .live-shell .keyboard-agent-target[data-meeting-participant="true"]::after {
-          content: ""; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px;
-          border: 2px solid var(--hm-cream); border-radius: 50%; background: var(--hm-charcoal-muted); box-shadow: 0 0 0 1px var(--hm-charcoal); }
+        .live-shell .keyboard-agent-target[data-meeting-participant="true"]::after { position: absolute; right: -3px; top: -3px; }
       `}</style>
       <header className="topbar">
         <div className="identity">
-          <button ref={navigationToggle} type="button" className="navigation-toggle" aria-expanded={leftMenuOpen}
-            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close workspace navigation" : "Open workspace navigation"}
-            onClick={() => setLeftMenuOpen(open => !open)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
-          </button>
+          <DrawerTrigger render={<IconButton ref={navigationToggle} type="button" className="navigation-toggle" aria-expanded={leftMenuOpen}
+            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close workspace navigation" : "Open workspace navigation"} /> }>
+            <MenuIcon aria-hidden="true" />
+          </DrawerTrigger>
           <img className="brand-logo" src={`/brand/happymachines-horizontal-${darkTheme ? "dark" : "light"}.svg`}
             width="460" height="50" alt="HappyMachines" />
           <div className="identity-controls">
             <div className="time-control">
-              <button type="button" className="time-preview" onClick={() => setTimeSettingsOpen(open => !open)}
-                title="Open office time settings" aria-haspopup="dialog" aria-expanded={timeSettingsOpen}
-                aria-label={`Office time ${daylight.label}; open time settings`}>
-                <span className="time-icon" aria-hidden="true">{daylight.sun > 1 ? "☼" : daylight.moon > 0.2 ? "☾" : "◑"}</span>
-                <span ref={timeValueRef} className="time-value">{daylight.label}</span>
-                <span className="time-arrow" aria-hidden="true">⌄</span>
-              </button>
-              {timeSettingsOpen && <div className="time-popover" role="dialog" aria-label="Office time settings">
+              <Popover open={timeSettingsOpen} onOpenChange={open => {
+                setTimeSettingsOpen(open);
+            if (open) setTimeSliderValue([Math.round(sampleDaylight(sceneRef.current?.time ?? 0).time * 48) * 30 % 1440]);
+              }}>
+                <PopoverTrigger className="time-preview" title="Open office time settings"
+                  aria-label={`Office time ${daylight.label}; open time settings`}>
+                  <span className="time-icon" aria-hidden="true"><Clock3Icon /></span>
+                  <span ref={timeValueRef} className="time-value">{daylight.label}</span>
+                  <span className="time-arrow" aria-hidden="true"><ChevronDownIcon /></span>
+                </PopoverTrigger>
+                <PopoverContent side="bottom" className="time-popover" align="start" sideOffset={8} aria-label="Office time settings">
                 <div className="time-popover-heading"><strong>Office time</strong><span ref={timePopoverValueRef}>{daylight.label}</span></div>
-                <div className="time-speed-options" role="group" aria-label="Time speed">
-                  {[1, 2, 4].map(speed => <button key={speed} type="button" aria-pressed={timeSpeed === speed}
-                    onClick={() => { setTimeSpeed(speed); setTimeLocked(false); }}>
-                    {speed}×{speed === 1 ? "" : " speed"}
-                  </button>)}
-                </div>
-                <button className="time-lock-toggle" type="button" aria-pressed={timeLocked}
+                <label className="time-slider-label" htmlFor="office-time-slider">Set time of day</label>
+                <Slider ref={timeSliderRef} id="office-time-slider" className="time-slider"
+                  min={0} max={1410} step={30} value={timeSliderValue}
+                  aria-label="Time of day" aria-valuetext={daylight.label}
+                  onFocus={() => { timeSliderActive.current = true; }}
+                  onBlur={() => { timeSliderActive.current = false; }}
+                  onValueChange={values => {
+                    const normalizedValues = Array.isArray(values) ? [...values] : [values];
+                    setTimeSliderValue(normalizedValues);
+                    const selectedTime = Math.round(Number(normalizedValues[0]) / 30) * 30 / 1440;
+                    const simulationTime = ((selectedTime - 0.35 + 1) % 1) * DAY_LENGTH_SECONDS;
+                    if (sceneRef.current) sceneRef.current.time = simulationTime;
+                    const selectedDaylight = sampleDaylight(simulationTime);
+                    if (timeValueRef.current) timeValueRef.current.textContent = selectedDaylight.label;
+                    if (timePopoverValueRef.current) timePopoverValueRef.current.textContent = selectedDaylight.label;
+                    forceClockRender(revision => revision + 1);
+                    setTimeLocked(false);
+                  }} />
+                <div className="time-slider-endpoints" aria-hidden="true"><span>00:00</span><span>12:00</span><span>23:30</span></div>
+                <AppButton variant="outline" className="time-lock-toggle" type="button" aria-pressed={timeLocked}
                   onClick={() => setTimeLocked(locked => !locked)}>
-                  <span aria-hidden="true">{timeLocked ? "▶" : "Ⅱ"}</span>{timeLocked ? "Resume time" : "Lock current time"}
-                </button>
-              </div>}
+                  {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Resume time" : "Lock at this time"}
+                </AppButton>
+                </PopoverContent>
+              </Popover>
             </div>
-            <button type="button" className="theme-toggle" onClick={toggleTheme}
+            <IconButton type="button" className="theme-toggle" onClick={toggleTheme}
               aria-label={`Switch to ${darkTheme ? "light" : "dark"} theme`}
               title={`HUD appearance: ${themePreference === "system" ? "system" : themePreference}`}>
-              <span aria-hidden="true">{darkTheme ? "☼" : "☾"}</span>
-            </button>
+              {darkTheme ? <SunIcon aria-hidden="true" /> : <MoonIcon aria-hidden="true" />}
+            </IconButton>
           </div>
         </div>
         <div className="top-stats" aria-hidden={panelOpen} inert={panelOpen}>
-          <button type="button" className="add-agent-button" disabled={!connected || firstEmptyDesk === undefined}
-            aria-label={officeFull ? `Office full (${MAX_AGENTS} desks)` : "Add agent: choose a desk"}
-            title={officeFull ? `All ${MAX_AGENTS} office desks are occupied` : "Choose a desk for the new agent"}
-            onClick={event => openDeskChoice({ kind: "create" }, event.currentTarget)}>
+          <Button type="button" size="sm" className="add-agent-button" disabled={!connected || firstEmptyDesk === undefined}
+            aria-label={officeFull ? `Office full (${MAX_AGENTS} desks)` : "Add agent"}
+            title={officeFull ? `All ${MAX_AGENTS} office desks are occupied` : "Create an agent and open its setup"}
+            onClick={() => { if (firstEmptyDesk !== undefined) void createAgent(firstEmptyDesk); }}>
             {officeFull ? <>Office full <span className="desk-capacity">({MAX_AGENTS} desks)</span></> : "+ Add agent"}
-          </button>
-          <button ref={activityToggle} type="button" className="system-toggle" aria-expanded={panelOpen} aria-controls="system-panel"
+          </Button>
+          <Button size="sm" ref={activityToggle} type="button" className="system-toggle" aria-expanded={panelOpen} aria-controls="system-panel"
             aria-label={`Manage agents${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}${!connected ? `; ${signLabel}` : ""}`}
             onClick={() => setPanelOpen(true)}>Manage agents
             {(blocked > 0 || !connected) && <span className={`activity-attention ${!connected ? "connection-attention" : ""}`}
               aria-hidden="true">{blocked || "!"}</span>}
-            <span className="toggle-chevron" aria-hidden="true" /></button>
+            <span className="toggle-chevron" aria-hidden="true" /></Button>
         </div>
       </header>
-      <aside id="workspace-navigation" className={`workspace-navigation ${leftMenuOpen ? "workspace-navigation-open" : ""}`}
-        aria-label="Workspace navigation" aria-hidden={!leftMenuOpen} inert={!leftMenuOpen}>
+      <DrawerContent id="workspace-navigation" container={drawerPortalContainer}
+        className="live-left-drawer h-[var(--drawer-height)] max-h-none"
+        contentClassName="workspace-navigation relative inset-auto h-full w-full max-h-full transform-none visible opacity-100 pointer-events-auto bg-transparent border-0 shadow-none rounded-[inherit]"
+        style={{ "--drawer-inset": "12px",
+          "--drawer-content-width": "var(--hm-management-panel-width)",
+          "--drawer-height": "calc(100dvh - 24px)" } as React.CSSProperties}
+        role="complementary" aria-label="Overview" aria-hidden={!leftMenuOpen} inert={!leftMenuOpen}>
         <div className="workspace-navigation-header">
-          <span>HAPPY MACHINES</span>
-          <button ref={navigationClose} type="button" className="navigation-close" aria-label="Close workspace navigation"
-            onClick={() => { setLeftMenuOpen(false); navigationToggle.current?.focus(); }}>×</button>
+          <span>Overview</span>
+          <IconButton ref={navigationClose} type="button" className="navigation-close" aria-label="Close Overview"
+            onClick={() => { setLeftMenuOpen(false); navigationToggle.current?.focus(); }}>
+            <XIcon aria-hidden="true" />
+          </IconButton>
         </div>
-        <nav aria-label="Workspace views">
-          {([
-            ["office", "Overview", "⌂"], ["agents", "Agents", "▣"], ["meetings", "Meetings", "◌"], ["store", "Store", "＋"],
-          ] as const).map(([view, label, icon]) => <button key={view} type="button" className={tab === view ? "active" : ""}
-            aria-current={tab === view ? "page" : undefined}
-            onClick={() => { unfocusActor(); setTab(view); setPanelOpen(true); setLeftMenuOpen(false); }}>
-            <span aria-hidden="true">{icon}</span>{label}
-          </button>)}
-        </nav>
-      </aside>
+        <div className="workspace-navigation-content activity-scroll activity-list-scroll">
+          {overviewContent}
+        </div>
+      </DrawerContent>
+      </Drawer>
       <div className="layout">
         <section className="world-panel" aria-label="Live Copilot office">
           <div ref={host} className="world-host">
-            {hover && <div ref={hoverLabelRef} className="agent-hover" style={{ left: hover.x, top: hover.y }}>{hover.name}</div>}
-            {connected && Array.from({ length: deskCount }, (_, deskIndex) =>
-              activeAgents.some(agent => agent.deskIndex === deskIndex) ? null :
-                <button key={deskIndex} ref={button => {
-                  if (button) deskAddButtonsRef.current.set(deskIndex, button);
-                  else deskAddButtonsRef.current.delete(deskIndex);
-                }} type="button" className="desk-add" data-desk-index={deskIndex}
-                  aria-label={`Add independent SDK agent at empty desk ${deskIndex + 1}`}
-                  title={`Add agent at desk ${deskIndex + 1}`}
-                  onClick={() => void createAgent(deskIndex)}>+</button>)}
+            {hover && <Badge ref={hoverLabelRef} variant="secondary" className="agent-hover" style={{ left: hover.x, top: hover.y }}>{hover.name}</Badge>}
+            <Popover open={!!sceneDeskPopover} onOpenChange={open => { if (!open) setSceneDeskPopover(null); }}>
+              {sceneDeskPopover && <PopoverTrigger tabIndex={-1}
+                aria-label={`Desk ${sceneDeskPopover.deskIndex + 1} assignment options`}
+                className="scene-desk-popover-anchor"
+                style={{ left: sceneDeskPopover.x, top: sceneDeskPopover.y }} />}
+              <PopoverContent className="scene-desk-popover" side="bottom" align="start" sideOffset={8}
+                aria-label={`Assign an agent to desk ${sceneDeskPopover ? sceneDeskPopover.deskIndex + 1 : ""}`}>
+                <PopoverTitle>Desk {sceneDeskPopover ? sceneDeskPopover.deskIndex + 1 : ""}</PopoverTitle>
+                <p className="scene-desk-popover-copy">Choose an agent for this desk. Occupied desks swap assignments.</p>
+                <div className="scene-desk-assignee-list">
+                  {activeAgents.map(agent => {
+                    const currentDesk = agent.deskIndex === sceneDeskPopover?.deskIndex;
+                    const occupant = activeAgents.find(candidate => candidate.deskIndex === sceneDeskPopover?.deskIndex);
+                    return <AppButton key={agent.id} type="button" variant={currentDesk ? "secondary" : "outline"}
+                      className="scene-desk-assignee" disabled={deskBusy || currentDesk}
+                      onClick={async () => {
+                        if (!sceneDeskPopover || currentDesk) return;
+                        setDeskBusy(true);
+                        const moved = await act("move-desk", { agentId: agent.id, deskIndex: sceneDeskPopover.deskIndex,
+                          expectedDeskIndex: agent.deskIndex, expectedOccupantId: occupant?.id ?? null });
+                        setDeskBusy(false);
+                        if (moved) setSceneDeskPopover(null);
+                      }}>
+                      <span>{agentName(sdkRoom, agent)}</span>
+                      <span className="scene-desk-assignee-status">{currentDesk ? "Here" : `Desk ${agent.deskIndex + 1}`}</span>
+                    </AppButton>;
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
             {activeAgents.map(agent => {
               const actor = actors.find(item => item.key === agent.sessionId);
               const inMeeting = sceneMeeting?.participantIds.includes(agent.id) ?? false;
@@ -1602,317 +2179,214 @@ function LiveOffice() {
                 }}
                 onClick={() => selectActor(agent.sessionId)} />;
             })}
-            <div className="world-callout live-callout" role="status" aria-live="polite">
-              <button type="button" className={`office-status-link sdk-${signKind}`}
-                aria-label={`SDK status: ${signLabel}. Open connection details`}
-                title={sdkRoom?.error || connection}
-                onClick={() => { setTab("office"); setPanelOpen(true); }}>
-                <span className="sdk-status-dot" aria-hidden="true" /> SDK {compactStatus}
-              </button>
-              <span className="callout-separator" aria-hidden="true" />
-              <span>{activeAgents.length ? `${working} working · ${idle} idle${blocked ? ` · ${blocked} need permission` : ""}${unavailable ? ` · ${unavailable} unavailable` : ""}` :
-                connected ? "Click + at a desk to create an agent" : "Open Manage agents for connection details"}</span>
-              {sceneMeeting && <button type="button" className="office-status-link"
+            {sceneMeeting && <div className="world-callout live-callout" role="status" aria-live="polite">
+              <AppButton variant="ghost" type="button" className="office-status-link"
                 onClick={() => { unfocusActor(); setTab("meetings"); selectMeeting(sceneMeeting); setPanelOpen(true); }}>
                 {sceneMeeting.kind === "review" ? "Review" : "Meeting"} · {sceneMeeting.participantIds.length} agents
-              </button>}
-            </div>
+              </AppButton>
+            </div>}
           </div>
         </section>
-        <aside id="system-panel" className={`sidebar activity-panel ${panelOpen ? "sidebar-open" : ""} ${selectedAgent ? "chat-open" : ""}`}
-          aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${setupOpen ? "profile setup" : settingsOpen ? "settings" : "conversation"}` : "Manage"}
+        <DrawerContent id="system-panel" container={drawerPortalContainer}
+        className="live-sidebar-popup h-[var(--drawer-height)] max-h-none"
+          contentClassName={`sidebar activity-panel sidebar-open ${selectedAgent ? "chat-open" : tab === "desks" ? "desk-tab-open" : ""} relative inset-auto h-full w-full max-h-full transform-none border-0 rounded-[inherit] bg-transparent p-0 shadow-none`}
+        style={{ "--drawer-inset": "12px",
+            "--drawer-content-width": selectedAgent
+              ? canvasLayoutOpen
+              ? "var(--hm-canvas-panel-width)"
+              : "var(--hm-chat-panel-width)"
+              : tab === "desks" ? "min(860px, calc(100vw - 24px))" : "var(--hm-management-panel-width)",
+            "--drawer-height": "calc(100dvh - 24px)",
+            "--hm-canvas-panel-width": "calc(100vw - 24px)",
+            "--hm-chat-column-width": `min(${preferredChatWidth}px, calc(100vw - 24px))` } as React.CSSProperties}
+          role="complementary"
+          aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${setupOpen ? "profile setup" : settingsOpen ? "settings" : "conversation"}` : tab === "store" ? "Store" : tab === "meetings" ? "Meetings" : tab === "desks" ? "Desks" : "Agents"}
           aria-hidden={!panelOpen} inert={!panelOpen}>
+          <ResizablePanelGroup groupRef={canvasGroupRef} id="agent-panel-split" orientation="horizontal"
+            defaultLayout={{ codeCanvas: 0, conversation: 100 }} className="agent-panel-split">
+          <ResizablePanel id="codeCanvas" defaultSize={0} minSize={canvasLayoutOpen ? "35" : 0} maxSize="82" collapsible className="code-canvas-panel">
+          <div className="canvas-panel-inner">
+          {selectedAgent && !setupOpen && !settingsOpen && <section id="agent-canvas" className="agent-canvas"
+            aria-label="Code changes canvas" aria-hidden={!canvasOpen} inert={!canvasOpen}>
+            <div className="agent-canvas-heading">
+              <IconButton type="button" className="canvas-header-toggle"
+                aria-expanded={canvasOpen} aria-controls="agent-canvas"
+                aria-label={`${canvasOpen ? "Close" : "Open"} code canvas`} title={`${canvasOpen ? "Close" : "Open"} code canvas`} onClick={toggleCanvas}>
+                <PanelLeftCloseIcon aria-hidden="true" />
+              </IconButton>
+              <CodeXmlIcon className="canvas-heading-code-icon" aria-hidden="true" />
+              <span>Code</span>
+              <div className="agent-canvas-heading-actions">
+                {diffSnapshot?.pullRequestUrl && <Button size="sm" className="canvas-pull-request-link"
+                  render={<a href={diffSnapshot.pullRequestUrl} target="_blank" rel="noreferrer" />}>Pull request <ArrowUpRightIcon aria-hidden="true" /></Button>}
+                <div className="canvas-branch-picker">
+                  <Select value={selectedDiffBranch || diffSnapshot?.branch || "__no_agent_branches__"}
+                    onValueChange={branch => {
+                      if (!branch || branch === "__no_agent_branches__") return;
+                      const nextBranch = branch;
+                      selectedDiffBranchRef.current = nextBranch;
+                      setSelectedDiffBranch(nextBranch);
+                      setSelectedDiffPath("");
+                      if (nextBranch) {
+                        try { window.localStorage.setItem(`hm:agent-diff-branch:${selectedAgent!.id}`, nextBranch); } catch { /* Storage is optional. */ }
+                      }
+                    }}>
+                    <SelectTrigger aria-label="Branch" size="sm" className="canvas-branch-select">
+                      <SelectValue placeholder={agentDiff.loading ? "Loading branches…" : "No agent branches yet"} />
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      {branchOptions.length ? branchOptions.map(branch => <SelectItem key={branch.value} value={branch.value}>{branch.label}</SelectItem>) :
+                        <SelectItem value="__no_agent_branches__" disabled>No agent branches yet</SelectItem>}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
+            <div className="canvas-change-view" aria-label="Code changes">
+              {agentDiff.error && <Alert variant="destructive" className="canvas-diff-notice canvas-diff-error">
+                <AlertDescription>{agentDiff.error}</AlertDescription>
+              </Alert>}
+              {!diffSnapshot && <Empty className="canvas-diff-empty" role="status">
+                <EmptyHeader><EmptyMedia variant="icon" aria-hidden="true">{agentDiff.loading ? <LoaderCircleIcon className="animate-spin" /> : <GitBranchIcon />}</EmptyMedia>
+                  <EmptyTitle>{agentDiff.loading ? "Connecting to the worktree" : "Waiting for the worktree"}</EmptyTitle>
+                  <EmptyDescription>Code changes will appear here as the agent works on its branch.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>}
+              {diffSnapshot && !diffSnapshot.available && <Empty className="canvas-diff-empty" role="status">
+                <EmptyHeader><EmptyMedia variant="icon" aria-hidden="true"><CodeXmlIcon /></EmptyMedia>
+                  <EmptyTitle>{diffSnapshot.branches?.length === 0 ? "No agent branches yet" : "Review changes as they happen"}</EmptyTitle>
+                  <EmptyDescription>{diffSnapshot.reason}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>}
+              {diffSnapshot?.available && diffFiles.length === 0 && <Empty className="canvas-diff-empty" role="status">
+                <EmptyHeader><EmptyMedia variant="icon" aria-hidden="true"><CheckIcon /></EmptyMedia>
+                  <EmptyTitle>No code changes yet</EmptyTitle>
+                  <EmptyDescription>This branch is clean. New and edited files will show up here automatically.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>}
+              {diffSnapshot?.available && activeDiffFile && <div className="canvas-diff-workspace">
+                <nav className="canvas-diff-files" aria-label="Files">
+                  {diffFiles.map(file => <button type="button" key={file.path}
+                    className={`canvas-diff-file ${activeDiffFile.path === file.path ? "is-selected" : ""}`}
+                    aria-pressed={activeDiffFile.path === file.path} onClick={() => setSelectedDiffPath(file.path)}>
+                    <span className="diff-file-name" title={file.path}><strong>{file.path}</strong></span>
+                    <span className="diff-file-counts"><i>+{file.additions}</i><i>−{file.deletions}</i></span>
+                  </button>)}
+                </nav>
+                <article className="canvas-diff-detail" aria-label={`Diff for ${activeDiffFile.path}`}>
+                  {activeDiffFile.binary ? <>
+                    <div className="canvas-diff-file-header"><strong>{activeDiffFile.path}</strong></div>
+                    <div className="canvas-diff-binary">Binary file changed</div>
+                  </> :
+                    <CodeBlock className="canvas-diff-code" size="sm">
+                      <CodeBlockHeader className="canvas-diff-code-header">
+                        <CodeBlockTitle className="canvas-diff-code-title">
+                          <CodeXmlIcon aria-hidden="true" />
+                          <span className="canvas-diff-path" title={activeDiffFile.path}>{activeDiffFile.path}</span>
+                          <Badge variant={activeDiffFile.status === "deleted" ? "destructive" : "secondary"}>
+                            {activeDiffFile.status}
+                          </Badge>
+                        </CodeBlockTitle>
+                        <CodeBlockActions className="canvas-diff-code-actions">
+                          <div className="diff-file-counts"><i>+{activeDiffFile.additions}</i><i>−{activeDiffFile.deletions}</i></div>
+                          <CodeBlockCopyButton value={activeDiffFile.patch} title="Copy diff" />
+                        </CodeBlockActions>
+                      </CodeBlockHeader>
+                      <div className="canvas-diff-content" tabIndex={0} aria-label={`Code diff for ${activeDiffFile.path}`}>
+                        <div className="canvas-diff-lines">
+                          {diffRows(activeDiffFile.patch).map((row, index) => row.kind === "hunk" ?
+                            <div className="diff-line diff-line-hunk" key={`${activeDiffFile.path}-${index}`}>
+                              <code>{row.content}</code>
+                            </div> :
+                            <div className={`diff-line diff-line-${row.kind}`} key={`${activeDiffFile.path}-${index}`}>
+                              <span className="diff-line-number">{row.oldNumber}</span>
+                              <span className="diff-line-number">{row.newNumber}</span>
+                              <span className="diff-line-marker" aria-hidden="true">{row.kind === "add" ? "+" : row.kind === "delete" ? "−" : ""}</span>
+                              <code>{highlightCode(row.content)}</code>
+                            </div>)}
+                        </div>
+                      </div>
+                    </CodeBlock>}
+                </article>
+              </div>}
+              {diffSnapshot?.truncated && <div className="canvas-diff-truncated" role="status">Showing a bounded preview of this change set.</div>}
+            </div>
+          </section>}
+          </div>
+          </ResizablePanel>
+          <ResizableHandle className={`canvas-resize-handle ${canvasLayoutOpen ? "is-visible" : ""}`} disabled={!canvasLayoutOpen} withHandle
+            onPointerUp={rememberChatWidth} onKeyUp={rememberChatWidth} />
+          <ResizablePanel id="conversation" defaultSize={100} minSize={18} className="conversation-panel">
+          <div className="activity-panel-main">
           <div className="activity-header">
             <div className="activity-title-row">
-              {selectedAgent ? <button ref={setupOpen || settingsOpen ? agentDetailBack : undefined}
+              {selectedAgent ? <IconButton ref={setupOpen || settingsOpen ? agentDetailBack : undefined}
                 type="button" className="chat-back"
                 onClick={setupOpen && selectedPersona?.setupCompleted === false ? backToActivity :
                   setupOpen || settingsOpen ? backToConversation : backToActivity}
                 aria-label={setupOpen && selectedPersona?.setupCompleted === false ? "Back to agents" :
-                  setupOpen || settingsOpen ? "Back to conversation" : "Back to agents"}>←</button> : tab === "store" &&
-                <button ref={storeBack} type="button" className="chat-back" onClick={backToOverview}
-                  aria-label="Back to Overview">←</button>}
+                  setupOpen || settingsOpen ? "Back to conversation" : "Back to agents"}><ArrowLeftIcon aria-hidden="true" /></IconButton> : tab === "store" &&
+                <IconButton ref={storeBack} type="button" className="chat-back" onClick={backToOverview}
+                  aria-label="Back to Overview"><ArrowLeftIcon aria-hidden="true" /></IconButton>}
               <h2>{selectedAgent ? settingsOpen ? "Agent settings" : setupOpen && selectedPersona?.setupCompleted !== false ?
-                "Edit agent" : selectedActor?.name : tab === "store" ? "Store" : "Manage"}</h2>
-              {selectedAgent && <span className={`activity-tag chat-status status-${selectedActor?.status}`}>
-                {selectedAgent.archived ? "Archived" : selectedAgent.phase}</span>}
-              {selectedPersona && selectedPersona.setupCompleted !== false && selectedAgent && !setupOpen && !settingsOpen &&
-                <Button ref={editAgentButton} type="button" className="profile-header-edit"
-                  aria-label="Edit agent" title="Edit agent" onClick={() => startProfileEdit(selectedPersona)}>
-                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 14.5V17h2.5L16 7.5 12.5 4 3 13.5v3.5h3.5M11.5 5l3.5 3.5" /></svg>
-                </Button>}
+                "Edit agent" : selectedActor?.name : tab === "store" ? "Store" : tab === "meetings" ? "Meetings" : tab === "desks" ? "Desks" : "Agents"}</h2>
+              {selectedAgent && <Badge variant="secondary" className={`activity-tag chat-status status-${selectedActor?.status}`}>
+                {selectedAgent.archived ? "Archived" : selectedAgent.phase}</Badge>}
               {selectedAgent && !setupOpen && !settingsOpen && <div className="chat-options" data-chat-options>
-                <button ref={chatOptionsButton} type="button" className="chat-options-toggle" aria-label={`Options for ${selectedActor?.name ?? "agent"}`}
-                  aria-expanded={chatOptionsOpen} aria-controls="chat-options-menu"
-                  onClick={() => setChatOptionsOpen(open => !open)}>⋯</button>
-                {chatOptionsOpen && <div id="chat-options-menu" className="chat-options-menu"
-                  aria-label={`Options for ${selectedActor?.name ?? "agent"}`}>
-                  <button type="button" disabled={!!selectedAgent.review || !!selectedAgent.accessRequest}
-                    title={selectedAgent.review || selectedAgent.accessRequest ? "Respond to the pending request first" : undefined}
-                    onClick={openSettings}>Agent settings & more options</button>
-                  <strong>Repository access</strong>
-                  {selectedAgent.repository ? <>
-                    <span>{selectedAgent.repository.name} · {selectedAgent.repository.worktree ? "edit worktree" :
-                      selectedAgent.repository.scope === "task" ? "read this task" : "read this session"}</span>
-                    <code>{selectedAgent.repository.worktree?.path ?? selectedAgent.repository.path}</code>
-                    {selectedAgent.repository.worktree && <small>Branch {selectedAgent.repository.worktree.branch} stays on revoke.</small>}
-                    <button type="button" disabled={lifecycleBusy(selectedAgent)}
-                      onClick={() => void act("access-revoke", { agentId: selectedAgent.id }).then(ok => {
-                        if (ok) setChatOptionsOpen(false);
-                      })}>Revoke access</button>
-                  </> : <span>No assignment repository attached.</span>}
-                  {selectedPersona && <small>Effective project read: {effectiveProjectAccess(
-                    sdkRoom?.projects ?? [], selectedPersona.repositoryPolicies, selectedAgent.repository)
-                    .filter(item => item.read).map(item => item.project.repository.fullName).join(", ") || "none"}.
-                    Manage direct and office access in the agent inspector.</small>}
-                  {!selectedAgent.archived && <button type="button" disabled={lifecycleBusy(selectedAgent)}
-                    onClick={() => void act("access-request", { agentId: selectedAgent.id }).then(ok => {
-                      if (ok) setChatOptionsOpen(false);
-                    })}>Find a GitHub repository…</button>}
-                </div>}
+                <DropdownMenu onOpenChange={open => { chatOptionsOpen.current = open; }}>
+                  <DropdownMenuTrigger ref={chatOptionsButton} type="button" className="chat-options-toggle"
+                    aria-label={`Options for ${selectedActor?.name ?? "agent"}`}><MoreHorizontalIcon aria-hidden="true" /></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-24px)] max-h-[min(360px,65dvh)] overflow-y-auto">
+                    {selectedPersona && selectedPersona.setupCompleted !== false &&
+                      <DropdownMenuItem className="whitespace-nowrap" onClick={() => startProfileEdit(selectedPersona)}>Edit agent profile</DropdownMenuItem>}
+                    <DropdownMenuItem disabled={!!selectedAgent.review || !!selectedAgent.accessRequest}
+                      className="whitespace-nowrap" onClick={openSettings}>Agent settings &amp; more options</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>}
-              <button ref={activityClose} type="button" className="sidebar-close" onClick={closeActivity}
-                aria-label={selectedAgent ? "Close conversation" : "Close Manage"}>
-                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
-              </button>
+              <DrawerClose render={<IconButton ref={activityClose} type="button" className="sidebar-close" onClick={closeActivity}
+                aria-label={selectedAgent ? "Close conversation" : "Close Manage"} />}>
+                <XIcon aria-hidden="true" />
+              </DrawerClose>
             </div>
           </div>
-          {!selectedAgent && tab !== "store" && <nav className="activity-tabs" aria-label="Manage views">
-            {([["office", "Overview"], ["agents", "Agents"], ["meetings", "Meetings"]] as const).map(([item, label]) => (
-              <button key={item} type="button" aria-pressed={tab === item}
-                onClick={() => setTab(item)}>{label}</button>
-            ))}
-          </nav>}
-          <div ref={chatScroll} className={`activity-scroll ${selectedAgent && !setupOpen && !settingsOpen ? "conversation-scroll" : "activity-list-scroll"}`}
+          {!selectedAgent && tab !== "store" && <Tabs className="activity-tabs-shell" value={tab}
+            onValueChange={value => { if (value === "agents" || value === "meetings" || value === "desks") setTab(value); }}>
+            <TabsList aria-label="Manage views" className="activity-tabs-list">
+              <TabsTab value="agents" className="activity-tab">Agents</TabsTab>
+              <TabsTab value="meetings" className="activity-tab">Meetings</TabsTab>
+              <TabsTab value="desks" className="activity-tab">Desks</TabsTab>
+            </TabsList>
+          </Tabs>}
+          <MessageScrollerProvider key={selectedAgent ? selectedAgent.id : "activity-list"}
+            autoScroll defaultScrollPosition={selectedAgent ? "end" : "start"} scrollPreviousItemPeek={64}>
+          <MessageScroller className="activity-scroll-shell">
+          <MessageScrollerViewport ref={chatScroll} className={`activity-scroll ${selectedAgent && !setupOpen && !settingsOpen ? "conversation-scroll" : "activity-list-scroll"}`}
             onScroll={event => {
               if (!selectedAgent || setupOpen || settingsOpen) return;
               const scroll = event.currentTarget;
               followTail.current = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 70;
             }}>
-            {!selectedAgent && tab === "office" && (
-              <section className="activity-view overview-list" aria-label="Office overview">
-                <div className="activity-row activity-row-first overview-office">
-                  <div className="overview-metrics">
-                    <div><strong>{activeAgents.length}</strong><span>At desks</span></div>
-                    <div><strong>{deskCount - activeAgents.length}</strong><span>Open</span></div>
-                    <div><strong>{(sdkRoom?.agents.length ?? 0) - activeAgents.length}</strong><span>Archived</span></div>
-                    <div className={blocked ? "attention" : ""}><strong>{blocked}</strong><span>Attention</span></div>
-                  </div>
-                  {!sdkRoom && <p role="status">Connecting to the local office…</p>}
-                  {sdkRoom && !activeAgents.length && <p>No agents yet. Add one at an empty desk or from the top bar.</p>}
-                </div>
-                <div className="activity-row overview-store-entry">
-                  <div className="activity-row-heading"><strong>Store</strong>
-                    <span className="activity-tag">{career.balance} credits</span></div>
-                  <p>Decorative office upgrades · {career.purchases.size} installed</p>
-                  <Button ref={storeEntry} type="button" onClick={() => setTab("store")}>Open Store →</Button>
-                </div>
-                <div className="overview-group-label">Configuration</div>
-                {!connected && <div className="activity-row overview-connection" role="status">
-                  <strong>SDK needs attention</strong><p>{sdkRoom?.error || connection}</p>
-                  <Button type="button" disabled={!sdkRoom} onClick={() => void act("retry", {})}>Retry SDK connection</Button>
-                </div>}
-                <div className="activity-row overview-model">
-                  <div className="activity-row-heading"><strong>Subscription-backed accounts</strong>
-                    <span className="activity-tag">{providerConnections.length} connected</span></div>
-                  <p>Connect a ChatGPT plan or Claude Code account. Credentials stay local to this HappyMachines installation.</p>
-                  <Button type="button" className="overview-primary" disabled={providerBusy} onClick={() => void connectChatGPT()}>
-                    {providerBusy ? "Connecting…" : "Continue with ChatGPT"}
-                  </Button>
-                  <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
-                    <label>Claude Code setup token
-                      <input type="password" required value={claudeTokenDraft} autoComplete="off"
-                        placeholder="Paste token from claude setup-token"
-                        onChange={event => setClaudeTokenDraft(event.target.value)} />
-                    </label>
-                    <label>Account label (optional)
-                      <input maxLength={80} value={claudeLabelDraft} placeholder="Claude Code"
-                        onChange={event => setClaudeLabelDraft(event.target.value)} />
-                    </label>
-                    <Button type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim()}>
-                      Connect Claude Code
-                    </Button>
-                    <small>Create a token with <code>claude setup-token</code>. Disconnecting removes it from this installation; revoke it in Claude account settings too.</small>
-                  </form>
-                  {providerConnections.map(item => <div className="activity-row" key={item.id}>
-                    <div className="activity-row-heading"><strong>{item.name || item.label}</strong>
-                      <span className="activity-tag">{item.provider === "chatgpt" ?
-                        item.planUsage ? "ChatGPT plan connected" : "Sign-in only" : "Claude Code connected"}</span></div>
-                    <div className="overview-actions">
-                      {item.provider === "chatgpt" && <Button type="button" disabled={providerBusy} onClick={() => void connectChatGPT(item.id)}>Reconnect</Button>}
-                      <Button type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</Button>
-                    </div>
-                  </div>)}
-                </div>
-                <Disclosure.Root className="activity-row overview-model">
-                  <div className="activity-row-heading"><strong>Model provider</strong>
-                    <span className="activity-tag">{sdkRoom?.defaultModelProfileId ?? "copilot"}</span></div>
-                  <SelectField label="Default for new agents" disabled={!sdkRoom || !connected}
-                    value={sdkRoom?.defaultModelProfileId ?? "copilot"}
-                    onValueChange={id => void act("model-default", { id })}
-                    options={(sdkRoom?.modelProfiles ?? [{ id: "copilot", kind: "copilot", model: "auto" }]).map(profile =>
-                      ({ value: profile.id, label: `${profile.id} · ${profile.engine === "chatgpt-plan" ? "Codex / ChatGPT plan" : profile.engine === "claude-code" ? "Claude Code" : profile.kind} / ${profile.model}${profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) ? " (retired)" : ""}`,
-                        disabled: profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) }))} />
-                  <Disclosure.Trigger className="overview-disclosure">Add a model profile or see provider details</Disclosure.Trigger>
-                  <Disclosure.Panel className="ui-disclosure-panel overview-disclosure-panel">
-                    <p>Profiles are immutable. Changing the default affects new agents only; use a new assignment to change an existing agent's model.</p>
-                    <p>Choose a subscription-backed runtime or an API/local model profile. Use an environment variable name, never a key. GitHub authentication and tool permissions remain separate.</p>
-                    <form className="overview-model-form" onSubmit={event => {
-                    event.preventDefault();
-                    const profile: ModelProfile = {
-                      id: modelDraft.id.trim(),
-                      kind: modelDraft.engine === "chatgpt-plan" ? "openai" : modelDraft.engine === "claude-code" ? "anthropic" : modelDraft.kind,
-                      model: modelDraft.model.trim(),
-                      ...(modelDraft.engine ? { engine: modelDraft.engine, connectionId: modelDraft.connectionId } : {}),
-                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" ? { endpoint: modelDraft.endpoint.trim() } : {}),
-                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.credentialEnv.trim() ?
-                        { credentialEnv: modelDraft.credentialEnv.trim() } : {}),
-                      ...(!modelDraft.engine && ["openai", "azure"].includes(modelDraft.kind) ? { wireApi: modelDraft.wireApi } : {}),
-                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.wireModel.trim() ? { wireModel: modelDraft.wireModel.trim() } : {}),
-                      ...(!modelDraft.engine && modelDraft.azureApiVersion.trim() && modelDraft.kind === "azure" ?
-                        { azureApiVersion: modelDraft.azureApiVersion.trim() } : {}),
-                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxPromptTokens ? { maxPromptTokens: Number(modelDraft.maxPromptTokens) } : {}),
-                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxOutputTokens ? { maxOutputTokens: Number(modelDraft.maxOutputTokens) } : {}),
-                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.maxContextWindowTokens ?
-                        { maxContextWindowTokens: Number(modelDraft.maxContextWindowTokens) } : {}),
-                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.supportsVision ? { supportsVision: true } : {}),
-                      ...(!modelDraft.engine && modelDraft.kind !== "copilot" && modelDraft.supportsReasoningEffort ? { supportsReasoningEffort: true } : {})
-                    };
-                    void act("model-profile", profile);
-                  }}>
-                    <h3>Add immutable model profile</h3>
-                    <label>Profile ID <input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} value={modelDraft.id}
-                      onChange={event => setModelDraft(draft => ({ ...draft, id: event.target.value }))} /></label>
-                    <SelectField label="Agent engine" value={modelDraft.engine} onValueChange={engine => setModelDraft(draft => ({
-                      ...draft, engine, connectionId: "", model: engine === "claude-code" ? "claude-sonnet-4-5" : "",
-                      kind: engine === "chatgpt-plan" ? "openai" : engine === "claude-code" ? "anthropic" : draft.kind,
-                    }))} options={[
-                      { value: "", label: "API, local, or Copilot profile" },
-                      { value: "chatgpt-plan", label: "ChatGPT plan (Codex app-server)" },
-                      { value: "claude-code", label: "Claude Code subscription" },
-                    ]} />
-                    {modelDraft.engine && <SelectField label="Signed-in account" value={modelDraft.connectionId}
-                      onValueChange={connectionId => setModelDraft(draft => ({ ...draft, connectionId, model: "" }))}
-                      options={providerConnections.filter(item => item.provider === (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : "claude"))
-                        .map(item => ({ value: item.id, label: item.name || item.label }))} />}
-                    {!modelDraft.engine && <SelectField label="Provider" value={modelDraft.kind} onValueChange={kind => setModelDraft(draft => ({
-                      ...draft, kind,
-                      endpoint: kind === "ollama" ? "http://127.0.0.1:11434/v1" : ""
-                    }))} options={[
-                      { value: "copilot", label: "Copilot account model" },
-                      { value: "ollama", label: "Local Ollama" },
-                      { value: "openai", label: "OpenAI-compatible HTTPS" },
-                      { value: "anthropic", label: "Anthropic HTTPS" },
-                      { value: "azure", label: "Azure HTTPS" },
-                    ]} />}
-                    {modelDraft.engine === "chatgpt-plan" && chatgptModels.length > 0 ?
-                      <SelectField label="Model" value={modelDraft.model}
-                        onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
-                        options={chatgptModels.map(item => ({ value: item.id, label: item.name }))} /> :
-                    <label>Model ID <input required value={modelDraft.model}
-                      onChange={event => setModelDraft(draft => ({ ...draft, model: event.target.value }))} /></label>
-                    }
-                    {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>Endpoint <input required type="url" value={modelDraft.endpoint}
-                      onChange={event => setModelDraft(draft => ({ ...draft, endpoint: event.target.value }))} /></label>}
-                    {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>API key environment variable name {modelDraft.kind === "ollama" && "(optional)"}
-                      <input required={modelDraft.kind !== "ollama"} placeholder="MY_PROVIDER_API_KEY" value={modelDraft.credentialEnv}
-                        onChange={event => setModelDraft(draft => ({ ...draft, credentialEnv: event.target.value }))} /></label>}
-                    {["openai", "azure"].includes(modelDraft.kind) && <SelectField label="Wire API"
-                      value={modelDraft.wireApi} onValueChange={wireApi => setModelDraft(draft => ({ ...draft, wireApi }))}
-                      options={[{ value: "completions", label: "Chat completions" },
-                        { value: "responses", label: "Responses" }]} />}
-                    {!modelDraft.engine && modelDraft.kind !== "copilot" && <Disclosure.Root className="overview-advanced">
-                      <Disclosure.Trigger className="overview-disclosure">Advanced model settings</Disclosure.Trigger>
-                      <Disclosure.Panel className="ui-disclosure-panel overview-advanced-panel">
-                      <label>Wire model / Azure deployment <input value={modelDraft.wireModel}
-                        onChange={event => setModelDraft(draft => ({ ...draft, wireModel: event.target.value }))} /></label>
-                      {modelDraft.kind === "azure" && <label>Azure API version <input placeholder="2024-10-21" value={modelDraft.azureApiVersion}
-                        onChange={event => setModelDraft(draft => ({ ...draft, azureApiVersion: event.target.value }))} /></label>}
-                      <label>Max prompt tokens <input type="number" min="1024" value={modelDraft.maxPromptTokens}
-                        onChange={event => setModelDraft(draft => ({ ...draft, maxPromptTokens: event.target.value }))} /></label>
-                      <label>Max output tokens <input type="number" min="1" value={modelDraft.maxOutputTokens}
-                        onChange={event => setModelDraft(draft => ({ ...draft, maxOutputTokens: event.target.value }))} /></label>
-                      <label>Context window tokens <input type="number" min="1024" value={modelDraft.maxContextWindowTokens}
-                        onChange={event => setModelDraft(draft => ({ ...draft, maxContextWindowTokens: event.target.value }))} /></label>
-                      <div className="ui-toggle-row"><Toggle label="Model supports vision" checked={modelDraft.supportsVision}
-                        onCheckedChange={supportsVision => setModelDraft(draft => ({ ...draft, supportsVision }))} />
-                        <span>Model supports vision</span></div>
-                      <div className="ui-toggle-row"><Toggle label="Model supports reasoning effort" checked={modelDraft.supportsReasoningEffort}
-                        onCheckedChange={supportsReasoningEffort => setModelDraft(draft => ({ ...draft, supportsReasoningEffort }))} />
-                        <span>Model supports reasoning effort</span></div>
-                      </Disclosure.Panel>
-                    </Disclosure.Root>}
-                    <Button type="submit" className="overview-primary">Save profile (no secrets)</Button>
-                  </form>
-                  <Button type="button" className="overview-model-list" onClick={() => void fetch("/api/copilot-models").then(async response => {
-                    const result: unknown = await response.json();
-                    if (!response.ok) throw new Error((result as { error?: string }).error ?? `Model list returned ${response.status}`);
-                    if (!Array.isArray(result)) throw new Error("Invalid model list.");
-                    setCopilotModels(result as { id: string; name: string }[]);
-                  }).catch(error => setActionError(`Copilot model list unavailable: ${error instanceof Error ? error.message : String(error)}`))}>
-                    List Copilot account models</Button>
-                  {copilotModels && <p role="status">{copilotModels.length ? copilotModels.map(model => `${model.name} (${model.id})`).join(", ") :
-                    "No Copilot account models returned."}</p>}
-                  </Disclosure.Panel>
-                </Disclosure.Root>
-                <div className="activity-row project-configurations">
-                  <div className="activity-row-heading"><strong>Global project access</strong>
-                    <span className="activity-tag">{sdkRoom?.projects?.length ?? 0} verified</span></div>
-                  <p>Share read access with agents or allow separately approved task worktrees. Agent exclusions stay in the profile.</p>
-                  {projectChooser()}
-                  {!sdkRoom?.projects?.length && <p>No verified repositories yet.</p>}
-                  <ul className="project-list">{sdkRoom?.projects?.map(project => <li key={project.repository.fullName}>
-                    <div><strong>{project.repository.fullName}</strong>
-                      <small>GitHub · {project.repository.privacy} · {project.repository.defaultBranch}</small></div>
-                    <div className="overview-share"><Toggle checked={project.sharedRead} disabled={!connected}
-                      label={`Global read for ${project.repository.fullName}`}
-                      onCheckedChange={checked => void act("project-share", {
-                        fullName: project.repository.fullName, sharedRead: checked,
-                      })} /><span>Global read</span></div>
-                    <div className="overview-share"><Toggle checked={project.sharedWrite === true} disabled={!connected}
-                      label={`Task worktree eligibility for ${project.repository.fullName}`}
-                      onCheckedChange={checked => void act("project-write", {
-                        fullName: project.repository.fullName, sharedWrite: checked,
-                      })} /><span>Eligible for task worktrees (manual tools prompt by default)</span></div>
-                  </li>)}</ul>
-                </div>
-                <div className="activity-row">
-                  <div className="activity-row-heading"><strong>Scratch workspace root</strong></div>
-                  <p className="workspace-path">{sdkRoom?.workspace || "Loading…"}</p>
-                  <p>{sdkRoom?.agents.some(agent => agent.workspaceKind === "root") ?
-                    "An existing agent retains this root; new agents use separate subfolders." :
-                    "Each agent uses a separate subfolder."} Worktrees are not OS sandboxes; review shell and write permissions.</p>
-                </div>
-                <div className="activity-row">
-                  <div className="activity-row-heading"><strong>SDK usage · all recorded agents</strong></div>
-                  {sdkRoom?.usage ? <p>{sdkRoom.usage.status === "unavailable" ? "Usage unavailable from the SDK." :
-                    `${sdkRoom.usage.tokens.toLocaleString()} tokens · ${sdkRoom.usage.calls.toLocaleString()} model calls · ${sdkRoom.usage.filesChanged.toLocaleString()} session-file counts.`}
-                    {" "}Last refreshed {new Date(sdkRoom.usage.updatedAt).toLocaleString()}
-                    {sdkRoom.usage.status === "partial" ? ` · Partial: ${sdkRoom.usage.measured}/${sdkRoom.usage.total} sessions measured.` : ""}
-                    {sdkRoom.usage.stale ? " · Outdated; refresh for recent work." : ""}</p> :
-                    <p>Usage not loaded yet.</p>}
-                  <button type="button" className="focus-button" disabled={!connected} onClick={() => void act("usage", {})}>Refresh SDK usage</button>
-                </div>
-                {!!sdkRoom?.worktrees?.length && <div className="activity-row">
-                  <div className="activity-row-heading"><strong>Preserved worktrees</strong>
-                    <span className="activity-tag">{sdkRoom.worktrees.length} created</span></div>
-                  <p>Never deleted on revoke, archive or fire. Inspect or clean up manually with Git after reviewing changes.</p>
-                  {sdkRoom.worktrees.map(tree => <p className="workspace-path" key={tree.path}>
-                    {tree.branch} · {tree.path}</p>)}
-                </div>}
-              </section>
-            )}
+          <MessageScrollerContent className="!gap-0">
+            {agentCreationPending && !selectedAgent && <section className="activity-view agent-creation-pending" aria-live="polite" role="status">
+              <div className="agent-creation-pending-heading"><span className="creation-spinner"><LoaderCircleIcon aria-hidden="true" /></span>
+                <div><strong>Preparing your new agent</strong><p>Opening the setup panel while its conversation session starts.</p></div></div>
+              <div className="creation-skeleton creation-skeleton-title" />
+              <div className="creation-skeleton" />
+              <div className="creation-skeleton creation-skeleton-short" />
+              <div className="creation-skeleton creation-skeleton-large" />
+            </section>}
             {!selectedAgent && tab === "store" && (
               <section className="activity-view overview-list store-view" aria-label="Office Store">
                 <div className="activity-row upgrade-shop">
                   <div className="activity-row-heading"><strong>Office upgrades</strong>
-                    <span className="activity-tag">{career.balance} credits</span></div>
+                    <Badge variant="secondary" className="activity-tag">{career.balance} credits</Badge></div>
                   <p>Decorative upgrades only. Earn credits from confirmed outcomes.</p>
                   <ul>{UPGRADES.map(upgrade => <li key={upgrade.id}>
                     <strong>{upgrade.name}</strong>
                     <span>{upgrade.description}</span>
                     {career.purchases.has(upgrade.id) ? <span className="overview-installed">Installed</span> :
-                      <Button type="button" disabled={career.balance < upgrade.price}
+                      <AppButton type="button" disabled={career.balance < upgrade.price}
                         onMouseEnter={() => worldRef.current?.setUpgrades([...career.purchases, upgrade.id])}
                         onMouseLeave={() => worldRef.current?.setUpgrades([...career.purchases])}
                         onFocus={() => worldRef.current?.setUpgrades([...career.purchases, upgrade.id])}
@@ -1921,7 +2395,7 @@ function LiveOffice() {
                           if (window.confirm(`Preview: ${upgrade.description}. Purchase ${upgrade.name} for ${upgrade.price} credits? Balance after: ${career.balance - upgrade.price}. Decorative only.`)) {
                             void act("upgrade-purchase", { upgradeId: upgrade.id, confirmed: true });
                           }
-                        }}>Preview & buy · {upgrade.price}</Button>}
+                        }}>Preview & buy · {upgrade.price}</AppButton>}
                   </li>)}</ul>
                   <small>{rewardEvents.length} confirmed outcomes · {career.purchases.size} installed</small>
                 </div>
@@ -1947,9 +2421,9 @@ function LiveOffice() {
                     {activeAgents.map(agent => {
                       const checked = meetingParticipants.includes(agent.id);
                       return <label key={agent.id}>
-                        <input type="checkbox" checked={checked}
+                        <Checkbox checked={checked}
                           disabled={meetingBusy || !connected || (!checked && (!meetingReady(agent) || meetingParticipants.length >= 4))}
-                          onChange={() => setMeetingParticipants(ids => checked ?
+                          onCheckedChange={() => setMeetingParticipants(ids => checked ?
                             ids.filter(id => id !== agent.id) : [...ids, agent.id])} />
                         {agentName(sdkRoom, agent)} · {agent.phase}{!meetingReady(agent) ? " (unavailable)" : ""}
                       </label>;
@@ -1957,11 +2431,11 @@ function LiveOffice() {
                     <small>{meetingParticipants.length}/4 selected. Participants must be idle when created.</small>
                   </fieldset>
                   <label>Agenda
-                    <textarea required rows={2} maxLength={1000} value={meetingAgenda}
+                    <Textarea required rows={2} maxLength={1000} value={meetingAgenda}
                       onChange={event => setMeetingAgenda(event.target.value)} placeholder="What should the agents discuss or review?" />
                   </label>
                   <label>Excerpts to share explicitly {meetingKind === "review" ? "(required for review)" : "(optional)"}
-                    <textarea rows={3} maxLength={6000} required={meetingKind === "review"} value={meetingSharedText}
+                    <Textarea rows={3} maxLength={6000} required={meetingKind === "review"} value={meetingSharedText}
                       onChange={event => setMeetingSharedText(event.target.value)}
                       placeholder="Paste only the facts or snippets these agents should see." />
                   </label>
@@ -1969,7 +2443,7 @@ function LiveOffice() {
                     <Disclosure.Trigger className="overview-disclosure">More options</Disclosure.Trigger>
                     <Disclosure.Panel className="ui-disclosure-panel meeting-options-panel">
                       <label>Repository context (optional; does not grant access)
-                        <input type="text" maxLength={240} value={meetingRepository}
+                        <Input type="text" maxLength={240} value={meetingRepository}
                           onChange={event => setMeetingRepository(event.target.value)} placeholder="owner/repo" />
                       </label>
                       <SelectField label="Maximum approved turns" value={meetingMaxTurns}
@@ -1979,18 +2453,18 @@ function LiveOffice() {
                         }))} />
                     </Disclosure.Panel>
                   </Disclosure.Root>
-                  <button type="submit" className="meeting-primary" disabled={!canCreateMeeting}>
-                    {meetingBusy ? "Saving…" : "Create handoff"}</button>
+                  <AppButton type="submit" className="meeting-primary" disabled={!canCreateMeeting}>
+                    {meetingBusy ? "Saving…" : "Create handoff"}</AppButton>
                 </form>
                 {meetings.length > 0 && <div className="panel-section meeting-records">
                   <h3>Handoffs</h3>
                   <div className="meeting-list" aria-label="Recorded handoffs">
-                    {meetings.map(meeting => <button type="button" key={meeting.id}
+                    {meetings.map(meeting => <AppButton type="button" key={meeting.id}
                       aria-current={currentMeeting?.id === meeting.id}
                       onClick={() => selectMeeting(meeting)}>
                       {meeting.kind === "review" ? "Review" : "Meeting"} · {meeting.agenda}
                       {" · "}{meeting.status} · {meeting.turns.length}/{meeting.maxTurns} turns
-                    </button>)}
+                    </AppButton>)}
                   </div>
                 </div>}
                 {currentMeeting && <div className="meeting-detail panel-section" key={currentMeeting.id}>
@@ -2019,7 +2493,7 @@ function LiveOffice() {
                         `Next: ${meetingName(nextMeetingAgent ?? "")}. Approve only when ready.`}</p>
                     {currentMeeting.status === "open" && currentMeeting.turns.length > 0 && <>
                       <label>Curated handoff excerpt for the next agent (required)
-                        <textarea rows={3} maxLength={4000} value={meetingHandoffs[handoffKey] ?? ""}
+                        <Textarea rows={3} maxLength={4000} value={meetingHandoffs[handoffKey] ?? ""}
                           onChange={event => setMeetingHandoffs(handoffs =>
                             ({ ...handoffs, [handoffKey]: event.target.value }))}
                           placeholder="Write or paste only what the next agent should receive." />
@@ -2028,33 +2502,33 @@ function LiveOffice() {
                         Select only the relevant excerpt yourself before approving the next turn.</small>
                     </>}
                     <div className="meeting-actions">
-                      <button type="button" className="meeting-primary" disabled={!canAdvanceMeeting}
+                      <AppButton type="button" className="meeting-primary" disabled={!canAdvanceMeeting}
                         onClick={() => void advanceMeeting()}>
                         Approve one next turn
-                      </button>
-                      <button type="button" disabled={meetingBusy}
-                        onClick={() => void meetingAction("meeting-cancel", { meetingId: currentMeeting.id })}>Cancel handoff</button>
+                      </AppButton>
+                      <AppButton type="button" disabled={meetingBusy}
+                        onClick={() => void meetingAction("meeting-cancel", { meetingId: currentMeeting.id })}>Cancel handoff</AppButton>
                     </div>
                   </>}
                   {(currentMeeting.status === "open" || currentMeeting.status === "interrupted") && <>
                       <label>Outcome summary
-                        <textarea rows={3} maxLength={4000} value={meetingSummary}
+                        <Textarea rows={3} maxLength={4000} value={meetingSummary}
                           onChange={event => setMeetingSummary(event.target.value)}
                           placeholder="Record the decision, findings, or next steps." />
                       </label>
                       <fieldset className="meeting-owners"><legend>Optional owner tasks (recorded, not automatically assigned)</legend>
                         {currentMeeting.participantIds.map(agentId => <label key={agentId}>{meetingName(agentId)}
-                          <input type="text" maxLength={500} value={meetingOwners[agentId] ?? ""}
+                          <Input type="text" maxLength={500} value={meetingOwners[agentId] ?? ""}
                             onChange={event => setMeetingOwners(owners => ({ ...owners, [agentId]: event.target.value }))}
                             placeholder="Follow-up task, if any" />
                         </label>)}
                       </fieldset>
-                      <button type="button" disabled={meetingBusy || !meetingSummary.trim()}
-                        onClick={() => void finishMeeting()}>Finish with summary</button>
+                      <AppButton type="button" disabled={meetingBusy || !meetingSummary.trim()}
+                        onClick={() => void finishMeeting()}>Finish with summary</AppButton>
                   </>}
                   {currentMeeting.status === "interrupted" && <div className="meeting-actions">
-                    <button type="button" disabled={meetingBusy}
-                      onClick={() => void meetingAction("meeting-cancel", { meetingId: currentMeeting.id })}>Cancel handoff</button>
+                    <AppButton type="button" disabled={meetingBusy}
+                      onClick={() => void meetingAction("meeting-cancel", { meetingId: currentMeeting.id })}>Cancel handoff</AppButton>
                     <small>Review the partial result above, then finish with a summary or cancel.</small>
                   </div>}
                   {(currentMeeting.status === "completed" || currentMeeting.status === "cancelled") && <>
@@ -2069,22 +2543,28 @@ function LiveOffice() {
                 </div>}
               </section>
             )}
-            {!selectedAgent && tab === "agents" && (
+            {!selectedAgent && !agentCreationPending && tab === "agents" && (
               <section className="activity-view conversations-list" aria-label="Agents and conversations">
-                {!(sdkRoom?.agents.length) && <div className="activity-empty agents-empty">
-                  <strong>Your office is ready for its first agent.</strong>
-                  <p>Create an agent to start a conversation or assign work.</p>
-                  <Button type="button" disabled={!connected || firstEmptyDesk === undefined}
-                    onClick={event => openDeskChoice({ kind: "create" }, event.currentTarget)}>+ Add agent · choose desk</Button>
-                </div>}
+                {!(sdkRoom?.agents.length) && <Empty className="agents-empty">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon"><MenuIcon aria-hidden="true" /></EmptyMedia>
+                    <EmptyTitle>Your office is ready for its first agent.</EmptyTitle>
+                    <EmptyDescription>Create an agent to start a conversation or assign work.</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>}
                 {[...(sdkRoom?.agents ?? [])].sort((a, b) =>
-                  Number(a.archived) - Number(b.archived) || b.updatedAt - a.updatedAt ||
-                  (a.deskIndex ?? a.lastDeskIndex ?? 0) - (b.deskIndex ?? b.lastDeskIndex ?? 0)).map(agent => {
+                  Number(a.archived) - Number(b.archived) ||
+                  (b.lastUserMessageAt ?? b.createdAt) - (a.lastUserMessageAt ?? a.createdAt) ||
+                  (a.deskIndex ?? a.lastDeskIndex ?? 0) - (b.deskIndex ?? b.lastDeskIndex ?? 0) ||
+                  a.id.localeCompare(b.id)).map(agent => {
                   const actor = actors.find(item => item.key === agent.sessionId);
                   const last = agent.messages.at(-1);
                   const name = agentName(sdkRoom, agent);
+                  const activityLabel = agent.activity.replace(/\s*·\s*[^\s·]+\/[^\s·]+(?:\s+\([^)]*\))?\s*$/, "");
                   return <div className={`conversation-row ${agent.archived ? "agent-archived" : ""}`} key={agent.id}>
-                    <button type="button" className="agent-row-main" onClick={() => selectActor(agent.sessionId)}
+                    <button type="button"
+                      className="agent-row-main h-auto min-h-0 w-full justify-start rounded-none px-0 py-3 text-left font-normal whitespace-normal"
+                      onClick={() => selectActor(agent.sessionId)}
                       aria-label={`Open ${name}${agent.archived ? " archived" : ""} conversation`}>
                       <span className="worker-avatar" aria-hidden="true">
                         <img src={agentPortrait(agentArt(sdkRoom, agent))} alt="" width="42" height="42" /></span>
@@ -2095,61 +2575,38 @@ function LiveOffice() {
                           <SafeMarkdown content={last.content} preview />
                         </> : agent.archived ? "No messages in this assignment" : greetingForPersona(agentArt(sdkRoom, agent))}</span>
                         <small>{agent.archived ? `Archived · former desk ${(agent.lastDeskIndex ?? 0) + 1}` :
-                          `Home desk ${agent.deskIndex! + 1} · ${agent.activity}`}</small>
-                        {agent.repository && <small>{agent.repository.worktree ? "Worktree" : "Research"}: {agent.repository.name} · {agent.repository.scope === "task" ? "this task" : "this session"}</small>}
+                          `Home desk ${agent.deskIndex! + 1} · ${activityLabel}`}</small>
                         {agent.accessRequest && <small>Repository access request awaiting you</small>}
                       </span>
-                      {agent.review && <span className="activity-tag activity-tag-warning">Review</span>}
+                      {agent.review && <Badge variant="destructive" className="activity-tag activity-tag-warning">Review</Badge>}
                     </button>
                     <div className="agent-actions" data-agent-menu>
-                      <button type="button" className="agent-menu-toggle" aria-label={`Actions for ${name}`}
-                        aria-haspopup="menu" aria-expanded={menuAgentId === agent.id}
-                        onClick={event => {
-                          setMenuAgentId(menuAgentId === agent.id ? null : agent.id);
-                          event.currentTarget.scrollIntoView({ block: "center" });
-                        }}>⋮</button>
-                      {menuAgentId === agent.id && <div className="agent-action-menu" role="menu" aria-label={`${name} actions`}>
-                        <button role="menuitem" type="button" disabled={!canStartAssignment(agent)}
-                          title="Start with a new session; previous assignment and files stay preserved"
-                          onClick={() => {
-                            setAssignmentAgentId(agent.id);
-                            setAssignmentOutcome("");
-                            setAssignmentModelProfileId(sdkRoom?.assignments?.find(item => item.id === agent.assignmentId)?.modelProfileId ?? "copilot");
-                            setMenuAgentId(null);
-                          }}>New assignment…</button>
-                        {agent.archived ?
-                          <button role="menuitem" type="button" disabled={officeFull}
-                            title={officeFull ? "Office full: archive another agent to free a desk" : "Return this agent to an empty desk"}
-                            onClick={event => openDeskChoice({ kind: "restore", agentId: agent.id }, event.currentTarget)}>Restore to office…</button> :
-                          <>
-                          <button role="menuitem" type="button"
-                            onClick={event => openDeskChoice({ kind: "move", agentId: agent.id,
-                              deskIndex: agent.deskIndex! }, event.currentTarget)}>Move desk…</button>
-                          <button role="menuitem" type="button" disabled={lifecycleBusy(agent)}
-                            title={lifecycleBusy(agent) ? "Finish the turn or decide the permission first" : "Free the desk but keep the conversation"}
-                            onClick={() => void archiveAgent(agent)}>Archive · keep conversation</button></>}
-                        <button role="menuitem" type="button" className="agent-menu-danger" disabled={lifecycleBusy(agent)}
-                          title={lifecycleBusy(agent) ? "Finish the turn or decide the permission first" : "Choose how to retain the SDK session; working files always remain"}
-                          onClick={event => {
-                            confirmTriggerRef.current = event.currentTarget.closest("[data-agent-menu]")
-                              ?.querySelector<HTMLButtonElement>(".agent-menu-toggle") ?? null;
-                            setConfirmAgentId(agent.id);
-                            setConfirmIdentity("");
-                            setRetention("keep");
-                            setConfirmError("");
-                            setMenuAgentId(null);
-                          }}>
-                          Fire agent…</button>
-                        {lifecycleBusy(agent) && <small>Wait for the turn or decide its permission first.</small>}
-                        {agent.archived && officeFull && <small>Office full: archive another agent before restoring.</small>}
-                        <div className="agent-menu-workspace">
-                          <span>Tool working directory · {agent.repository?.worktree ? "isolated worktree" :
-                            agent.workspaceKind === "root" ? "original root" : "scratch"}</span>
-                          <code>{agent.repository?.worktree?.path ?? agent.workspace}</code>
-                          {agent.repository?.worktree && <small>Branch: {agent.repository.worktree.branch} · preserved on archive/fire</small>}
-                          <small>Not an OS sandbox. Review each tool permission.</small>
-                        </div>
-                      </div>}
+                      <DropdownMenu open={menuAgentId === agent.id} onOpenChange={open => setMenuAgentId(open ? agent.id : null)}>
+                        <DropdownMenuTrigger render={<IconButton type="button" className="agent-menu-toggle"
+                          ref={button => { if (button) agentMenuTriggerRefs.current.set(agent.id, button); else agentMenuTriggerRefs.current.delete(agent.id); }}
+                          aria-label={`Actions for ${name}`} onClick={event => event.currentTarget.scrollIntoView({ block: "center" })}><MoreVerticalIcon aria-hidden="true" /></IconButton>} />
+                        <DropdownMenuContent align="end" className="agent-action-menu w-[min(285px,calc(100vw-68px))]">
+                          <DropdownMenuItem disabled={!canStartAssignment(agent)}
+                            onClick={() => { setAssignmentAgentId(agent.id); setAssignmentOutcome("");
+                              setAssignmentModelProfileId(sdkRoom?.assignments?.find(item => item.id === agent.assignmentId)?.modelProfileId ?? "copilot");
+                            }}>New assignment…</DropdownMenuItem>
+                          {agent.archived ?
+                            <DropdownMenuItem disabled={officeFull}
+                              onClick={() => openDeskChoice({ kind: "restore", agentId: agent.id }, agentMenuTriggerRefs.current.get(agent.id)!)}>Restore to office…</DropdownMenuItem> :
+                            <>
+                              <DropdownMenuItem onClick={() => openDeskChoice({ kind: "move", agentId: agent.id,
+                                deskIndex: agent.deskIndex! }, agentMenuTriggerRefs.current.get(agent.id)!)}>Move desk…</DropdownMenuItem>
+                              <DropdownMenuItem disabled={lifecycleBusy(agent)} onClick={() => void archiveAgent(agent)}>Archive · keep conversation</DropdownMenuItem>
+                            </>}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" disabled={lifecycleBusy(agent)}
+                            onClick={() => { confirmTriggerRef.current = agentMenuTriggerRefs.current.get(agent.id) ?? null;
+                              setConfirmAgentId(agent.id); setConfirmIdentity(""); setRetention("keep"); setConfirmError("");
+                            }}>Fire agent…</DropdownMenuItem>
+                          {lifecycleBusy(agent) && <div className="px-2 py-1 text-xs text-muted-foreground">Wait for the turn or decide the permission first.</div>}
+                          {agent.archived && officeFull && <div className="px-2 py-1 text-xs text-muted-foreground">Office full: archive another agent before restoring.</div>}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </div>;
                 })}
@@ -2167,7 +2624,7 @@ function LiveOffice() {
                         {!!persona.profile.specialties.length &&
                           <p><strong>Specialties:</strong> {persona.profile.specialties.join(", ")}</p>}
                         {profileEditingId === persona.id ? profileEditor(persona) :
-                          <button type="button" onClick={() => startProfileEdit(persona)}>Edit profile</button>}
+                          <AppButton type="button" onClick={() => startProfileEdit(persona)}>Edit profile</AppButton>}
                         </div>
                         {personaNotes(persona)}
                         {personaCareer(persona)}
@@ -2197,6 +2654,82 @@ function LiveOffice() {
                 </>}
               </section>
             )}
+            {!selectedAgent && tab === "desks" && (
+              <section ref={deskPanelRef} className="activity-view desk-management-panel" aria-label="Desk assignments">
+                <div className="desk-choice-scroll" ref={deskScrollRef}>
+                  <div className="desk-assignment-board">
+                    <section className="desk-agent-sources" aria-label="Agents">
+                      <h3>Agents</h3>
+                      <button type="button" className={`desk-agent-source desk-new-agent${deskChoice?.kind === "create" ? " is-selected" : ""}`}
+                        disabled={officeFull || deskBusy}
+                        onPointerDown={event => startDeskDrag(event, { kind: "create" })}
+                        onPointerMove={moveDeskDrag} onPointerUp={endDeskDrag}
+                        onClick={() => { if (!suppressDeskClick.current) setDeskChoice({ kind: "create" }); }}>
+                        <span className="desk-agent-source-avatar"><PlusIcon aria-hidden="true" /></span>
+                        <span className="desk-agent-source-copy"><strong>New agent</strong><small>Start a fresh conversation</small></span>
+                        <span className="desk-agent-source-status is-on" aria-hidden="true" />
+                      </button>
+                      {[...(sdkRoom?.agents ?? [])].sort((a, b) => {
+                        if (a.archived !== b.archived) return a.archived ? 1 : -1;
+                        const aDesk = a.archived ? (a.lastDeskIndex ?? Number.MAX_SAFE_INTEGER) : (a.deskIndex ?? Number.MAX_SAFE_INTEGER);
+                        const bDesk = b.archived ? (b.lastDeskIndex ?? Number.MAX_SAFE_INTEGER) : (b.deskIndex ?? Number.MAX_SAFE_INTEGER);
+                        return aDesk - bDesk;
+                      }).map(agent => {
+                        const sourceChoice: DeskChoice = agent.archived
+                          ? { kind: "restore", agentId: agent.id }
+                          : { kind: "move", agentId: agent.id, deskIndex: agent.deskIndex ?? 0 };
+                        const selectedSource = deskChoice?.kind !== "create" && deskChoice?.agentId === agent.id;
+                        return <button key={agent.id} type="button" data-agent-source={agent.id}
+                          className={`desk-agent-source${selectedSource ? " is-selected" : ""}${agent.archived ? " is-archived" : ""}`}
+                          disabled={deskBusy} onPointerDown={event => startDeskDrag(event, sourceChoice)}
+                          onPointerMove={moveDeskDrag} onPointerUp={endDeskDrag}
+                          onClick={() => { if (!suppressDeskClick.current) setDeskChoice(sourceChoice); }}>
+                          <img className="desk-agent-source-avatar" src={agentPortrait(agentArt(sdkRoom, agent))} alt="" />
+                          <span className="desk-agent-source-copy"><strong>{agentName(sdkRoom, agent)}</strong>
+                            <small>{agent.archived ? "Archived · drag to restore" : `Desk ${(agent.deskIndex ?? 0) + 1}`}</small></span>
+                          <span className={`desk-agent-source-status${agent.archived ? "" : " is-on"}`} aria-hidden="true" />
+                        </button>;
+                      })}
+                    </section>
+                    <section className="desk-choice-grid" aria-label="Office desks">
+                      <h3>Desks</h3>
+                      {Array.from({ length: MAX_AGENTS }, (_, index) => {
+                        const occupant = activeAgents.find(item => item.deskIndex === index);
+                        const self = deskChoice?.kind !== "create" && !!deskChoice && occupant?.id === deskChoice.agentId;
+                        const former = deskChoice?.kind === "restore" &&
+                          sdkRoom?.agents.find(item => item.id === deskChoice.agentId)?.lastDeskIndex === index;
+                        const disabled = deskBusy || !!self || (!!occupant && !!deskChoice && deskChoice.kind !== "move");
+                        const selectDesk = () => {
+                          if (deskChoice) void chooseDesk(index, occupant?.id ?? null);
+                          else if (occupant) setDeskChoice({ kind: "move", agentId: occupant.id, deskIndex: index });
+                        };
+                        return <button type="button" key={index} data-desk-target={index}
+                          className={`desk-choice-option${deskDrag?.targetIndex === index ? " is-drop-target" : ""}${occupant ? " is-occupied" : ""}`}
+                          disabled={disabled} aria-label={`Desk ${index + 1}: ${occupant ? `occupied by ${agentName(sdkRoom, occupant)}` : "empty"}${former ? ", former desk" : ""}`}
+                          onClick={selectDesk}>
+                          <span className="desk-choice-number">Desk {index + 1}</span>
+                          <span className={`desk-choice-label${occupant ? " is-occupied" : ""}`}>{occupant ? agentName(sdkRoom, occupant) : former ? "Former desk" : "Available"}</span>
+                          <span className={`desk-choice-indicator${occupant ? " is-on" : ""}`} aria-hidden="true" />
+                        </button>;
+                      })}
+                    </section>
+                    <svg className="desk-assignment-connector" aria-hidden="true">
+                      {deskLinkPaths.map(link => <g key={link.id}>
+                        <path className="desk-assignment-link" d={link.path} />
+                        <circle cx={link.startX} cy={link.startY} r="3" />
+                        <circle cx={link.endX} cy={link.endY} r="3" />
+                      </g>)}
+                      {deskDrag && <path className="desk-assignment-link is-dragging"
+                        d={`M ${deskDrag.startX} ${deskDrag.startY} C ${deskDrag.startX + 52} ${deskDrag.startY}, ${deskDrag.x - 52} ${deskDrag.y}, ${deskDrag.x} ${deskDrag.y}`} />}
+                      {deskDrag && <circle cx={deskDrag.x} cy={deskDrag.y} r="5" />}
+                    </svg>
+                  </div>
+                </div>
+                {deskChoice && <p className="desk-selection-hint" role="status">{deskChoice.kind === "create" ? "Choose an open desk for the new agent." :
+                  `Choose a desk for ${agentName(sdkRoom, sdkRoom?.agents.find(item => item.id === deskChoice.agentId))}.`}</p>}
+                {actionError && <p className="send-home-error" role="alert">{actionError}</p>}
+              </section>
+            )}
             {selectedAgent && setupOpen && selectedPersona && (
               <section className="activity-view agent-setup" aria-label={`${selectedPersona.name} profile setup`}>
                 <div className="agent-setup-intro panel-section">
@@ -2207,10 +2740,10 @@ function LiveOffice() {
                     "Profile changes are saved for future assignments. Current session context remains as it was."}</p>
                   {selectedAgent.archived && selectedPersona.setupCompleted === false && <p role="status">
                     This agent is archived. Restore it to an open desk before completing setup.
-                    <Button type="button" disabled={officeFull}
+                    <AppButton type="button" disabled={officeFull}
                       onClick={event => openDeskChoice({ kind: "restore", agentId: selectedAgent.id }, event.currentTarget)}>
                       Restore to office
-                    </Button>
+                    </AppButton>
                   </p>}
                 </div>
                 <div className="agent-setup-card panel-section">
@@ -2226,8 +2759,8 @@ function LiveOffice() {
                   <Disclosure.Panel className="ui-disclosure-panel setup-preview-panel">
                     <p>Saved profile instructions apply to this agent's next job or chat. The current chat keeps its existing context.
                       Save your edits before previewing.</p>
-                    <Button type="button" disabled={guidanceLoading} onClick={() => void loadGuidance(selectedPersona)}>
-                      {guidanceLoading ? "Loading preview…" : "Compare instructions"}</Button>
+                    <AppButton type="button" disabled={guidanceLoading} onClick={() => void loadGuidance(selectedPersona)}>
+                      {guidanceLoading ? "Loading preview…" : "Compare instructions"}</AppButton>
                     {guidancePreview && <div className="agent-guidance-preview" role="status">
                       <strong>Next job or chat</strong><p>{guidancePreview.next}</p>
                       <strong>Current chat</strong><p>{guidancePreview.current ?? "No snapshot available."}</p>
@@ -2254,15 +2787,15 @@ function LiveOffice() {
                     <p>{selectedAgent.archived ? `Former home desk ${(selectedAgent.lastDeskIndex ?? 0) + 1}` :
                       `Home desk ${selectedAgent.deskIndex! + 1}`}</p>
                     {selectedAgent.archived ?
-                      <Button type="button" disabled={officeFull}
+                      <AppButton type="button" disabled={officeFull}
                         onClick={event => openDeskChoice({ kind: "restore", agentId: selectedAgent.id }, event.currentTarget)}>
                         Restore to an empty desk…
-                      </Button> :
-                      <Button type="button"
+                      </AppButton> :
+                      <AppButton type="button"
                         onClick={event => openDeskChoice({ kind: "move", agentId: selectedAgent.id,
                           deskIndex: selectedAgent.deskIndex! }, event.currentTarget)}>
                         Move desk…
-                      </Button>}
+                      </AppButton>}
                     </div>
                     <Disclosure.Root className="agent-settings-more panel-section">
                       <Disclosure.Trigger>More options · notes, career, projects & assignments</Disclosure.Trigger>
@@ -2297,13 +2830,13 @@ function LiveOffice() {
                           </Disclosure.Panel>
                         </Disclosure.Root>}
                       </li>)}</ul>
-                      {!selectedAgent.archived && <button type="button" disabled={!canStartAssignment(selectedAgent)}
+                      {!selectedAgent.archived && <AppButton type="button" disabled={!canStartAssignment(selectedAgent)}
                         title={!canStartAssignment(selectedAgent) ? "Available only when this agent is idle and no turn or permission is pending" : undefined}
                         onClick={() => {
                           setAssignmentAgentId(selectedAgent.id);
                           setAssignmentOutcome("");
                           setAssignmentModelProfileId(currentAssignment?.modelProfileId ?? "copilot");
-                        }}>New assignment…</button>}
+                        }}>New assignment…</AppButton>}
                     </div>
                     <p className="settings-search-status panel-section" role="status">{searchCapability}</p>
                       </Disclosure.Panel>
@@ -2316,30 +2849,11 @@ function LiveOffice() {
                   <div className="conversation-messages">
                     {selectedAgent.archived && selectedAgent.messages.length === 0 &&
                       <p className="activity-empty conversation-empty">No messages yet.</p>}
-                    {displayedMessages.map(message =>
-                      <div className={`conversation-message ${message.role}`} key={message.id}>
-                        {message.role === "assistant" && <img className="message-avatar"
-                          src={agentPortrait(agentArt(sdkRoom, selectedAgent))} alt="" width="28" height="28" />}
-                        <span>{message.role === "user" ? "YOU" : message.role === "system" ? "OFFICE" : agentName(sdkRoom, selectedAgent)}{message.pending ? " · STREAMING" : ""}</span>
-                        <div className="message-bubble">
-                        <button type="button" className="copy-message" aria-label={`${copiedId === message.id ? "Copied" : "Copy"} ${message.role} message as Markdown`}
-                          title={copiedId === message.id ? "Copied" : "Copy Markdown"}
-                          onClick={() => void navigator.clipboard.writeText(message.content).then(() => setCopiedId(message.id))
-                            .catch(error => setActionError(`Could not copy message: ${error instanceof Error ? error.message : String(error)}`))}>
-                          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="7" y="6" width="10" height="11" rx="1.5" />
-                            <path d="M13 6V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3" /></svg>
-                        </button>
-                        <div className="message-markdown"><SafeMarkdown content={message.content} /></div>
-                        </div>
-                        {copiedId === message.id && <span className="sr-only" role="status">Message copied</span>}
-                      </div>)}
-                    {!selectedAgent.accessRequest && !selectedAgent.review &&
-                      ["thinking", "working"].includes(selectedAgent.phase) &&
-                      !displayedMessages.some(message => message.pending && message.role === "assistant") &&
-                      <div className="conversation-thinking" role="status" aria-live="polite">
-                        <span className="thinking-mark" aria-hidden="true"><i /><i /><i /></span>
-                        <span>{agentName(sdkRoom, selectedAgent)} is thinking</span>
-                      </div>}
+                    <ConversationTranscript sessionId={selectedAgent.sessionId} messages={displayedMessages}
+                      name={agentName(sdkRoom, selectedAgent)} artId={agentArt(sdkRoom, selectedAgent)}
+                      trace={selectedAgent.trace}
+                      showThinking={!selectedAgent.accessRequest && !selectedAgent.review &&
+                        ["thinking", "working"].includes(selectedAgent.phase)} setActionError={setActionError} />
                     {selectedAgent.accessRequest && <div className="conversation-message assistant access-message">
                       <img className="message-avatar" src={agentPortrait(agentArt(sdkRoom, selectedAgent))}
                         alt="" width="28" height="28" />
@@ -2370,22 +2884,22 @@ function LiveOffice() {
                                 });
                             }}>
                             <label className="sr-only" htmlFor="repo-hint">GitHub repository name or owner/repo</label>
-                            <input id="repo-hint" type="text" value={repoHint} onChange={event => setRepoHint(event.target.value)}
+                            <Input id="repo-hint" type="text" value={repoHint} onChange={event => setRepoHint(event.target.value)}
                               placeholder="owner/repo" maxLength={150} disabled={selectedAgent.accessRequest.status === "cloning"} />
-                            <button type="submit" disabled={!repoHint.trim() ||
-                              ["resolving", "cloning"].includes(selectedAgent.accessRequest.status ?? "")}>Look up</button>
+                            <AppButton type="submit" disabled={!repoHint.trim() ||
+                              ["resolving", "cloning"].includes(selectedAgent.accessRequest.status ?? "")}>Look up</AppButton>
                           </form>}
                           {chosenRepository && !selectedAgent.accessRequest.configuredProject && !editingRepoHint && selectedAgent.accessRequest.status !== "cloning" &&
-                            <button type="button" className="access-change"
-                              onClick={() => setEditingRepoHint(true)}>Wrong repo?</button>}
+                            <AppButton type="button" className="access-change"
+                              onClick={() => setEditingRepoHint(true)}>Wrong repo?</AppButton>}
                           {["resolving", "cloning"].includes(selectedAgent.accessRequest.status ?? "") &&
                             <small role="status">{selectedAgent.accessRequest.progress}</small>}
                           {selectedAgent.accessRequest.error && <small className="access-error" role="alert">
                             {selectedAgent.accessRequest.error}</small>}
                           <div className="access-actions">
-                            <button type="button" disabled={selectedAgent.accessRequest.status === "cloning"}
+                            <AppButton type="button" disabled={selectedAgent.accessRequest.status === "cloning"}
                               onClick={() => void act("access-decision", {
-                                agentId: selectedAgent.id, id: selectedAgent.accessRequest!.id, choice: "deny" })}>Deny</button>
+                                agentId: selectedAgent.id, id: selectedAgent.accessRequest!.id, choice: "deny" })}>Deny</AppButton>
                             {([...(selectedAgent.accessRequest.scope === "read" ?
                               [["persona", "Read for persona (default)", "Grant read access to this persona"]] : []),
                               ...(!selectedAgent.accessRequest.configuredProject ?
@@ -2394,14 +2908,14 @@ function LiveOffice() {
                               ...(selectedAgent.accessRequest.scope === "read" ?
                                 [["office", "Read for office", "Add verified repository to office catalog and share read access"]] : []),
                               ...(selectedAgent.accessRequest.scope === "edit" ?
-                                [["edit", "Edit worktree", "Edit in isolated worktree"]] : [])] as const)
-                              .map(([choice, label, accessible]) => <button key={choice} type="button"
+                                [["edit", "Edit access", "Allow the agent to read and change project files for this task"]] : [])] as const)
+                              .map(([choice, label, accessible]) => <AppButton key={choice} type="button"
                                 aria-label={accessible}
                                 disabled={!chosenRepository || editingRepoHint || selectedAgent.accessRequest?.status !== "review" ||
                                   chosenRepository.sizeKiB > 100_000}
                                 onClick={() => void act("access-decision", { agentId: selectedAgent.id,
                                   id: selectedAgent.accessRequest!.id, choice, repository: chosenRepository!.fullName,
-                                  fresh: freshSnapshot })}>{label}</button>)}
+                                  fresh: freshSnapshot })}>{label}</AppButton>)}
                           </div>
                           {chosenRepository && chosenRepository.sizeKiB > 100_000 &&
                             <small className="access-error">Repository too large to clone (100 MB limit).</small>}
@@ -2428,34 +2942,24 @@ function LiveOffice() {
                   </div>
               </section>
             )}
-          </div>
-          {selectedAgent?.review && !selectedAgent.archived && <div className="permission-card" role="alertdialog"
+          </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton direction="end" aria-label="Scroll to latest activity" />
+          </MessageScroller>
+          </MessageScrollerProvider>
+          {selectedAgent?.review && !selectedAgent.archived && <Alert variant="destructive" className="permission-card"
             aria-label={`Tool permission request for ${selectedActor?.name ?? "agent"}`}>
-            <strong>{selectedActor?.name} · permission needed · {selectedAgent.review.kind}</strong>
-            <span>Review the complete request before allowing this tool once.</span>
+            <AlertTitle>{selectedActor?.name} · permission needed · {selectedAgent.review.kind}</AlertTitle>
+            <AlertDescription>Review the complete request before allowing this tool once.</AlertDescription>
             <pre>{selectedAgent.review.detail}</pre>
             <div className="permission-buttons">
-              <button type="button" onClick={() => void act("decision", { agentId: selectedAgent.id, id: selectedAgent.review!.id, allow: false })}>Deny</button>
-              <button type="button" onClick={() => void act("decision", { agentId: selectedAgent.id, id: selectedAgent.review!.id, allow: true })}>Allow once</button>
+              <AppButton type="button" onClick={() => void act("decision", { agentId: selectedAgent.id, id: selectedAgent.review!.id, allow: false })}>Deny</AppButton>
+              <AppButton type="button" onClick={() => void act("decision", { agentId: selectedAgent.id, id: selectedAgent.review!.id, allow: true })}>Allow once</AppButton>
             </div>
             <small>Expires in 90 seconds. Worktrees are not OS sandboxes; inspect paths and commands before allowing once.</small>
-          </div>}
-          {selectedAgent && !selectedAgent.archived && !setupOpen &&
-            selectedAgent.repository?.worktree && selectedAgent.repository.configuredProject && currentAssignment &&
-            <section className="trusted-local-card panel-section" aria-label="Task tool approval mode">
-              <strong>{selectedAgent.trustedLocal ? "Trusted-local autonomy active" : "Manual tool approval (default)"}</strong>
-              <p>This agent can run commands as your account; it may read/change files or credentials outside this repo. Not sandboxed.</p>
-              <p>{selectedAgent.trustedLocal ? "Routine built-in tools run without individual prompts for this agent and assignment until you turn this off, change assignments or worktrees, or restart the server. Managed requests and other tools follow existing review policy." :
-                "Manual mode asks before built-in tools. Worktree eligibility does not confine commands."}</p>
-              <button type="button" disabled={!connected || !selectedAgent.trustedLocal &&
-                (selectedAgent.phase !== "idle" || !!selectedAgent.review || !!selectedAgent.accessRequest)}
-                onClick={() => void act("trusted-local", { agentId: selectedAgent.id,
-                  assignmentId: currentAssignment.id, enabled: !selectedAgent.trustedLocal })}>
-                {selectedAgent.trustedLocal ? "Turn off autonomous local work" : "Allow autonomous local work for this task"}
-              </button>
-            </section>}
+          </Alert>}
           {selectedAgent?.archived && <p className="archived-chat-notice">Archived · open Agents to restore this agent before sending a message.</p>}
-          {selectedAgent?.phase === "error" && !selectedAgent.archived && <button type="button" className="focus-button" onClick={() => void act("retry", { agentId: selectedAgent.id })}>Retry agent connection</button>}
+          {selectedAgent?.phase === "error" && !selectedAgent.archived && <AppButton type="button" className="focus-button" onClick={() => void act("retry", { agentId: selectedAgent.id })}>Retry agent connection</AppButton>}
           {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && <form className="conversation-composer" onSubmit={event => {
             event.preventDefault();
             if (!draft.trim()) return;
@@ -2463,8 +2967,7 @@ function LiveOffice() {
             setDraft("");
             void act("send", { agentId: selectedAgent.id, prompt }).then(ok => { if (!ok) setDraft(prompt); });
           }}>
-            <label htmlFor="chat-prompt">MESSAGE {selectedActor?.name.toUpperCase() ?? "YOUR AGENT"}</label>
-            <div><textarea id="chat-prompt" value={draft} onChange={event => setDraft(event.target.value)}
+            <div><Textarea id="chat-prompt" value={draft} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
@@ -2472,193 +2975,127 @@ function LiveOffice() {
                 }
               }} rows={2} maxLength={12000} placeholder="Ask something, or start a task…"
               disabled={!connected || ["thinking", "working", "permission", "error"].includes(selectedAgent.phase)} />
-              {["thinking", "working", "permission"].includes(selectedAgent.phase) && <button type="button" className="stop-turn"
-                aria-label="Stop agent response" onClick={() => void act("stop", { agentId: selectedAgent.id })}>Stop</button>}
-              <button type="submit" disabled={!connected || !draft.trim() || ["thinking", "working", "permission", "error"].includes(selectedAgent.phase)} aria-label="Send message">↗</button>
+              {["thinking", "working", "permission"].includes(selectedAgent.phase) ?
+                <IconButton type="button" className="stop-turn" aria-label="Stop agent response"
+                  onClick={() => void act("stop", { agentId: selectedAgent.id })}><SquareIcon aria-hidden="true" /></IconButton> :
+                <IconButton type="submit" disabled={!connected || !draft.trim() || selectedAgent.phase === "error"}
+                  aria-label="Send message"><ArrowUpRightIcon aria-hidden="true" /></IconButton>}
             </div>
-            <small>Enter to send · Shift+Enter for a new line</small>
           </form>}
-        </aside>
+          </div>
+          </ResizablePanel>
+          </ResizablePanelGroup>
+          {panelOpen && selectedAgent && !setupOpen && !settingsOpen && codeCanvasAvailable && <nav className="canvas-tabber" aria-label="Agent work panels">
+            <Button type="button" className="canvas-tabber-button" size="icon-sm" variant="outline"
+              aria-expanded={canvasOpen} aria-controls="agent-canvas"
+              aria-label={`${canvasOpen ? "Close" : "Open"} code changes`}
+              title={canvasOpen ? "Close code changes" : "Open code changes"}
+              onPointerDown={() => { preserveFocusUntil.current = Date.now() + 500; }}
+              onClick={toggleCanvas}>
+              <CodeXmlIcon aria-hidden="true" /><span className="sr-only">Code changes</span>
+            </Button>
+            <Button type="button" className="canvas-tabber-button" size="icon-sm" variant="outline"
+              aria-label="Terminal panel" title="Terminal">
+              <TerminalIcon aria-hidden="true" /><span className="sr-only">Terminal</span>
+            </Button>
+            <Button type="button" className="canvas-tabber-button" size="icon-sm" variant="outline"
+              aria-label="Preview panel" title="Preview">
+              <MonitorIcon aria-hidden="true" /><span className="sr-only">Preview</span>
+            </Button>
+          </nav>}
+        </DrawerContent>
       </div>
-      {outcomeTarget && <div className="send-home-backdrop">
-        <form className="send-home-dialog outcome-dialog" role="dialog" aria-modal="true"
-          aria-labelledby="outcome-heading" onSubmit={event => {
+      <Dialog open={!!outcomeTarget} onOpenChange={open => { if (!open) setOutcomeTarget(null); }}>
+        <DialogContent className="send-home-dialog" showCloseButton={false}>
+        <form className="outcome-dialog" onSubmit={event => {
             event.preventDefault();
-            const isPr = outcomeTarget.source === "merged-pr";
-            void act(isPr ? "pr-confirm" : "outcome-confirm", { ...(isPr ?
-              { assignmentId: outcomeTarget.sourceId, personaId: outcomeTarget.personaId, number: Number(prNumber) } :
-              outcomeTarget), evidence: outcomeEvidence,
+            if (!outcomeTarget) return;
+            void act("outcome-confirm", { ...outcomeTarget, evidence: outcomeEvidence,
               specialty: outcomeSpecialty, confirmed: outcomeConfirmed }).then(ok => {
               if (ok) setOutcomeTarget(null);
             });
           }}>
-          <h3 id="outcome-heading">Confirm completed {outcomeTarget.source} outcome</h3>
-          <p>Source: <code>{outcomeTarget.sourceId}</code>. Check the preserved transcript/review first.
-            This awards {outcomeTarget.source === "review" ? "10 XP and 4" :
-              outcomeTarget.source === "merged-pr" ? "30 XP and 12" : "20 XP and 8"} office credits once.</p>
-          {outcomeTarget.source === "merged-pr" && <label>Pull request number in the assignment repository
-            <input type="number" min="1" step="1" required value={prNumber}
-              onChange={event => setPrNumber(event.target.value)} /></label>}
+          <DialogHeader>
+            <DialogTitle>Confirm completed {outcomeTarget?.source ?? "work"} outcome</DialogTitle>
+            <DialogDescription>Source: <code>{outcomeTarget?.sourceId}</code>. Check the preserved transcript/review first.
+              This awards {outcomeTarget?.source === "review" ? "10 XP and 4" : "20 XP and 8"} office credits once.</DialogDescription>
+          </DialogHeader>
           <label>Outcome evidence in your words (10–500 characters)
-            <textarea required minLength={10} maxLength={500} value={outcomeEvidence}
+            <Textarea required minLength={10} maxLength={500} value={outcomeEvidence}
               onChange={event => setOutcomeEvidence(event.target.value)} rows={3} /></label>
           <SelectField label="Specialty" value={outcomeSpecialty} onValueChange={setOutcomeSpecialty}
             options={SPECIALTIES.map(item => ({ value: item, label: item }))} />
-          <label><input type="checkbox" checked={outcomeConfirmed}
-            onChange={event => setOutcomeConfirmed(event.target.checked)} />
+          <label><Checkbox checked={outcomeConfirmed}
+            onCheckedChange={checked => setOutcomeConfirmed(checked === true)} />
             I reviewed the recorded work and confirm this outcome belongs to this persona and assignment.</label>
-          <div className="persona-actions">
-            <button type="button" onClick={() => setOutcomeTarget(null)}>Cancel</button>
-            <button type="submit" disabled={!outcomeConfirmed || outcomeEvidence.trim().length < 10 ||
-              outcomeTarget.source === "merged-pr" && (!Number.isSafeInteger(Number(prNumber)) || Number(prNumber) < 1)}>
-              {outcomeTarget.source === "merged-pr" ? "Verify on GitHub and record" : "Record once"}</button>
-          </div>
+          <DialogFooter className="persona-actions">
+            <Button size="sm" type="button" onClick={() => setOutcomeTarget(null)}>Cancel</Button>
+            <Button size="sm" type="submit" disabled={!outcomeConfirmed || outcomeEvidence.trim().length < 10}>Record once</Button>
+          </DialogFooter>
         </form>
-      </div>}
-      {assignmentAgent && <div className="send-home-backdrop">
-        <div className="send-home-dialog" role="dialog" aria-modal="true"
-          aria-labelledby="assignment-heading" aria-describedby="assignment-description"
-          onKeyDown={event => {
-            if (event.key !== "Tab") return;
-            const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input:not(:disabled), button:not(:disabled)"));
-            if (event.shiftKey && document.activeElement === focusable[0]) {
-              event.preventDefault();
-              focusable.at(-1)?.focus();
-            } else if (!event.shiftKey && document.activeElement === focusable.at(-1)) {
-              event.preventDefault();
-              focusable[0]?.focus();
-            }
-          }}>
-          <h2 id="assignment-heading">New assignment for {agentName(sdkRoom, assignmentAgent)}</h2>
-          <p id="assignment-description">This starts a fresh SDK session. The previous assignment, its messages,
-            and working files remain preserved. Repository permissions do not carry over; grant access again if needed.</p>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!assignmentAgent} onOpenChange={open => { if (!open && !assignmentSubmitting) setAssignmentAgentId(null); }}>
+        <DialogContent className="send-home-dialog" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>New assignment for {assignmentAgent ? agentName(sdkRoom, assignmentAgent) : "agent"}</DialogTitle>
+            <DialogDescription>This starts a fresh SDK session. The previous assignment, its messages,
+              and working files remain preserved. Repository permissions do not carry over; grant access again if needed.</DialogDescription>
+          </DialogHeader>
           <label className="assignment-outcome">Outcome of previous assignment (optional)
-            <input autoFocus maxLength={240} value={assignmentOutcome}
+            <Input autoFocus maxLength={240} value={assignmentOutcome}
               onChange={event => setAssignmentOutcome(event.target.value)} placeholder="What did the previous assignment accomplish?" />
           </label>
           <SelectField label="Model profile for new SDK session"
-            value={assignmentModelProfileId || sdkRoom?.assignments?.find(item => item.id === assignmentAgent.assignmentId)?.modelProfileId || "copilot"}
+            value={assignmentModelProfileId || sdkRoom?.assignments?.find(item => item.id === assignmentAgent?.assignmentId)?.modelProfileId || "copilot"}
             onValueChange={setAssignmentModelProfileId}
             options={(sdkRoom?.modelProfiles ?? []).map(profile => ({
               value: profile.id, label: `${profile.id} · ${profile.kind} / ${profile.model}${profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) ? " (retired)" : ""}`,
               disabled: profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model),
             }))} />
-          <div className="send-home-buttons">
-            <button type="button" disabled={assignmentSubmitting} onClick={() => setAssignmentAgentId(null)}>Cancel</button>
-            <button type="button" disabled={!canStartAssignment(assignmentAgent) || assignmentSubmitting}
-              onClick={() => void newAssignment()}>{assignmentSubmitting ? "Starting…" : "Start new assignment"}</button>
-          </div>
-        </div>
-      </div>}
-      {confirmAgent && <div className="send-home-backdrop">
-        <div className="send-home-dialog" role="alertdialog" aria-modal="true"
-          aria-labelledby="send-home-heading" aria-describedby="send-home-description"
-          onKeyDown={event => {
-            if (event.key !== "Tab") return;
-            const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input:not(:disabled), button:not(:disabled)"));
-            const first = focusable[0];
-            const last = focusable.at(-1);
-            if (event.shiftKey && document.activeElement === first) {
-              event.preventDefault();
-              last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault();
-              first?.focus();
-            }
-          }}>
-          <h2 id="send-home-heading">Fire {confirmName}?</h2>
-          <p id="send-home-description">Remove this agent from the office and its active assignment.
-            Choose what happens to the SDK session. Your working files and Git worktrees are never deleted.</p>
-          <p>Working files remain at <code>{confirmAgent.workspace}</code>.</p>
-          {(sdkRoom?.worktrees ?? []).filter(tree => tree.agentId === confirmAgent.id).map(tree =>
+          <DialogFooter className="send-home-buttons">
+            <Button size="sm" type="button" disabled={assignmentSubmitting} onClick={() => setAssignmentAgentId(null)}>Cancel</Button>
+            <Button size="sm" type="button" disabled={!assignmentAgent || !canStartAssignment(assignmentAgent) || assignmentSubmitting}
+              onClick={() => void newAssignment()}>{assignmentSubmitting ? "Starting…" : "Start new assignment"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!confirmAgent} onOpenChange={open => { if (!open && !confirmSubmitting) closeConfirmation(); }}>
+        <DialogContent className="send-home-dialog" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Fire {confirmName}?</DialogTitle>
+            <DialogDescription>Remove this agent from the office and its active assignment.
+              Choose what happens to the SDK session. Your working files and Git worktrees are never deleted.</DialogDescription>
+          </DialogHeader>
+          <p>Working files remain at <code>{confirmAgent?.workspace}</code>.</p>
+          {(sdkRoom?.worktrees ?? []).filter(tree => tree.agentId === confirmAgent?.id).map(tree =>
             <p key={tree.path}>The Git worktree and branch <code>{tree.branch}</code> stay at <code>{tree.path}</code>.</p>)}
           <fieldset className="retention-choices"><legend>SDK history retention</legend>
-            <label><input type="radio" name="retention" value="keep" checked={retention === "keep"}
-              disabled={confirmSubmitting} onChange={() => setRetention("keep")} />
-              Keep SDK session and all history (default)</label>
-            <label><input type="radio" name="retention" value="delete-sdk" checked={retention === "delete-sdk"}
-              disabled={confirmSubmitting} onChange={() => setRetention("delete-sdk")} />
-              Delete SDK session only; working files remain untouched</label>
+            <RadioGroup value={retention} onValueChange={value => setRetention(value as "keep" | "delete-sdk")}
+              disabled={confirmSubmitting}>
+              <label><RadioGroupItem value="keep" /> Keep SDK session and all history (default)</label>
+              <label><RadioGroupItem value="delete-sdk" /> Delete SDK session only; working files remain untouched</label>
+            </RadioGroup>
           </fieldset>
-          <label className="assignment-outcome">Type <strong>{confirmName}</strong> or agent ID <code>{confirmAgent.id}</code> to confirm
-            <input ref={confirmCheckboxRef} type="text" autoComplete="off" value={confirmIdentity}
+          <label className="assignment-outcome">Type <strong>{confirmName}</strong> or agent ID <code>{confirmAgent?.id}</code> to confirm
+            <Input ref={confirmCheckboxRef} type="text" autoComplete="off" value={confirmIdentity}
               disabled={confirmSubmitting} onChange={event => setConfirmIdentity(event.target.value)} />
           </label>
           {confirmError && <p className="send-home-error" role="alert">{confirmError}</p>}
-          <div className="send-home-buttons">
-            <button type="button" disabled={confirmSubmitting} onClick={closeConfirmation}>Cancel</button>
-            <button type="button" className="send-home-confirm"
-              disabled={confirmSubmitting || (confirmIdentity.trim() !== confirmName && confirmIdentity.trim() !== confirmAgent.id)}
-              onClick={() => void confirmSendHome()}>{confirmSubmitting ? "Firing…" : "Fire agent"}</button>
-          </div>
-        </div>
-      </div>}
-      {deskChoice && <div className="send-home-backdrop">
-        <div ref={deskDialogRef} className="send-home-dialog desk-choice-dialog" role="dialog" aria-modal="true"
-          aria-labelledby="desk-choice-heading" aria-describedby="desk-choice-description"
-          onKeyDown={event => {
-            if (event.key !== "Tab") return;
-            const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
-            const first = focusable[0];
-            const last = focusable.at(-1);
-            if (event.shiftKey && document.activeElement === first) {
-              event.preventDefault();
-              last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault();
-              first?.focus();
-            }
-          }}>
-          <h2 id="desk-choice-heading">{deskChoice.kind === "create" ? "Choose a desk for the new agent" :
-            deskChoice.kind === "restore" ? `Restore ${agentName(sdkRoom, sdkRoom?.agents.find(item => item.id === deskChoice.agentId))}` :
-              `Move ${agentName(sdkRoom, sdkRoom?.agents.find(item => item.id === deskChoice.agentId))}`}</h2>
-          <p id="desk-choice-description">{deskChoice.kind === "move"
-            ? "Choose an empty desk to move, or an occupied desk to swap home desks. Conversations and work keep running."
-            : deskChoice.kind === "restore"
-              ? "Choose an empty desk. The former desk is marked when available; occupied desks cannot be restored into."
-              : "Pick an empty desk. Nearby desks make a handy visual group; there are no team permissions."}</p>
-          <div className="desk-choice-grid" aria-label="Office desks">
-            {Array.from({ length: MAX_AGENTS }, (_, index) => {
-              const occupant = activeAgents.find(item => item.deskIndex === index);
-              const self = deskChoice.kind !== "create" && occupant?.id === deskChoice.agentId;
-              const former = deskChoice.kind === "restore" &&
-                sdkRoom?.agents.find(item => item.id === deskChoice.agentId)?.lastDeskIndex === index;
-              return <button type="button" key={index}
-                disabled={deskBusy || !!self || (deskChoice.kind !== "move" && !!occupant)}
-                aria-label={`Desk ${index + 1}: ${self ? "current desk" : occupant ?
-                  `occupied by ${agentName(sdkRoom, occupant)}` : "empty"}${former ? ", former desk" : ""}`}
-                onClick={() => {
-                  setDeskTarget(null);
-                  if (deskChoice.kind === "move" && occupant) setDeskTarget({ index, occupantId: occupant.id });
-                  else void chooseDesk(index, null);
-                }}>
-                <strong>{index + 1}</strong>
-                <span>{self ? "Current" : occupant ? agentName(sdkRoom, occupant) : former ? "Former · empty" : "Empty"}</span>
-              </button>;
-            })}
-          </div>
-          {deskTarget && deskChoice.kind === "move" && <div className="desk-swap-preview" role="status">
-            <p>Swap {agentName(sdkRoom, sdkRoom?.agents.find(item => item.id === deskChoice.agentId))}
-              {" "}at desk {deskChoice.deskIndex + 1}
-              {" "}with {agentName(sdkRoom, activeAgents.find(item => item.id === deskTarget.occupantId))}
-              {" "}at desk {deskTarget.index + 1}?</p>
-            <button type="button" disabled={deskBusy} onClick={() => setDeskTarget(null)}>Cancel swap</button>
-            <button type="button" disabled={deskBusy || activeAgents.find(item => item.deskIndex === deskTarget.index)?.id !== deskTarget.occupantId}
-              onClick={() => void chooseDesk(deskTarget.index, deskTarget.occupantId)}>Confirm swap</button>
-          </div>}
-          {actionError && <p className="send-home-error" role="alert">{actionError}</p>}
-          <div className="send-home-buttons">
-            <button type="button" disabled={deskBusy} onClick={() => closeDeskChoice()}>Cancel</button>
-          </div>
-        </div>
-      </div>}
-      {actionError && (
-        <div className="storage-error" role="status">
-          <span>{actionError}</span>
-          <button type="button" aria-label="Dismiss error" onClick={() => setActionError("")}>×</button>
-        </div>
-      )}
+          <DialogFooter className="send-home-buttons">
+            <Button size="sm" type="button" disabled={confirmSubmitting} onClick={closeConfirmation}>Cancel</Button>
+            <Button size="sm" type="button" className="send-home-confirm"
+              disabled={!confirmAgent || confirmSubmitting || (confirmIdentity.trim() !== confirmName && confirmIdentity.trim() !== confirmAgent.id)}
+              onClick={() => void confirmSendHome()}>{confirmSubmitting ? "Firing…" : "Fire agent"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {actionError && <Alert variant="destructive" className="storage-error">
+        <AlertDescription>{actionError}</AlertDescription>
+        <AlertAction><IconButton type="button" aria-label="Dismiss error" onClick={() => setActionError("")}><XIcon aria-hidden="true" /></IconButton></AlertAction>
+      </Alert>}
     </main>
+    </Drawer>
   );
 }
 

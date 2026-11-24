@@ -22,7 +22,8 @@ export function effectiveProjectAccess(
       project.sharedRead || project.sharedWrite ? "office" : assignment?.remote?.fullName.toLowerCase() ===
       project.repository.fullName.toLowerCase() ? "assignment" : "none";
     return { project, source, read: source !== "excluded" && source !== "none",
-      write: source !== "excluded" && (!!policy?.write || !!project.sharedWrite) };
+      // A per-agent policy is an explicit override, including Read over a shared Edit grant.
+      write: source !== "excluded" && (policy ? !!policy.write : !!project.sharedWrite) };
   });
 }
 

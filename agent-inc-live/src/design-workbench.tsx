@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { AppButton, SelectField } from "./controls";
+import { Input } from "./components/ui/input";
 import * as THREE from "three";
 import { getPixelAssetDefinition, PIXEL_ASSET_REGISTRY, createPixelAsset, createPixelAssetAnimation } from "../../agent-inc/game/asset-registry";
 import { createFloorPlant, PixelArtProp } from "../../agent-inc/game/sprite-preview";
@@ -222,7 +224,7 @@ function PlantReviewStage({ revision, lighting }: { revision: PlantRevision; lig
       renderer.dispose(); renderer.domElement.remove();
     };
   }, [revision, lighting]);
-  return <div className="hm-plant-stage-wrap"><div ref={host} className={`hm-plant-stage hm-plant-stage-${lighting}`} aria-label={`${revision} complete floor plant, ${lighting} lighting`} /><button className="hm-stage-capture" onClick={saveStage}>Save stage PNG</button></div>;
+  return <div className="hm-plant-stage-wrap"><div ref={host} className={`hm-plant-stage hm-plant-stage-${lighting}`} aria-label={`${revision} complete floor plant, ${lighting} lighting`} /><AppButton className="hm-stage-capture" onClick={saveStage}>Save stage PNG</AppButton></div>;
 }
 
 function baselinePlantPreviewUrl(): string {
@@ -298,24 +300,24 @@ function PlantReview({ revision, onRevisionChange, lighting, onLightingChange }:
     </div>
     <div className="hm-plant-review-toolbar">
       <div className="hm-view-tabs" role="tablist" aria-label="Plant review view">
-        {(["sprite", "stage", "compare"] as const).map((item) => <button key={item} role="tab" aria-selected={mode === item} className={mode === item ? "is-active" : ""} onClick={() => setMode(item)}>{item === "sprite" ? "Raw sprite" : item === "stage" ? "Complete plant" : "A/B/C compare"}</button>)}
+        {(["sprite", "stage", "compare"] as const).map((item) => <AppButton key={item} role="tab" aria-selected={mode === item} className={mode === item ? "is-active" : ""} onClick={() => setMode(item)}>{item === "sprite" ? "Raw sprite" : item === "stage" ? "Complete plant" : "A/B/C compare"}</AppButton>)}
       </div>
       <div className="hm-review-options">
-        {mode === "sprite" && <label>Nearest scale <select value={pixelScale} onChange={(event) => setPixelScale(Number(event.target.value) as 1 | 4 | 8)}><option value={1}>Native 1×</option><option value={4}>4× integer</option><option value={8}>8× integer</option></select></label>}
-        {mode === "stage" && <label>Lighting <select value={lighting} onChange={(event) => onLightingChange(event.target.value as PlantLighting)}><option value="neutral">Neutral inspection</option><option value="production">Production warm</option><option value="dim">Dim office</option></select></label>}
-        {mode === "sprite" && <button className="hm-small-action" onClick={downloadRawSprite}>Download selected sprite PNG</button>}
+        {mode === "sprite" && <SelectField label="Nearest scale" value={pixelScale} onValueChange={(value) => setPixelScale(value as 1 | 4 | 8)} options={[{ value: 1, label: "Native 1×" }, { value: 4, label: "4× integer" }, { value: 8, label: "8× integer" }]} />}
+        {mode === "stage" && <SelectField label="Lighting" value={lighting} onValueChange={(value) => onLightingChange(value as PlantLighting)} options={[{ value: "neutral", label: "Neutral inspection" }, { value: "production", label: "Production warm" }, { value: "dim", label: "Dim office" }]} />}
+        {mode === "sprite" && <AppButton className="hm-small-action" onClick={downloadRawSprite}>Download selected sprite PNG</AppButton>}
         <span>{mode === "compare" ? "Same 96 × 135 frame · neutral display background" : mode === "sprite" && revision === "plant-floor-v02" ? "96 × 135 source pixels" : "1.52 world units high · floor pivot y=0"}</span>
       </div>
     </div>
     {mode === "sprite" && <div className="hm-plant-raw-grid">
-      {revisions.map((item) => <button key={item.id} className={`hm-plant-raw-card ${revision === item.id ? "is-selected" : ""}`} onClick={() => onRevisionChange(item.id)} aria-pressed={revision === item.id}>
+      {revisions.map((item) => <AppButton key={item.id} className={`hm-plant-raw-card ${revision === item.id ? "is-selected" : ""}`} onClick={() => onRevisionChange(item.id)} aria-pressed={revision === item.id}>
         <span className="hm-plant-card-label">{item.label} <small>{item.source}</small></span>
         <span className="hm-plant-raw-image"><img src={item.url} width={96 * pixelScale} height={(item.id === "plant-floor-v02" ? 135 : 112) * pixelScale} style={{ width: 96 * pixelScale, height: (item.id === "plant-floor-v02" ? 135 : 112) * pixelScale, imageRendering: "pixelated" }} alt={`${item.label} at ${pixelScale}× nearest enlargement`} /></span>
         <small>{item.id === "plant-floor-v02" ? "96 × 135 layered sprite" : "96 × 112 comparison canvas"} · transparent background · {pixelScale}× nearest enlargement</small>
-      </button>)}
+      </AppButton>)}
     </div>}
     {mode === "stage" && <div className="hm-plant-stage-review">
-      <div className="hm-plant-revision-select" role="group" aria-label="Select plant revision">{revisions.map((item) => <button key={item.id} className={revision === item.id ? "is-selected" : ""} onClick={() => onRevisionChange(item.id)} aria-pressed={revision === item.id}>{item.label}</button>)}</div>
+      <div className="hm-plant-revision-select" role="group" aria-label="Select plant revision">{revisions.map((item) => <AppButton key={item.id} className={revision === item.id ? "is-selected" : ""} onClick={() => onRevisionChange(item.id)} aria-pressed={revision === item.id}>{item.label}</AppButton>)}</div>
       <PlantReviewStage revision={revision} lighting={lighting} />
       <small>{lighting === "production" ? "Production light colors/intensities, tone mapping, alpha cutoff, and elevated office camera angle; camera distance is tightened to isolate the plant." : lighting === "dim" ? "Dim office light preset · same camera, floor, and cutout settings." : "Neutral inspection light · same camera, floor, and cutout settings."}</small>
     </div>}
@@ -507,24 +509,24 @@ function Workbench() {
     <div className="hm-workbench-layout">
       <aside className="hm-library">
         <div className="hm-library-head"><div><span className="hm-eyebrow">LIBRARY</span><h2>Environment assets</h2></div><span className="hm-count">{filtered.length}</span></div>
-        <label className="hm-search"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sprites" aria-label="Search sprites" /></label>
-        <nav className="hm-groups" aria-label="Asset categories">{groups.map((group) => <button key={group} className={activeGroup === group ? "is-active" : ""} onClick={() => setActiveGroup(group)}>{group}<span>{group === "All assets" ? PIXEL_ASSET_REGISTRY.length : PIXEL_ASSET_REGISTRY.filter((entry) => entry.group === group).length}</span></button>)}</nav>
+        <label className="hm-search"><span>⌕</span><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sprites" aria-label="Search sprites" /></label>
+        <nav className="hm-groups" aria-label="Asset categories">{groups.map((group) => <AppButton key={group} className={activeGroup === group ? "is-active" : ""} onClick={() => setActiveGroup(group)}>{group}<span>{group === "All assets" ? PIXEL_ASSET_REGISTRY.length : PIXEL_ASSET_REGISTRY.filter((entry) => entry.group === group).length}</span></AppButton>)}</nav>
         <div className="hm-asset-list">{filtered.map((entry) => <article key={entry.id} className={`hm-asset-row ${activeId === entry.id ? "is-selected" : ""}`}>
-          <button className="hm-asset-select" onClick={() => selectAsset(entry.id)} aria-current={activeId === entry.id}>
+          <AppButton className="hm-asset-select" onClick={() => selectAsset(entry.id)} aria-current={activeId === entry.id}>
             <span className="hm-thumb-wrap"><AssetThumb entry={entry} /></span>
             <span className="hm-asset-name"><strong>{entry.id === "plant-floor" ? "Floor plant 01" : entry.name}</strong><small>{entry.id === "plant-floor" ? "94 × 130 · Plants" : `${entry.width} × ${entry.height} · ${entry.group}`}</small></span>
-          </button>
-          <button className={`hm-compose-add ${composition.includes(entry.id) ? "is-added" : ""}`} title={composition.includes(entry.id) ? "Remove from composition" : "Add to composition"} aria-label={composition.includes(entry.id) ? `Remove ${entry.name} from composition` : `Add ${entry.name} to composition`} onClick={() => toggleComposition(entry.id)}>{composition.includes(entry.id) ? "✓" : "+"}</button>
+          </AppButton>
+          <AppButton className={`hm-compose-add ${composition.includes(entry.id) ? "is-added" : ""}`} title={composition.includes(entry.id) ? "Remove from composition" : "Add to composition"} aria-label={composition.includes(entry.id) ? `Remove ${entry.name} from composition` : `Add ${entry.name} to composition`} onClick={() => toggleComposition(entry.id)}>{composition.includes(entry.id) ? "✓" : "+"}</AppButton>
         </article>)}</div>
         <div className="hm-library-footer"><span className="hm-live-dot" /> Changes appear in the shared asset source</div>
       </aside>
       <section className="hm-inspector">
         <div className="hm-asset-titlebar">
           <div className="hm-asset-heading"><span className="hm-eyebrow">{active.group.toUpperCase()} / {activeId === "plant-floor" ? "AUTHORED PNG · HD-2D" : active.implementation.toUpperCase()}</span><h2>{activeId === "plant-floor" ? "Floor plant 01" : active.name}</h2><p>{activeId === "plant-floor" ? "Approved extracted sprite with its original PNG and manifest preserved." : active.description}</p></div>
-          {activeId !== "plant-floor" && <div className="hm-variant"><label htmlFor="hm-variant">Variant</label><select id="hm-variant" value={variant} onChange={(event) => { setVariant(Number(event.target.value)); setFrame(0); }}>{Array.from({ length: active.variants }, (_, i) => <option key={i} value={i}>Variant {String(i + 1).padStart(2, "0")}</option>)}</select></div>}
+          {activeId !== "plant-floor" && <div className="hm-variant"><SelectField label="Variant" value={variant} onValueChange={(value) => { setVariant(value); setFrame(0); }} options={Array.from({ length: active.variants }, (_, i) => ({ value: i, label: `Variant ${String(i + 1).padStart(2, "0")}` }))} /></div>}
         </div>
         <div className="hm-toolbar">
-          <div className="hm-view-tabs" role="tablist" aria-label="Preview mode">{(["sprite", "stage", "compare", "compose", ...(activeId === "plant-floor" ? ["plant-review" as const] : [])] as const).map((mode) => <button key={mode} role="tab" aria-selected={view === mode} className={view === mode ? "is-active" : ""} onClick={() => setView(mode)}>{mode === "sprite" ? "2D sprite" : mode === "stage" ? "3D stage" : mode === "compare" ? "Compare" : mode === "compose" ? "Composition" : "HD-2D proof"}</button>)}</div>
+          <div className="hm-view-tabs" role="tablist" aria-label="Preview mode">{(["sprite", "stage", "compare", "compose", ...(activeId === "plant-floor" ? ["plant-review" as const] : [])] as const).map((mode) => <AppButton key={mode} role="tab" aria-selected={view === mode} className={view === mode ? "is-active" : ""} onClick={() => setView(mode)}>{mode === "sprite" ? "2D sprite" : mode === "stage" ? "3D stage" : mode === "compare" ? "Compare" : mode === "compose" ? "Composition" : "HD-2D proof"}</AppButton>)}</div>
           {activeId !== "plant-floor" && <div className="hm-toolbar-meta"><span>{active.width} × {active.height} px</span><code>NEAREST / NO MIPMAP</code></div>}
         </div>
         {view === "plant-review" ? <HD2DPlantProof /> : <div className={stageClass}>
@@ -534,14 +536,14 @@ function Workbench() {
           {view === "compose" && <div className="hm-3d-view"><ThreePreview textures={compositionTextures} assetIds={composition} background="stage" cameraMode={cameraMode} zoom={zoom + Math.max(0, composition.length - 2) * 0.65} exposure={exposure} lighting={lighting} shadows={shadows} orbit={orbit} onDragStart={dragStart} /><div className="hm-compose-label">{composition.length} sprites · click + in the library to arrange a set</div></div>}
         </div>}
         <div className="hm-inspector-grid">
-          <section className="hm-control-panel"><div className="hm-section-heading"><div><span className="hm-eyebrow">RENDER PREVIEW</span><h3>Inspection controls</h3></div><button className="hm-small-action" onClick={() => { setBackground("checker"); setCameraMode("isometric"); setZoom(5.6); setExposure(1.05); setLighting(true); setShadows(true); }}>Reset</button></div>
+          <section className="hm-control-panel"><div className="hm-section-heading"><div><span className="hm-eyebrow">RENDER PREVIEW</span><h3>Inspection controls</h3></div><AppButton className="hm-small-action" onClick={() => { setBackground("checker"); setCameraMode("isometric"); setZoom(5.6); setExposure(1.05); setLighting(true); setShadows(true); }}>Reset</AppButton></div>
             <div className="hm-control-grid">
-              <label>Background<select value={background} onChange={(event) => setBackground(event.target.value as Background)}><option value="transparent">Transparent</option><option value="checker">Checkerboard</option><option value="cream">Warm cream</option><option value="charcoal">Charcoal</option><option value="stage">Lit floor stage</option></select></label>
-              <label>Camera<select value={cameraMode} onChange={(event) => setCameraMode(event.target.value as CameraMode)}><option value="front">Front</option><option value="isometric">Isometric</option><option value="office">Office view</option></select></label>
+              <SelectField label="Background" value={background} onValueChange={(value) => setBackground(value as Background)} options={[{ value: "transparent", label: "Transparent" }, { value: "checker", label: "Checkerboard" }, { value: "cream", label: "Warm cream" }, { value: "charcoal", label: "Charcoal" }, { value: "stage", label: "Lit floor stage" }]} />
+              <SelectField label="Camera" value={cameraMode} onValueChange={(value) => setCameraMode(value as CameraMode)} options={[{ value: "front", label: "Front" }, { value: "isometric", label: "Isometric" }, { value: "office", label: "Office view" }]} />
               <label className="hm-range">Pixel scale <span>{pixelScale}×</span><input type="range" min="3" max="12" value={pixelScale} onChange={(event) => setPixelScale(Number(event.target.value))} /></label>
               <label className="hm-range">3D zoom <span>{zoom.toFixed(1)}</span><input type="range" min="3.2" max="9" step="0.1" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} /></label>
               <label className="hm-range">Exposure <span>{exposure.toFixed(2)}</span><input type="range" min="0.45" max="1.8" step="0.05" value={exposure} onChange={(event) => setExposure(Number(event.target.value))} /></label>
-              <div className="hm-toggles"><button aria-pressed={lighting} onClick={() => setLighting(!lighting)}><i className={lighting ? "on" : ""} /> Lighting</button><button aria-pressed={shadows} onClick={() => setShadows(!shadows)}><i className={shadows ? "on" : ""} /> Shadows</button>{activeId === "agent" && <button aria-pressed={playing} onClick={() => setPlaying(!playing)}><i className={playing ? "on" : ""} /> {playing ? "Pause" : "Play"}</button>}</div>
+              <div className="hm-toggles"><AppButton aria-pressed={lighting} onClick={() => setLighting(!lighting)}><i className={lighting ? "on" : ""} /> Lighting</AppButton><AppButton aria-pressed={shadows} onClick={() => setShadows(!shadows)}><i className={shadows ? "on" : ""} /> Shadows</AppButton>{activeId === "agent" && <AppButton aria-pressed={playing} onClick={() => setPlaying(!playing)}><i className={playing ? "on" : ""} /> {playing ? "Pause" : "Play"}</AppButton>}</div>
             </div>
           </section>
           <section className="hm-reference-panel"><div className="hm-section-heading"><div><span className="hm-eyebrow">ART DIRECTION</span><h3>Sprite sheet reference</h3></div><a href="/design/sprite-sheet-reference.png" target="_blank" rel="noreferrer">Open ↗</a></div><a className="hm-reference-image" href="/design/sprite-sheet-reference.png" target="_blank" rel="noreferrer"><img src="/design/sprite-sheet-reference.png" alt="HappyMachines environment sprite sheet reference" /></a><p>Use the approved sheet to check pixel density, silhouette and palette consistency.</p></section>

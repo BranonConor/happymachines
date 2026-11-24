@@ -3,40 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#F8F3E5" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="HappyMachines is a creative workspace for orchestrating intelligent machines." />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Martian+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="icon" type="image/svg+xml" href="/brand/happymachines-icon-light.svg" />
-    <style>
-      .boot-splash { position: fixed; z-index: 10000; inset: 0; display: grid; place-content: center; justify-items: center; gap: 32px; width: 100%; min-height: 100vh; min-height: 100svh; overflow: hidden; background: #25282a; color: #f8f3e5; font-family: "Martian Mono", monospace; opacity: 1; transition: opacity 280ms ease; }
-      .boot-splash.is-ready { opacity: 0; pointer-events: none; }
-      .boot-logo-face { display: inline-flex; align-items: baseline; justify-content: center; color: #f8f3e5; font-size: 48px; font-weight: 700; letter-spacing: .05em; line-height: 1; white-space: nowrap; user-select: none; }
-      .boot-logo-mascot { display: inline-flex; align-items: baseline; transform-origin: 50% 55%; will-change: transform; }
-      .boot-logo-gaze, .boot-logo-eye, .boot-logo-mouth, .boot-logo-star { display: inline-block; }
-      .boot-logo-gaze { transform-origin: center; }
-      .boot-logo-mouth { width: .62em; text-align: center; }
-      .boot-logo-eye, .boot-logo-star { transform-origin: center; }
-      .boot-caption { margin: 0; color: #d5d0c4; font-size: 11px; letter-spacing: .035em; text-align: center; }
-      .boot-caption strong { color: inherit; font-weight: 500; }
-      .boot-progress { position: relative; width: 108px; height: 2px; overflow: hidden; background: #ffffff24; }
-      .boot-progress::after { position: absolute; inset: 0 auto 0 0; width: 36%; background: #88b7a1; content: ""; animation: boot-progress 1.8s ease-in-out infinite; }
-      @keyframes boot-progress { from { transform: translateX(-110%); } to { transform: translateX(310%); } }
-      @media (prefers-reduced-motion: reduce) { .boot-logo-mascot { will-change: auto; } .boot-progress::after { animation: none; transform: translateX(90%); } }
-    </style>
     <title>HappyMachines · AI agent workspace</title>
   </head>
   <body>
-    <div class="boot-splash" data-logo-size="48" aria-label="Connecting to HappyMachines">
-      <span class="boot-logo-face" role="img" aria-label="HappyMachines">
-        <span class="boot-logo-mascot"><span class="boot-logo-eye">&gt;</span><span class="boot-logo-mouth">_</span><span class="boot-logo-star">*</span></span>
-      </span>
-      <p class="boot-caption">Connecting to <strong>HappyMachines</strong><span aria-hidden="true">…</span></p>
-      <span class="boot-progress" aria-hidden="true"></span>
-    </div>
     <div id="root"></div>
-    <script src="/brand/loading-logo.js?v=2"></script>
     <script type="module" src="/agent-inc-live/src/office.tsx"></script>
   </body>
 </html>

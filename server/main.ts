@@ -10,6 +10,7 @@ import { RoomController } from "./room.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { CHATGPT_PLAN_DEFAULT_MODEL, safeProviderError } from "./providers.js";
 import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
+import { listWorktreeBranches, readWorktreeDiff } from "./repository.js";
 
 const args = process.argv.slice(2);
 const value = (flag: string): string | undefined => {
@@ -39,9 +40,9 @@ await connectionStore.init();
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
 const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
   async id => chatGPTSignIn.planAccessToken(id).catch(() => undefined));
+const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
 const room = await RoomController.open(adapter, new FileStore(resolve(value("--state") ?? resolve(root, "../.local/state.json"))),
-  workspace, resolve(root, "../.local/worktrees"),
-  await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, "..")));
+  workspace, resolve(root, "../.local/worktrees"), repositories);
 
 async function useFirstChatGPTAccountForNewAgents(): Promise<void> {
   if (room.state.agents.length || room.state.defaultModelProfileId !== "copilot" || room.state.modelProfiles?.length !== 1) return;
@@ -107,11 +108,41 @@ const server = createServer(async (request, response) => {
           Connection: "keep-alive", "X-Accel-Buffering": "no"
         });
         const unsubscribe = room.subscribe(state => response.write(`data: ${JSON.stringify(state)}\n\n`));
+        const unsubscribeStream = room.subscribeStream(update =>
+          response.write(`event: stream-message\ndata: ${JSON.stringify(update)}\n\n`));
         const heartbeat = setInterval(() => response.write(": heartbeat\n\n"), 20_000);
-        request.on("close", () => { clearInterval(heartbeat); unsubscribe(); });
+        request.on("close", () => { clearInterval(heartbeat); unsubscribe(); unsubscribeStream(); });
         return;
       }
       if (url.pathname === "/api/state" && request.method === "GET") return json(response, 200, room.state);
+      if (url.pathname === "/api/agent-diff" && request.method === "GET") {
+        const agentId = url.searchParams.get("agentId");
+        if (!agentId) throw new Error("Choose an agent to review.");
+        const agent = room.state.agents.find(item => item.id === agentId);
+        if (!agent) return json(response, 404, { error: "Agent not found." });
+        if (!agent.repository?.worktree || agent.repository.scope !== "edit") {
+          return json(response, 200, { available: false, reason: "Assign this agent an approved edit worktree to review code changes here." });
+        }
+        const repositoryName = agent.repository.remote?.fullName?.toLowerCase();
+        const candidates = repositoryName ? (room.state.worktrees ?? []).filter(tree => tree.agentId === agent.id &&
+          tree.repository.toLowerCase() === repositoryName) : [];
+        const branches = await listWorktreeBranches(agent.repository, candidates);
+        if (!branches.length) return json(response, 200, { available: false,
+          reason: "No agent-created branches are available yet. They’ll appear here when the agent starts work.", branches: [] });
+        const requestedBranch = url.searchParams.get("branch");
+        const selected = requestedBranch ? branches.find(item => item.branch === requestedBranch) :
+          branches.find(item => item.path === agent.repository!.worktree!.path) ?? branches[0];
+        if (requestedBranch && !selected) return json(response, 404, { error: "That branch is no longer available." });
+        if (!selected) return json(response, 200, { available: false,
+          reason: "No agent-created branches are available yet. They’ll appear here when the agent starts work.", branches: [] });
+        const diff = await readWorktreeDiff({ ...agent.repository,
+          worktree: { path: selected.path, branch: selected.branch } }, selected.branch);
+        const pullRequestUrl = agent.repository.remote && diff.branch ?
+          await repositories.pullRequestUrl(agent.repository.remote.fullName, diff.branch) : undefined;
+        return json(response, 200, { available: true, ...diff,
+          branches: branches.map(item => ({ branch: item.branch, label: item.label ?? item.branch, current: item.current === true })),
+          ...(pullRequestUrl ? { pullRequestUrl } : {}) });
+      }
       if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
       if (url.pathname === "/api/connections/chatgpt/start" && request.method === "POST") {
         const body = await payload(request);
@@ -185,13 +216,6 @@ const server = createServer(async (request, response) => {
         const body = await payload(request);
         if (typeof body.id !== "string" || typeof body.agentId !== "string" || typeof body.allow !== "boolean") throw new Error("Invalid permission decision.");
         room.decide(body.agentId, body.id, body.allow);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/trusted-local" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.agentId !== "string" || typeof body.assignmentId !== "string" ||
-          typeof body.enabled !== "boolean") throw new Error("Choose an agent, its assignment and an explicit mode.");
-        await room.setTrustedLocal(body.agentId, body.assignmentId, body.enabled);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/retry" && request.method === "POST") {
@@ -353,6 +377,14 @@ const server = createServer(async (request, response) => {
         const body = await payload(request);
         if (typeof body.fullName !== "string" || typeof body.sharedWrite !== "boolean") throw new Error("Select a project and write eligibility.");
         await room.setProjectWrite(body.fullName, body.sharedWrite);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/project-access" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.fullName !== "string" || !["none", "read", "edit"].includes(String(body.access))) {
+          throw new Error("Select a project and Read access, Edit access or No access.");
+        }
+        await room.setProjectAccess(body.fullName, body.access as "none" | "read" | "edit");
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/project-worktree" && request.method === "POST") {

@@ -9,15 +9,24 @@ import { COPILOT_PROFILE, sessionModel, type ModelProfile } from "./providers.js
 import { ClaudeCodeSession } from "./claude.js";
 import { CodexAppServerSession } from "./codex.js";
 
-function officeInstructions(workspace: string, search: WebSearch): string {
-  return `This is a local experiment. Your initial scratch directory is ${workspace}. To create another office agent, the user clicks + at a desk; chat does not create office agents. For GitHub repository research, call research_attached_repository with the exact owner/repo in its repository argument; office-wide or persona read access may already be available without an attached assignment grant. If research reports no effective access, call request_repository_access with an owner/repo or short name hint, purpose and read/edit scope BEFORE saying the repository is unavailable. The user reviews its GitHub identity and approves an automatic clone of the remote default branch into an app-managed cache; local unpushed changes in other checkouts are not included. Never guess a local path or ask the user to run Git commands. Only after explicit read approval or existing office/persona read policy use research_attached_repository for tracked file research. An edit approval changes your current SDK working directory to an isolated Git worktree, NOT the original checkout; the scratch directory remains available for later recovery. Follow the current SDK working directory after such a change. By default shell/write still requires individual human permission; the user may separately enable trusted-local autonomy for this assignment, which is not a sandbox and may access files outside the worktree. Do not claim filesystem isolation. Web search capability: ${search.capability.reason} ${search.capability.available ? "Use search_web for current public web information; cite source URLs and never claim a search succeeded on error. Never send secrets in queries." : "Do not claim to have searched the web; hosted search is not guaranteed for this model or provider."}`;
+function officeInstructions(workspace: string, search: WebSearch, repository?: RepositoryGrant): string {
+  const access = repository?.scope === "edit" && repository.worktree ?
+    `Current repository access: Edit access is enabled for ${repository.name}. Your working directory is the assigned task branch at ${repository.worktree.path}; make requested changes there. Do not say the repository is unavailable or read-only, and do not ask the user to grant the same access again.` :
+    repository ? `Current repository access: Read access only for ${repository.name}. You may inspect it, but do not change its files. Ask the user to switch to Edit access if the task requires code changes.` :
+    "No repository is currently assigned to this agent. Ask the user to select one in HappyMachines if the task needs repository access.";
+  return `This is a local experiment. Your initial scratch directory is ${workspace}. ${access} To create another office agent, the user clicks + at a desk; chat does not create office agents. For GitHub repository research, call research_attached_repository with the exact owner/repo in its repository argument; office-wide or persona read access may already be available without an attached assignment grant. If the user has already granted Edit access to the requested repository, continue with that access; HappyMachines prepares a task branch automatically. Do not ask them to prepare or approve the same code work again. If the repository is not available or has only Read access, explain which access is needed conversationally. Never guess a local path or ask the user to run Git commands. Use research_attached_repository for tracked-file research only when a matching Read or Edit grant exists. Do not describe branch mechanics unless they matter to the task. Do not claim filesystem isolation. Web search capability: ${search.capability.reason} ${search.capability.available ? "Use search_web for current public web information; cite source URLs and never claim a search succeeded on error. Never send secrets in queries." : "Do not claim to have searched the web; hosted search is not guaranteed for this model or provider."}`;
 }
 
-function subscriptionInstructions(workspace: string, personaGuidance: string, runtime: "Codex" | "Claude Code"): string {
-  const access = runtime === "Codex" ?
-    "Codex starts in a read-only sandbox. HappyMachines reviews requests to run commands or change files; do not bypass those controls." :
-    "Tool permissions are handled through HappyMachines when the Agent SDK requests approval. Do not claim that this approval flow is an OS-level sandbox or filesystem isolation.";
-  return `You are an agent in the HappyMachines local office. Your current working directory is ${workspace}. Use only the tools this runtime exposes. HappyMachines repository lookup, repository access requests, and web search tools are not available in this runtime; do not claim to have used them. Work in the current directory or the repository the user selected in HappyMachines. If another repository or path is needed, ask the user to configure access in the app; do not guess a local path. The user controls repository access and tool approvals in the HappyMachines interface. ${access}\n\n${personaGuidance}`;
+function subscriptionInstructions(workspace: string, personaGuidance: string, runtime: "Codex" | "Claude Code",
+  repository?: RepositoryGrant): string {
+  const access = repository?.scope === "edit" && repository.worktree ?
+    `Current repository access: Edit access is enabled for ${repository.name}. Your working directory is the assigned task branch at ${repository.worktree.path}. Make requested changes there; do not call this session read-only or ask the user to grant the same access again. HappyMachines manages branch setup for you.` :
+    repository ? `Current repository access: Read access only for ${repository.name}. You may inspect it but must not change its files. Ask the user to switch to Edit access if changes are needed.` :
+    "No repository is currently assigned. Ask the user to select one in HappyMachines if the task needs repository access.";
+  const runtimeNotes = runtime === "Codex" ?
+    "The sandbox follows the current access setting: Read access is read-only; Edit access allows changes in the assigned task branch. Actions beyond that directory may still need approval." :
+    "HappyMachines applies repository access and routes tool approvals. Do not describe an application access choice as an OS-level sandbox.";
+  return `You are an agent in the HappyMachines local office. Your current working directory is ${workspace}. ${access} Use only the tools this runtime exposes. HappyMachines repository lookup, repository access requests, and web search tools are not available in this runtime; do not claim to have used them. Work in the current directory or the repository the user selected in HappyMachines. If another repository or path is needed, ask the user to configure access in the app; do not guess a local path. The user controls repository access in the HappyMachines interface. ${runtimeNotes}\n\n${personaGuidance}`;
 }
 
 export function restrictToolsDuringMeeting(tools: Tool[], isMeetingTurn?: () => boolean): Tool[] {
@@ -55,12 +64,14 @@ function runtimeEvent(event: SessionEvent): AgentRuntimeEvent | undefined {
       return { type: event.type, data: { content: event.data.content }, ...(event.agentId ? { agentId: event.agentId } : {}) };
     case "tool.execution_start":
       return { type: event.type, data: { toolCallId: event.data.toolCallId, toolName: event.data.toolName,
+        toolTitle: event.data.toolTitle, arguments: event.data.arguments,
         ...(event.data.mcpServerName ? { mcpServerName: event.data.mcpServerName } : {}),
         ...(event.data.mcpConfigServerName ? { mcpConfigServerName: event.data.mcpConfigServerName } : {}),
         ...(event.data.mcpToolName ? { mcpToolName: event.data.mcpToolName } : {}) },
         ...(event.agentId ? { agentId: event.agentId } : {}) };
     case "tool.execution_complete":
       return { type: event.type, data: { toolCallId: event.data.toolCallId,
+        ...(event.data.result !== undefined ? { result: event.data.result } : {}),
         ...(event.data.error ? { error: event.data.error } : {}) }, ...(event.agentId ? { agentId: event.agentId } : {}) };
     case "session.idle": return { type: event.type, data: {}, ...(event.agentId ? { agentId: event.agentId } : {}) };
     case "session.error": return { type: event.type, data: { message: event.data.message }, ...(event.agentId ? { agentId: event.agentId } : {}) };
@@ -156,14 +167,15 @@ export class SdkAdapter implements Adapter {
           if (!next) throw new Error("Reconnect the ChatGPT account before continuing this session.");
           return next;
         }, ...(sessionId ? { sessionId } : {}), permission,
-        developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex") });
+        access: repository?.scope === "edit" && repository.worktree ? "edit" : "read",
+        developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex", repository) });
     }
     if (profile.engine === "claude-code") {
       const token = profile.connectionId ? this.claudeToken?.(profile.connectionId) : undefined;
       if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
       return ClaudeCodeSession.start({ cwd: repository?.worktree?.path ?? repository?.path ?? workspace, model: profile.model, token,
         ...(sessionId ? { sessionId } : {}), permission, isMeetingTurn,
-        guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code") });
+        guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code", repository) });
     }
     const model = sessionModel(profile);
     const client = await this.ready();
@@ -171,11 +183,11 @@ export class SdkAdapter implements Adapter {
       sessionId,
       ...model,
       streaming: true,
-      workingDirectory: workspace,
+      workingDirectory: repository?.worktree?.path ?? workspace,
       availableTools: this.tools(),
       tools: this.customTools(repository, requestAccess, getGrant, isMeetingTurn),
       onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
-      systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search)}\n\n${personaGuidance}` }
+      systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search, repository)}\n\n${personaGuidance}` }
     });
     return this.wrap(session);
   }
@@ -191,15 +203,15 @@ export class SdkAdapter implements Adapter {
           const next = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
           if (!next) throw new Error("Reconnect the ChatGPT account before continuing this session.");
           return next;
-        }, sessionId: id, permission,
-        developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex") });
+        }, sessionId: id, permission, access: repository?.scope === "edit" && repository.worktree ? "edit" : "read",
+        developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex", repository) });
     }
     if (profile.engine === "claude-code") {
       const token = profile.connectionId ? this.claudeToken?.(profile.connectionId) : undefined;
       if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
       return ClaudeCodeSession.start({ cwd: repository?.worktree?.path ?? repository?.path ?? workspace, model: profile.model, token,
         sessionId: id, permission, isMeetingTurn,
-        guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code") });
+        guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code", repository) });
     }
     const model = sessionModel(profile);
     const client = await this.ready();
@@ -211,7 +223,7 @@ export class SdkAdapter implements Adapter {
       tools: this.customTools(repository, requestAccess, getGrant, isMeetingTurn),
       continuePendingWork: false,
       onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
-      systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search)}\n\n${personaGuidance}` }
+      systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search, repository)}\n\n${personaGuidance}` }
     });
     return this.wrap(session);
   }

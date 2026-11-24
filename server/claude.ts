@@ -59,7 +59,7 @@ export class ClaudeCodeSession {
             toolName === "Edit" || toolName === "Write" ? "apply_patch" : toolName === "Glob" ? "glob" :
             toolName === "Grep" ? "rg" : toolName;
           for (const listener of listeners) listener({ type: "tool.execution_start", data: { toolCallId, toolName: roomToolName } });
-          const normalized = toolName === "Bash" ? { kind: "shell", fullCommandText: String(toolInput.command ?? "") } :
+          const normalized = toolName === "Bash" ? { kind: "shell", fullCommandText: String(toolInput.command ?? ""), path: cwd } :
             ["Read", "Glob", "Grep"].includes(toolName) ? { kind: "read", path: String(toolInput.file_path ?? toolInput.path ?? "") } :
             ["Write", "Edit"].includes(toolName) ? { kind: "write", fileName: String(toolInput.file_path ?? "") } : { kind: "claude-tool" };
           const decision = await options.permission({ ...normalized, toolCallId, toolName, args: toolInput,

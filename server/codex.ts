@@ -65,6 +65,8 @@ export class CodexAppServerSession implements LiveSession {
   private readonly getToken: () => Promise<string>;
   private readonly model: string;
   private readonly developerInstructions?: string;
+  private access: "read" | "edit";
+  private sandbox: "read-only" | "workspace-write";
   private calls = 0;
   private tokens = 0;
   private filesChanged = 0;
@@ -73,16 +75,18 @@ export class CodexAppServerSession implements LiveSession {
   private restarting = false;
 
   private constructor(private readonly permission: Permission, cwd: string, codexHome: string, token: string,
-    getToken: () => Promise<string>, model: string, developerInstructions?: string) {
+    getToken: () => Promise<string>, model: string, developerInstructions?: string, access: "read" | "edit" = "read") {
     this.cwd = cwd;
     this.codexHome = codexHome;
     this.token = token;
     this.getToken = getToken;
     this.model = model;
     this.developerInstructions = developerInstructions;
+    this.access = access;
+    this.sandbox = access === "edit" ? "workspace-write" : "read-only";
   }
 
-  static async start(options: { cwd: string; model: string; token: string; getToken: () => Promise<string>; sessionId?: string; permission: Permission; developerInstructions?: string }): Promise<CodexAppServerSession> {
+  static async start(options: { cwd: string; model: string; token: string; getToken: () => Promise<string>; sessionId?: string; permission: Permission; developerInstructions?: string; access?: "read" | "edit" }): Promise<CodexAppServerSession> {
     const codexHome = resolve(process.env.HAPPYMACHINES_CODEX_HOME || process.env.CODEX_HOME || join(process.cwd(), ".local", "codex"));
     await mkdir(codexHome, { recursive: true, mode: 0o700 });
     await chmod(codexHome, 0o700);
@@ -90,14 +94,13 @@ export class CodexAppServerSession implements LiveSession {
       const next = await options.getToken();
       if (!next) throw new Error("Reconnect the ChatGPT account before sending another message.");
       return next;
-    }, options.model, options.developerInstructions);
+    }, options.model, options.developerInstructions, options.access);
     await client.launch();
     try {
       const result = options.sessionId
-        ? await client.request("thread/resume", { threadId: options.sessionId, cwd: options.cwd, model: options.model,
-          approvalPolicy: "on-request", sandbox: "read-only", developerInstructions: options.developerInstructions })
+        ? await client.request("thread/resume", client.threadOptions(options.sessionId))
         : await client.request("thread/start", { cwd: options.cwd, model: options.model,
-          approvalPolicy: "on-request", sandbox: "read-only", developerInstructions: options.developerInstructions });
+          approvalPolicy: "on-request", sandbox: client.sandbox, developerInstructions: client.accessInstructions() });
       const thread = (result as { thread?: { id?: string } }).thread;
       if (!thread?.id) throw new Error("Codex app-server did not return a thread ID.");
       client.sessionId = thread.id;
@@ -109,6 +112,18 @@ export class CodexAppServerSession implements LiveSession {
   }
 
   sessionId = "";
+
+  private accessInstructions(): string {
+    return [this.developerInstructions, this.access === "edit" ?
+      "The user granted Edit access to the repository assigned to this task. You may read and change files in the current working directory. Make requested code changes directly; do not describe this assignment as read-only or ask the user to reconnect to grant the same access. Keep your work in this directory. HappyMachines manages the task branch for you." :
+      "The current repository permission is Read access only. You may inspect files but must not change repository files. If the task requires code changes, ask the user to switch this assignment to Edit access."]
+      .filter(Boolean).join("\n\n");
+  }
+
+  private threadOptions(threadId: string): Json {
+    return { threadId, cwd: this.cwd, model: this.model, approvalPolicy: "on-request",
+      sandbox: this.sandbox, developerInstructions: this.accessInstructions() };
+  }
 
   static async checkAvailable(): Promise<void> {
     await codexExecutable();
@@ -246,10 +261,12 @@ export class CodexAppServerSession implements LiveSession {
   async abort(): Promise<void> {
     if (this.currentTurnId) await this.request("turn/interrupt", { threadId: this.sessionId, turnId: this.currentTurnId });
   }
-  async setWorkingDirectory(path: string): Promise<void> {
-    if (path === this.cwd) return;
+  async setWorkingDirectory(path: string, access: "read" | "edit" = "read"): Promise<void> {
+    if (path === this.cwd && access === this.access) return;
     if (this.currentTurnId) throw new Error("Codex can switch repositories after its active turn has finished.");
     this.cwd = path;
+    this.access = access;
+    this.sandbox = access === "edit" ? "workspace-write" : "read-only";
     await this.restart();
   }
   async getUsage(): Promise<{ tokens: number; calls: number; filesChanged: number; startedAt: string }> {
@@ -283,8 +300,7 @@ export class CodexAppServerSession implements LiveSession {
     });
     try {
       await this.launch();
-      await this.request("thread/resume", { threadId: this.sessionId, cwd: this.cwd, model: this.model,
-        approvalPolicy: "on-request", sandbox: "read-only", developerInstructions: this.developerInstructions });
+      await this.request("thread/resume", this.threadOptions(this.sessionId));
     } finally { this.restarting = false; }
   }
 }

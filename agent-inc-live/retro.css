@@ -1,401 +1,48 @@
-/* One quiet, console-like skin for the live office and every Base UI control. */
-:root {
-  --office-canvas-bg: #eee8dc;
-  color-scheme: light;
-  background: radial-gradient(ellipse at 52% 46%, #f6f1e7 0%, #eee8dc 72%);
-}
-.live-shell {
-  --office-inset: 12px;
-  --office-surface: #f8f2e7f2;
-  --office-panel: #f7efdf;
-  --office-muted: #e9dfcd;
-  --office-border: #b6aa96;
-  --office-text: #30323a;
-  --office-secondary: #6c6c75;
-  --office-accent: #3f5e82;
-  --office-accent-bg: #dce5ef;
-  --office-purple: #65577b;
-  --office-purple-bg: #e9e1ef;
-  --office-warning: #965c4e;
-  --office-warning-bg: #f0e2d8;
-  --office-assistant-bubble: #f2e9dc;
-  --office-shadow: #242a352b;
-  --console-frame-top: #f1e8d6;
-  --console-frame-bottom: #e4d8c1;
-  --console-edge: #95856b;
-  --console-face-top: #fbf6eb;
-  --console-face-bottom: #ece2cf;
-  --console-highlight: #fffaf0;
-  --console-inset: #d7c9b1;
-  --console-shadow: #3a3a352b;
-  --console-primary-top: #6b82a0;
-  --console-primary-bottom: #526d8d;
-  --console-primary-edge: #4d6480;
-  --console-primary-text: #fbf8ef;
-  --mono: "SFMono-Regular", Menlo, Consolas, monospace;
-  --sans: "SF Pro Text", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --ui-control-height: 36px;
-  --ui-control-radius: 4px;
-  --ui-control-pad: 10px;
-  color: var(--office-text);
-  background: transparent;
-  letter-spacing: 0;
-}
-:root[data-office-theme="dark"] {
-  --office-canvas-bg: #121b29;
-  color-scheme: dark;
-  background: radial-gradient(ellipse at 52% 46%, #1e2a3d 0%, #121b29 72%);
-}
-:root[data-office-theme="dark"] .live-shell {
-  --office-surface: #202c3df2;
-  --office-panel: #1b2737;
-  --office-muted: #29374a;
-  --office-border: #5f7088;
-  --office-text: #ecebdd;
-  --office-secondary: #b4bdcc;
-  --office-accent: #aec4e0;
-  --office-accent-bg: #2a3c54;
-  --office-purple: #d5c6e8;
-  --office-purple-bg: #423b50;
-  --office-warning: #e4a990;
-  --office-warning-bg: #4a3732;
-  --office-assistant-bubble: #263347;
-  --office-shadow: #0008;
-  --console-frame-top: #26374d;
-  --console-frame-bottom: #1d2b3e;
-  --console-edge: #6c7e96;
-  --console-face-top: #344760;
-  --console-face-bottom: #293b53;
-  --console-highlight: #4a5c75;
-  --console-inset: #1a293d;
-  --console-shadow: #05091188;
-  --console-primary-top: #7188a6;
-  --console-primary-bottom: #536e90;
-  --console-primary-edge: #7188a6;
-  --console-primary-text: #f5f1e6;
-}
-.world-host { background: radial-gradient(ellipse at 52% 46%, color-mix(in srgb, var(--office-canvas-bg) 92%, white), var(--office-canvas-bg) 75%); }
-
-/* Matched HUD housings; all interactive controls inside share one size. */
+/* Layout and responsive structure only; interactive visuals come from shadcn components. */
 .live-shell .identity,
 .live-shell .top-stats {
   box-sizing: border-box;
   min-height: 50px;
   gap: 6px;
   padding: 6px 8px;
-  border: 1px solid var(--console-edge);
-  border-radius: 5px;
-  background: linear-gradient(180deg, var(--console-frame-top), var(--console-frame-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 2px 0 var(--console-shadow);
-  color: var(--office-text);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-:root[data-office-theme="dark"] .live-shell .identity,
-:root[data-office-theme="dark"] .live-shell .top-stats {
-  border-color: var(--console-edge);
-  background: linear-gradient(180deg, var(--console-frame-top), var(--console-frame-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 2px 0 var(--console-shadow);
-  color: var(--office-text);
 }
 .live-shell .identity { gap: 8px; }
-.live-shell .brand-icon { width: 29px; height: 29px; border-radius: 4px; }
+.live-shell .brand-icon { width: 29px; height: 29px; }
 .live-shell .brand-wordmark { width: 155px; height: 14px; }
-.identity-controls { gap: 5px; margin-left: 1px; padding-left: 7px; border-left-color: var(--office-border); }
+.identity-controls { gap: 5px; margin-left: 1px; padding-left: 7px; }
 .live-shell .top-stats { gap: 6px; }
 .live-shell .top-stats .stat { margin-right: 4px; padding-right: 8px; }
-.live-shell .top-stats .stat-label { color: var(--office-secondary); font: 600 9px var(--mono); }
-.live-shell .top-stats .stat strong { color: var(--office-text); font: 700 13px var(--mono); }
-.live-shell .top-stats .add-agent-button,
-.live-shell .top-stats .system-toggle,
-.live-shell .provider-account-chip,
-.live-shell .time-preview,
-.live-shell .theme-toggle {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--console-edge);
-  border-radius: 4px;
-  background: linear-gradient(180deg, var(--console-face-top), var(--console-face-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-text);
-  font: 550 11px/1.2 var(--sans);
-  letter-spacing: 0;
-  text-decoration: none;
-  transition: background-color .12s ease, box-shadow .12s ease, transform .12s ease, color .12s ease;
-}
-:root[data-office-theme="dark"] .live-shell .top-stats :is(.add-agent-button, .system-toggle, .provider-account-chip),
-:root[data-office-theme="dark"] .live-shell :is(.time-preview, .theme-toggle) {
-  border-color: var(--console-edge);
-  background: linear-gradient(180deg, var(--console-face-top), var(--console-face-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-text);
-}
-.live-shell .top-stats .add-agent-button:hover:not(:disabled),
-.live-shell .top-stats .system-toggle:hover,
-.live-shell .provider-account-chip:hover,
-.live-shell .time-preview:hover,
-.live-shell .theme-toggle:hover {
-  border-color: var(--office-accent);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--office-accent-bg) 60%, white), var(--office-accent-bg));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-accent);
-  transform: translateY(-1px);
-}
-.live-shell .top-stats .add-agent-button:active:not(:disabled),
-.live-shell .top-stats .system-toggle:active,
-.live-shell .provider-account-chip:active,
-.live-shell .time-preview:active,
-.live-shell .theme-toggle:active {
-  box-shadow: inset 1px 2px 3px var(--office-shadow);
-  transform: translateY(1px);
-}
-.live-shell .top-stats .add-agent-button {
-  border-color: var(--console-primary-edge);
-  background: linear-gradient(180deg, var(--console-primary-top), var(--console-primary-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--console-primary-text);
-}
-.live-shell .top-stats .add-agent-button:hover:not(:disabled) {
-  border-color: var(--console-primary-edge);
-  background: linear-gradient(180deg, var(--console-primary-top), var(--console-primary-bottom));
-  color: var(--console-primary-text);
-}
 .live-shell .top-stats .add-agent-button:disabled { opacity: .55; cursor: not-allowed; }
 .live-shell .provider-account-chip { justify-content: flex-start; gap: 7px; max-width: 220px; padding: 2px 8px 2px 3px; text-align: left; }
-.provider-account-avatar { width: 26px; height: 26px; border: 1px solid var(--console-edge); border-radius: 3px; background: var(--office-accent-bg); color: var(--office-accent); font: 650 11px var(--sans); }
+.provider-account-avatar { width: 26px; height: 26px; }
 .provider-account-label { gap: 1px; }
-.provider-account-label strong { font: 600 10px var(--sans); }
-.provider-account-label small { color: var(--office-secondary); font: 500 9px var(--sans); }
-.live-shell .theme-toggle { width: 36px; padding: 0; font-size: 14px; }
-.live-shell .time-preview { grid-template-columns: 15px 5ch 15px; gap: 3px; padding: 0 6px; font-size: 10px; }
-.live-shell .time-preview .time-icon,
-.live-shell .time-preview .time-arrow { width: 15px; }
-.live-shell .system-toggle { gap: 7px; }
 .toggle-chevron { width: 6px; height: 6px; }
-.live-shell .brand-wordmark { filter: none; }
-
-/* Drawer frame and navigation use the same restrained console surface. */
 .live-shell .sidebar.activity-panel {
-  --panel-inline: 20px;
-  --panel-section-block: 17px;
-  border: 1px solid var(--console-edge);
-  border-radius: 6px;
-  background: var(--office-panel);
-  box-shadow: inset 0 1px var(--console-highlight), 0 3px 14px var(--office-shadow);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   transform: translateY(5px);
-  transition: opacity .16s ease, transform .16s ease, visibility .16s;
-}
-:root[data-office-theme="dark"] .live-shell .sidebar.activity-panel {
-  border-color: var(--console-edge);
-  box-shadow: inset 0 1px var(--console-highlight), 0 3px 14px var(--office-shadow);
 }
 .live-shell .sidebar.activity-panel.sidebar-open { transform: none; }
-.activity-header { padding: 14px 18px 12px; border-color: var(--office-border); }
-.activity-title-row h2 { font: 650 19px/1.25 var(--sans); letter-spacing: -.025em; }
-.live-shell .sidebar-close,
-.live-shell .activity-panel .chat-back,
-.live-shell .activity-panel .chat-options-toggle,
-.live-shell .agent-menu-toggle,
-.live-shell .activity-panel .profile-header-edit {
-  display: inline-grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
-  padding: 0;
-  border: 1px solid var(--office-border);
-  border-radius: 4px;
-  background: linear-gradient(180deg, var(--office-panel), var(--office-muted));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-text);
-  transition: background-color .12s ease, box-shadow .12s ease, transform .12s ease;
-}
-.live-shell :is(.sidebar-close, .chat-back, .chat-options-toggle, .agent-menu-toggle, .profile-header-edit):hover {
-  border-color: var(--office-accent);
-  background: var(--office-accent-bg);
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-accent);
-}
-.activity-tabs { display: flex; gap: 4px; padding: 5px 14px; border-color: var(--office-border); background: var(--office-muted); }
-.activity-tabs button {
-  min-height: 34px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--office-secondary);
-  font: 550 11px var(--sans);
-}
-.activity-tabs button[aria-pressed="true"] {
-  border-color: var(--console-edge);
-  background: linear-gradient(180deg, var(--console-face-top), var(--console-face-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-accent);
-}
-:root[data-office-theme="dark"] .activity-tabs button[aria-pressed="true"] {
-  border-color: var(--console-edge);
-  background: linear-gradient(180deg, var(--console-face-top), var(--console-face-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-text);
-}
-.activity-tabs button:hover { color: var(--office-accent); }
+.activity-header { padding: 14px 18px 12px; }
+.activity-tabs { display: flex; gap: 4px; padding: 5px 14px; }
 .activity-scroll { padding: 16px 18px; }
-
-/* Base UI and native actions share the same physical button treatment. */
-.live-shell #system-panel button:not(.overview-disclosure):not(.ui-disclosure-trigger):not(.activity-tabs button):not(.sidebar-close):not(.chat-back):not(.chat-options-toggle):not(.agent-menu-toggle):not(.profile-header-edit):not(.copy-message):not(.agent-row-main):not(.conversation-row) {
-  box-sizing: border-box;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--console-edge);
-  border-radius: 4px;
-  background: linear-gradient(180deg, var(--console-face-top), var(--console-face-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-text);
-  font: 550 11px/1.25 var(--sans);
-  letter-spacing: 0;
-  transition: background-color .12s ease, box-shadow .12s ease, border-color .12s ease, transform .12s ease;
-}
-:root[data-office-theme="dark"] .live-shell #system-panel button:not(.overview-disclosure):not(.ui-disclosure-trigger):not(.activity-tabs button):not(.sidebar-close):not(.chat-back):not(.chat-options-toggle):not(.agent-menu-toggle):not(.profile-header-edit):not(.copy-message):not(.agent-row-main):not(.conversation-row) {
-  border-color: var(--console-edge);
-  background: linear-gradient(180deg, var(--console-face-top), var(--console-face-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-text);
-}
-.live-shell #system-panel button:not(:disabled):not(.overview-disclosure):not(.ui-disclosure-trigger):not(.activity-tabs button):not(.sidebar-close):not(.chat-back):not(.chat-options-toggle):not(.agent-menu-toggle):not(.profile-header-edit):not(.copy-message):not(.agent-row-main):not(.conversation-row):hover {
-  border-color: var(--office-accent);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--office-accent-bg) 60%, white), var(--office-accent-bg));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--office-accent);
-}
-:root[data-office-theme="dark"] .live-shell #system-panel button:not(:disabled):not(.overview-disclosure):not(.ui-disclosure-trigger):not(.activity-tabs button):not(.sidebar-close):not(.chat-back):not(.chat-options-toggle):not(.agent-menu-toggle):not(.profile-header-edit):not(.copy-message):not(.agent-row-main):not(.conversation-row):hover {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--office-accent-bg) 60%, var(--office-panel)), var(--office-accent-bg));
-  color: var(--office-text);
-}
-.live-shell #system-panel button:active:not(:disabled) { transform: translateY(1px); box-shadow: inset 1px 2px 3px var(--office-shadow); }
+.live-shell #system-panel button:active:not(:disabled) { transform: translateY(1px); }
 .live-shell #system-panel button:disabled { opacity: .55; cursor: not-allowed; }
-.live-shell #system-panel :is(button, input, textarea, select, [role="switch"]):focus-visible {
-  outline: 2px solid var(--office-accent);
-  outline-offset: 3px;
-}
-.live-shell #system-panel :is(.overview-primary, .setup-finish, .meeting-primary, .agents-empty > button) {
-  border-color: var(--console-primary-edge);
-  background: linear-gradient(180deg, var(--console-primary-top), var(--console-primary-bottom));
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 0 var(--console-shadow);
-  color: var(--console-primary-text);
-  font-weight: 600;
-}
-.live-shell #system-panel :is(.overview-primary, .setup-finish, .meeting-primary, .agents-empty > button):hover:not(:disabled) {
-  border-color: var(--console-primary-edge);
-  background: linear-gradient(180deg, var(--console-primary-top), var(--console-primary-bottom));
-  color: var(--console-primary-text);
-}
-.live-shell #system-panel .agent-menu-danger {
-  border-color: color-mix(in srgb, var(--office-warning) 50%, var(--office-border));
-  background: linear-gradient(180deg, var(--office-warning-bg), color-mix(in srgb, var(--office-warning-bg) 78%, var(--office-muted)));
-  color: var(--office-warning);
-}
-.live-shell #system-panel .agent-menu-danger:hover:not(:disabled) { border-color: var(--office-warning); background: var(--office-warning-bg); color: var(--office-warning); }
 .live-shell #system-panel :is(.overview-disclosure, .ui-disclosure-trigger) {
   min-height: 34px;
-  border-color: var(--office-border);
-  border-radius: 4px;
-  color: var(--office-accent);
-  font: 600 10px/1.25 var(--mono);
 }
-.live-shell #system-panel :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select, .ui-select-trigger) {
-  box-sizing: border-box;
-  min-height: 36px;
-  padding: 8px 9px;
-  border: 1px solid var(--office-border);
-  border-radius: 4px;
-  background: linear-gradient(180deg, var(--console-face-bottom), var(--console-face-top));
-  box-shadow: inset 0 1px var(--console-inset), inset 0 -1px var(--console-highlight);
-  color: var(--office-text);
-  font: 11px/1.4 var(--sans);
-}
-:root[data-office-theme="dark"] .live-shell #system-panel :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select, .ui-select-trigger) {
-  background: linear-gradient(180deg, var(--console-face-bottom), var(--console-face-top));
-  box-shadow: inset 0 1px var(--console-inset), inset 0 -1px var(--console-highlight);
-  color: var(--office-text);
-}
-.live-shell #system-panel :is(input, textarea, select):focus,
-.live-shell #system-panel .ui-select-trigger[data-popup-open] {
-  border-color: var(--office-accent);
-  outline: none;
-  box-shadow: inset 0 1px var(--console-inset), 0 0 0 2px var(--office-accent-bg);
-}
-.live-shell #system-panel :is(input, textarea)::placeholder { color: var(--office-secondary); opacity: .8; }
-:root[data-office-theme="dark"] .live-shell #system-panel :is(input, textarea)::placeholder { color: var(--office-secondary); }
-.live-shell #system-panel :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--office-accent); }
-.live-shell #system-panel label { color: var(--office-text); font: 550 11px/1.4 var(--sans); }
-.live-shell .ui-select-popup { padding: 3px; border: 1px solid var(--office-border); border-radius: 5px; background: var(--office-panel); box-shadow: 0 4px 12px var(--office-shadow); }
-.live-shell .ui-select-item { min-height: 32px; padding: 6px 8px; border-radius: 3px; font: 11px/1.35 var(--sans); }
-.live-shell .ui-select-item[data-highlighted] { background: var(--office-accent-bg); color: var(--office-accent); }
-.live-shell .ui-switch { border-radius: 3px; background: var(--office-muted); }
-.live-shell .ui-switch[data-checked] { border-color: var(--office-accent); background: var(--office-accent-bg); }
-.live-shell .ui-switch-thumb { border-radius: 2px; background: var(--office-secondary); }
-.live-shell .ui-switch[data-checked] .ui-switch-thumb { background: var(--office-accent); }
-
-/* Status, lists, and cards use squared console labels instead of soft pills. */
+.live-shell #system-panel :is(input, textarea)::placeholder { opacity: .8; }
 .live-shell #system-panel :is(.activity-tag, .meeting-status, .activity-attention, .activity-chips span, .overview-installed) {
   display: inline-flex;
   align-items: center;
   width: fit-content;
   min-height: 22px;
   padding: 3px 7px;
-  border: 1px solid color-mix(in srgb, var(--office-border) 76%, transparent);
-  border-radius: 3px;
-  background: var(--office-muted);
-  color: var(--office-secondary);
-  font: 550 10px/1.2 var(--sans);
-  letter-spacing: 0;
-  text-transform: none;
 }
-.live-shell #system-panel :is(.activity-tag-live, .meeting-status, .status-tool) { background: var(--office-accent-bg); color: var(--office-accent); }
-.live-shell #system-panel :is(.activity-tag-warning, .status-blocked, .meeting-status-interrupted, .activity-chips .attention) { background: var(--office-warning-bg); color: var(--office-warning); }
-.live-shell #system-panel :is(.career-panel, .upgrade-shop, .persona-card, .desk-swap-preview, .agent-guidance-preview, .meeting-intro, .agent-action-menu, .chat-options-menu) {
-  border: 1px solid var(--office-border);
-  border-radius: 4px;
-  background: var(--office-panel);
-  box-shadow: inset 0 1px var(--console-highlight), 0 1px 2px var(--office-shadow);
-}
-.live-shell #system-panel :is(.activity-row, .conversation-row, .project-list li, .persona-projects li) { border-color: var(--office-border); }
-.live-shell #system-panel .conversation-row:hover,
-.live-shell #system-panel .activity-worker-row:hover { background: var(--office-muted); }
-.live-shell #system-panel .activity-worker-row.worker-selected { border-radius: 4px; background: var(--office-accent-bg); }
-.live-shell #system-panel .worker-avatar { border: 1px solid var(--office-border); border-radius: 3px; box-shadow: 0 1px 1px var(--office-shadow); }
-.live-shell #system-panel .conversation-message .message-bubble { border-radius: 4px; }
-.live-shell #system-panel .conversation-message.user .message-bubble { background: var(--office-accent-bg); }
-.live-shell #system-panel .message-markdown pre { border-radius: 4px; }
-.live-shell #system-panel .conversation-composer { border-color: var(--office-border); background: var(--office-panel); }
-.live-shell #system-panel .conversation-composer > div { padding: 4px; border: 1px solid var(--office-border); border-radius: 4px; background: var(--office-muted); }
-.live-shell #system-panel .conversation-composer textarea { min-height: 38px; border: 0; border-radius: 3px; background: transparent; box-shadow: none; }
-.live-shell #system-panel .conversation-composer textarea:focus { box-shadow: none; }
-.live-shell #system-panel .conversation-composer button { min-width: 34px; min-height: 34px; }
+.live-shell #system-panel .conversation-composer > div { padding: 4px; }
 .live-shell .world-callout.live-callout {
   padding: 7px 10px;
-  border: 1px solid #7185a0;
-  border-radius: 4px;
-  background: #1e2a3de8;
-  box-shadow: inset 0 1px #7185a0, 0 2px 5px #111a2466;
-  color: #f2ecdd;
-  font: 10px/1.35 var(--sans);
-  backdrop-filter: none;
 }
-.live-shell .office-status-link { color: #f2ecdd; font: 550 10px var(--sans); }
-.live-shell .office-status-link:hover { background: #ffffff20; }
-.live-shell button:focus-visible { outline: 2px solid var(--office-accent); outline-offset: 2px; }
 
 @media (max-width: 700px) {
-  .live-shell { --office-inset: 9px; }
   .live-shell .top-stats {
     top: calc(max(var(--office-inset), env(safe-area-inset-top)) + 51px);
     right: auto;
@@ -403,7 +50,6 @@
   }
   .live-shell .identity,
   .live-shell .top-stats { min-height: 46px; padding: 5px 7px; }
-  .live-shell .sidebar.activity-panel { --panel-inline: 15px; --panel-section-block: 15px; }
   .activity-header { padding: 12px 15px 10px; }
   .activity-tabs { padding-inline: 10px; }
   .activity-scroll { padding: 13px 14px; }
@@ -412,26 +58,12 @@
   .live-shell .brand-icon { width: 25px; height: 25px; }
   .live-shell .brand-wordmark { width: 126px; height: 13px; }
   .live-shell .identity-controls { gap: 4px; padding-left: 6px; }
-  .live-shell .top-stats .add-agent-button,
-  .live-shell .top-stats .system-toggle,
-  .live-shell .provider-account-chip,
-  .live-shell .time-preview,
-  .live-shell .theme-toggle { min-height: 34px; height: 34px; }
-  .live-shell .theme-toggle { width: 34px; }
-  .live-shell .top-stats .add-agent-button,
-  .live-shell .top-stats .system-toggle { padding-inline: 7px; font-size: 9px; }
   .live-shell .provider-account-chip { max-width: 132px; }
   .live-shell .provider-account-label small { display: none; }
-  .live-shell .sidebar.activity-panel { border-radius: 6px; }
-  .live-shell #system-panel { --ui-control-height: 36px; }
-  .live-shell #system-panel .activity-tabs button { min-height: 32px; padding-inline: 4px; font-size: 9px; }
 }
 @media (max-width: 360px) {
   .live-shell .brand-wordmark { width: 108px; }
-  .live-shell .time-preview { grid-template-columns: 12px 5ch; padding-inline: 3px; }
-  .live-shell .time-preview .time-icon { width: 12px; }
-  .live-shell .time-preview .time-arrow { display: none; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .live-shell :is(button, input, textarea, select, .sidebar.activity-panel) { transition: none; }
-}
+
+
+
