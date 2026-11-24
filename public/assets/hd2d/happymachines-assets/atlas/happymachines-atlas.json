@@ -1,0 +1,2276 @@
+{
+  "meta": {
+    "image": "happymachines-atlas.png",
+    "size": {
+      "w": 2048,
+      "h": 640
+    },
+    "scale": 1,
+    "padding": 4,
+    "format": "RGBA8888",
+    "note": "Native crop canvases packed without trimming, rotation, scaling or edge extrusion. Use nearest filtering; disable mipmaps or add extrusion when integrating. Atlas anchors are proposals, not calibrated scene placements."
+  },
+  "frames": {
+    "bookcase-tall": {
+      "frame": {
+        "x": 4,
+        "y": 4,
+        "w": 122,
+        "h": 224
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 122,
+        "h": 224
+      },
+      "anchorPixels": [
+        60,
+        220
+      ],
+      "sourceFile": "books/bookcase-tall.png"
+    },
+    "cubicle-workstation-example": {
+      "frame": {
+        "x": 130,
+        "y": 4,
+        "w": 438,
+        "h": 162
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 438,
+        "h": 162
+      },
+      "anchorPixels": [
+        219,
+        156
+      ],
+      "sourceFile": "composites/cubicle-workstation-example.png"
+    },
+    "workstation-side": {
+      "frame": {
+        "x": 572,
+        "y": 4,
+        "w": 82,
+        "h": 160
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 82,
+        "h": 160
+      },
+      "anchorPixels": [
+        41,
+        153
+      ],
+      "sourceFile": "composites/workstation-side.png"
+    },
+    "workstation-front": {
+      "frame": {
+        "x": 658,
+        "y": 4,
+        "w": 178,
+        "h": 159
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 178,
+        "h": 159
+      },
+      "anchorPixels": [
+        90.5,
+        153
+      ],
+      "sourceFile": "composites/workstation-front.png"
+    },
+    "cubicle-wall-left": {
+      "frame": {
+        "x": 840,
+        "y": 4,
+        "w": 48,
+        "h": 158
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 48,
+        "h": 158
+      },
+      "anchorPixels": [
+        24,
+        152
+      ],
+      "sourceFile": "architecture/cubicle-wall-left.png"
+    },
+    "cubicle-wall-right": {
+      "frame": {
+        "x": 892,
+        "y": 4,
+        "w": 48,
+        "h": 157
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 48,
+        "h": 157
+      },
+      "anchorPixels": [
+        22,
+        153
+      ],
+      "sourceFile": "architecture/cubicle-wall-right.png"
+    },
+    "desk-workstation-01": {
+      "frame": {
+        "x": 944,
+        "y": 4,
+        "w": 120,
+        "h": 148
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 120,
+        "h": 148
+      },
+      "anchorPixels": [
+        60,
+        142
+      ],
+      "sourceFile": "furniture/desk-workstation-01.png"
+    },
+    "desk-workstation-04": {
+      "frame": {
+        "x": 1068,
+        "y": 4,
+        "w": 119,
+        "h": 148
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 119,
+        "h": 148
+      },
+      "anchorPixels": [
+        59,
+        137
+      ],
+      "sourceFile": "furniture/desk-workstation-04.png"
+    },
+    "desk-workstation-02": {
+      "frame": {
+        "x": 1191,
+        "y": 4,
+        "w": 117,
+        "h": 148
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 117,
+        "h": 148
+      },
+      "anchorPixels": [
+        60.5,
+        137
+      ],
+      "sourceFile": "furniture/desk-workstation-02.png"
+    },
+    "desk-workstation-03": {
+      "frame": {
+        "x": 1312,
+        "y": 4,
+        "w": 115,
+        "h": 148
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 115,
+        "h": 148
+      },
+      "anchorPixels": [
+        58,
+        137
+      ],
+      "sourceFile": "furniture/desk-workstation-03.png"
+    },
+    "poster-good-agents": {
+      "frame": {
+        "x": 1431,
+        "y": 4,
+        "w": 84,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 84,
+        "h": 144
+      },
+      "anchorPixels": [
+        42,
+        139
+      ],
+      "sourceFile": "decor/poster-good-agents.png"
+    },
+    "floor-plant-05": {
+      "frame": {
+        "x": 1519,
+        "y": 4,
+        "w": 75,
+        "h": 143
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 75,
+        "h": 143
+      },
+      "anchorPixels": [
+        35,
+        128
+      ],
+      "sourceFile": "plants/floor-plant-05.png"
+    },
+    "floor-lamp": {
+      "frame": {
+        "x": 1598,
+        "y": 4,
+        "w": 62,
+        "h": 139
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 62,
+        "h": 139
+      },
+      "anchorPixels": [
+        31,
+        134
+      ],
+      "sourceFile": "lighting/floor-lamp.png"
+    },
+    "cabinet-with-plant": {
+      "frame": {
+        "x": 1664,
+        "y": 4,
+        "w": 94,
+        "h": 136
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 94,
+        "h": 136
+      },
+      "anchorPixels": [
+        46.5,
+        131
+      ],
+      "sourceFile": "furniture/cabinet-with-plant.png"
+    },
+    "floor-plant-04": {
+      "frame": {
+        "x": 1762,
+        "y": 4,
+        "w": 95,
+        "h": 134
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 95,
+        "h": 134
+      },
+      "anchorPixels": [
+        46.5,
+        120
+      ],
+      "sourceFile": "plants/floor-plant-04.png"
+    },
+    "floor-plant-01": {
+      "frame": {
+        "x": 1861,
+        "y": 4,
+        "w": 94,
+        "h": 130
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 94,
+        "h": 130
+      },
+      "anchorPixels": [
+        48,
+        119
+      ],
+      "sourceFile": "plants/floor-plant-01.png"
+    },
+    "reception-desk-equipped": {
+      "frame": {
+        "x": 4,
+        "y": 232,
+        "w": 232,
+        "h": 127
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 232,
+        "h": 127
+      },
+      "anchorPixels": [
+        116.5,
+        121
+      ],
+      "sourceFile": "composites/reception-desk-equipped.png"
+    },
+    "agent-large-01": {
+      "frame": {
+        "x": 240,
+        "y": 232,
+        "w": 91,
+        "h": 126
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 91,
+        "h": 126
+      },
+      "anchorPixels": [
+        43.5,
+        120
+      ],
+      "sourceFile": "characters/agent-large-01.png"
+    },
+    "agent-large-02": {
+      "frame": {
+        "x": 335,
+        "y": 232,
+        "w": 91,
+        "h": 126
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 91,
+        "h": 126
+      },
+      "anchorPixels": [
+        40.5,
+        119
+      ],
+      "sourceFile": "characters/agent-large-02.png"
+    },
+    "agent-large-03": {
+      "frame": {
+        "x": 430,
+        "y": 232,
+        "w": 91,
+        "h": 126
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 91,
+        "h": 126
+      },
+      "anchorPixels": [
+        43,
+        119
+      ],
+      "sourceFile": "characters/agent-large-03.png"
+    },
+    "agent-large-04": {
+      "frame": {
+        "x": 525,
+        "y": 232,
+        "w": 91,
+        "h": 126
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 91,
+        "h": 126
+      },
+      "anchorPixels": [
+        43.5,
+        120
+      ],
+      "sourceFile": "characters/agent-large-04.png"
+    },
+    "floor-plant-03": {
+      "frame": {
+        "x": 620,
+        "y": 232,
+        "w": 81,
+        "h": 123
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 81,
+        "h": 123
+      },
+      "anchorPixels": [
+        40,
+        110
+      ],
+      "sourceFile": "plants/floor-plant-03.png"
+    },
+    "floor-plant-02": {
+      "frame": {
+        "x": 705,
+        "y": 232,
+        "w": 76,
+        "h": 123
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 76,
+        "h": 123
+      },
+      "anchorPixels": [
+        38.5,
+        110
+      ],
+      "sourceFile": "plants/floor-plant-02.png"
+    },
+    "wall-panel-interior": {
+      "frame": {
+        "x": 785,
+        "y": 232,
+        "w": 303,
+        "h": 115
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 303,
+        "h": 115
+      },
+      "anchorPixels": [
+        151,
+        111
+      ],
+      "sourceFile": "architecture/wall-panel-interior.png"
+    },
+    "window-landscape-wide": {
+      "frame": {
+        "x": 1092,
+        "y": 232,
+        "w": 160,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 160,
+        "h": 112
+      },
+      "anchorPixels": [
+        80.5,
+        107
+      ],
+      "sourceFile": "architecture/window-landscape-wide.png"
+    },
+    "floor-lamp-decor": {
+      "frame": {
+        "x": 1256,
+        "y": 232,
+        "w": 67,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 67,
+        "h": 112
+      },
+      "anchorPixels": [
+        38,
+        107
+      ],
+      "sourceFile": "lighting/floor-lamp-decor.png"
+    },
+    "sofa-purple": {
+      "frame": {
+        "x": 1327,
+        "y": 232,
+        "w": 208,
+        "h": 111
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 111
+      },
+      "anchorPixels": [
+        105.5,
+        106
+      ],
+      "sourceFile": "furniture/sofa-purple.png"
+    },
+    "window-landscape-interior": {
+      "frame": {
+        "x": 1539,
+        "y": 232,
+        "w": 179,
+        "h": 111
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 179,
+        "h": 111
+      },
+      "anchorPixels": [
+        89,
+        106
+      ],
+      "sourceFile": "architecture/window-landscape-interior.png"
+    },
+    "sofa-green": {
+      "frame": {
+        "x": 1722,
+        "y": 232,
+        "w": 190,
+        "h": 110
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 190,
+        "h": 110
+      },
+      "anchorPixels": [
+        96.5,
+        100
+      ],
+      "sourceFile": "furniture/sofa-green.png"
+    },
+    "carpet-tile-brown": {
+      "frame": {
+        "x": 1916,
+        "y": 232,
+        "w": 95,
+        "h": 107
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 95,
+        "h": 107
+      },
+      "anchorPixels": [
+        47.5,
+        107
+      ],
+      "sourceFile": "surfaces/carpet-tile-brown.png"
+    },
+    "carpet-tile-green": {
+      "frame": {
+        "x": 4,
+        "y": 363,
+        "w": 91,
+        "h": 107
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 91,
+        "h": 107
+      },
+      "anchorPixels": [
+        45.5,
+        107
+      ],
+      "sourceFile": "surfaces/carpet-tile-green.png"
+    },
+    "wood-floor-panel-01": {
+      "frame": {
+        "x": 99,
+        "y": 363,
+        "w": 262,
+        "h": 105
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 262,
+        "h": 105
+      },
+      "anchorPixels": [
+        131,
+        105
+      ],
+      "sourceFile": "surfaces/wood-floor-panel-01.png"
+    },
+    "wood-floor-panel-02": {
+      "frame": {
+        "x": 365,
+        "y": 363,
+        "w": 125,
+        "h": 105
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 125,
+        "h": 105
+      },
+      "anchorPixels": [
+        62.5,
+        105
+      ],
+      "sourceFile": "surfaces/wood-floor-panel-02.png"
+    },
+    "side-table-with-books": {
+      "frame": {
+        "x": 494,
+        "y": 363,
+        "w": 64,
+        "h": 102
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 64,
+        "h": 102
+      },
+      "anchorPixels": [
+        30.5,
+        97
+      ],
+      "sourceFile": "furniture/side-table-with-books.png"
+    },
+    "shadow-04": {
+      "frame": {
+        "x": 562,
+        "y": 363,
+        "w": 55,
+        "h": 91
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 55,
+        "h": 91
+      },
+      "anchorPixels": [
+        30,
+        85
+      ],
+      "sourceFile": "shadows/shadow-04.png"
+    },
+    "side-table-with-plant": {
+      "frame": {
+        "x": 621,
+        "y": 363,
+        "w": 49,
+        "h": 91
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 49,
+        "h": 91
+      },
+      "anchorPixels": [
+        22,
+        86
+      ],
+      "sourceFile": "furniture/side-table-with-plant.png"
+    },
+    "drawer-unit-cubicle": {
+      "frame": {
+        "x": 674,
+        "y": 363,
+        "w": 56,
+        "h": 89
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 56,
+        "h": 89
+      },
+      "anchorPixels": [
+        28.5,
+        78
+      ],
+      "sourceFile": "furniture/drawer-unit-cubicle.png"
+    },
+    "monitor-front-02": {
+      "frame": {
+        "x": 734,
+        "y": 363,
+        "w": 88,
+        "h": 84
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 88,
+        "h": 84
+      },
+      "anchorPixels": [
+        45.5,
+        77
+      ],
+      "sourceFile": "computers/monitor-front-02.png"
+    },
+    "monitor-front-03": {
+      "frame": {
+        "x": 826,
+        "y": 363,
+        "w": 88,
+        "h": 84
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 88,
+        "h": 84
+      },
+      "anchorPixels": [
+        47,
+        77
+      ],
+      "sourceFile": "computers/monitor-front-03.png"
+    },
+    "monitor-front-01": {
+      "frame": {
+        "x": 918,
+        "y": 363,
+        "w": 80,
+        "h": 84
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 80,
+        "h": 84
+      },
+      "anchorPixels": [
+        39.5,
+        77
+      ],
+      "sourceFile": "computers/monitor-front-01.png"
+    },
+    "monitor-front-04": {
+      "frame": {
+        "x": 1002,
+        "y": 363,
+        "w": 73,
+        "h": 84
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 73,
+        "h": 84
+      },
+      "anchorPixels": [
+        37,
+        76
+      ],
+      "sourceFile": "computers/monitor-front-04.png"
+    },
+    "book-stack-02": {
+      "frame": {
+        "x": 1079,
+        "y": 363,
+        "w": 59,
+        "h": 84
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 59,
+        "h": 84
+      },
+      "anchorPixels": [
+        31.5,
+        80
+      ],
+      "sourceFile": "books/book-stack-02.png"
+    },
+    "terminal-icon": {
+      "frame": {
+        "x": 1142,
+        "y": 363,
+        "w": 93,
+        "h": 83
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 93,
+        "h": 83
+      },
+      "anchorPixels": [
+        46.5,
+        77
+      ],
+      "sourceFile": "branding/terminal-icon.png"
+    },
+    "chair-front-01": {
+      "frame": {
+        "x": 1239,
+        "y": 363,
+        "w": 50,
+        "h": 77
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 50,
+        "h": 77
+      },
+      "anchorPixels": [
+        28,
+        71
+      ],
+      "sourceFile": "furniture/chair-front-01.png"
+    },
+    "chair-front-02": {
+      "frame": {
+        "x": 1293,
+        "y": 363,
+        "w": 50,
+        "h": 77
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 50,
+        "h": 77
+      },
+      "anchorPixels": [
+        29,
+        71
+      ],
+      "sourceFile": "furniture/chair-front-02.png"
+    },
+    "chair-front-03": {
+      "frame": {
+        "x": 1347,
+        "y": 363,
+        "w": 50,
+        "h": 77
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 50,
+        "h": 77
+      },
+      "anchorPixels": [
+        27,
+        71
+      ],
+      "sourceFile": "furniture/chair-front-03.png"
+    },
+    "chair-front-04": {
+      "frame": {
+        "x": 1401,
+        "y": 363,
+        "w": 50,
+        "h": 77
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 50,
+        "h": 77
+      },
+      "anchorPixels": [
+        25,
+        71
+      ],
+      "sourceFile": "furniture/chair-front-04.png"
+    },
+    "books-upright-03": {
+      "frame": {
+        "x": 1455,
+        "y": 363,
+        "w": 70,
+        "h": 73
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 70,
+        "h": 73
+      },
+      "anchorPixels": [
+        36,
+        66
+      ],
+      "sourceFile": "books/books-upright-03.png"
+    },
+    "monitor-back-02": {
+      "frame": {
+        "x": 1529,
+        "y": 363,
+        "w": 89,
+        "h": 72
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 89,
+        "h": 72
+      },
+      "anchorPixels": [
+        45,
+        66
+      ],
+      "sourceFile": "computers/monitor-back-02.png"
+    },
+    "monitor-back-03": {
+      "frame": {
+        "x": 1622,
+        "y": 363,
+        "w": 77,
+        "h": 72
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 77,
+        "h": 72
+      },
+      "anchorPixels": [
+        42,
+        67
+      ],
+      "sourceFile": "computers/monitor-back-03.png"
+    },
+    "monitor-back-01": {
+      "frame": {
+        "x": 1703,
+        "y": 363,
+        "w": 70,
+        "h": 72
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 70,
+        "h": 72
+      },
+      "anchorPixels": [
+        35.5,
+        67
+      ],
+      "sourceFile": "computers/monitor-back-01.png"
+    },
+    "monitor-back-04": {
+      "frame": {
+        "x": 1777,
+        "y": 363,
+        "w": 66,
+        "h": 72
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 66,
+        "h": 72
+      },
+      "anchorPixels": [
+        31.5,
+        68
+      ],
+      "sourceFile": "computers/monitor-back-04.png"
+    },
+    "chair-back-01": {
+      "frame": {
+        "x": 1847,
+        "y": 363,
+        "w": 53,
+        "h": 72
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 53,
+        "h": 72
+      },
+      "anchorPixels": [
+        31,
+        68
+      ],
+      "sourceFile": "furniture/chair-back-01.png"
+    },
+    "chair-back-02": {
+      "frame": {
+        "x": 1904,
+        "y": 363,
+        "w": 53,
+        "h": 72
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 53,
+        "h": 72
+      },
+      "anchorPixels": [
+        24.5,
+        68
+      ],
+      "sourceFile": "furniture/chair-back-02.png"
+    },
+    "chair-back-03": {
+      "frame": {
+        "x": 1961,
+        "y": 363,
+        "w": 53,
+        "h": 72
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 53,
+        "h": 72
+      },
+      "anchorPixels": [
+        27.5,
+        68
+      ],
+      "sourceFile": "furniture/chair-back-03.png"
+    },
+    "chair-back-04": {
+      "frame": {
+        "x": 4,
+        "y": 474,
+        "w": 53,
+        "h": 72
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 53,
+        "h": 72
+      },
+      "anchorPixels": [
+        26.5,
+        68
+      ],
+      "sourceFile": "furniture/chair-back-04.png"
+    },
+    "framed-art-small": {
+      "frame": {
+        "x": 61,
+        "y": 474,
+        "w": 58,
+        "h": 71
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 58,
+        "h": 71
+      },
+      "anchorPixels": [
+        29.5,
+        65
+      ],
+      "sourceFile": "decor/framed-art-small.png"
+    },
+    "desk-plant-02": {
+      "frame": {
+        "x": 123,
+        "y": 474,
+        "w": 48,
+        "h": 66
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 48,
+        "h": 66
+      },
+      "anchorPixels": [
+        23,
+        59
+      ],
+      "sourceFile": "plants/desk-plant-02.png"
+    },
+    "desk-plant-05": {
+      "frame": {
+        "x": 175,
+        "y": 474,
+        "w": 45,
+        "h": 66
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 45,
+        "h": 66
+      },
+      "anchorPixels": [
+        24,
+        59
+      ],
+      "sourceFile": "plants/desk-plant-05.png"
+    },
+    "book-stack-01": {
+      "frame": {
+        "x": 224,
+        "y": 474,
+        "w": 45,
+        "h": 66
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 45,
+        "h": 66
+      },
+      "anchorPixels": [
+        22.5,
+        63
+      ],
+      "sourceFile": "books/book-stack-01.png"
+    },
+    "desk-plant-06": {
+      "frame": {
+        "x": 273,
+        "y": 474,
+        "w": 44,
+        "h": 66
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 44,
+        "h": 66
+      },
+      "anchorPixels": [
+        23,
+        59
+      ],
+      "sourceFile": "plants/desk-plant-06.png"
+    },
+    "desk-plant-03": {
+      "frame": {
+        "x": 321,
+        "y": 474,
+        "w": 42,
+        "h": 66
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 42,
+        "h": 66
+      },
+      "anchorPixels": [
+        21,
+        59
+      ],
+      "sourceFile": "plants/desk-plant-03.png"
+    },
+    "desk-plant-04": {
+      "frame": {
+        "x": 367,
+        "y": 474,
+        "w": 42,
+        "h": 66
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 42,
+        "h": 66
+      },
+      "anchorPixels": [
+        19,
+        59
+      ],
+      "sourceFile": "plants/desk-plant-04.png"
+    },
+    "books-upright-01": {
+      "frame": {
+        "x": 413,
+        "y": 474,
+        "w": 54,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 54,
+        "h": 64
+      },
+      "anchorPixels": [
+        25.5,
+        59
+      ],
+      "sourceFile": "books/books-upright-01.png"
+    },
+    "accessory-plant": {
+      "frame": {
+        "x": 471,
+        "y": 474,
+        "w": 43,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 43,
+        "h": 64
+      },
+      "anchorPixels": [
+        21,
+        60
+      ],
+      "sourceFile": "plants/accessory-plant.png"
+    },
+    "desk-plant-01": {
+      "frame": {
+        "x": 518,
+        "y": 474,
+        "w": 40,
+        "h": 63
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 40,
+        "h": 63
+      },
+      "anchorPixels": [
+        20.5,
+        56
+      ],
+      "sourceFile": "plants/desk-plant-01.png"
+    },
+    "bookshelf-wall": {
+      "frame": {
+        "x": 562,
+        "y": 474,
+        "w": 84,
+        "h": 61
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 84,
+        "h": 61
+      },
+      "anchorPixels": [
+        41,
+        57
+      ],
+      "sourceFile": "books/bookshelf-wall.png"
+    },
+    "shadow-05": {
+      "frame": {
+        "x": 650,
+        "y": 474,
+        "w": 77,
+        "h": 60
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 77,
+        "h": 60
+      },
+      "anchorPixels": [
+        39,
+        47
+      ],
+      "sourceFile": "shadows/shadow-05.png"
+    },
+    "bottle-tall": {
+      "frame": {
+        "x": 731,
+        "y": 474,
+        "w": 36,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 36,
+        "h": 56
+      },
+      "anchorPixels": [
+        16,
+        49
+      ],
+      "sourceFile": "props/bottle-tall.png"
+    },
+    "shadow-02": {
+      "frame": {
+        "x": 771,
+        "y": 474,
+        "w": 78,
+        "h": 55
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 78,
+        "h": 55
+      },
+      "anchorPixels": [
+        36,
+        49
+      ],
+      "sourceFile": "shadows/shadow-02.png"
+    },
+    "books-upright-02": {
+      "frame": {
+        "x": 853,
+        "y": 474,
+        "w": 41,
+        "h": 54
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 41,
+        "h": 54
+      },
+      "anchorPixels": [
+        19.5,
+        51
+      ],
+      "sourceFile": "books/books-upright-02.png"
+    },
+    "robot-figurine": {
+      "frame": {
+        "x": 898,
+        "y": 474,
+        "w": 36,
+        "h": 54
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 36,
+        "h": 54
+      },
+      "anchorPixels": [
+        16.5,
+        51
+      ],
+      "sourceFile": "props/robot-figurine.png"
+    },
+    "book-stack-pink-purple": {
+      "frame": {
+        "x": 938,
+        "y": 474,
+        "w": 49,
+        "h": 52
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 49,
+        "h": 52
+      },
+      "anchorPixels": [
+        25.5,
+        50
+      ],
+      "sourceFile": "props/book-stack-pink-purple.png"
+    },
+    "book-closed-purple": {
+      "frame": {
+        "x": 991,
+        "y": 474,
+        "w": 44,
+        "h": 52
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 44,
+        "h": 52
+      },
+      "anchorPixels": [
+        22,
+        48
+      ],
+      "sourceFile": "props/book-closed-purple.png"
+    },
+    "framed-art-reception": {
+      "frame": {
+        "x": 1039,
+        "y": 474,
+        "w": 48,
+        "h": 51
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 48,
+        "h": 51
+      },
+      "anchorPixels": [
+        24.5,
+        48
+      ],
+      "sourceFile": "decor/framed-art-reception.png"
+    },
+    "bottle-short": {
+      "frame": {
+        "x": 1091,
+        "y": 474,
+        "w": 39,
+        "h": 50
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 39,
+        "h": 50
+      },
+      "anchorPixels": [
+        19,
+        45
+      ],
+      "sourceFile": "props/bottle-short.png"
+    },
+    "shadow-03": {
+      "frame": {
+        "x": 1134,
+        "y": 474,
+        "w": 71,
+        "h": 49
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 71,
+        "h": 49
+      },
+      "anchorPixels": [
+        37.5,
+        41
+      ],
+      "sourceFile": "shadows/shadow-03.png"
+    },
+    "pencil-cup": {
+      "frame": {
+        "x": 1209,
+        "y": 474,
+        "w": 37,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 37,
+        "h": 48
+      },
+      "anchorPixels": [
+        18.5,
+        45
+      ],
+      "sourceFile": "props/pencil-cup.png"
+    },
+    "agent-idle-front-06": {
+      "frame": {
+        "x": 1250,
+        "y": 474,
+        "w": 46,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 46,
+        "h": 47
+      },
+      "anchorPixels": [
+        17,
+        44
+      ],
+      "sourceFile": "characters/agent-idle-front-06.png"
+    },
+    "agent-idle-front-01": {
+      "frame": {
+        "x": 1300,
+        "y": 474,
+        "w": 43,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 43,
+        "h": 47
+      },
+      "anchorPixels": [
+        16.5,
+        44
+      ],
+      "sourceFile": "characters/agent-idle-front-01.png"
+    },
+    "agent-idle-front-02": {
+      "frame": {
+        "x": 1347,
+        "y": 474,
+        "w": 43,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 43,
+        "h": 47
+      },
+      "anchorPixels": [
+        16.5,
+        46
+      ],
+      "sourceFile": "characters/agent-idle-front-02.png"
+    },
+    "agent-idle-front-03": {
+      "frame": {
+        "x": 1394,
+        "y": 474,
+        "w": 43,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 43,
+        "h": 47
+      },
+      "anchorPixels": [
+        15,
+        44
+      ],
+      "sourceFile": "characters/agent-idle-front-03.png"
+    },
+    "agent-idle-front-04": {
+      "frame": {
+        "x": 1441,
+        "y": 474,
+        "w": 43,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 43,
+        "h": 47
+      },
+      "anchorPixels": [
+        15,
+        44
+      ],
+      "sourceFile": "characters/agent-idle-front-04.png"
+    },
+    "agent-idle-front-05": {
+      "frame": {
+        "x": 1488,
+        "y": 474,
+        "w": 43,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 43,
+        "h": 47
+      },
+      "anchorPixels": [
+        16,
+        44
+      ],
+      "sourceFile": "characters/agent-idle-front-05.png"
+    },
+    "agent-idle-front-07": {
+      "frame": {
+        "x": 1535,
+        "y": 474,
+        "w": 43,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 43,
+        "h": 47
+      },
+      "anchorPixels": [
+        19,
+        44
+      ],
+      "sourceFile": "characters/agent-idle-front-07.png"
+    },
+    "agent-idle-front-08": {
+      "frame": {
+        "x": 1582,
+        "y": 474,
+        "w": 43,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 43,
+        "h": 47
+      },
+      "anchorPixels": [
+        19,
+        44
+      ],
+      "sourceFile": "characters/agent-idle-front-08.png"
+    },
+    "coffee-mug": {
+      "frame": {
+        "x": 1629,
+        "y": 474,
+        "w": 39,
+        "h": 47
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 39,
+        "h": 47
+      },
+      "anchorPixels": [
+        21,
+        39
+      ],
+      "sourceFile": "props/coffee-mug.png"
+    },
+    "wall-sconce-decor": {
+      "frame": {
+        "x": 1672,
+        "y": 474,
+        "w": 40,
+        "h": 45
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 40,
+        "h": 45
+      },
+      "anchorPixels": [
+        21,
+        39
+      ],
+      "sourceFile": "lighting/wall-sconce-decor.png"
+    },
+    "happymachines-wordmark": {
+      "frame": {
+        "x": 4,
+        "y": 550,
+        "w": 381,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 381,
+        "h": 44
+      },
+      "anchorPixels": [
+        190.5,
+        40
+      ],
+      "sourceFile": "branding/happymachines-wordmark.png"
+    },
+    "book-stack-purple": {
+      "frame": {
+        "x": 389,
+        "y": 550,
+        "w": 48,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 48,
+        "h": 44
+      },
+      "anchorPixels": [
+        25.5,
+        41
+      ],
+      "sourceFile": "props/book-stack-purple.png"
+    },
+    "wall-sconce-02": {
+      "frame": {
+        "x": 441,
+        "y": 550,
+        "w": 37,
+        "h": 44
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 37,
+        "h": 44
+      },
+      "anchorPixels": [
+        18,
+        37
+      ],
+      "sourceFile": "lighting/wall-sconce-02.png"
+    },
+    "shadow-06": {
+      "frame": {
+        "x": 482,
+        "y": 550,
+        "w": 104,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 104,
+        "h": 42
+      },
+      "anchorPixels": [
+        62.5,
+        33
+      ],
+      "sourceFile": "shadows/shadow-06.png"
+    },
+    "book-stack-orange-green": {
+      "frame": {
+        "x": 590,
+        "y": 550,
+        "w": 49,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 49,
+        "h": 42
+      },
+      "anchorPixels": [
+        25,
+        37
+      ],
+      "sourceFile": "props/book-stack-orange-green.png"
+    },
+    "wall-sconce-01": {
+      "frame": {
+        "x": 643,
+        "y": 550,
+        "w": 37,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 37,
+        "h": 42
+      },
+      "anchorPixels": [
+        18.5,
+        35
+      ],
+      "sourceFile": "lighting/wall-sconce-01.png"
+    },
+    "agent-walk-down-01": {
+      "frame": {
+        "x": 684,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        14.5,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-01.png"
+    },
+    "agent-walk-down-02": {
+      "frame": {
+        "x": 719,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        14.5,
+        39
+      ],
+      "sourceFile": "characters/agent-walk-down-02.png"
+    },
+    "agent-walk-down-03": {
+      "frame": {
+        "x": 754,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        13.5,
+        39
+      ],
+      "sourceFile": "characters/agent-walk-down-03.png"
+    },
+    "agent-walk-down-04": {
+      "frame": {
+        "x": 789,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        14.5,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-04.png"
+    },
+    "agent-walk-down-05": {
+      "frame": {
+        "x": 824,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        14.5,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-05.png"
+    },
+    "agent-walk-down-06": {
+      "frame": {
+        "x": 859,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        13.5,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-06.png"
+    },
+    "agent-walk-down-07": {
+      "frame": {
+        "x": 894,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        13,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-07.png"
+    },
+    "agent-walk-down-08": {
+      "frame": {
+        "x": 929,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        13,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-08.png"
+    },
+    "agent-walk-down-09": {
+      "frame": {
+        "x": 964,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        13.5,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-09.png"
+    },
+    "agent-walk-down-10": {
+      "frame": {
+        "x": 999,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        15,
+        39
+      ],
+      "sourceFile": "characters/agent-walk-down-10.png"
+    },
+    "agent-walk-down-11": {
+      "frame": {
+        "x": 1034,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        12.5,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-11.png"
+    },
+    "agent-walk-down-12": {
+      "frame": {
+        "x": 1069,
+        "y": 550,
+        "w": 31,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 31,
+        "h": 42
+      },
+      "anchorPixels": [
+        14.5,
+        40
+      ],
+      "sourceFile": "characters/agent-walk-down-12.png"
+    },
+    "shadow-01": {
+      "frame": {
+        "x": 1104,
+        "y": 550,
+        "w": 92,
+        "h": 37
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 92,
+        "h": 37
+      },
+      "anchorPixels": [
+        49,
+        32
+      ],
+      "sourceFile": "shadows/shadow-01.png"
+    },
+    "book-stack-pink-green": {
+      "frame": {
+        "x": 1200,
+        "y": 550,
+        "w": 48,
+        "h": 37
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 48,
+        "h": 37
+      },
+      "anchorPixels": [
+        24,
+        31
+      ],
+      "sourceFile": "props/book-stack-pink-green.png"
+    },
+    "keyboard": {
+      "frame": {
+        "x": 1252,
+        "y": 550,
+        "w": 84,
+        "h": 35
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 84,
+        "h": 35
+      },
+      "anchorPixels": [
+        43,
+        31
+      ],
+      "sourceFile": "props/keyboard.png"
+    },
+    "wood-plank-sample-01": {
+      "frame": {
+        "x": 1340,
+        "y": 550,
+        "w": 225,
+        "h": 30
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 225,
+        "h": 30
+      },
+      "anchorPixels": [
+        112.5,
+        30
+      ],
+      "sourceFile": "surfaces/wood-plank-sample-01.png"
+    },
+    "wood-plank-sample-06": {
+      "frame": {
+        "x": 1569,
+        "y": 550,
+        "w": 131,
+        "h": 30
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 131,
+        "h": 30
+      },
+      "anchorPixels": [
+        65.5,
+        30
+      ],
+      "sourceFile": "surfaces/wood-plank-sample-06.png"
+    },
+    "wood-plank-sample-05": {
+      "frame": {
+        "x": 1704,
+        "y": 550,
+        "w": 122,
+        "h": 30
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 122,
+        "h": 30
+      },
+      "anchorPixels": [
+        61,
+        30
+      ],
+      "sourceFile": "surfaces/wood-plank-sample-05.png"
+    },
+    "wood-plank-sample-03": {
+      "frame": {
+        "x": 1830,
+        "y": 550,
+        "w": 120,
+        "h": 30
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 120,
+        "h": 30
+      },
+      "anchorPixels": [
+        60,
+        30
+      ],
+      "sourceFile": "surfaces/wood-plank-sample-03.png"
+    },
+    "wood-plank-sample-02": {
+      "frame": {
+        "x": 1954,
+        "y": 550,
+        "w": 76,
+        "h": 30
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 76,
+        "h": 30
+      },
+      "anchorPixels": [
+        38,
+        30
+      ],
+      "sourceFile": "surfaces/wood-plank-sample-02.png"
+    },
+    "wood-plank-sample-04": {
+      "frame": {
+        "x": 4,
+        "y": 598,
+        "w": 45,
+        "h": 30
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 45,
+        "h": 30
+      },
+      "anchorPixels": [
+        22.5,
+        30
+      ],
+      "sourceFile": "surfaces/wood-plank-sample-04.png"
+    },
+    "mouse": {
+      "frame": {
+        "x": 53,
+        "y": 598,
+        "w": 29,
+        "h": 29
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 29,
+        "h": 29
+      },
+      "anchorPixels": [
+        13.5,
+        25
+      ],
+      "sourceFile": "props/mouse.png"
+    },
+    "note-pad": {
+      "frame": {
+        "x": 86,
+        "y": 598,
+        "w": 32,
+        "h": 28
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 32,
+        "h": 28
+      },
+      "anchorPixels": [
+        15,
+        24
+      ],
+      "sourceFile": "props/note-pad.png"
+    },
+    "sticky-notes-02": {
+      "frame": {
+        "x": 122,
+        "y": 598,
+        "w": 30,
+        "h": 26
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 30,
+        "h": 26
+      },
+      "anchorPixels": [
+        15,
+        22
+      ],
+      "sourceFile": "props/sticky-notes-02.png"
+    },
+    "sticky-notes-01": {
+      "frame": {
+        "x": 156,
+        "y": 598,
+        "w": 30,
+        "h": 25
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 30,
+        "h": 25
+      },
+      "anchorPixels": [
+        15,
+        21
+      ],
+      "sourceFile": "props/sticky-notes-01.png"
+    }
+  }
+}

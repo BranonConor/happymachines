@@ -90,6 +90,7 @@ function metadata(value: unknown, expected?: string): RemoteRepository {
 }
 
 export class GitHubRepositories implements RepositorySource {
+  private pullRequestCache = new Map<string, { checkedAt: number; url?: string }>();
   constructor(
     private readonly root: string,
     private readonly owner: string,
@@ -168,6 +169,26 @@ export class GitHubRepositories implements RepositorySource {
     if (remote.stdout.trim() !== expected || commit.stdout.trim() !== snapshot.commit || status.stdout.trim()) {
       throw new Error("Cached clone changed or has local edits; refusing to reuse it. Review the preserved folder manually.");
     }
+  }
+
+  async pullRequestUrl(fullName: string, branchName: string): Promise<string | undefined> {
+    validateRemoteRepository({ fullName, url: canonicalGitHubUrl(fullName), defaultBranch: "main",
+      privacy: "public", sizeKiB: 0 });
+    if (!branch.test(branchName) || branchName.includes("..") || branchName.includes("//")) return undefined;
+    const key = `${fullName.toLowerCase()}:${branchName}`;
+    const cached = this.pullRequestCache.get(key);
+    if (cached && Date.now() - cached.checkedAt < 30_000) return cached.url;
+    let url: string | undefined;
+    try {
+      const { stdout } = await this.run("gh", ["pr", "view", branchName, "--repo", fullName,
+        "--json", "url", "--jq", ".url"], { timeout: 8000, maxBuffer: 4096 });
+      const candidate = stdout.trim();
+      if (new RegExp(`^https://github\\.com/${fullName.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}/pull/[1-9][0-9]*$`, "i").test(candidate)) {
+        url = candidate;
+      }
+    } catch { /* An open PR is optional; unavailable gh auth should not break code review. */ }
+    this.pullRequestCache.set(key, { checkedAt: Date.now(), url });
+    return url;
   }
 
   async provision(repository: RemoteRepository, signal?: AbortSignal): Promise<RepositorySnapshot> {

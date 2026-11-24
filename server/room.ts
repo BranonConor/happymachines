@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
-import type { PermissionRequest, PermissionRequestResult, SessionEvent } from "@github/copilot-sdk";
-import { MAX_AGENTS, type Adapter, type Agent, type AgentPersona, type LiveSession, type Meeting, type Review, type Room, type RepositoryRequest } from "./types.js";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { realpath } from "node:fs/promises";
+import { MAX_AGENTS, type Adapter, type Agent, type AgentPersona, type AgentPermissionDecision, type AgentPermissionRequest,
+  type AgentRuntimeEvent, type LiveSession, type Meeting, type Review, type Room, type RepositoryRequest } from "./types.js";
 import type { Store } from "./storage.js";
 import { createResearchWorktree, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
 import { CACHE_AGE_MS, validateRemoteRepository, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "./github-repositories.js";
-import { COPILOT_PROFILE, safeProviderError, sessionModel, validateProfile, type ModelProfile } from "./providers.js";
+import { CHATGPT_PLAN_DEFAULT_MODEL, COPILOT_PROFILE, RETIRED_CHATGPT_PLAN_MODELS, safeProviderError, sessionModel, validateProfile, type ModelProfile } from "./providers.js";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
   type ProgressEvent, type Specialty, type UpgradeId } from "./progression.js";
 import { verifyMergedPullRequest, type MergedPullRequest } from "./merged-pr.js";
@@ -14,18 +15,66 @@ import { MAX_GUIDANCE_LENGTH, MAX_MEMORIES, personaGuidance } from "./persona-gu
 
 const EXPIRE_MS = 90_000;
 const MEETING_TIMEOUT_MS = 120_000;
-type Pending = { agentId: string; resolve: (decision: PermissionRequestResult) => void; timer: NodeJS.Timeout };
+const STREAM_UI_INTERVAL_MS = 50;
+const STREAM_SAVE_INTERVAL_MS = 1_500;
+export type StreamedMessage = { sessionId: string; message: { id: string; role: "assistant"; content: string; pending: true } };
+type Pending = { agentId: string; resolve: (decision: AgentPermissionDecision) => void; timer: NodeJS.Timeout };
 type PendingAccess = { agentId: string; resolve: (result: string) => void; timer: NodeJS.Timeout };
-type TrustedLocal = { assignmentId: string; sessionId: string; worktreePath: string };
-const ROUTINE_TOOLS: Record<string, PermissionRequest["kind"]> = {
-  bash: "shell", apply_patch: "write", view: "read", rg: "read", glob: "read"
-};
+const CODE_TASK = /\b(code|implement|build|fix|refactor|edit|change|branch|pull request|\bpr\b)\b/i;
+const PUBLISH_COMMAND_PARTS = [
+  /^git push(?:\s+(?:-[A-Za-z]+|--[A-Za-z-]+|origin|HEAD|[A-Za-z0-9._/:+-]+))*$/,
+  /^gh pr create(?:\s+(?:--[A-Za-z-]+|[A-Za-z0-9._/:+-]+))*$/,
+  /^gh pr view(?:\s+(?:--[A-Za-z-]+|[A-Za-z0-9._/:+-]+))*$/,
+];
+function isPublishCommand(command: string): boolean {
+  const parts = command.trim().split(/\s+&&\s+/);
+  return parts.length > 0 && parts.length <= 3 && parts.every(part => PUBLISH_COMMAND_PARTS.some(pattern => pattern.test(part)));
+}
+
+function summarizeToolPayload(value: unknown, limit = 700): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  let source: string;
+  if (typeof value === "string") source = value;
+  else if (Array.isArray(value) || typeof value !== "object") source = String(value);
+  else {
+    const safeEntries = Object.entries(value as Record<string, unknown>)
+      .filter(([key]) => !/(token|secret|password|credential|authorization|cookie|api.?key)/i.test(key))
+      .slice(0, 8);
+    source = JSON.stringify(Object.fromEntries(safeEntries));
+  }
+  return source.replace(/\s+/g, " ").trim().slice(0, limit) || undefined;
+}
+
+async function isInsideWorktree(target: string, root: string): Promise<boolean> {
+  if (!isAbsolute(target)) return false;
+  const trustedRoot = await realpath(root);
+  let candidate = resolve(target);
+  const suffix: string[] = [];
+  while (true) {
+    try {
+      const actual = await realpath(candidate);
+      const resolvedTarget = resolve(actual, ...suffix);
+      const fromRoot = relative(trustedRoot, resolvedTarget);
+      return fromRoot === "" || fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+      const parent = dirname(candidate);
+      if (parent === candidate) return false;
+      suffix.unshift(basename(candidate));
+      candidate = parent;
+    }
+  }
+}
 
 export class RoomController {
   readonly state: Room;
   private sessions = new Map<string, LiveSession>();
   private unsubscribers = new Map<string, () => void>();
   private listeners = new Set<(room: Room) => void>();
+  private streamListeners = new Set<(update: StreamedMessage) => void>();
+  private pendingStreamMessages = new Map<string, StreamedMessage>();
+  private streamUiTimer?: NodeJS.Timeout;
+  private streamSaveTimer?: NodeJS.Timeout;
   private pending = new Map<string, Pending>();
   private access = new Map<string, PendingAccess>();
   private saving: Promise<void> = Promise.resolve();
@@ -35,8 +84,6 @@ export class RoomController {
   private stopped = new Set<string>();
   private stopping = new Set<string>();
   private armedTaskGrants = new Set<string>();
-  private trustedLocal = new Map<string, TrustedLocal>();
-  private toolStarts = new Map<string, Map<string, { name: string; kind: PermissionRequest["kind"] }>>();
   private permissionEpochs = new Map<string, string>();
   private clones = new Map<string, AbortController>();
   private lookups = new Map<string, number>();
@@ -70,7 +117,7 @@ export class RoomController {
       : { agents: [], error: null, connected: false, workspace, revision: 0 };
     if (Array.isArray(state.agents)) {
       for (const agent of state.agents) {
-        agent.trustedLocal = false;
+        delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
         agent.archived ??= false;
         if (state.schemaVersion === undefined) {
           agent.createdAt ??= now;
@@ -287,6 +334,23 @@ export class RoomController {
     if (new Set(state.modelProfiles.map(profile => profile.id)).size !== state.modelProfiles.length) {
       throw new Error("Saved model profiles contain duplicate IDs; state was not changed.");
     }
+    // Preserve retired profile snapshots for completed assignments while giving active
+    // ChatGPT-plan agents a model that the connected account currently supports.
+    for (const oldProfile of [...state.modelProfiles]) {
+      if (oldProfile.engine !== "chatgpt-plan" || !RETIRED_CHATGPT_PLAN_MODELS.has(oldProfile.model)) continue;
+      const nextId = `${oldProfile.id.slice(0, 57)}-gpt61`;
+      let nextProfile = state.modelProfiles.find(profile => profile.id === nextId);
+      if (!nextProfile) {
+        nextProfile = validateProfile({ ...oldProfile, id: nextId, model: CHATGPT_PLAN_DEFAULT_MODEL });
+        state.modelProfiles.push(nextProfile);
+      }
+      for (const assignment of state.assignments!) {
+        if (assignment.status !== "active" || assignment.modelProfileId !== oldProfile.id) continue;
+        assignment.modelProfileId = nextProfile.id;
+        assignment.modelProfile = structuredClone(nextProfile);
+      }
+      if (state.defaultModelProfileId === oldProfile.id) state.defaultModelProfileId = nextProfile.id;
+    }
     if (!state.modelProfiles.some(profile => profile.id === "copilot")) state.modelProfiles.unshift(COPILOT_PROFILE);
     state.defaultModelProfileId ??= "copilot";
     if (!state.modelProfiles.some(profile => profile.id === state.defaultModelProfileId) ||
@@ -335,9 +399,12 @@ export class RoomController {
     };
   }
 
-  private async publish(fromEconomy = false): Promise<void> {
-    if (!fromEconomy) await this.economyQueue;
-    this.state.revision++;
+  subscribeStream(listener: (update: StreamedMessage) => void): () => void {
+    this.streamListeners.add(listener);
+    return () => this.streamListeners.delete(listener);
+  }
+
+  private syncAssignmentMessages(): void {
     for (const agent of this.state.agents) {
       const assignment = this.state.assignments?.find(item => item.id === agent.assignmentId);
       if (assignment) {
@@ -345,9 +412,48 @@ export class RoomController {
         if (agent.repository) assignment.repository = agent.repository;
       }
     }
+  }
+
+  private scheduleStreamUpdate(agent: Agent, message: StreamedMessage["message"]): void {
+    this.pendingStreamMessages.set(agent.sessionId, { sessionId: agent.sessionId, message });
+    if (!this.streamUiTimer) {
+      this.streamUiTimer = setTimeout(() => {
+        this.streamUiTimer = undefined;
+        const updates = [...this.pendingStreamMessages.values()];
+        this.pendingStreamMessages.clear();
+        for (const update of updates) for (const listener of this.streamListeners) listener(update);
+      }, STREAM_UI_INTERVAL_MS);
+    }
+    if (!this.streamSaveTimer) {
+      this.streamSaveTimer = setTimeout(() => {
+        this.streamSaveTimer = undefined;
+        void this.persistCurrentState().catch(error => console.error("Cannot checkpoint streamed response:", error));
+      }, STREAM_SAVE_INTERVAL_MS);
+    }
+  }
+
+  private persistCurrentState(): Promise<void> {
+    this.syncAssignmentMessages();
+    const persisted = structuredClone(this.state);
+    for (const agent of persisted.agents) delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
+    this.saving = this.saving.catch(error => {
+      console.error("Previous room save failed:", error);
+    }).then(() => this.store.write(persisted));
+    return this.saving;
+  }
+
+  private async publish(fromEconomy = false): Promise<void> {
+    if (!fromEconomy) await this.economyQueue;
+    if (this.streamUiTimer) clearTimeout(this.streamUiTimer);
+    if (this.streamSaveTimer) clearTimeout(this.streamSaveTimer);
+    this.streamUiTimer = undefined;
+    this.streamSaveTimer = undefined;
+    this.pendingStreamMessages.clear();
+    this.state.revision++;
+    this.syncAssignmentMessages();
     const snapshot = structuredClone(this.state);
     const persisted = structuredClone(snapshot);
-    for (const agent of persisted.agents) delete agent.trustedLocal;
+    for (const agent of persisted.agents) delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
     }).then(() => this.store.write(persisted));
@@ -471,7 +577,7 @@ export class RoomController {
     }
 
     for (const agent of this.state.agents) {
-      if (agent.archived) continue;
+      if (agent.archived || this.lifecycle.has(agent.id)) continue;
       if (this.sessions.has(agent.id) && agent.phase !== "error") continue;
       try {
         if (this.sessions.has(agent.id)) {
@@ -491,6 +597,42 @@ export class RoomController {
       }
     }
     await this.publish();
+  }
+
+  async retryAgent(agentId: string): Promise<void> {
+    const agent = this.agent(agentId);
+    if (agent.archived) throw new Error("Archived agents do not have a live connection to retry.");
+    if (this.lifecycle.has(agentId)) throw new Error("This agent is already reconnecting or changing state.");
+    if (["thinking", "working", "permission"].includes(agent.phase)) {
+      throw new Error("Wait for the active turn or permission request to finish before reconnecting.");
+    }
+    this.lifecycle.add(agentId);
+    try {
+      const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
+      if (!assignment) throw new Error("The agent's model assignment is unavailable; its session was not changed.");
+      const profile = this.profile(assignment.modelProfileId!);
+      this.unsubscribers.get(agentId)?.();
+      this.unsubscribers.delete(agentId);
+      const current = this.sessions.get(agentId);
+      this.sessions.delete(agentId);
+      if (current) await current.disconnect().catch(() => {});
+      agent.activity = "Reconnecting to provider…";
+      agent.updatedAt = Date.now();
+      await this.publish();
+      await this.adapter.probe(profile);
+      const session = await this.resumeAgent(agent);
+      this.attach(agentId, session);
+      agent.phase = "idle";
+      agent.activity = "Ready to chat";
+      agent.updatedAt = Date.now();
+      agent.idleSince = agent.updatedAt;
+      await this.publish();
+    } catch (error) {
+      this.report(error, agent);
+      throw error;
+    } finally {
+      this.lifecycle.delete(agentId);
+    }
   }
 
   private profile(id: string): ModelProfile {
@@ -514,6 +656,31 @@ export class RoomController {
     await this.connect();
   }
 
+  async disconnectProviderAccount(engine: "chatgpt-plan" | "claude-code", connectionId: string): Promise<void> {
+    const affected: Agent[] = [];
+    for (const agent of this.state.agents) {
+      if (agent.archived) continue;
+      const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
+      if (assignment?.modelProfile?.engine === engine && assignment.modelProfile.connectionId === connectionId) affected.push(agent);
+    }
+    for (const agent of affected) {
+      const session = this.sessions.get(agent.id);
+      if (agent.review) this.decide(agent.id, agent.review.id, false);
+      if (agent.accessRequest) this.resolveAccess(agent.id, agent.accessRequest.id, "denied", "Provider account disconnected.");
+      this.unsubscribers.get(agent.id)?.();
+      this.unsubscribers.delete(agent.id);
+      this.sessions.delete(agent.id);
+      if (session) {
+        await session.abort().catch(() => {});
+        await session.disconnect().catch(() => {});
+      }
+      agent.phase = "error";
+      agent.activity = "Provider disconnected · reconnect the account to resume";
+      agent.updatedAt = Date.now();
+    }
+    if (affected.length) await this.publish();
+  }
+
   async listCopilotModels(): Promise<{ id: string; name: string }[]> {
     if (!this.adapter.listModels) throw new Error("Model listing is not supported by this adapter.");
     return this.adapter.listModels();
@@ -522,7 +689,6 @@ export class RoomController {
   private async resumeAgent(agent: Agent, repository: RepositoryGrant | null = agent.repository ?? null): Promise<LiveSession> {
     const epoch = randomUUID();
     this.permissionEpochs.set(agent.id, epoch);
-    this.toolStarts.delete(agent.id);
     const grant = repository ?? undefined;
     const profile = this.profile(this.state.assignments!.find(item => item.id === agent.assignmentId)!.modelProfileId!);
     if (grant?.remote) {
@@ -542,17 +708,26 @@ export class RoomController {
       }
       return session;
     } catch (error) {
-      if (agent.messages.length !== 0 || !(error instanceof Error) ||
-        !error.message.includes(`Session not found: ${agent.sessionId}`)) throw error;
+      const missingEmptySession = error instanceof Error && (
+        error.message.includes(`Session not found: ${agent.sessionId}`) ||
+        (profile.engine === "chatgpt-plan" && error.message.toLocaleLowerCase().includes("no rollout found for thread id"))
+      );
+      if (agent.messages.length !== 0 || !missingEmptySession) throw error;
       const assignmentId = agent.assignmentId;
       const session = await this.adapter.create(agent.workspace,
-        (request, invocation) => this.permission(agent.id, request, assignmentId, invocation, epoch), agent.sessionId, grant,
+        (request, invocation) => this.permission(agent.id, request, assignmentId, invocation, epoch),
+        profile.engine === "chatgpt-plan" ? undefined : agent.sessionId, grant,
         intent => this.requestAccessForAssignment(agent.id, assignmentId, intent),
         fullName => this.researchGrant(agent.id, assignmentId, fullName), profile,
         () => this.meetingTurns.has(agent.id), this.assignmentGuidance(agent));
-      if (session.sessionId !== agent.sessionId) {
+      if (profile.engine !== "chatgpt-plan" && session.sessionId !== agent.sessionId) {
         await session.disconnect();
         throw new Error("SDK returned a different identity for the empty-session recovery.");
+      }
+      if (profile.engine === "chatgpt-plan") {
+        agent.sessionId = session.sessionId;
+        const assignment = this.state.assignments!.find(item => item.id === assignmentId)!;
+        assignment.sessionId = session.sessionId;
       }
       agent.activity = "Empty session restored; no messages lost";
       return session;
@@ -694,7 +869,7 @@ export class RoomController {
     if (!project) return false;
     const policy = this.persona(agent.personaId!).repositoryPolicies!.find(item =>
       item.fullName.toLowerCase() === fullName.toLowerCase());
-    return !policy?.excluded && (!!policy?.write || !!project.sharedWrite);
+    return !policy?.excluded && (policy ? !!policy.write : !!project.sharedWrite);
   }
 
   async createMeeting(input: { kind: "meeting" | "review"; participantIds: string[]; agenda: string;
@@ -939,6 +1114,18 @@ export class RoomController {
     await this.publish();
   }
 
+  async setProjectAccess(fullName: string, access: "none" | "read" | "edit"): Promise<void> {
+    const project = this.project(fullName);
+    if (!project || !["none", "read", "edit"].includes(access)) {
+      throw new Error("Choose a catalogued project and Read access, Edit access or No access.");
+    }
+    project.sharedRead = access === "read";
+    project.sharedWrite = access === "edit";
+    if (access !== "edit") this.cancelProjectRequests(fullName);
+    await this.revokeIneligibleWorktrees(fullName);
+    await this.publish();
+  }
+
   private async revokeIneligibleWorktrees(fullName: string): Promise<void> {
     for (const agent of this.state.agents) {
       if (agent.repository?.configuredProject?.toLowerCase() !== fullName.toLowerCase() ||
@@ -1070,7 +1257,8 @@ export class RoomController {
     const agent = this.agent(agentId);
     if (agent.archived) throw new Error("Restore this persona before assigning new work.");
     this.availableForLifecycle(agent);
-    if (!this.sessions.has(agentId)) throw new Error("Connect this persona's SDK session before switching assignments.");
+    const previousSession = this.sessions.get(agentId);
+    if (!previousSession && agent.phase !== "error") throw new Error("Connect this persona's SDK session before switching assignments.");
     if (outcome.length > 1000) throw new Error("Outcome is too long.");
     const previous = this.state.assignments!.find(item => item.id === agent.assignmentId)!;
     if (!this.persona(agent.personaId!).setupCompleted) {
@@ -1085,7 +1273,6 @@ export class RoomController {
     const epoch = randomUUID();
     const previousEpoch = this.permissionEpochs.get(agentId);
     this.permissionEpochs.set(agentId, epoch);
-    this.toolStarts.delete(agentId);
     try {
       const workspace = await this.adapter.prepareWorkspace(this.state.workspace, assignmentId);
       const session = await this.adapter.create(workspace,
@@ -1096,17 +1283,18 @@ export class RoomController {
       if (this.state.assignments!.some(item => item.sessionId === session.sessionId)) {
         throw new Error("SDK returned an existing session identity; assignment was not changed.");
       }
-      try {
-        await this.sessions.get(agentId)!.disconnect();
-      } catch (error) {
-        await session.disconnect();
-        throw error;
+      if (previousSession) {
+        try {
+          await previousSession.disconnect();
+        } catch (error) {
+          await session.disconnect();
+          throw error;
+        }
       }
       this.unsubscribers.get(agentId)?.();
       this.sessions.delete(agentId);
       this.unsubscribers.delete(agentId);
-      previous.status = "completed";
-      this.clearTrustedLocal(agentId);
+      previous.status = agent.phase === "error" || agent.phase === "interrupted" ? "interrupted" : "completed";
       previous.endedAt = Date.now();
       previous.outcome = outcome.trim();
       previous.messages = agent.messages;
@@ -1152,7 +1340,6 @@ export class RoomController {
     this.lifecycle.add(agentId);
     try {
       await this.sessions.get(agentId)?.disconnect();
-      this.clearTrustedLocal(agentId);
       this.unsubscribers.get(agentId)?.();
       this.unsubscribers.delete(agentId);
       this.sessions.delete(agentId);
@@ -1214,7 +1401,6 @@ export class RoomController {
     this.lifecycle.add(agentId);
     try {
       await this.sessions.get(agentId)?.disconnect();
-      this.clearTrustedLocal(agentId);
       this.unsubscribers.get(agentId)?.();
       this.unsubscribers.delete(agentId);
       this.sessions.delete(agentId);
@@ -1244,31 +1430,27 @@ export class RoomController {
     await this.fire(agentId, "delete-sdk");
   }
 
-  requestAccess(agentId: string, intent: AccessIntent): Promise<string> {
+  async requestAccess(agentId: string, intent: AccessIntent): Promise<string> {
     const agent = this.agent(agentId);
-    if (agent.archived || this.stopped.has(agentId) || !this.listeners.size || agent.accessRequest || agent.review ||
-      this.lifecycle.has(agentId) || this.meetingTurns.has(agentId)) {
-      return Promise.resolve(JSON.stringify({ status: "denied", reason: "No available browser or another request is pending." }));
+    if (intent.scope === "edit") {
+      const hint = intent.repoHint.toLocaleLowerCase();
+      const eligible = this.state.projects!.filter(project => this.canWrite(agent, project.repository.fullName));
+      const matches = eligible.filter(project => {
+        const fullName = project.repository.fullName.toLocaleLowerCase();
+        const shortName = fullName.split("/").at(-1)!;
+        return hint === fullName || hint === shortName || hint.includes(fullName) || hint.includes(shortName);
+      });
+      if (matches.length === 1) {
+        const project = matches[0].repository.fullName;
+        const grant = await this.prepareProjectWorktree(agentId, project);
+        return JSON.stringify({ status: "approved", repository: grant.name,
+          message: "Edit access is already granted. Continue with the requested work." });
+      }
+      if (matches.length > 1) return JSON.stringify({ status: "needs_selection",
+        reason: "More than one Edit access repository matches. Ask which repository the user means." });
     }
-    const id = randomUUID();
-    agent.accessRequest = { id, repoHint: intent.repoHint.slice(0, 150), purpose: intent.purpose.slice(0, 500),
-      scope: intent.scope, status: "resolving", progress: "Checking GitHub identity (no clone yet)" };
-    agent.phase = "permission";
-    agent.activity = "Waiting for repository access decision";
-    agent.updatedAt = Date.now();
-    void this.publish().catch(error => console.error("Cannot save access request:", error));
-    const decision = new Promise<string>(resolveResult => {
-      const timer = setTimeout(() => this.resolveAccess(agentId, id, "denied", "Repository request timed out."), EXPIRE_MS);
-      this.access.set(id, { agentId, resolve: resolveResult, timer });
-    });
-    void this.findRepository(agentId, id, intent.repoHint).catch(error => {
-      if (agent.accessRequest?.id !== id) return;
-      agent.accessRequest.status = "error";
-      agent.accessRequest.error = error instanceof Error ? error.message : String(error);
-      agent.accessRequest.progress = undefined;
-      void this.publish().catch(cause => console.error("Cannot save access lookup failure:", cause));
-    });
-    return decision;
+    return JSON.stringify({ status: "needs_access", reason:
+      "This repository is not currently granted the requested access. Explain in the conversation that the user can add it in this agent's settings and choose Read or Edit access. Do not claim access or open an approval request." });
   }
 
   private requestAccessForAssignment(agentId: string, assignmentId: string | undefined, intent: AccessIntent): Promise<string> {
@@ -1292,24 +1474,69 @@ export class RoomController {
     return request;
   }
 
-  async prepareProjectWorktree(agentId: string, fullName: string): Promise<RepositoryRequest> {
+  async prepareProjectWorktree(agentId: string, fullName: string): Promise<RepositoryGrant> {
     const agent = this.agent(agentId);
     if (!this.canWrite(agent, fullName)) throw new Error("No effective write eligibility for this verified project.");
-    const project = this.project(fullName)!;
-    const verified = await this.verifiedProject(project.repository);
-    if (!this.canWrite(agent, fullName) || this.project(fullName)?.repository !== project.repository) {
-      throw new Error("Project eligibility changed; request a new assignment.");
+    const current = agent.repository;
+    if (current?.scope === "edit" && current.configuredProject?.toLowerCase() === fullName.toLowerCase() && current.worktree) {
+      return current;
     }
-    const request = this.guidedAccess(agentId);
-    request.repoHint = verified.fullName;
-    request.purpose = "Assign this verified project to this task's edit worktree";
-    request.configuredProject = verified.fullName;
-    request.candidates = [verified];
-    request.status = "review";
-    request.error = undefined;
-    request.progress = "Review this task's worktree assignment; tools need approval unless you separately opt into trusted-local autonomy.";
-    await this.publish();
-    return request;
+    if (agent.archived || this.lifecycle.has(agentId) || agent.review || agent.accessRequest ||
+      !["idle", "thinking", "working"].includes(agent.phase)) {
+      throw new Error("This agent cannot prepare its Edit access right now.");
+    }
+    const session = this.sessions.get(agentId);
+    if (!session) throw new Error("Agent connection unavailable; reconnect before code changes.");
+    const project = this.project(fullName)!;
+    const controller = new AbortController();
+    this.clones.set(agentId, controller);
+    this.lifecycle.add(agentId);
+    const previous = agent.repository;
+    let switchedDirectory = false;
+    let committed = false;
+    try {
+      agent.activity = `Setting up code workspace · ${project.repository.fullName}`;
+      agent.updatedAt = Date.now();
+      await this.publish();
+      const verified = await this.verifiedProject(project.repository);
+      const snapshot = await this.snapshotFor(verified, false, controller.signal);
+      if (controller.signal.aborted || !this.canWrite(agent, fullName) || this.project(fullName)?.repository !== project.repository) {
+        throw new Error("Edit access changed while preparing the code workspace.");
+      }
+      const repository = await validateRepository(snapshot.path);
+      const next = await createResearchWorktree(this.worktreeRoot,
+        { ...repository, name: snapshot.fullName, remote: snapshot, scope: "edit" }, agentId);
+      next.configuredProject = verified.fullName;
+      this.state.worktrees!.push({ agentId, repository: snapshot.fullName,
+        path: next.worktree!.path, branch: next.worktree!.branch });
+      if (controller.signal.aborted || !this.canWrite(agent, fullName)) {
+        throw new Error("Edit access was removed while preparing the branch; its files remain preserved.");
+      }
+      switchedDirectory = true;
+      await session.setWorkingDirectory(next.worktree!.path, "edit");
+      agent.repository = next;
+      const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
+      if (assignment) assignment.repository = next;
+      agent.activity = `Ready for code changes · ${next.name}`;
+      agent.updatedAt = Date.now();
+      await this.publish();
+      committed = true;
+      return next;
+    } catch (error) {
+      agent.repository = previous;
+      agent.activity = "Could not set up code workspace";
+      agent.updatedAt = Date.now();
+      await this.publish().catch(() => {});
+      throw error;
+    } finally {
+      if (switchedDirectory && !committed) {
+        await session.setWorkingDirectory(previous?.worktree?.path ?? previous?.path ?? agent.workspace,
+          previous?.scope === "edit" && previous.worktree ? "edit" : "read").catch(error =>
+          this.report(new Error(`Could not restore the prior working directory: ${String(error)}`), agent));
+      }
+      this.clones.delete(agentId);
+      this.lifecycle.delete(agentId);
+    }
   }
 
   async findRepository(agentId: string, id: string, hint: string): Promise<void> {
@@ -1423,7 +1650,6 @@ export class RoomController {
       let next: RepositoryGrant = { ...grant, name: snapshot.fullName,
         remote: snapshot, scope: choice === "task" ? "task" : "session" };
       if (choice === "edit") {
-        this.clearTrustedLocal(agentId);
         next = await createResearchWorktree(this.worktreeRoot, next, agentId);
         if (request.configuredProject) next.configuredProject = request.configuredProject;
         this.state.worktrees!.push({ agentId, repository: snapshot.fullName, path: next.worktree!.path, branch: next.worktree!.branch });
@@ -1431,13 +1657,13 @@ export class RoomController {
         if (controller.signal.aborted || agent.accessRequest !== request) return;
         try {
           switchedDirectory = true;
-          await session.setWorkingDirectory(next.worktree!.path);
+          await session.setWorkingDirectory(next.worktree!.path, "edit");
         } catch (error) {
           throw new Error(`Created worktree at ${next.worktree!.path} (branch ${next.worktree!.branch}), but SDK could not change this session's working directory. Worktree preserved for manual inspection. ${String(error)}`);
         }
       } else if (agent.repository?.worktree && (choice === "task" || choice === "session")) {
         switchedDirectory = true;
-        await session.setWorkingDirectory(agent.workspace);
+        await session.setWorkingDirectory(agent.workspace, "read");
       }
       if (controller.signal.aborted || agent.accessRequest !== request) return;
       const existing = this.project(candidate.fullName);
@@ -1477,7 +1703,8 @@ export class RoomController {
     } finally {
       if (switchedDirectory && !committed) {
         try {
-          await session.setWorkingDirectory(previousRepository?.worktree?.path ?? agent.workspace);
+          await session.setWorkingDirectory(previousRepository?.worktree?.path ?? agent.workspace,
+            previousRepository?.scope === "edit" && previousRepository.worktree ? "edit" : "read");
         } catch (error) {
           this.report(new Error(`Could not restore the prior SDK working directory after repository access failed. ${String(error)}`), agent);
         }
@@ -1490,13 +1717,12 @@ export class RoomController {
   async revokeRepository(agentId: string): Promise<void> {
     const agent = this.agent(agentId);
     this.availableForLifecycle(agent);
-    this.clearTrustedLocal(agentId);
     this.lifecycle.add(agentId);
     try {
       if (agent.repository?.worktree && !agent.archived) {
         const session = this.sessions.get(agentId);
         if (!session) throw new Error("SDK session unavailable; could not leave the worktree.");
-        await session.setWorkingDirectory(agent.workspace);
+        await session.setWorkingDirectory(agent.workspace, "read");
       }
       const preserved = agent.repository?.worktree?.path;
       const fullName = agent.repository?.remote?.fullName;
@@ -1586,7 +1812,6 @@ export class RoomController {
     const session = this.sessions.get(agentId);
     if (!session) throw new Error("Agent SDK session is unavailable; cannot confirm cancellation.");
     this.lifecycle.add(agentId);
-    this.clearTrustedLocal(agentId);
     this.stopping.add(agentId);
     const message = reason === "user" ? "Turn stopped by user" : `Turn stopped: ${reason}`;
     try {
@@ -1629,19 +1854,36 @@ export class RoomController {
     if (agent.archived || this.lifecycle.has(agentId)) throw new Error("This agent is not active in the office.");
     const meetingTurn = this.meetingTurns.get(agentId);
     if (meetingTurn && meetingTurn.meetingId !== meetingId) throw new Error("This agent has an approved meeting turn in progress.");
-    const session = this.sessions.get(agentId);
-    if (!session) throw new Error("Session unavailable. Retry connection before sending.");
     const prompt = text.trim();
     if (!prompt || prompt.length > 12000) throw new Error("Prompt must contain 1–12000 characters.");
     if (this.redact(prompt) !== prompt) throw new Error("Prompt contains a configured credential; remove it before sending.");
     if (["thinking", "working", "permission"].includes(agent.phase)) throw new Error("Wait for the current turn to finish.");
+    const editableProjects = this.state.projects!.filter(project => this.canWrite(agent, project.repository.fullName));
+    const loweredPrompt = prompt.toLocaleLowerCase();
+    const mentionedProjects = editableProjects.filter(project => {
+      const fullName = project.repository.fullName.toLocaleLowerCase();
+      const shortName = fullName.split("/").at(-1)!;
+      return loweredPrompt.includes(fullName) || loweredPrompt.includes(shortName);
+    });
+    const projectToPrepare = mentionedProjects.length === 1 ? mentionedProjects[0] :
+      mentionedProjects.length === 0 && editableProjects.length === 1 && CODE_TASK.test(prompt) ? editableProjects[0] : undefined;
+    if (projectToPrepare && !(agent.repository?.scope === "edit" &&
+      agent.repository.configuredProject?.toLowerCase() === projectToPrepare.repository.fullName.toLowerCase() &&
+      agent.repository.worktree)) {
+      await this.prepareProjectWorktree(agentId, projectToPrepare.repository.fullName);
+    }
+    const session = this.sessions.get(agentId);
+    if (!session) throw new Error("Session unavailable. Retry connection before sending.");
     this.stopped.delete(agentId);
     this.armedTaskGrants.delete(agentId);
-    agent.messages.push({ id: randomUUID(), role: "user", content: prompt });
+    const sentAt = Date.now();
+    const messageId = randomUUID();
+    agent.messages.push({ id: messageId, role: "user", content: prompt });
+    agent.lastUserMessageAt = sentAt;
     if (this.state.usage) this.state.usage.stale = true;
     agent.phase = "thinking";
     agent.activity = "Thinking";
-    agent.updatedAt = Date.now();
+    agent.updatedAt = sentAt;
     await this.publish();
     try {
       await session.send(prompt);
@@ -1652,20 +1894,10 @@ export class RoomController {
     }
   }
 
-  private event(agentId: string, event: SessionEvent): void {
+  private event(agentId: string, event: AgentRuntimeEvent): void {
     const agent = this.agent(agentId);
     if (agent.archived) return;
     if (this.stopping.has(agentId) || this.stopped.has(agentId) && event.type !== "session.idle") return;
-    if (event.type === "tool.execution_start" && ["thinking", "working", "permission"].includes(agent.phase)) {
-      const { toolCallId, toolName, mcpServerName, mcpConfigServerName, mcpToolName } = event.data;
-      if (toolCallId && !mcpServerName && !mcpConfigServerName && !mcpToolName &&
-        ROUTINE_TOOLS[toolName] && !event.agentId) {
-        const starts = this.toolStarts.get(agentId) ?? new Map();
-        starts.set(toolCallId, { name: toolName, kind: ROUTINE_TOOLS[toolName] });
-        this.toolStarts.set(agentId, starts);
-      }
-    }
-    if (event.type === "tool.execution_complete") this.toolStarts.get(agentId)?.delete(event.data.toolCallId);
     switch (event.type) {
       case "assistant.message_delta": {
         const delta = event.data.deltaContent;
@@ -1678,7 +1910,9 @@ export class RoomController {
         draft.content = this.redact(draft.content + delta);
         agent.phase = "thinking";
         agent.activity = "Speaking";
-        break;
+        agent.updatedAt = Date.now();
+        this.scheduleStreamUpdate(agent, draft as StreamedMessage["message"]);
+        return;
       }
       case "assistant.message": {
         const last = agent.messages.at(-1);
@@ -1690,16 +1924,37 @@ export class RoomController {
         }
         break;
       }
-      case "tool.execution_start":
+      case "tool.execution_start": {
+        const actualToolName = event.data.mcpToolName || event.data.toolName || "tool";
+        const readableTool = actualToolName.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+        const title = event.data.toolTitle?.trim() || readableTool.slice(0, 64);
+        agent.trace ??= [];
+        const input = summarizeToolPayload(event.data.arguments);
+        agent.trace.push({ id: randomUUID(), title, toolName: actualToolName,
+          ...(event.data.toolCallId ? { toolCallId: event.data.toolCallId } : {}),
+          ...(input ? { inputSummary: this.redact(input) } : {}), status: "running", startedAt: Date.now() });
+        agent.trace = agent.trace.slice(-32);
         agent.phase = "working";
         agent.activity = `Using ${event.data.toolName || "a tool"}`;
         break;
-      case "tool.execution_complete":
+      }
+      case "tool.execution_complete": {
+        const runningStep = [...(agent.trace ?? [])].reverse().find(step => step.status === "running" &&
+          (event.data.toolCallId ? step.toolCallId === event.data.toolCallId : true));
+        if (runningStep) {
+          runningStep.status = event.data.error ? "error" : "done";
+          runningStep.completedAt = Date.now();
+          const output = summarizeToolPayload(event.data.error ?? event.data.result);
+          if (output) runningStep.outputSummary = this.redact(output);
+        }
         agent.phase = "thinking";
         agent.activity = event.data.error ? "Tool finished with an error" : "Tool finished";
         break;
+      }
       case "session.idle":
-        this.toolStarts.delete(agentId);
+        for (const step of agent.trace ?? []) {
+          if (step.status === "running") { step.status = "done"; step.completedAt = Date.now(); }
+        }
         if (agent.repository?.scope === "task" && !this.armedTaskGrants.has(agentId)) agent.repository = undefined;
         if (agent.phase !== "idle") agent.idleSince = Date.now();
         agent.phase = "idle";
@@ -1707,7 +1962,9 @@ export class RoomController {
         if (this.meetingTurns.has(agentId)) this.endMeetingTurn(agentId);
         break;
       case "session.error":
-        this.toolStarts.delete(agentId);
+        for (const step of agent.trace ?? []) {
+          if (step.status === "running") { step.status = "error"; step.completedAt = Date.now(); }
+        }
         agent.phase = "error";
         agent.activity = event.data.message ? this.redact(event.data.message) : "SDK session error";
         this.endMeetingTurn(agentId, agent.activity);
@@ -1719,78 +1976,34 @@ export class RoomController {
     void this.publish().catch(error => console.error("Cannot save SDK event:", error));
   }
 
-  private clearTrustedLocal(agentId: string): void {
-    this.trustedLocal.delete(agentId);
-    this.toolStarts.delete(agentId);
-    const agent = this.state.agents.find(item => item.id === agentId);
-    if (agent) agent.trustedLocal = false;
-  }
-
-  async setTrustedLocal(agentId: string, assignmentId: string, enabled: boolean): Promise<void> {
-    const agent = this.agent(agentId);
-    if (typeof enabled !== "boolean" || agent.assignmentId !== assignmentId || agent.archived ||
-      this.lifecycle.has(agentId)) throw new Error("Select an active agent and its current assignment.");
-    if (!enabled) {
-      this.clearTrustedLocal(agentId);
-      await this.publish();
-      return;
-    }
-    if (agent.review || agent.accessRequest || agent.phase !== "idle" || !this.sessions.has(agentId) ||
-      !this.listeners.size || !agent.repository?.worktree || !agent.repository.configuredProject ||
-      !this.canWrite(agent, agent.repository.configuredProject)) {
-      throw new Error("Autonomous local work requires an idle, connected edit assignment in an eligible worktree and an open browser.");
-    }
-    this.trustedLocal.set(agentId, { assignmentId, sessionId: agent.sessionId,
-      worktreePath: agent.repository.worktree.path });
-    agent.trustedLocal = true;
-    const notice = { id: randomUUID(), role: "system" as const, content:
-      "Trusted-local autonomy enabled for this agent's current edit assignment. Built-in routine tools may run as your account without individual prompts; this is not sandboxed." };
-    agent.messages.push(notice);
-    try { await this.publish(); }
-    catch (error) {
-      this.clearTrustedLocal(agentId);
-      agent.messages.splice(agent.messages.indexOf(notice), 1);
-      throw error;
-    }
-  }
-
-  private permission(agentId: string, request: PermissionRequest, assignmentId?: string,
-    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }, epoch?: string): Promise<PermissionRequestResult> {
+  private async permission(agentId: string, request: AgentPermissionRequest, assignmentId?: string,
+    invocation?: { sessionId: string; managedSettingsEnabled?: boolean }, epoch?: string): Promise<AgentPermissionDecision> {
     const agent = this.state.agents.find(item => item.id === agentId);
     if (!agent || agent.assignmentId !== assignmentId || epoch !== this.permissionEpochs.get(agentId)) {
-      return Promise.resolve({ kind: "reject", feedback: "This SDK assignment is no longer active." });
+      return Promise.resolve({ kind: "reject", feedback: "This agent assignment is no longer active." });
     }
     if (this.stopping.has(agentId) || this.stopped.has(agentId)) {
-      return Promise.resolve({ kind: "reject", feedback: "This SDK turn was stopped." });
+      return Promise.resolve({ kind: "reject", feedback: "This agent turn was stopped." });
     }
     if (this.meetingTurns.has(agentId)) {
       return Promise.resolve({ kind: "reject", feedback: "Meeting handoffs are limited to shared material; tools require a separate ordinary turn." });
     }
-    const requiresHuman = "managedApprovalRequired" in request && request.managedApprovalRequired === true;
-    const consent = this.trustedLocal.get(agentId);
-    const start = request.toolCallId && this.toolStarts.get(agentId)?.get(request.toolCallId);
-    if (consent && start && !requiresHuman && invocation?.managedSettingsEnabled !== true &&
-      invocation?.sessionId === agent.sessionId &&
-      !agent.archived && !this.lifecycle.has(agentId) &&
+    const editGrant = agent.repository?.scope === "edit" && agent.repository.worktree &&
+      agent.repository.configuredProject && this.canWrite(agent, agent.repository.configuredProject);
+    const activeEditSession = editGrant && invocation?.sessionId === agent.sessionId &&
+      !agent.archived && !this.lifecycle.has(agentId) && !agent.review && !agent.accessRequest && this.listeners.size &&
       ["thinking", "working", "permission"].includes(agent.phase) &&
-      !agent.review && !agent.accessRequest && this.listeners.size &&
-      consent.assignmentId === assignmentId && consent.sessionId === agent.sessionId &&
-      consent.worktreePath === agent.repository?.worktree?.path &&
-      !!agent.repository?.configuredProject && this.canWrite(agent, agent.repository.configuredProject) &&
-      start.kind === request.kind && ROUTINE_TOOLS[start.name] === request.kind &&
-      !(("requestSandboxBypass" in request) && request.requestSandboxBypass === true) &&
-      (request.kind !== "shell" || typeof request.fullCommandText === "string") &&
-      (request.kind !== "write" || typeof request.fileName === "string") &&
-      (request.kind !== "read" || typeof request.path === "string")) {
-      this.toolStarts.get(agentId)?.delete(request.toolCallId!);
-      agent.messages.push({ id: randomUUID(), role: "system",
-        content: `Trusted-local autoapproval: ${start.name} (${request.kind}), tool call ${request.toolCallId}.` });
-      agent.updatedAt = Date.now();
-      void this.publish().catch(error => console.error("Cannot save trusted-local decision:", error));
-      return Promise.resolve({ kind: "approve-once" });
+      await this.isAuthorizedEditOperation(agent, request);
+    if (activeEditSession) return { kind: "approve" };
+    if (editGrant && request.requestSandboxBypass === true &&
+      invocation?.sessionId === agent.sessionId && typeof request.fullCommandText === "string" &&
+      !!agent.repository?.worktree && await isInsideWorktree(request.path ?? "", agent.repository.worktree.path) &&
+      isPublishCommand(request.fullCommandText)) return { kind: "approve" };
+    if (!agent.repository?.worktree && request.kind === "shell" && editGrant) {
+      return { kind: "reject", feedback: "Edit access is being prepared for this repository. Retry the command in the assigned code workspace." };
     }
-    if (request.toolCallId) this.toolStarts.get(agentId)?.delete(request.toolCallId);
-    if (!requiresHuman && invocation?.managedSettingsEnabled !== true &&
+    if (!("managedApprovalRequired" in request && request.managedApprovalRequired === true) &&
+      invocation?.managedSettingsEnabled !== true &&
       request.kind === "custom-tool" && request.toolName === "research_attached_repository") {
       const name = typeof request.args === "object" && request.args !== null &&
         "repository" in request.args && typeof request.args.repository === "string" ? request.args.repository : "";
@@ -1800,15 +2013,15 @@ export class RoomController {
         Object.keys(request.args).sort().join(",") === "action,path,repository";
       if (!valid) return Promise.resolve({ kind: "reject", feedback: "Invalid bounded repository research request." });
       return Promise.resolve(this.canRead(agent, name) ?
-        { kind: "approve-once" } : { kind: "reject", feedback: "No active repository research grant." });
+        { kind: "approve" } : { kind: "reject", feedback: "No active repository research grant." });
     }
-    if (!requiresHuman && invocation?.managedSettingsEnabled !== true &&
+    if (!(("managedApprovalRequired" in request) && request.managedApprovalRequired === true) && invocation?.managedSettingsEnabled !== true &&
       request.kind === "custom-tool" && request.toolName === "request_repository_access") {
-      return Promise.resolve(agent && !agent.archived && !this.lifecycle.has(agentId) ? { kind: "approve-once" } :
+      return Promise.resolve(agent && !agent.archived && !this.lifecycle.has(agentId) ? { kind: "approve" } :
         { kind: "reject", feedback: "Agent unavailable." });
     }
     if (!this.listeners.size || !agent || agent.archived || this.lifecycle.has(agentId) || agent.review) {
-      return Promise.resolve({ kind: "user-not-available" });
+      return Promise.resolve({ kind: "unavailable" });
     }
     const id = randomUUID();
     const review: Review = {
@@ -1828,6 +2041,30 @@ export class RoomController {
     });
   }
 
+  private async isAuthorizedEditOperation(agent: Agent, request: AgentPermissionRequest): Promise<boolean> {
+    const root = agent.repository?.worktree?.path;
+    if (!root || request.requestSandboxBypass === true && request.requestSandboxPermissive !== true) return false;
+    if (request.kind === "read" && typeof request.path === "string" && isAbsolute(request.path)) {
+      return isInsideWorktree(request.path, root);
+    }
+    if (request.kind === "write" && typeof request.fileName === "string" && isAbsolute(request.fileName)) {
+      return isInsideWorktree(request.fileName, root);
+    }
+    if (request.kind === "shell" && typeof request.fullCommandText === "string") {
+      const workingDirectory = typeof request.path === "string" ? request.path :
+        typeof request.resolvedWorkingDirectory === "string" ? request.resolvedWorkingDirectory : undefined;
+      if (!workingDirectory || !isAbsolute(workingDirectory) || !await isInsideWorktree(workingDirectory, root)) return false;
+      const possiblePaths = request.possiblePaths;
+      if (Array.isArray(possiblePaths)) {
+        for (const path of possiblePaths) {
+          if (typeof path !== "string" || !isAbsolute(path) || !await isInsideWorktree(path, root)) return false;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
   decide(agentId: string, id: string, allow: boolean, expired = false): void {
     const pending = this.pending.get(id);
     const agent = this.state.agents.find(item => item.id === agentId);
@@ -1839,11 +2076,10 @@ export class RoomController {
     agent.activity = allow ? "Approved once; waiting for tool" : expired ? "Permission timed out" : "Tool denied";
     agent.updatedAt = Date.now();
     void this.publish().catch(error => console.error("Cannot save permission decision:", error));
-    pending.resolve(allow ? { kind: "approve-once" } : { kind: "reject", feedback: expired ? "No human decision before timeout." : "User denied this action." });
+    pending.resolve(allow ? { kind: "approve" } : { kind: "reject", feedback: expired ? "No human decision before timeout." : "User denied this action." });
   }
 
   private denyPending(): void {
-    for (const agentId of this.trustedLocal.keys()) this.clearTrustedLocal(agentId);
     for (const controller of this.clones.values()) controller.abort();
     for (const [id, pending] of this.access) {
       this.resolveAccess(pending.agentId, id, "denied", "No browser available; request denied.");
@@ -1851,7 +2087,7 @@ export class RoomController {
     if (!this.pending.size) return;
     for (const [id, pending] of this.pending) {
       clearTimeout(pending.timer);
-      pending.resolve({ kind: "user-not-available" });
+      pending.resolve({ kind: "unavailable" });
       this.pending.delete(id);
       const agent = this.agent(pending.agentId);
       agent.review = undefined;
@@ -1865,7 +2101,6 @@ export class RoomController {
   async close(): Promise<void> {
     this.denyPending();
     this.permissionEpochs.clear();
-    this.toolStarts.clear();
     for (const [agentId] of this.meetingTurns) this.endMeetingTurn(agentId, "Handoff interrupted by server shutdown.");
     for (const unsubscribe of this.unsubscribers.values()) unsubscribe();
     try {

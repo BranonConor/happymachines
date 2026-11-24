@@ -1,0 +1,69 @@
+/* Layout and responsive structure only; interactive visuals come from shadcn components. */
+.live-shell .identity,
+.live-shell .top-stats {
+  box-sizing: border-box;
+  min-height: 50px;
+  gap: 6px;
+  padding: 6px 8px;
+}
+.live-shell .identity { gap: 8px; }
+.live-shell .brand-icon { width: 29px; height: 29px; }
+.live-shell .brand-wordmark { width: 155px; height: 14px; }
+.identity-controls { gap: 5px; margin-left: 1px; padding-left: 7px; }
+.live-shell .top-stats { gap: 6px; }
+.live-shell .top-stats .stat { margin-right: 4px; padding-right: 8px; }
+.live-shell .top-stats .add-agent-button:disabled { opacity: .55; cursor: not-allowed; }
+.live-shell .provider-account-chip { justify-content: flex-start; gap: 7px; max-width: 220px; padding: 2px 8px 2px 3px; text-align: left; }
+.provider-account-avatar { width: 26px; height: 26px; }
+.provider-account-label { gap: 1px; }
+.toggle-chevron { width: 6px; height: 6px; }
+.live-shell .sidebar.activity-panel {
+  transform: translateY(5px);
+}
+.live-shell .sidebar.activity-panel.sidebar-open { transform: none; }
+.activity-header { padding: 14px 18px 12px; }
+.activity-tabs { display: flex; gap: 4px; padding: 5px 14px; }
+.activity-scroll { padding: 16px 18px; }
+.live-shell #system-panel button:active:not(:disabled) { transform: translateY(1px); }
+.live-shell #system-panel button:disabled { opacity: .55; cursor: not-allowed; }
+.live-shell #system-panel :is(.overview-disclosure, .ui-disclosure-trigger) {
+  min-height: 34px;
+}
+.live-shell #system-panel :is(input, textarea)::placeholder { opacity: .8; }
+.live-shell #system-panel :is(.activity-tag, .meeting-status, .activity-attention, .activity-chips span, .overview-installed) {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 22px;
+  padding: 3px 7px;
+}
+.live-shell #system-panel .conversation-composer > div { padding: 4px; }
+.live-shell .world-callout.live-callout {
+  padding: 7px 10px;
+}
+
+@media (max-width: 700px) {
+  .live-shell .top-stats {
+    top: calc(max(var(--office-inset), env(safe-area-inset-top)) + 51px);
+    right: auto;
+    left: max(var(--office-inset), env(safe-area-inset-left));
+  }
+  .live-shell .identity,
+  .live-shell .top-stats { min-height: 46px; padding: 5px 7px; }
+  .activity-header { padding: 12px 15px 10px; }
+  .activity-tabs { padding-inline: 10px; }
+  .activity-scroll { padding: 13px 14px; }
+}
+@media (max-width: 540px) {
+  .live-shell .brand-icon { width: 25px; height: 25px; }
+  .live-shell .brand-wordmark { width: 126px; height: 13px; }
+  .live-shell .identity-controls { gap: 4px; padding-left: 6px; }
+  .live-shell .provider-account-chip { max-width: 132px; }
+  .live-shell .provider-account-label small { display: none; }
+}
+@media (max-width: 360px) {
+  .live-shell .brand-wordmark { width: 108px; }
+}
+
+
+

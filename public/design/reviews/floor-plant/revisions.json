@@ -1,0 +1,43 @@
+{
+  "asset": "plant-floor",
+  "review": "provisional-art-direction-candidate",
+  "reference": {
+    "source": "public/design/sprite-sheet-reference.png",
+    "asset": "Plants (floor), first plant from left",
+    "crop": [474, 130, 548, 265],
+    "cropFile": "public/design/reviews/floor-plant/reference-floor-plant-01.png",
+    "userSuppliedCropFile": "public/design/reviews/floor-plant/reference-a-north-star-sprite.png",
+    "previousImplementationCapture": "public/design/reviews/floor-plant/previous-b-v01.png",
+    "northStarOfficeScreenshot": "public/design/reviews/floor-plant/north-star-office.png",
+    "northStarStatus": "available; compared against office floor plants at the scene edges"
+  },
+  "revisions": [
+    {
+      "id": "baseline",
+      "status": "immutable-baseline",
+      "source": "agent-inc/game/sprite-art.ts#monsteraArt + agent-inc/game/sprite-art.ts#plantPotArt",
+      "dimensions": { "foliage": [80, 80], "potFace": [32, 32] },
+      "worldUnits": { "height": 1.52, "pivot": "floor contact at y=0" },
+      "render": { "material": "MeshStandardMaterial", "alphaTest": 0.2, "filter": "nearest", "mipmaps": false }
+    },
+    {
+      "id": "plant-floor-v01",
+      "status": "previous-candidate",
+      "source": "agent-inc/game/sprite-art.ts#floorPlantV01Art",
+      "dimensions": [96, 112],
+      "worldUnits": { "height": 1.52, "pivot": "floor contact at y=0", "unitsPerPixel": 0.01357 },
+      "palette": ["#26342d", "#2c5841", "#477247", "#66914f", "#a5b568", "#dbbe70", "#e8d8b8", "#d4c39f", "#97866a"],
+      "render": { "material": "MeshStandardMaterial", "alphaTest": 0.2, "filter": "nearest", "mipmaps": false, "shadow": "alpha-tested cutout" }
+    },
+    {
+      "id": "plant-floor-v02",
+      "status": "candidate-not-approved",
+      "source": "agent-inc/game/sprite-art.ts#floorPlantV02FoliageArt + floorPlantV02PotArt",
+      "reviewNote": "Reconstructed from the supplied crop: broad tapered canopy with 10 designed foliage masses, visible warm trunk and branches, concentrated emerald/gold lighting, and a separate squarish ivory planter layer.",
+      "dimensions": { "foliage": [96, 135], "pot": [96, 135], "composite": [96, 135] },
+      "worldUnits": { "height": 1.52, "width": 1.081, "pivot": "floor contact at y=0" },
+      "palette": ["#174c38", "#236746", "#348a55", "#55a86b", "#8dbd69", "#e2c65d", "#61452e", "#9e7145", "#e9dbc1", "#b5a185", "#302c2a"],
+      "render": { "material": "MeshStandardMaterial", "alphaTest": 0.2, "filter": "nearest", "mipmaps": false, "layers": ["foliage", "planter"], "shadow": "alpha-tested cutout" }
+    }
+  ]
+}

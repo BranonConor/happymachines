@@ -8,7 +8,9 @@ import { FileStore } from "./storage.js";
 import { SdkAdapter } from "./sdk.js";
 import { RoomController } from "./room.js";
 import { GitHubRepositories } from "./github-repositories.js";
-import { safeProviderError } from "./providers.js";
+import { CHATGPT_PLAN_DEFAULT_MODEL, safeProviderError } from "./providers.js";
+import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
+import { listWorktreeBranches, readWorktreeDiff } from "./repository.js";
 
 const args = process.argv.slice(2);
 const value = (flag: string): string | undefined => {
@@ -31,11 +33,28 @@ const workspace = await (async () => {
 const port = Number(value("--port") ?? "4173");
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Port must be 1–65535.");
 const root = dirname(fileURLToPath(import.meta.url));
+process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
-const adapter = new SdkAdapter(workspace);
+const connectionStore = new ConnectionStore(resolve(root, "../.local/connections.json"));
+await connectionStore.init();
+const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
+const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
+  async id => chatGPTSignIn.planAccessToken(id).catch(() => undefined));
+const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
 const room = await RoomController.open(adapter, new FileStore(resolve(value("--state") ?? resolve(root, "../.local/state.json"))),
-  workspace, resolve(root, "../.local/worktrees"),
-  await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, "..")));
+  workspace, resolve(root, "../.local/worktrees"), repositories);
+
+async function useFirstChatGPTAccountForNewAgents(): Promise<void> {
+  if (room.state.agents.length || room.state.defaultModelProfileId !== "copilot" || room.state.modelProfiles?.length !== 1) return;
+  const account = connectionStore.list().find(item => item.provider === "chatgpt" && item.planUsage);
+  if (!account) return;
+  const profile = { id: `codex-${account.id.slice(0, 8)}`, kind: "openai" as const, model: CHATGPT_PLAN_DEFAULT_MODEL,
+    engine: "chatgpt-plan" as const, connectionId: account.id };
+  await room.addModelProfile(profile);
+  await room.chooseDefaultModelProfile(profile.id);
+}
+await useFirstChatGPTAccountForNewAgents();
+
 const token = randomBytes(32).toString("hex");
 const origin = `http://127.0.0.1:${port}`;
 
@@ -62,6 +81,20 @@ const server = createServer(async (request, response) => {
   try {
     if (request.headers.host !== `127.0.0.1:${port}`) return json(response, 403, { error: "Use the printed loopback URL." });
     const url = new URL(request.url ?? "/", origin);
+    if (url.pathname === "/auth/openai/callback" && request.method === "GET") {
+      try {
+        await chatGPTSignIn.complete(url.searchParams);
+        await useFirstChatGPTAccountForNewAgents();
+        response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end('<!doctype html><title>ChatGPT connected</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT connected</h1><p>Your ChatGPT account is connected to HappyMachines. Return to the app to select it as an agent engine.</p><button onclick="window.close()">Close this window</button></main>');
+      } catch (error) {
+        response.writeHead(400, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        const detail = String(error instanceof Error ? error.message : error).replace(/[&<>"']/g, char =>
+          ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] ?? char));
+        response.end(`<!doctype html><title>Sign-in failed</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT sign-in failed</h1><p>${detail}</p><p>Return to HappyMachines and start a new sign-in.</p></main>`);
+      }
+      return;
+    }
     if (url.pathname === "/" && request.method === "GET") {
       response.setHeader("Set-Cookie", `deskbound=${token}; HttpOnly; SameSite=Strict; Path=/`);
     }
@@ -75,11 +108,71 @@ const server = createServer(async (request, response) => {
           Connection: "keep-alive", "X-Accel-Buffering": "no"
         });
         const unsubscribe = room.subscribe(state => response.write(`data: ${JSON.stringify(state)}\n\n`));
+        const unsubscribeStream = room.subscribeStream(update =>
+          response.write(`event: stream-message\ndata: ${JSON.stringify(update)}\n\n`));
         const heartbeat = setInterval(() => response.write(": heartbeat\n\n"), 20_000);
-        request.on("close", () => { clearInterval(heartbeat); unsubscribe(); });
+        request.on("close", () => { clearInterval(heartbeat); unsubscribe(); unsubscribeStream(); });
         return;
       }
       if (url.pathname === "/api/state" && request.method === "GET") return json(response, 200, room.state);
+      if (url.pathname === "/api/agent-diff" && request.method === "GET") {
+        const agentId = url.searchParams.get("agentId");
+        if (!agentId) throw new Error("Choose an agent to review.");
+        const agent = room.state.agents.find(item => item.id === agentId);
+        if (!agent) return json(response, 404, { error: "Agent not found." });
+        if (!agent.repository?.worktree || agent.repository.scope !== "edit") {
+          return json(response, 200, { available: false, reason: "Assign this agent an approved edit worktree to review code changes here." });
+        }
+        const repositoryName = agent.repository.remote?.fullName?.toLowerCase();
+        const candidates = repositoryName ? (room.state.worktrees ?? []).filter(tree => tree.agentId === agent.id &&
+          tree.repository.toLowerCase() === repositoryName) : [];
+        const branches = await listWorktreeBranches(agent.repository, candidates);
+        if (!branches.length) return json(response, 200, { available: false,
+          reason: "No agent-created branches are available yet. They’ll appear here when the agent starts work.", branches: [] });
+        const requestedBranch = url.searchParams.get("branch");
+        const selected = requestedBranch ? branches.find(item => item.branch === requestedBranch) :
+          branches.find(item => item.path === agent.repository!.worktree!.path) ?? branches[0];
+        if (requestedBranch && !selected) return json(response, 404, { error: "That branch is no longer available." });
+        if (!selected) return json(response, 200, { available: false,
+          reason: "No agent-created branches are available yet. They’ll appear here when the agent starts work.", branches: [] });
+        const diff = await readWorktreeDiff({ ...agent.repository,
+          worktree: { path: selected.path, branch: selected.branch } }, selected.branch);
+        const pullRequestUrl = agent.repository.remote && diff.branch ?
+          await repositories.pullRequestUrl(agent.repository.remote.fullName, diff.branch) : undefined;
+        return json(response, 200, { available: true, ...diff,
+          branches: branches.map(item => ({ branch: item.branch, label: item.label ?? item.branch, current: item.current === true })),
+          ...(pullRequestUrl ? { pullRequestUrl } : {}) });
+      }
+      if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
+      if (url.pathname === "/api/connections/chatgpt/start" && request.method === "POST") {
+        const body = await payload(request);
+        if (body.connectionId !== undefined && typeof body.connectionId !== "string") throw new Error("Invalid ChatGPT account selection.");
+        const redirectUri = `${origin}/auth/openai/callback`;
+        return json(response, 200, { authorizeUrl: chatGPTSignIn.start(redirectUri, body.connectionId as string | undefined) });
+      }
+      if (url.pathname === "/api/connections/disconnect" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.id !== "string") throw new Error("Choose an account to disconnect.");
+        const provider = connectionStore.list().find(item => item.id === body.id)?.provider;
+        if (!provider) throw new Error("Selected account was not found.");
+        await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" : "claude-code", body.id);
+        const remoteRevoked = provider === "chatgpt" ? await chatGPTSignIn.revoke(body.id) : null;
+        await connectionStore.remove(body.id);
+        return json(response, 200, { connections: connectionStore.list(), remoteRevoked });
+      }
+      if (url.pathname === "/api/connections/chatgpt/models" && request.method === "GET") {
+        const id = url.searchParams.get("id");
+        if (!id) throw new Error("Choose a ChatGPT account.");
+        return json(response, 200, await chatGPTSignIn.models(id));
+      }
+      if (url.pathname === "/api/connections/claude/connect" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.token !== "string" || body.token.length < 30 || body.token.length > 4096 || /\s/.test(body.token)) {
+          throw new Error("Paste the OAuth token generated by `claude setup-token`.");
+        }
+        if (body.label !== undefined && (typeof body.label !== "string" || body.label.length > 80)) throw new Error("Invalid Claude account label.");
+        return json(response, 200, await connectionStore.saveClaude(body.token, (body.label as string | undefined)?.trim() || "Claude Code account"));
+      }
       if (url.pathname === "/api/search-capability" && request.method === "GET") return json(response, 200, adapter.search.capability);
       if (url.pathname === "/api/create" && request.method === "POST") {
         const body = await payload(request);
@@ -125,16 +218,14 @@ const server = createServer(async (request, response) => {
         room.decide(body.agentId, body.id, body.allow);
         return json(response, 200, room.state);
       }
-      if (url.pathname === "/api/trusted-local" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.agentId !== "string" || typeof body.assignmentId !== "string" ||
-          typeof body.enabled !== "boolean") throw new Error("Choose an agent, its assignment and an explicit mode.");
-        await room.setTrustedLocal(body.agentId, body.assignmentId, body.enabled);
-        return json(response, 200, room.state);
-      }
       if (url.pathname === "/api/retry" && request.method === "POST") {
-        await payload(request);
-        await room.connect();
+        const body = await payload(request);
+        if (body.agentId !== undefined) {
+          if (typeof body.agentId !== "string") throw new Error("Choose an agent to reconnect.");
+          await room.retryAgent(body.agentId);
+        } else {
+          await room.connect();
+        }
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/archive" && request.method === "POST") {
@@ -288,6 +379,14 @@ const server = createServer(async (request, response) => {
         await room.setProjectWrite(body.fullName, body.sharedWrite);
         return json(response, 200, room.state);
       }
+      if (url.pathname === "/api/project-access" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.fullName !== "string" || !["none", "read", "edit"].includes(String(body.access))) {
+          throw new Error("Select a project and Read access, Edit access or No access.");
+        }
+        await room.setProjectAccess(body.fullName, body.access as "none" | "read" | "edit");
+        return json(response, 200, room.state);
+      }
       if (url.pathname === "/api/project-worktree" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.agentId !== "string" || typeof body.fullName !== "string") throw new Error("Select an agent and verified project.");
@@ -343,7 +442,9 @@ const server = createServer(async (request, response) => {
       return json(response, 404, { error: "Unknown API route." });
     }
     if (request.method !== "GET" || url.pathname.includes("..")) return json(response, 404, { error: "Not found." });
-    const file = resolve(staticDir, `.${url.pathname === "/" ? "/index.html" : url.pathname}`);
+    const staticPath = url.pathname === "/" || url.pathname === "/design" || url.pathname === "/design/"
+      ? "/index.html" : url.pathname;
+    const file = resolve(staticDir, `.${staticPath}`);
     if (!file.startsWith(staticDir + "/")) return json(response, 404, { error: "Not found." });
     try {
       const data = await readFile(file);

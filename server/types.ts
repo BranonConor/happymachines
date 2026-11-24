@@ -49,17 +49,30 @@ export type Agent = {
   workspaceKind: "root" | "scratch";
   createdAt: number;
   updatedAt: number;
+  /** Most recent time a person sent this agent a message; stable across agent progress events. */
+  lastUserMessageAt?: number;
   idleSince?: number;
   sessionId: string;
   phase: Phase;
   activity: string;
   messages: Message[];
+  trace?: AgentTraceStep[];
   review?: Review;
-  trustedLocal?: boolean;
   repository?: RepositoryGrant;
   accessRequest?: RepositoryRequest;
   persona?: number;
   name?: string;
+};
+export type AgentTraceStep = {
+  id: string;
+  title: string;
+  toolCallId?: string;
+  toolName?: string;
+  inputSummary?: string;
+  outputSummary?: string;
+  status: "running" | "done" | "error";
+  startedAt: number;
+  completedAt?: number;
 };
 export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6; personas?: AgentPersona[]; assignments?: Assignment[];
   meetings?: Meeting[];
@@ -77,26 +90,55 @@ export type LegacyRoom = {
   workspace: string;
   revision: number;
 };
-import type { SessionEvent, PermissionRequest, PermissionRequestResult } from "@github/copilot-sdk";
 import type { AccessIntent, RepositoryGrant } from "./repository.js";
+
+/** Application-owned subset of agent events consumed by the room. Runtime SDKs translate into this contract. */
+export type AgentRuntimeEvent =
+  | { type: "assistant.message_delta"; data: { deltaContent: string }; agentId?: string }
+  | { type: "assistant.message"; data: { content: string }; agentId?: string }
+  | { type: "tool.execution_start"; data: { toolCallId?: string; toolName?: string; toolTitle?: string; arguments?: unknown; mcpServerName?: string;
+      mcpConfigServerName?: string; mcpToolName?: string }; agentId?: string }
+  | { type: "tool.execution_complete"; data: { toolCallId?: string; result?: unknown; error?: unknown }; agentId?: string }
+  | { type: "session.idle"; data: Record<string, never>; agentId?: string }
+  | { type: "session.error"; data: { message?: string }; agentId?: string };
+
+/** Provider-neutral permission payload. Runtime-specific fields are preserved for review and policy checks. */
+export type AgentPermissionRequest = {
+  kind: string;
+  toolCallId?: string;
+  toolName?: string;
+  args?: unknown;
+  managedApprovalRequired?: boolean;
+  requestSandboxBypass?: boolean;
+  fullCommandText?: string;
+  fileName?: string;
+  path?: string;
+  [key: string]: unknown;
+};
+export type AgentPermissionDecision =
+  | { kind: "approve" }
+  | { kind: "reject"; feedback: string }
+  | { kind: "unavailable" };
+export type AgentPermissionInvocation = { sessionId: string; managedSettingsEnabled?: boolean };
+
 export interface LiveSession {
   sessionId: string;
   send(prompt: string): Promise<void>;
   abort(): Promise<void>;
-  setWorkingDirectory(path: string): Promise<void>;
+  setWorkingDirectory(path: string, access?: "read" | "edit"): Promise<void>;
   getUsage(): Promise<{ tokens: number; calls: number; filesChanged: number; startedAt: string }>;
-  onEvent(handler: (event: SessionEvent) => void): () => void;
+  onEvent(handler: (event: AgentRuntimeEvent) => void): () => void;
   disconnect(): Promise<void>;
 }
 export interface Adapter {
   probe(profile?: ModelProfile): Promise<void>;
   listModels?(): Promise<{ id: string; name: string }[]>;
   prepareWorkspace(root: string, agentId: string): Promise<string>;
-  create(workspace: string, permission: (request: PermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<PermissionRequestResult>,
+  create(workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     isMeetingTurn?: () => boolean, personaGuidance?: string): Promise<LiveSession>;
-  resume(id: string, workspace: string, permission: (request: PermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<PermissionRequestResult>,
+  resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     isMeetingTurn?: () => boolean, personaGuidance?: string): Promise<LiveSession>;

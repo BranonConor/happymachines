@@ -1,17 +1,5 @@
-.live-shell {
-  --ui-space-1: 4px;
-  --ui-space-2: 8px;
-  --ui-space-3: 12px;
-  --ui-space-4: 16px;
-  --ui-radius-sm: 7px;
-  --ui-radius-card: 11px;
-  --ui-field: var(--office-panel);
-  --ui-card: var(--office-surface);
-  --ui-ink: var(--office-text);
-  --ui-subtle: var(--office-secondary);
-  --ui-line: var(--office-border);
-  --ui-focus: var(--office-accent);
-}
+/* Layout and responsive structure only; interactive visuals come from shadcn components. */
+@layer components {
 
 .live-shell .overview-list {
   display: grid;
@@ -21,10 +9,6 @@
 .live-shell .overview-group-label {
   margin: 0;
   padding: 20px var(--panel-inline) 0;
-  color: var(--ui-subtle);
-  font: 700 10px/1.2 var(--sans);
-  letter-spacing: .1em;
-  text-transform: uppercase;
 }
 .live-shell .overview-group-label:first-child { padding-top: 20px; }
 .live-shell .panel-section > .overview-group-label { display: block; padding: 0; }
@@ -34,23 +18,9 @@
   min-width: 0;
   margin: 0;
   padding: var(--panel-section-block) var(--panel-inline);
-  border: 0;
-  border-bottom: 1px solid var(--ui-line);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.live-shell .overview-list .activity-row:hover { background: transparent; }
-.live-shell .overview-list .activity-row:last-child { border-bottom: 0; }
-.live-shell .overview-list .activity-row-heading strong {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -.02em;
 }
 .live-shell .overview-list .activity-row p,
 .live-shell .overview-list .activity-row small {
-  color: var(--ui-subtle);
-  font: 11px/1.5 var(--sans);
   overflow-wrap: anywhere;
 }
 .live-shell .overview-list .activity-row p { margin: 8px 0 0; }
@@ -65,39 +35,19 @@
   gap: 6px;
   min-width: 0;
   padding: 3px 10px 5px;
-  background: transparent;
   text-align: left;
 }
 .live-shell .overview-metrics > div:first-child { padding-left: 0; }
-.live-shell .overview-metrics strong { font: 650 28px/1 var(--sans); letter-spacing: -.045em; }
-.live-shell .overview-metrics span { color: var(--ui-subtle); font: 600 10px/1.25 var(--sans); white-space: nowrap; }
-.live-shell .overview-metrics .attention { color: var(--office-warning); }
-.live-shell .overview-metrics .attention span { color: inherit; }
+.live-shell .overview-metrics span { white-space: nowrap; }
 .live-shell .overview-office .activity-row-heading { justify-content: flex-end; }
 .live-shell .overview-office { padding-top: var(--ui-space-4); }
 .live-shell .overview-store-entry > button { margin-top: var(--ui-space-3); }
-.live-shell .overview-list button:not(.overview-disclosure):not(.ui-select-trigger),
-.live-shell .overview-list input:not([type="checkbox"]) {
-  box-sizing: border-box;
-  min-height: 34px;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-field);
-  color: var(--ui-ink);
-  font: 600 11px/1.35 var(--sans);
-}
 .live-shell .overview-list button:not(.overview-disclosure):not(.ui-select-trigger) {
-  padding: 6px 10px;
   cursor: pointer;
 }
-.live-shell .overview-list button:not(.overview-disclosure):not(.ui-select-trigger):hover:not(:disabled) { background: var(--office-accent-bg); }
 .live-shell .overview-list button:disabled { opacity: .55; cursor: not-allowed; }
-.live-shell .overview-list input:not([type="checkbox"]) { width: 100%; min-width: 0; padding: 6px 9px; font-weight: 500; }
-.live-shell .overview-list label { display: grid; gap: 5px; min-width: 0; color: var(--ui-ink); font: 650 11px/1.4 var(--sans); }
-.live-shell .overview-list :is(button, input, select, [role="switch"]):focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
+.live-shell .overview-list input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+.live-shell .overview-list label { display: grid; gap: 5px; min-width: 0; }
 .live-shell .overview-list .upgrade-shop ul { display: grid; gap: 0; margin: 2px 0 0; }
 .live-shell .overview-list .upgrade-shop li {
   display: grid;
@@ -105,19 +55,7 @@
   align-items: center;
   gap: 2px 10px;
   padding: 11px 0;
-  border: 0;
-  border-top: 1px solid var(--ui-line);
-  border-radius: 0;
 }
-.live-shell .overview-list .upgrade-shop li > strong { font: 700 12px var(--sans); }
-.live-shell .overview-list .upgrade-shop li > span:not(.overview-installed) {
-  grid-column: 1;
-  color: var(--ui-subtle);
-  font: 11px/1.4 var(--sans);
-}
-.live-shell .overview-list .upgrade-shop li > button,
-.live-shell .overview-list .upgrade-shop li > .overview-installed { grid-column: 2; grid-row: 1 / span 2; }
-.live-shell .overview-installed { color: var(--office-accent); font: 700 11px var(--sans); }
 .live-shell .overview-model { display: grid; gap: 10px; }
 .live-shell .overview-disclosure-panel { display: grid; gap: 12px; padding-top: 2px; }
 .live-shell .overview-list .overview-disclosure-panel[hidden],
@@ -126,17 +64,12 @@
   display: grid;
   gap: 11px;
   padding: 12px 0;
-  border: 0;
-  border-top: 1px solid var(--ui-line);
-  background: transparent;
 }
-.live-shell .overview-model-form h3 { margin: 0; font-size: 12px; }
+.live-shell .overview-model-form h3 { margin: 0; }
 .live-shell .overview-advanced-panel { display: grid; gap: 10px; }
-.live-shell .overview-list .overview-primary { background: var(--office-accent-bg) !important; color: var(--office-accent) !important; }
-.live-shell .overview-model-list { justify-self: start; }
 .live-shell .overview-list .project-list li { gap: 6px 12px; }
 .live-shell .overview-list .workspace-path { overflow-wrap: anywhere; }
-.live-shell .overview-share { display: flex; align-items: center; gap: 7px; font: 600 11px var(--sans); }
+.live-shell .overview-share { display: flex; align-items: center; gap: 7px; }
 .live-shell .activity-title-row .profile-header-edit {
   flex: none;
   display: grid;
@@ -144,18 +77,11 @@
   width: 27px;
   height: 27px;
   padding: 0;
-  border: 1px solid var(--office-border);
-  border-radius: var(--ui-radius-sm);
-  background: var(--office-muted);
-  color: var(--office-text);
   cursor: pointer;
 }
 .live-shell .profile-header-edit svg {
-  width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.6;
-  stroke-linecap: round; stroke-linejoin: round;
+  width: 16px; height: 16px;
 }
-.live-shell .activity-title-row .profile-header-edit:hover { background: var(--office-accent-bg); }
-.live-shell .agent-settings-more > .ui-disclosure-trigger { border-top: 0; }
 .live-shell .agent-settings-more .ui-disclosure-panel[hidden] { display: none; }
 .live-shell .agent-settings-more > .ui-disclosure-panel {
   margin-inline: calc(-1 * var(--panel-inline));
@@ -163,29 +89,21 @@
 .live-shell .agent-settings-more .panel-section {
   padding: var(--panel-section-block) var(--panel-inline);
   margin: 0;
-  border-bottom: 1px solid var(--ui-line);
 }
-.live-shell .agent-settings-more .assignment-history { border-bottom: 0; }
 .live-shell .agent-settings-more .settings-search-status {
-  margin: 0; padding-top: 0; border: 0; color: var(--ui-subtle); font: 11px/1.5 var(--sans);
+  margin: 0; padding-top: 0;
 }
 .live-shell .agent-setup { display: grid; gap: 0; padding: 0 0 32px; }
-.live-shell .agent-setup-intro h3 { margin: 5px 0 0; font-size: 18px; letter-spacing: -.03em; }
-.live-shell .agent-setup p { margin: 7px 0 0; color: var(--office-secondary); font: 11px/1.5 var(--sans); }
+.live-shell .agent-setup-intro h3 { margin: 5px 0 0; }
+.live-shell .agent-setup p { margin: 7px 0 0; }
 .live-shell .agent-setup-card {
   min-width: 0;
 }
-.live-shell .agent-setup-card h4 { margin: 0; font-size: 13px; }
+.live-shell .agent-setup-card h4 { margin: 0; }
 .live-shell .agent-setup-card .persona-form { gap: 10px; }
-.live-shell .agent-setup-card .persona-form label { font: 650 11px/1.4 var(--sans); }
 .live-shell .profile-extras-panel { display: grid; gap: 10px; padding-top: 8px; }
 .live-shell .profile-extras-panel[hidden] { display: none; }
 .live-shell .agent-setup-card .overview-disclosure {
-  border: 0;
-  border-top: 1px solid var(--office-border);
-  border-radius: 0;
-  background: transparent;
-  color: var(--office-accent);
   padding-inline: 0;
 }
 .live-shell .agent-setup-card .persona-projects { margin-top: 12px; }
@@ -197,52 +115,85 @@
 .live-shell .agent-setup-card > .overview-disclosure { width: 100%; }
 .live-shell .project-chooser { margin: 12px 0; }
 .live-shell .project-chooser-content { padding: 12px 0; }
-.live-shell .project-chooser-toggle { min-height: 34px; }
-.live-shell .project-edit-notice { color: var(--office-secondary); font-size: 11px; line-height: 1.5; }
 .live-shell .project-group { margin-top: 17px; }
-.live-shell .project-group h5 { margin: 0; color: var(--office-secondary); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
-.live-shell .persona-projects .project-actions button,
-.live-shell .persona-projects .project-chooser button:not(.ui-select-trigger),
-.live-shell .overview-list .project-chooser button:not(.ui-select-trigger) {
-  min-height: 34px; padding: 6px 10px; border: 1px solid var(--office-border);
-  border-radius: var(--ui-radius-sm); background: var(--office-muted);
-  color: var(--office-text); font: 650 11px var(--sans); cursor: pointer;
+.live-shell .project-group h5 { margin: 0; }
+.live-shell .persona-project-list { margin-top: 10px; }
+.live-shell .persona-project-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
 }
-.live-shell .persona-projects .project-actions button:hover:not(:disabled) { background: var(--office-accent-bg); }
-.live-shell .persona-projects .project-actions button:disabled { opacity: .5; cursor: not-allowed; }
-.live-shell .project-chooser label { display: grid; gap: 5px; flex: 1 1 180px; font: 650 11px var(--sans); }
-.live-shell .project-chooser input {
-  box-sizing: border-box; width: 100%; min-width: 0; padding: 7px;
-  border: 1px solid var(--office-border); border-radius: var(--ui-radius-sm);
-  background: var(--office-panel); color: var(--office-text);
+.live-shell .persona-project-heading { display: grid; min-width: 0; gap: 3px; }
+.live-shell .persona-project-heading strong { overflow-wrap: anywhere; }
+.live-shell .persona-project-controls { display: flex; align-items: center; gap: 7px; }
+.live-shell .repository-access-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  min-width: 116px;
+  padding: 3px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--muted);
 }
-.live-shell .project-chooser :is(button, input, select):focus-visible,
-.live-shell .profile-extras :is(button, input):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
-.live-shell .agent-setup-card > button { margin-top: 10px; }
-.live-shell .agent-setup-card button:not(.ui-select-trigger):not(.ui-disclosure-trigger) {
-  min-height: 32px;
-  padding: 5px 9px;
-  border: 1px solid var(--office-border);
-  border-radius: var(--ui-radius-sm);
-  background: var(--office-muted);
-  color: var(--office-text);
-  font: 650 11px var(--sans);
+.live-shell .repository-access-option {
+  position: relative;
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(var(--radius) - 5px);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+.live-shell .repository-access-option:has([data-checked]) {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+.live-shell .repository-access-option [data-slot="radio-group-item"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  opacity: 0;
+}
+.live-shell .repository-access-option:has([data-checked]) [data-slot="radio-group-item"] { opacity: 0; }
+.live-shell .repository-access-switch[data-disabled] .repository-access-option,
+.live-shell .remove-project-button:disabled { opacity: .5; cursor: not-allowed; }
+.live-shell .persona-project-controls .remove-project-button {
   cursor: pointer;
 }
-.live-shell .agent-setup-card button:not(.ui-select-trigger):not(.ui-disclosure-trigger):hover:not(:disabled) { background: var(--office-accent-bg); }
+.live-shell .persona-project-secondary button {
+  cursor: pointer;
+}
+.live-shell .persona-project-secondary button:disabled { opacity: .5; cursor: not-allowed; }
+.live-shell .persona-projects .project-actions button,
+.live-shell .persona-projects .project-chooser button:not(.ui-select-trigger),
+.live-shell .overview-list .project-chooser button:not(.ui-select-trigger) { cursor: pointer;
+}
+.live-shell .persona-projects .project-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.live-shell .project-chooser label { display: grid; gap: 5px; flex: 1 1 180px; }
+.live-shell .project-chooser input { width: 100%; min-width: 0;
+}
+.live-shell .agent-setup-card > button { margin-top: 10px; }
+.live-shell .agent-setup-card button:not(.ui-select-trigger):not(.ui-disclosure-trigger) {
+  cursor: pointer;
+}
 .live-shell .agent-setup-card button:disabled { opacity: .55; cursor: not-allowed; }
-.live-shell .agent-setup-card .setup-finish { background: var(--office-accent-bg); color: var(--office-accent); }
-.live-shell .agent-setup :is(button, input, textarea):focus-visible,
-.live-shell .profile-header-edit:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .live-shell .agent-guidance-preview {
   margin-top: 10px;
   padding: 10px;
-  border-radius: var(--ui-radius-sm);
-  background: var(--office-muted);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.live-shell .agent-guidance-preview strong { font-size: 11px; }
 .live-shell .agent-guidance-preview p { margin: 3px 0 10px; }
 @media (max-width: 540px) {
   .live-shell .overview-list, .live-shell .agent-setup { padding-bottom: 24px; }
@@ -251,6 +202,8 @@
   .live-shell .overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--ui-space-3); }
   .live-shell .overview-metrics > div:nth-child(3) { padding-left: 0; }
   .live-shell .overview-list .upgrade-shop li { grid-template-columns: 1fr; }
-  .live-shell .overview-list .upgrade-shop li > button,
-  .live-shell .overview-list .upgrade-shop li > .overview-installed { grid-column: 1; grid-row: auto; justify-self: start; }
 }
+}
+
+
+

@@ -39,10 +39,173 @@ export async function validateResearchWorktree(grant: RepositoryGrant): Promise<
     git("git", ["-C", tree.path, "rev-parse", "--path-format=absolute", "--git-common-dir"], { timeout: 5000 }),
     git("git", ["-C", tree.path, "symbolic-ref", "--short", "HEAD"], { timeout: 5000 })
   ]);
-  if (await realpath(original.stdout.trim()) !== await realpath(attached.stdout.trim()) ||
-    branch.stdout.trim() !== tree.branch) {
-    throw new Error("Saved worktree no longer belongs to its approved repository/branch; refusing to resume.");
+  const activeBranch = branch.stdout.trim();
+  const sharesGitDirectory = await realpath(original.stdout.trim()) === await realpath(attached.stdout.trim());
+  const expectedRemote = remoteRepositoryIdentity(grant.remote?.fullName ?? "");
+  let sharesApprovedRemote = false;
+  if (!sharesGitDirectory && expectedRemote) {
+    const [originalRemote, attachedRemote] = await Promise.all([
+      git("git", ["-C", grant.path, "config", "--get", "remote.origin.url"], { timeout: 5000 }).catch(() => ({ stdout: "" })),
+      git("git", ["-C", tree.path, "config", "--get", "remote.origin.url"], { timeout: 5000 }).catch(() => ({ stdout: "" })),
+    ]);
+    sharesApprovedRemote = remoteRepositoryIdentity(originalRemote.stdout) === expectedRemote &&
+      remoteRepositoryIdentity(attachedRemote.stdout) === expectedRemote;
   }
+  if ((!sharesGitDirectory && !sharesApprovedRemote) ||
+    !activeBranch || activeBranch === grant.remote?.ref) {
+    throw new Error("Saved worktree no longer belongs to its approved repository or is on the repository's default branch; refusing to resume.");
+  }
+  // Edit access includes letting the agent choose a task branch. The worktree path and
+  // Git common directory bind it to this grant; track its current non-default branch.
+  tree.branch = activeBranch;
+}
+
+function remoteRepositoryIdentity(value: string): string {
+  const input = value.trim();
+  // RepositorySnapshot.fullName is an owner/repo identifier, while Git remotes
+  // may be HTTPS or SSH URLs. Normalize both forms to the same exact identity.
+  if (/^[^/]+\/[^/]+(?:\.git)?$/i.test(input) && !input.includes("://")) {
+    return input.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "").toLowerCase();
+  }
+  const remote = input.replace(/^git@github\.com:/i, "https://github.com/");
+  try {
+    const parsed = new URL(remote);
+    if (parsed.hostname.toLowerCase() !== "github.com") return "";
+    return parsed.pathname.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "").toLowerCase();
+  } catch { return ""; }
+}
+
+export type WorktreeDiffFile = {
+  path: string;
+  status: "added" | "modified" | "deleted" | "renamed";
+  additions: number;
+  deletions: number;
+  patch: string;
+  binary?: boolean;
+};
+
+export type AgentWorktreeBranch = { path: string; branch: string; current?: boolean; label?: string };
+
+/** Return only branches attached to worktrees owned by this agent. */
+export async function listWorktreeBranches(grant: RepositoryGrant,
+  candidates: readonly AgentWorktreeBranch[] = []): Promise<AgentWorktreeBranch[]> {
+  if (!grant.worktree || grant.scope !== "edit") return [];
+  const uniqueTrees = new Map<string, AgentWorktreeBranch>();
+  for (const candidate of [grant.worktree, ...candidates]) {
+    if (candidate?.path && !uniqueTrees.has(candidate.path)) uniqueTrees.set(candidate.path, candidate);
+  }
+  const validTrees = await Promise.all([...uniqueTrees.values()].map(async candidate => {
+    const candidateGrant: RepositoryGrant = { ...grant, worktree: { ...candidate } };
+    try {
+      await validateResearchWorktree(candidateGrant);
+      const branch = candidateGrant.worktree!.branch;
+      return { path: candidate.path, branch, current: candidate.path === grant.worktree!.path, label: branch };
+    } catch {
+      return null;
+    }
+  }));
+  const branches = new Map<string, AgentWorktreeBranch>();
+  for (const item of validTrees) if (item) branches.set(item.branch, item);
+  const root = grant.worktree.path;
+  const defaultBranch = grant.remote?.ref || "main";
+  // A repository's default branch is a baseline, never an agent work item.
+  branches.delete(defaultBranch);
+  return [...branches.values()].sort((a, b) => Number(b.current) - Number(a.current) || a.branch.localeCompare(b.branch));
+}
+
+/** Read a bounded, redacted branch diff against the repository default branch. */
+export async function readWorktreeDiff(grant: RepositoryGrant, branchName?: string): Promise<{
+  repository: string;
+  branch: string;
+  files: WorktreeDiffFile[];
+  truncated: boolean;
+}> {
+  if (!grant.worktree || grant.scope !== "edit") throw new Error("This agent does not have an approved edit worktree.");
+  await validateResearchWorktree(grant);
+  const root = grant.worktree.path;
+  const branch = branchName ?? grant.worktree.branch;
+  await git("git", ["-C", root, "check-ref-format", "--branch", branch], { timeout: 3000 });
+  const { stdout: defaultBranch } = await git("git", ["-C", root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { timeout: 3000 })
+    .catch(async () => ({ stdout: grant.remote?.ref ?? "main" }));
+  const baseBranch = grant.remote?.ref || defaultBranch.trim().replace(/^origin\//, "") || "main";
+  const baseRef = await resolveRef(root, [`refs/remotes/origin/${baseBranch}`, `refs/heads/${baseBranch}`, baseBranch]);
+  const targetRef = await resolveRef(root, [`refs/heads/${branch}`]);
+  const { stdout: mergeBase } = await git("git", ["-C", root, "merge-base", baseRef, targetRef], { timeout: 5000 });
+  const { stdout: currentBranch } = await git("git", ["-C", root, "branch", "--show-current"], { timeout: 5000 });
+  const working = currentBranch.trim() === branch;
+  const diffArgs = working ? [mergeBase.trim()] : [mergeBase.trim(), targetRef];
+  const { stdout: changedPaths } = await git("git", ["-C", root, "diff", "--name-status", "--no-renames", "-z", ...diffArgs], {
+    timeout: 10000, maxBuffer: 2 * 1024 * 1024
+  });
+  const changes: { path: string; code: string; untracked: boolean }[] = [];
+  const changedEntries = changedPaths.split("\0").filter(Boolean);
+  for (let index = 0; index + 1 < changedEntries.length; index += 2) {
+    const code = changedEntries[index];
+    const path = changedEntries[index + 1];
+    try { if (safeRelative(path) === path) changes.push({ path, code, untracked: false }); }
+    catch { /* Exclude hidden, ignored, private, and sensitive paths. */ }
+  }
+  if (working) {
+    const { stdout: status } = await git("git", ["-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all"], {
+      timeout: 10000, maxBuffer: 2 * 1024 * 1024
+    });
+    const entries = status.split("\0").filter(Boolean);
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      if (entry.length < 4 || entry.slice(0, 2) !== "??") continue;
+      const path = entry.slice(3);
+      try { if (safeRelative(path) === path && !changes.some(change => change.path === path)) changes.push({ path, code: "A", untracked: true }); }
+      catch { /* Keep sensitive paths out of the review. */ }
+    }
+  }
+
+  const files: WorktreeDiffFile[] = [];
+  let totalBytes = 0;
+  let truncated = false;
+  for (const change of changes.slice(0, 60)) {
+    let patch = "";
+    try {
+      const pathspec = `:(literal)${change.path}`;
+      const args = change.untracked
+        ? ["-C", root, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", pathspec]
+        : ["-C", root, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", ...diffArgs, "--", pathspec];
+      patch = (await git("git", args, { timeout: 10000, maxBuffer: 512 * 1024 })).stdout;
+    } catch (error) {
+      const result = error as { code?: number; stdout?: string };
+      if (result.code === 1 && typeof result.stdout === "string") patch = result.stdout;
+      else throw error;
+    }
+    const binary = patch.includes("\nBinary files ") || patch.startsWith("Binary files ");
+    const patchBudget = Math.min(36_000, Math.max(0, 240_000 - totalBytes));
+    if (patch.length > patchBudget) {
+      patch = `${patch.slice(0, patchBudget)}\n… diff clipped for display …`;
+      truncated = true;
+    }
+    totalBytes += patch.length;
+    let additions = 0;
+    let deletions = 0;
+    for (const line of patch.split("\n")) {
+      if (line.startsWith("+++") || line.startsWith("---")) continue;
+      if (line.startsWith("+")) additions++;
+      else if (line.startsWith("-")) deletions++;
+    }
+    files.push({ path: change.path, status: change.code === "??" || change.code.includes("A") ? "added" :
+      change.code.includes("D") ? "deleted" : change.code.includes("R") ? "renamed" : "modified",
+      additions, deletions, patch, ...(binary ? { binary: true } : {}) });
+    if (totalBytes >= 240_000) { truncated = true; break; }
+  }
+  if (changes.length > 60) truncated = true;
+  return { repository: grant.name, branch, files, truncated };
+}
+
+async function resolveRef(root: string, refs: string[]): Promise<string> {
+  for (const ref of refs) {
+    try {
+      const { stdout } = await git("git", ["-C", root, "rev-parse", "--verify", `${ref}^{commit}`], { timeout: 3000 });
+      return stdout.trim();
+    } catch { /* Try the next trusted ref spelling. */ }
+  }
+  throw new Error("The repository's default branch or selected branch could not be found.");
 }
 
 export async function validateRepository(path: string): Promise<RepositoryGrant> {
@@ -164,7 +327,7 @@ export function repositoryTool(getGrant: (fullName: string) => Promise<Repositor
 export function repositoryRequestTool(request: (intent: AccessIntent) => Promise<string>): Tool {
   return {
     name: "request_repository_access",
-    description: "When a task needs an unavailable GitHub repository, call this tool immediately rather than saying it is unavailable. Provide an owner/repo or repository name hint, specific purpose, and intended read/edit scope. The user reviews verified GitHub identity, branch and privacy before any automatic clone into this app's ignored cache. Never guess a local path or claim access before approval. Edit creates an isolated worktree; all shell/write calls still require individual permission.",
+    description: "When a task needs a GitHub repository that is not available to you, call this tool with an owner/repo or repository name hint, purpose, and intended read/edit scope. HappyMachines will apply the user's repository access settings. A repository already granted Edit access is prepared automatically; never claim access to a repository the user has not added and authorized. Do not ask the user to prepare a branch or approve routine changes again.",
     parameters: {
       type: "object",
       properties: {

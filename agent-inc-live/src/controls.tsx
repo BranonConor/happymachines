@@ -1,7 +1,26 @@
-import { useCallback, useState, type ReactNode } from "react";
-import { Select } from "@base-ui/react/select";
-import { Switch } from "@base-ui/react/switch";
-import { Collapsible } from "@base-ui/react/collapsible";
+import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
+import { Button } from "./components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
+import { Switch as ShadcnSwitch } from "./components/ui/switch";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible";
+
+type AppButtonProps = Omit<ComponentProps<typeof Button>, "size" | "variant"> & {
+  variant?: "icon" | "ghost" | "default" | "outline" | "secondary" | "destructive" | "link";
+  size?: "default" | "xs" | "sm" | "lg" | "icon" | "icon-xs" | "icon-sm" | "icon-lg";
+};
+
+/** Standard shadcn button for controls inside panels and forms. */
+export function AppButton({ variant, size, ...props }: AppButtonProps) {
+  const icon = variant === "icon";
+  return <Button {...props} variant={icon ? "ghost" : variant ?? "default"}
+    size={size ?? (icon ? "icon-sm" : "sm")} />;
+}
+
+/** Standard shadcn icon button for inline panel controls. */
+export function IconButton(props: ComponentProps<typeof Button>) {
+  return <Button {...props} variant={props.variant ?? "ghost"} size={props.size ?? "icon-sm"} />;
+}
 
 export type SelectOption<Value extends string | number> = {
   value: Value;
@@ -24,45 +43,21 @@ type SelectFieldProps<Value extends string | number> = {
 export function SelectField<Value extends string | number>({
   label, options, value, onValueChange, disabled, readOnly, required, name, id,
 }: SelectFieldProps<Value>) {
-  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
-  const attachField = useCallback((node: HTMLDivElement | null) => {
-    const container = node?.closest<HTMLElement>(".live-shell") ?? null;
-    setPortalContainer(current => current === container ? current : container);
-  }, []);
-  return <div className="ui-select-field" ref={attachField}>
-    <Select.Root value={value} onValueChange={next => {
-      if (next !== null) onValueChange(next);
-    }} disabled={disabled} readOnly={readOnly} required={required} name={name} id={id}
-      items={options}>
-      <Select.Label className="ui-select-label">{label}</Select.Label>
-      <Select.Trigger className="ui-select-trigger" aria-label={label}>
-        <Select.Value />
-        <Select.Icon className="ui-select-chevron" aria-hidden="true">
-          <Chevron />
-        </Select.Icon>
-      </Select.Trigger>
-      <Select.Portal container={portalContainer}>
-        <Select.Positioner className="ui-select-positioner" sideOffset={4} alignItemWithTrigger={false}>
-          <Select.Popup className="ui-select-popup">
-            <Select.List className="ui-select-list">
-              {options.map(option => <Select.Item key={String(option.value)} value={option.value}
-                disabled={option.disabled} className="ui-select-item">
-                <Select.ItemText>{option.label}</Select.ItemText>
-                <Select.ItemIndicator className="ui-select-check" aria-hidden="true">✓</Select.ItemIndicator>
-              </Select.Item>)}
-            </Select.List>
-          </Select.Popup>
-        </Select.Positioner>
-      </Select.Portal>
-    </Select.Root>
-  </div>;
-}
-
-export function Chevron() {
-  return <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
-    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="m4 6 4 4 4-4" />
-  </svg>;
+  const stringValue = value === undefined ? null : String(value);
+  return <Select value={stringValue ?? ""} onValueChange={next => {
+      if (!next) return;
+      const option = options.find(item => String(item.value) === next);
+      if (option) onValueChange(option.value);
+    }} disabled={disabled || readOnly} name={name} required={required}>
+    <SelectTrigger id={id} aria-label={label} className="w-full" size="sm">
+      <SelectValue placeholder={label} />
+    </SelectTrigger>
+    <SelectContent>
+      {options.map(option => <SelectItem key={String(option.value)} value={String(option.value)} disabled={option.disabled}>
+        {option.label}
+      </SelectItem>)}
+    </SelectContent>
+  </Select>;
 }
 
 export function Toggle({ label, checked, onCheckedChange, disabled, readOnly, name }: {
@@ -73,18 +68,14 @@ export function Toggle({ label, checked, onCheckedChange, disabled, readOnly, na
   readOnly?: boolean;
   name?: string;
 }) {
-  return <Switch.Root className="ui-switch" aria-label={label} checked={checked}
-    onCheckedChange={onCheckedChange} disabled={disabled} readOnly={readOnly} name={name}>
-    <Switch.Thumb className="ui-switch-thumb" />
-  </Switch.Root>;
+  return <ShadcnSwitch aria-label={label} checked={checked}
+    onCheckedChange={onCheckedChange} disabled={disabled} readOnly={readOnly} name={name} />;
 }
 
 export const Disclosure = {
-  Root: Collapsible.Root,
-  Panel: Collapsible.Panel,
+  Root: Collapsible,
+  Panel: CollapsibleContent,
   Trigger: function DisclosureTrigger({ children, className }: { children: ReactNode; className?: string }) {
-    return <Collapsible.Trigger className={["ui-disclosure-trigger", className].filter(Boolean).join(" ")}>
-      {children}<span className="ui-disclosure-chevron"><Chevron /></span>
-    </Collapsible.Trigger>;
+    return <CollapsibleTrigger className={className}>{children}</CollapsibleTrigger>;
   },
 };

@@ -9,10 +9,13 @@ import {
 } from "./live-layout";
 import { sampleDaylight } from "./lighting";
 import { interpolatePosition } from "./animation";
+import { loadApprovedSpriteTexture } from "./asset-registry";
+import { HD2DProp } from "./hd2d-prop";
+import { createNormalizedSpriteDepthMaterial, createNormalizedSpriteMaterial, createSpriteNormalMap } from "./sprite-normalization";
 import {
-  agentArt, happyMachinesNeonArt, bookcaseArt, chairArt, chatRoomTitleArt,
+  agentArt, bookcaseArt, chairArt, chatRoomTitleArt,
   coffeeCounterArt, contextConsoleArt, coreBodyArt, deskArt, deskDetailArt,
-  liveNoticeArt, loungeFrontArt, loungeSofaArt, monitorArt, monitorEmissionArt,
+  liveNoticeArt, loungeFrontArt, loungeSofaArt, monitorArt,
   monsteraArt, posterArt, stackArt, stationNoticeArt, statusLightArt, workflowKitArt,
 } from "./sprite-art";
 import type { AgentArt, Facing, LiveNoticeActivity } from "./sprite-art";
@@ -27,6 +30,9 @@ const palette = {
 const gameRoom = { halfWidth: 7.7, back: -5.2, front: 5.8, windowY: 1.72 };
 const gameWindowXs = [-4.8, 0, 4.8];
 const cutoutYaw = 0;
+// A slight backward pitch lets the top-down camera catch a touch more of the
+// plant sprites' upper surfaces without changing their authored silhouette.
+const PLANT_SPRITE_PITCH = -0.08;
 const gameCameraBase = new THREE.Vector3(0, 15, 20);
 const coreDisplay = { x: -3.8, z: -2.2 };
 const deskPropOffsets = [-0.56, 0.55] as const;
@@ -38,7 +44,7 @@ const nightFoliage = new THREE.Color(0x728baa);
 
 function material(color: number, emissive = 0, intensity = 0) {
   return new THREE.MeshStandardMaterial({
-    color, roughness: 0.88, flatShading: true, emissive, emissiveIntensity: intensity,
+    color, roughness: 0.76, flatShading: true, emissive, emissiveIntensity: intensity,
   });
 }
 
@@ -229,17 +235,237 @@ function cutout(
 ) {
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(width, height),
-    new THREE.MeshStandardMaterial({
-      map, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 1,
-      emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.24,
-    }),
+    createNormalizedSpriteMaterial(map),
   );
   mesh.position.set(x, y, z);
   mesh.rotation.y = cutoutYaw;
   mesh.castShadow = castsShadow;
   mesh.receiveShadow = true;
+  if (castsShadow) mesh.customDepthMaterial = createNormalizedSpriteDepthMaterial(map);
   parent.add(mesh);
   return mesh;
+}
+
+function monitorWorkingScreenArt(index: number): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 80;
+  canvas.height = 42;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D is required for monitor screens.");
+  const accent = index % 2 ? "#706286" : "#527c78";
+  ctx.fillStyle = accent;
+  ctx.fillRect(4, 4, 17, 2);
+  ctx.fillStyle = "#606c70";
+  ctx.fillRect(4, 10, 4, 2);
+  ctx.fillRect(11, 10, 20, 2);
+  ctx.fillRect(34, 10, 9, 2);
+  ctx.fillStyle = accent;
+  ctx.fillRect(8, 16, 3, 2);
+  ctx.fillRect(15, 16, 15, 2);
+  ctx.fillStyle = "#67636e";
+  ctx.fillRect(33, 16, 25, 2);
+  ctx.fillRect(4, 22, 18, 2);
+  ctx.fillRect(25, 22, 8, 2);
+  ctx.fillStyle = accent;
+  ctx.fillRect(8, 28, 12, 2);
+  ctx.fillStyle = "#5f6a6e";
+  ctx.fillRect(23, 28, 27, 2);
+  ctx.fillStyle = accent;
+  ctx.fillRect(4, 34, 4, 2);
+  ctx.fillRect(11, 34, 23, 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createSignMascot(): { texture: THREE.CanvasTexture; animate: (time: number, reducedMotion: boolean) => void } {
+  const canvas = document.createElement("canvas");
+  canvas.width = 384;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D is required for the animated office logo.");
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  type Pose = { x: number; y: number; r: number; sx: number; sy: number };
+  const neutral: Pose = { x: 0, y: 0, r: 0, sx: 0, sy: 0 };
+  const poses: Pose[] = [
+    { x: -15, y: 0, r: -7, sx: -5, sy: 1 }, { x: 15, y: 0, r: 7, sx: 5, sy: -1 },
+    { x: -4, y: -13, r: -3, sx: -2, sy: -4 }, { x: 5, y: 13, r: 4, sx: 2, sy: 4 },
+    { x: -11, y: -9, r: -8, sx: -4, sy: -2 }, { x: 11, y: 9, r: 8, sx: 4, sy: 2 },
+  ];
+  const random = (min: number, max: number) => min + Math.random() * (max - min);
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  const easeOut = (t: number) => 1 - (1 - t) ** 2;
+  let lastFrame = -1;
+  let current = { ...neutral };
+  let currentScale = { x: 1, y: 1 };
+  let look: { started: number; duration: number; frames: Array<{ pose: Pose; offset: number; sx: number; sy: number }> } | null = null;
+  let returnAt = Number.POSITIVE_INFINITY;
+  let smileUntil = -1;
+  let nextLook = random(2.8, 4.6);
+  let nextBlink = random(2.7, 5.0);
+  let blinkStarted = -1;
+  let nextStar = random(3.6, 6.5);
+  let starStarted = -1;
+  let doubledBlinkAt = -1;
+  const startLook = (target: Pose, time: number, fast = false) => {
+    const start = { ...current };
+    const delta = Object.fromEntries(Object.keys(start).map((key) => [key, target[key as keyof Pose] - start[key as keyof Pose]])) as Record<keyof Pose, number>;
+    const anticipation = Object.fromEntries(Object.keys(start).map((key) => [key, start[key as keyof Pose] - delta[key as keyof Pose] * 0.13])) as Pose;
+    const overshoot = Object.fromEntries(Object.keys(start).map((key) => [key, target[key as keyof Pose] + delta[key as keyof Pose] * 0.12])) as Pose;
+    const rebound = Object.fromEntries(Object.keys(start).map((key) => [key, target[key as keyof Pose] - delta[key as keyof Pose] * 0.025])) as Pose;
+    look = { started: time, duration: fast ? 0.48 : 0.76, frames: [
+      { pose: start, offset: 0, sx: 1, sy: 1 },
+      { pose: anticipation, offset: 0.14, sx: 0.97, sy: 1.015 },
+      { pose: overshoot, offset: 0.67, sx: 1.025, sy: 0.985 },
+      { pose: rebound, offset: 0.86, sx: 1, sy: 1 },
+      { pose: target, offset: 1, sx: 1, sy: 1 },
+    ] };
+  };
+  const draw = (time: number, reducedMotion: boolean) => {
+    if (reducedMotion) {
+      current = { ...neutral };
+      currentScale = { x: 1, y: 1 };
+      look = null;
+      blinkStarted = starStarted = -1;
+      smileUntil = -1;
+    } else {
+      if (!look && time >= returnAt) {
+        startLook(neutral, time, true);
+        returnAt = Number.POSITIVE_INFINITY;
+      }
+      if (!look && time >= nextLook) {
+        const target = poses[Math.floor(Math.random() * poses.length)];
+        startLook(target, time);
+        returnAt = time + 0.76 + random(0.4, 1.3);
+        smileUntil = Math.random() < 0.38 ? returnAt + 0.48 : -1;
+        nextLook = returnAt + random(2.8, 4.6);
+      }
+      if (!look && time >= nextBlink) {
+        blinkStarted = time;
+        nextBlink = time + random(2.7, 5.0);
+        doubledBlinkAt = Math.random() < 0.22 ? time + 0.175 + 0.16 : -1;
+      }
+      if (doubledBlinkAt > 0 && time >= doubledBlinkAt) {
+        blinkStarted = time;
+        doubledBlinkAt = -1;
+      }
+      if (time >= nextStar) {
+        starStarted = time;
+        nextStar = time + random(3.6, 6.5);
+      }
+      if (look) {
+        const progress = Math.min(1, (time - look.started) / look.duration);
+        const frameIndex = Math.min(look.frames.length - 2,
+          Math.max(0, look.frames.findIndex((frame, i) => i < look!.frames.length - 1 && progress <= look!.frames[i + 1].offset)));
+        const from = look.frames[frameIndex];
+        const to = look.frames[Math.min(frameIndex + 1, look.frames.length - 1)];
+        let segment = (progress - from.offset) / Math.max(0.001, to.offset - from.offset);
+        segment = frameIndex === 1 ? segment ** 1.7 : easeOut(segment);
+        current = {
+          x: mix(from.pose.x, to.pose.x, segment), y: mix(from.pose.y, to.pose.y, segment),
+          r: mix(from.pose.r, to.pose.r, segment), sx: mix(from.pose.sx, to.pose.sx, segment),
+          sy: mix(from.pose.sy, to.pose.sy, segment),
+        };
+        currentScale = { x: mix(from.sx, to.sx, segment), y: mix(from.sy, to.sy, segment) };
+        if (progress >= 1) {
+          current = { ...to.pose };
+          currentScale = { x: to.sx, y: to.sy };
+          look = null;
+        }
+      }
+    }
+    const frame = reducedMotion ? 0 : Math.floor(time * 30);
+    if (frame === lastFrame) return;
+    lastFrame = frame;
+    ctx.clearRect(0, 0, 384, 96);
+    ctx.fillStyle = "#25282a";
+    ctx.fillRect(2, 7, 380, 82);
+    ctx.fillStyle = "#68645c";
+    ctx.fillRect(5, 10, 374, 76);
+    ctx.fillStyle = "#333638";
+    ctx.fillRect(8, 13, 368, 70);
+    ctx.fillStyle = "#c09b69";
+    ctx.fillRect(9, 15, 2, 17);
+    ctx.fillRect(9, 64, 2, 17);
+    ctx.fillStyle = "#c09b69";
+    ctx.fillRect(373, 15, 2, 17);
+    ctx.fillRect(373, 64, 2, 17);
+    ctx.fillStyle = "#71695d";
+    ctx.fillRect(17, 77, 350, 1);
+    const blinkProgress = blinkStarted < 0 ? -1 : (time - blinkStarted) / 0.175;
+    const blinkScale = blinkProgress < 0 || blinkProgress >= 1 ? 1 : blinkProgress < 0.48
+      ? mix(1, 0.06, blinkProgress / 0.48) : mix(0.06, 1, (blinkProgress - 0.48) / 0.52);
+    const starProgress = starStarted < 0 ? -1 : (time - starStarted) / 0.59;
+    const starRotation = starProgress < 0 || starProgress >= 1 ? 0
+      : easeOut(Math.min(1, starProgress)) * Math.PI * 2;
+    ctx.fillStyle = "#f1e8d6";
+    ctx.font = "700 42px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.save();
+    const scale = canvas.width / 460;
+    ctx.translate(192 + current.x * scale, 48 + current.y * scale);
+    ctx.rotate(current.r * Math.PI / 180);
+    ctx.transform(1, Math.tan(current.sy * Math.PI / 180), Math.tan(current.sx * Math.PI / 180), 1, 0, 0);
+    ctx.scale(currentScale.x, currentScale.y);
+    ctx.translate(-192, -48);
+    ctx.save();
+    ctx.translate(148, 48);
+    ctx.scale(1, blinkScale);
+    ctx.fillText(">", 0, 0);
+    ctx.restore();
+    if (!reducedMotion && time < smileUntil) {
+      ctx.strokeStyle = "#f1e8d6";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "square";
+      ctx.beginPath();
+      ctx.moveTo(181, 51);
+      ctx.quadraticCurveTo(192, 60, 203, 51);
+      ctx.stroke();
+    } else {
+      ctx.fillText("_", 192, 53);
+    }
+    ctx.save();
+    ctx.translate(236, 48);
+    ctx.rotate(starRotation);
+    ctx.fillText("*", 0, 0);
+    ctx.restore();
+    ctx.restore();
+    texture.needsUpdate = true;
+  };
+  draw(0, false);
+  const animate = (time: number, reducedMotion: boolean) => draw(time, reducedMotion);
+  return { texture, animate };
+}
+
+async function monitorFaceTexture(): Promise<THREE.CanvasTexture> {
+  const source = await new THREE.TextureLoader().loadAsync("/brand/happymachines-icon-dark.svg");
+  const canvas = document.createElement("canvas");
+  canvas.width = 90;
+  canvas.height = 45;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    source.dispose();
+    throw new Error("Canvas 2D is required for the HappyMachines monitor logo.");
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(source.image, 5, 27, 90, 45, 16, 8, 58, 29);
+  source.dispose();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 function createSteamEmitter(parent: THREE.Object3D, map: THREE.Texture,
@@ -286,17 +512,19 @@ function label(text: string, color = "#4e4762") {
 }
 
 function desk(scene: THREE.Object3D, x: number, z: number, index: number,
-  track: (art: THREE.CanvasTexture) => THREE.CanvasTexture, variant: "game" | "live") {
+  track: (art: THREE.CanvasTexture) => THREE.CanvasTexture, variant: "game" | "live",
+  equipment: THREE.Object3D = scene) {
   cutout(scene, track(deskArt(index)), x, 0.58, z - 0.56, 1.55, 1.23, true);
-  const monitor = cutout(scene, track(monitorArt(index, true, variant)), x - 0.1, 1.08, z - 0.67, 0.77, 0.77);
-  cutout(scene, track(chairArt()), x + 0.35, 0.49, z + 0.37, 0.66, 0.94, true);
+  const monitor = cutout(equipment, track(monitorArt(index, true, variant)), x - 0.1, 1.14, z - 0.6, 0.88, 0.88);
+  const chair = cutout(equipment, track(chairArt()), x + 0.35, 0.49, z + 0.37, 0.66, 0.94, true);
   if (variant === "live") {
     for (const [slot, kind] of deskPropsFor(index).entries()) {
-      cutout(scene, track(deskDetailArt(kind, index)),
+      const prop = cutout(equipment, track(deskDetailArt(kind, index)),
         x + deskPropOffsets[slot], 0.96, z - 0.45, 0.4, 0.43);
+      if (kind === "plant") prop.rotation.x = PLANT_SPRITE_PITCH;
     }
   }
-  return monitor;
+  return { monitor, chair };
 }
 
 function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt) {
@@ -306,9 +534,7 @@ function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt)
   (backing.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
   backing.castShadow = false;
   backing.receiveShadow = false;
-  const figure = cutout(group, frames.idle.away, 0, 0.67, 0, 0.95, 1.32);
-  (figure.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.44;
-  figure.castShadow = true;
+  const figure = cutout(group, frames.idle.away, 0, 0.67, 0, 0.95, 1.32, true);
   backing.rotation.y = 0;
   figure.rotation.y = 0;
   group.rotation.y = cutoutYaw;
@@ -324,7 +550,7 @@ function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt)
 export type World = {
   capturePositions: () => void;
   setUpgrades: (ids: readonly string[]) => void;
-  render: (elapsed: number, previewOffset: number, alpha: number, advanced: boolean) => void;
+  render: (elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme?: boolean) => void;
   focusAgent: (index: number | null) => void;
   setAgentPersona: (index: number, persona: number) => void;
   projectDesk: (index: number) => { x: number; y: number } | null;
@@ -335,8 +561,10 @@ export type World = {
 export type WorldInteraction = {
   onAgentHover: (index: number | null, clientX: number, clientY: number) => void;
   onAgentSelect: (index: number) => void;
+  onDeskHover?: (index: number | null, kind: "computer" | "chair", clientX: number, clientY: number) => void;
+  onDeskSelect?: (index: number, kind: "computer" | "chair", clientX: number, clientY: number) => void;
   onEmptySelect?: (clientX: number, clientY: number) => void;
-  onFocusCleared?: () => void;
+  onFocusCleared?: (clientX: number, clientY: number) => void;
   noticeActivityForStation?: (index: number) => LiveNoticeActivity | null;
 };
 
@@ -353,6 +581,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   const stationPositions = isLive ? [...DESKS, ...EXTRA_DESKS] : DESKS;
   const scene = new THREE.Scene();
   const artTextures: THREE.Texture[] = [];
+  let worldDisposed = false;
   const track = <T extends THREE.Texture>(art: T): T => {
     artTextures.push(art);
     return art;
@@ -375,7 +604,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   renderer.toneMappingExposure = 1.35;
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   renderer.domElement.className = "world-canvas";
@@ -451,16 +680,16 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   const sunlight = new THREE.DirectionalLight(0xffd9a2, 2.4);
   sunlight.position.set(2, 9, -24);
   sunlight.castShadow = true;
-  const shadowSize = host.clientWidth < 980 || matchMedia("(pointer: coarse)").matches ? 1024 : 1536;
+  const shadowSize = host.clientWidth < 980 || matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
   sunlight.shadow.mapSize.set(shadowSize, shadowSize);
-  sunlight.shadow.radius = 1.5;
+  sunlight.shadow.radius = 0.8;
   const shadowExtent = isLive ? 14 : 11;
   sunlight.shadow.camera.left = -shadowExtent;
   sunlight.shadow.camera.right = shadowExtent;
   sunlight.shadow.camera.top = shadowExtent;
   sunlight.shadow.camera.bottom = -shadowExtent;
-  sunlight.shadow.bias = -0.0005;
-  sunlight.shadow.normalBias = 0.012;
+  sunlight.shadow.bias = -0.00025;
+  sunlight.shadow.normalBias = 0.006;
   scene.add(sunlight);
   const coreGlow = new THREE.PointLight(0x8af6d8, 1.5, 5, 2);
   coreGlow.position.set(coreDisplay.x, 1.55, coreDisplay.z);
@@ -480,7 +709,10 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   }
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(room.halfWidth * 2 - 0.18, room.front - room.back - 0.18),
-    new THREE.MeshStandardMaterial({ map: floorMap, roughness: 0.86 }),
+    new THREE.MeshPhysicalMaterial({
+      map: floorMap, roughness: 0.62, metalness: 0.015,
+      clearcoat: 0.24, clearcoatRoughness: 0.34,
+    }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = 0.028;
@@ -528,15 +760,15 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       scene.add(rug);
     }
   }
-  // The live room shows the host-colored canvas through its real window openings.
-  // Three's sun and shadow map decide where the interior receives direct light.
   const wall = isLive ? 0x303944 : palette.wall;
   const trim = isLive ? 0xbcc9cc : palette.cream;
+  const liveWallMeshes: THREE.Mesh[] = [];
   const wallBlock = (x: number, y: number, width: number, height: number) => {
     const section = block(scene, x, y, room.back, width, height, 0.2, wall);
     if (isLive) {
       section.material.emissive.setHex(0x586d7e);
       section.material.emissiveIntensity = 0.16;
+      liveWallMeshes.push(section);
     }
   };
   wallBlock(0, 0.575, room.halfWidth * 2, 1.15);
@@ -550,8 +782,9 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   }
   wallBlock((wallStart + room.halfWidth) / 2, room.windowY,
     room.halfWidth - wallStart, 1.14);
-  block(scene, 0, 2.75, room.back, room.halfWidth * 2, 0.17, 0.3,
+  const wallCap = block(scene, 0, 2.75, room.back, room.halfWidth * 2, 0.17, 0.3,
     isLive ? 0x657582 : palette.wallTop);
+  if (isLive) liveWallMeshes.push(wallCap);
   if (isLive) {
     for (const x of [-5.2, -3.2, -0.95, 0.95, 3.2, 5.2]) {
       block(scene, x, 1.68, room.back + 0.12, 0.035, 2.05, 0.03, 0x52616c);
@@ -559,14 +792,14 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   }
   const lampHaloMap = isLive ? track(screenHaloTexture()) : null;
   if (isLive) {
-    block(scene, 0, 3.24, room.back + 0.01, 4.36, 1.08, 0.17, 0x202d3a);
-    block(scene, 0, 3.79, room.back + 0.08, 4.5, 0.09, 0.19, 0x516c76);
-    block(scene, 0, 2.7, room.back + 0.08, 4.5, 0.09, 0.19, 0x516c76);
+    block(scene, 0, 3.24, room.back + 0.01, 4.36, 1.08, 0.17, 0x292b2c);
+    block(scene, 0, 3.79, room.back + 0.08, 4.5, 0.09, 0.19, 0x766b5b);
+    block(scene, 0, 2.7, room.back + 0.08, 4.5, 0.09, 0.19, 0x766b5b);
   }
   const neonHalo = lampHaloMap ? new THREE.Mesh(
     new THREE.PlaneGeometry(5.15, 1.7),
     new THREE.MeshBasicMaterial({
-      map: lampHaloMap, color: 0x70e9cf, transparent: true, opacity: 0.45,
+      map: lampHaloMap, color: 0xf1b56e, transparent: true, opacity: 0.38,
       depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
     }),
   ) : null;
@@ -574,12 +807,13 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     neonHalo.position.set(0, 3.24, room.back + 0.18);
     scene.add(neonHalo);
   }
-  const neonLight = isLive ? new THREE.PointLight(0x80e9d7, 0, 3.5, 2) : null;
+  const neonLight = isLive ? new THREE.PointLight(0xffbd78, 0, 3.5, 2) : null;
   if (neonLight) {
     neonLight.position.set(0, 3.18, room.back + 0.55);
     scene.add(neonLight);
   }
-  const titleMap = track(isLive ? happyMachinesNeonArt() : chatRoomTitleArt());
+  const signMascot = isLive ? createSignMascot() : null;
+  const titleMap = track(signMascot?.texture ?? chatRoomTitleArt());
   const title = new THREE.Mesh(
     new THREE.PlaneGeometry(isLive ? 4.16 : 3.35, isLive ? 1.03 : 0.82),
     new THREE.MeshBasicMaterial({
@@ -596,15 +830,25 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     map: track(windowFoliageTexture()), transparent: true, alphaTest: 0.03,
     side: THREE.DoubleSide, depthWrite: false,
   });
+  const windowSkyMaterials: THREE.MeshBasicMaterial[] = [];
   for (const x of windowXs) {
+    if (isLive) {
+      const windowSky = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.08),
+        new THREE.MeshBasicMaterial({ color: 0xffe5ba, toneMapped: false }));
+      windowSky.position.set(x, room.windowY, room.back - 0.19);
+      scene.add(windowSky);
+      windowSkyMaterials.push(windowSky.material as THREE.MeshBasicMaterial);
+    }
     const foliage = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.08), foliageMaterial);
     foliage.position.set(x, room.windowY, room.back - 0.14);
     scene.add(foliage);
     const glass = new THREE.Mesh(
       new THREE.PlaneGeometry(1.65, 1.08),
-      new THREE.MeshBasicMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: isLive ? 0xd4e9ed : 0xf6c99b,
-        transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false,
+        transparent: true, opacity: 0.14, roughness: 0.12, metalness: 0,
+        clearcoat: 0.9, clearcoatRoughness: 0.08,
+        side: THREE.DoubleSide, depthWrite: false,
       }),
     );
     glass.position.set(x, room.windowY, room.back + 0.02);
@@ -633,7 +877,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     }
     block(scene, x, 2.22, room.back + 0.3, 0.31, 0.15, 0.2, 0x6e5360);
     const bulb = block(scene, x, 2.13, room.back + 0.42, 0.15, 0.12, 0.14, 0xffd5a0, 0xffc58a, 0.5);
-    const glow = new THREE.PointLight(0xffb77b, 0, 4.5, 2);
+    const glow = new THREE.PointLight(0xffb77b, 0, 5.2, 2);
     glow.position.set(x, 2.08, room.back + (isLive ? 0.38 : 0.6));
     scene.add(glow);
     return { bulb, glow, wash };
@@ -663,7 +907,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     );
     halo.position.set(x, 2.02, z + 0.38);
     scene.add(halo);
-    const glow = new THREE.PointLight(0xffb986, 0, 4.5, 2);
+    const glow = new THREE.PointLight(0xffb986, 0, 5, 2);
     glow.position.set(x, 2.02, z + 0.16);
     scene.add(glow);
     return { shade, glow, halo, pool };
@@ -709,6 +953,9 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     (coreBack.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
     coreBack.castShadow = false;
     core = cutout(scene, coreArt, coreDisplay.x, 0.95, coreDisplay.z, 1.35, 1.86);
+    const coreMaterial = core.material as THREE.MeshStandardMaterial;
+    coreMaterial.emissive.setHex(0xffffff);
+    coreMaterial.emissiveMap = coreArt;
     const coreLabel = label("AI CORE");
     coreLabel.position.set(coreDisplay.x, 2.38, coreDisplay.z);
     scene.add(coreLabel);
@@ -824,32 +1071,87 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     scene.add(station);
     return station;
   });
+  const deskEquipment = stationPositions.map((_, index) => {
+    const equipment = new THREE.Group();
+    equipment.visible = !isLive || index < DESKS.length;
+    stations[index].add(equipment);
+    return equipment;
+  });
+  const chairs: THREE.Mesh[] = [];
   const monitors = stationPositions.map(({ x, z }, index) => {
     const station = stations[index];
-    const monitor = desk(station, x, z, index, track, variant);
-    contact(station, x, z - 0.56, 1.24, 0.52);
-    contact(station, x + 0.35, z + 0.37, 0.48, 0.32, 0.065, 0.42);
-    return monitor;
+    const equipment = deskEquipment[index];
+    const furniture = desk(station, x, z, index, track, variant, equipment);
+    chairs.push(furniture.chair);
+    contact(equipment, x, z - 0.56, 1.24, 0.52);
+    contact(equipment, x + 0.35, z + 0.37, 0.48, 0.32, 0.065, 0.42);
+    return furniture.monitor;
   });
+  const monitorHeight = 0.88;
+  const monitorAnchorY = 0.72;
+  // Keep the monitor sprite in front of the desk cutout so its base reads as
+  // resting on the desktop instead of slipping behind the wood surface.
+  const monitorAnchorZOffset = -0.42;
+  const workingScreenFrames = stationPositions.map((_, index) => track(monitorWorkingScreenArt(index)));
+  const monitorScreens = stationPositions.map(({ x, z }, index) => {
+    const screenMaterial = new THREE.MeshStandardMaterial({
+      transparent: true, opacity: 0.9, alphaTest: 0.02, side: THREE.DoubleSide,
+      depthWrite: false, roughness: 0.9, emissive: 0xffffff,
+      emissiveIntensity: 0.36,
+    });
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(monitorHeight * (40 / 48), monitorHeight * (21 / 48)), screenMaterial,
+    );
+    screen.position.set(x - 0.1, monitorAnchorY + ((46 - 23) / 48) * monitorHeight,
+      z + monitorAnchorZOffset + 0.012);
+    screen.visible = false;
+    deskEquipment[index].add(screen);
+    return screen;
+  });
+  let faceScreenTexture: THREE.Texture | null = null;
+  void monitorFaceTexture().then((texture) => {
+    if (worldDisposed) {
+      texture.dispose();
+      return;
+    }
+    faceScreenTexture = track(texture);
+    monitorScreens.forEach((screen) => {
+      const screenMaterial = screen.material as THREE.MeshStandardMaterial;
+      screenMaterial.map = texture;
+      screenMaterial.emissiveMap = texture;
+      screenMaterial.needsUpdate = true;
+      screen.visible = true;
+    });
+  }).catch((error: unknown) => console.warn("Could not load the HappyMachines monitor face:", error));
   if (isLive) {
     stationPositions.forEach(({ x, z }, index) => {
       deskPropsFor(index).forEach((kind, slot) => {
         if (kind === "mug") {
-          addSteam(stations[index], x + deskPropOffsets[slot], 1.01, z - 0.39, 0.22, 0.35);
+          addSteam(deskEquipment[index], x + deskPropOffsets[slot], 1.01, z - 0.39, 0.22, 0.35);
         }
       });
     });
   }
-  const onMonitorFrames = monitors.map((monitor) => (monitor.material as THREE.MeshStandardMaterial).map);
-  const offMonitorFrames = isLive ?
-    stationPositions.map((_, index) => track(monitorArt(index, false, "live"))) : [];
-  const monitorEmissionFrames = isLive ?
-    stationPositions.map((_, index) => track(monitorEmissionArt(index))) : [];
-  if (isLive) {
-    monitors.forEach((monitor, index) => {
-      (monitor.material as THREE.MeshStandardMaterial).emissiveMap = monitorEmissionFrames[index];
+  void loadApprovedSpriteTexture("modern-sleek-monitor-01").then(({ asset, texture }) => {
+    if (worldDisposed) {
+      texture.dispose();
+      return;
+    }
+    track(texture);
+    monitors.forEach((fallback, index) => {
+      const anchor: readonly [number, number, number] = [stationPositions[index].x - 0.1, monitorAnchorY,
+        stationPositions[index].z + monitorAnchorZOffset];
+      const monitor = HD2DProp(deskEquipment[index], asset, texture, anchor, monitorHeight,
+        { lighting: "scene", castShadow: true, receiveShadow: true });
+      fallback.parent?.remove(fallback);
+      fallback.geometry.dispose();
+      const fallbackMaterial = fallback.material;
+      if (Array.isArray(fallbackMaterial)) fallbackMaterial.forEach((item) => item.dispose());
+      else fallbackMaterial.dispose();
+      monitors[index] = monitor;
+      deskTargets.set(monitor, { index, kind: "computer" });
     });
-  }
+  }).catch((error: unknown) => console.warn("Could not load the proposed workstation monitor sprite:", error));
   const haloMap = lampHaloMap;
   const monitorHalos = haloMap ? stationPositions.map(({ x, z }, index) => {
     const halo = new THREE.Mesh(
@@ -861,22 +1163,26 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       }),
     );
     halo.position.set(x - 0.1, 1.08, z - 0.72);
-    stations[index].add(halo);
+    deskEquipment[index].add(halo);
     return halo;
   }) : [];
   const screenGlows = stationPositions.map(({ x, z }, index) => {
     const glow = new THREE.PointLight(index % 2 ? 0xc2a0ed : 0x75e3cd, 0, 3.1, 2);
     glow.position.set(x, 1.35, z - 0.54);
-    if (index < DESKS.length) stations[index].add(glow);
+    deskEquipment[index].add(glow);
     return glow;
   });
   const stationLights = stationPositions.map(({ x, z }, index) => {
-    const mesh = cutout(stations[index], track(statusLightArt()), x + 0.43, 0.82, z - 0.55, 0.18, 0.27);
+    const mesh = cutout(deskEquipment[index], track(statusLightArt()), x + 0.43, 0.82, z - 0.55, 0.18, 0.27);
     return mesh;
   });
-  const workflowKits = (isLive ? [] : stationPositions).map(({ x, z }, index) =>
-    cutout(stations[index], track(workflowKitArt()), x - 0.58, 0.79, z - 0.49, 0.36, 0.34),
-  );
+  const workflowKits = (isLive ? [] : stationPositions).map(({ x, z }, index) => {
+    const kit = cutout(stations[index], track(workflowKitArt()), x - 0.58, 0.79, z - 0.49, 0.36, 0.34);
+    const kitMaterial = kit.material as THREE.MeshStandardMaterial;
+    kitMaterial.emissive.setHex(0xffffff);
+    kitMaterial.emissiveMap = kitMaterial.map;
+    return kit;
+  });
   const noticeFrames: Record<RequestStatus, THREE.CanvasTexture[]> = {
     queued: [track(stationNoticeArt("queued"))],
     assigned: [track(stationNoticeArt("assigned"))],
@@ -907,35 +1213,122 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     stations[index].add(mesh);
     return mesh;
   });
-  for (let i = 0; i < 2; i++) {
-    const x = (isLive ? -6.9 : -4.6) + i * 0.35;
-    const z = isLive ? -3.5 : 2.2;
-    cutout(scene, track(stackArt(i)), x, 0.43, z, 0.65, 0.81);
-    contact(scene, x, z, 0.55, 0.4, 0.065, 0.52);
+  if (!isLive) {
+    for (let i = 0; i < 2; i++) {
+      const x = -4.6 + i * 0.35;
+      const z = 2.2;
+      cutout(scene, track(stackArt(i)), x, 0.43, z, 0.65, 0.81);
+      contact(scene, x, z, 0.55, 0.4, 0.065, 0.52);
+    }
   }
   const leaves = track(monsteraArt());
+  let plantNormalMap = createSpriteNormalMap(leaves);
+  if (plantNormalMap) track(plantNormalMap);
+  const officePlantMeshes: THREE.Mesh[] = [];
+  const plantLighting = {
+    daylight: { value: 0.8 },
+    night: { value: 0 },
+    warmth: { value: 0.8 },
+    sunSide: { value: 0 },
+  };
+  const makePlantMaterial = (texture: THREE.Texture, normalMap: THREE.Texture | null) => {
+    const plantMaterial = createNormalizedSpriteMaterial(texture, { normalMap }) as THREE.MeshStandardMaterial;
+    plantMaterial.roughness = 0.94;
+    plantMaterial.normalScale.set(0.28, 0.28);
+    plantMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, {
+        uPlantDaylight: plantLighting.daylight,
+        uPlantNight: plantLighting.night,
+        uPlantWarmth: plantLighting.warmth,
+        uPlantSunSide: plantLighting.sunSide,
+      });
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <common>",
+        `#include <common>
+        uniform float uPlantDaylight;
+        uniform float uPlantNight;
+        uniform float uPlantWarmth;
+        uniform float uPlantSunSide;`,
+      ).replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        float plantAlpha = texture2D(map, vMapUv).a;
+        float plantDayTint = clamp(uPlantDaylight, 0.0, 1.0);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.89, 0.95), clamp(uPlantNight, 0.0, 1.0));
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.025, 1.02, 0.99), plantDayTint);
+        float plantFacing = clamp(0.72 + (vMapUv.x - 0.5) * uPlantSunSide * 0.72, 0.42, 1.0);
+        float plantGreen = smoothstep(0.015, 0.16, diffuseColor.g - diffuseColor.r * 0.56);
+        float plantSunLayer = plantAlpha * plantGreen * plantFacing * plantDayTint * 0.075;`,
+      ).replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.0, 0.78 + uPlantWarmth * 0.08, 0.52) * plantSunLayer;`,
+      );
+    };
+    plantMaterial.customProgramCacheKey = () => "happymachines-normalized-plant-sun-layer-v2";
+    return plantMaterial;
+  };
   const plants = isLive ? [
-    { x: -6.6, z: room.back + 1.04, size: 1 }, { x: -4.4, z: room.back + 1.08, size: 0.84 },
-    { x: 4.4, z: room.back + 1.08, size: 0.84 }, { x: 6.6, z: room.back + 1.04, size: 1 },
+    { x: -6.6, z: room.back + 1.04, size: 1 }, { x: 6.6, z: room.back + 1.04, size: 1 },
     ...LIVE_DIVIDER_PLANTS,
     { x: -8.2, z: 4.95, size: 0.92 }, { x: 8.2, z: 4.95, size: 0.92 },
   ] : [
     { x: -4.37, z: 2.99, size: 0.92 }, { x: 5.8, z: 3.35, size: 0.78 },
   ];
+  const plantBaseZ = (z: number, height: number) =>
+    z + Math.sin(-PLANT_SPRITE_PITCH) * height * 0.5;
   plants.forEach(({ x, z, size }, index) => {
-    const plant = cutout(scene, leaves, x, 0.76 * size, z, 1.2 * size, 1.44 * size, true);
+    // Match the proposed sprite's transparent padding to its pot-ground anchor.
+    const plantHeight = 1.44 * size;
+    const plantWidth = plantHeight * (109 / 117);
+    const plantAnchorY = (114 / 117 - 0.5) * plantHeight;
+    const plant = cutout(scene, leaves, x, plantAnchorY, z, plantWidth, plantHeight, true);
+    plant.rotation.x = PLANT_SPRITE_PITCH;
+    plant.material.dispose();
+    plant.material = makePlantMaterial(leaves, plantNormalMap);
     if (index % 2) plant.scale.x = -1;
-    contact(scene, x, z, 0.62 * size, 0.42 * size, 0.065, 0.4);
+    officePlantMeshes.push(plant);
+    // Pitching the cutout shifts its bottom edge slightly toward the camera;
+    // center the grounding shadow under that visible pot edge, not the plane origin.
+    contact(scene, x, plantBaseZ(z, plantHeight), 0.62 * size, 0.42 * size, 0.065, 0.46);
   });
   const upgrades = new Map<string, THREE.Object3D>();
   if (isLive) {
     const garden = new THREE.Group();
     for (const x of [-5.4, 5.4]) {
-      const plant = cutout(garden, leaves, x, 0.79, room.back + 0.82, 1.2, 1.5, true);
+      const plantHeight = 1.5;
+      const plantWidth = plantHeight * (109 / 117);
+      const plantAnchorY = (114 / 117 - 0.5) * plantHeight;
+      const plant = cutout(garden, leaves, x, plantAnchorY, room.back + 0.82, plantWidth, plantHeight, true);
+      plant.rotation.x = PLANT_SPRITE_PITCH;
+      plant.material.dispose();
+      plant.material = makePlantMaterial(leaves, plantNormalMap);
       plant.scale.x = x < 0 ? -1 : 1;
+      officePlantMeshes.push(plant);
+      contact(garden, x, plantBaseZ(room.back + 0.82, plantHeight), 0.64, 0.44, 0.065, 0.46);
     }
     scene.add(garden);
     upgrades.set("garden", garden);
+    void loadApprovedSpriteTexture("office-monstera-01").then(({ texture }) => {
+      if (worldDisposed) {
+        texture.dispose();
+        return;
+      }
+      track(texture);
+      plantNormalMap = createSpriteNormalMap(texture);
+      if (plantNormalMap) track(plantNormalMap);
+      officePlantMeshes.forEach((plant) => {
+        const plantMaterial = plant.material as THREE.MeshStandardMaterial;
+        plantMaterial.map = texture;
+        plantMaterial.normalMap = plantNormalMap;
+        plantMaterial.emissiveMap = null;
+        if (plant.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
+          plant.customDepthMaterial.map = texture;
+          plant.customDepthMaterial.needsUpdate = true;
+        }
+        plantMaterial.needsUpdate = true;
+      });
+    }).catch((error: unknown) => console.warn("Could not load the proposed office plant sprite:", error));
     const loungeRug = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.02, 24),
       material(0x936f9c));
     loungeRug.position.set(0, 0.07, 4.6);
@@ -1011,15 +1404,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     pool.rotation.x = -Math.PI / 2;
     pool.renderOrder = 2;
     scene.add(pool);
-    const dustGeometry = new THREE.BufferGeometry();
-    dustGeometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(36), 3));
-    const dust = new THREE.Points(dustGeometry, new THREE.PointsMaterial({
-      map: poolTexture, color: 0xffd6ad, size: 3, sizeAttenuation: false,
-      transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    dust.renderOrder = 2;
-    scene.add(dust);
-    return { x, shaft, pool, dust };
+    return { x, shaft, pool };
   });
 
   let zoom = 1;
@@ -1031,37 +1416,57 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   let pointerTravel = 0;
   let selectedAgent: number | null = null;
   let focusIndex: number | null = null;
+  let focusCameraPanned = false;
   let focusedZoom = isLive ? 1.45 : 1.3;
   type CameraView = { panX: number; panZ: number; zoom: number };
   let viewBeforeFocus: CameraView | null = null;
   let returningView: CameraView | null = null;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  const pickAgent = (event: PointerEvent): number | null => {
+  const pickableFigures: THREE.Object3D[] = [];
+  const figureIndices = new WeakMap<THREE.Object3D, number>();
+  const deskTargets = new WeakMap<THREE.Object3D, { index: number; kind: "computer" | "chair" }>();
+  chairs.forEach((chair, index) => deskTargets.set(chair, { index, kind: "chair" }));
+  monitors.forEach((monitor, index) => deskTargets.set(monitor, { index, kind: "computer" }));
+  const spriteAlphaMasks = new WeakMap<HTMLCanvasElement, Uint8Array>();
+  let pickableCapacity = -1;
+  const pickTarget = (event: PointerEvent): { kind: "agent" | "computer" | "chair"; index: number } | null => {
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
       -(event.clientY - rect.top) / rect.height * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    const figures = agentMeshes.slice(0, simulation.progress.capacity).map((model) => model.figure);
-    for (const hit of raycaster.intersectObjects(figures)) {
-      const index = agentMeshes.findIndex((model) => model.figure === hit.object);
+    const capacity = simulation.progress.capacity;
+    if (pickableCapacity !== capacity || pickableFigures.length !== Math.min(agentMeshes.length, capacity)) {
+      pickableCapacity = capacity;
+      pickableFigures.length = 0;
+      for (let index = 0; index < Math.min(agentMeshes.length, capacity); index += 1) {
+        const figure = agentMeshes[index].figure;
+        pickableFigures.push(figure);
+        figureIndices.set(figure, index);
+      }
+    }
+    const targets = [...pickableFigures, ...monitors, ...chairs];
+    for (const hit of raycaster.intersectObjects(targets)) {
+      const deskTarget = deskTargets.get(hit.object);
+      const index = deskTarget?.index ?? figureIndices.get(hit.object) ?? -1;
       const map = (hit.object as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>).material.map;
-      if (index < 0 || !hit.uv || !map || !(map.image instanceof HTMLCanvasElement)) continue;
+      if (index < 0) continue;
+      if (deskTarget && (!hit.uv || !map || !(map.image instanceof HTMLCanvasElement))) return { ...deskTarget };
+      if (!hit.uv || !map || !(map.image instanceof HTMLCanvasElement)) continue;
       const image = map.image;
       const x = Math.min(image.width - 1, Math.floor(hit.uv.x * image.width));
       const y = Math.min(image.height - 1, Math.floor((1 - hit.uv.y) * image.height));
-      if ((image.getContext("2d")?.getImageData(x, y, 1, 1).data[3] ?? 0) > 48) return index;
+      let alpha = spriteAlphaMasks.get(image);
+      if (!alpha) {
+        const pixels = image.getContext("2d")?.getImageData(0, 0, image.width, image.height).data;
+        if (!pixels) continue;
+        alpha = new Uint8Array(image.width * image.height);
+        for (let pixel = 0; pixel < alpha.length; pixel += 1) alpha[pixel] = pixels[pixel * 4 + 3];
+        spriteAlphaMasks.set(image, alpha);
+      }
+      if (alpha[y * image.width + x] > 48) return deskTarget ? { ...deskTarget } : { kind: "agent", index };
     }
     return null;
-  };
-  const clearFocusForCameraInteraction = () => {
-    focusIndex = null;
-    returningView = null;
-    viewBeforeFocus = null;
-    if (selectedAgent !== null) {
-      selectedAgent = null;
-      interaction?.onFocusCleared?.();
-    }
   };
   const onDown = (event: PointerEvent) => {
     dragging = true;
@@ -1072,17 +1477,20 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   };
   const onMove = (event: PointerEvent) => {
     if (interaction && !dragging) {
-      const index = pickAgent(event);
-      renderer.domElement.style.cursor = index === null ? "grab" : "pointer";
-      interaction.onAgentHover(index, event.clientX, event.clientY);
+      const target = pickTarget(event);
+      renderer.domElement.style.cursor = target ? "pointer" : "grab";
+      interaction.onAgentHover(target?.kind === "agent" ? target.index : null, event.clientX, event.clientY);
+      interaction.onDeskHover?.(target && target.kind !== "agent" ? target.index : null,
+        target?.kind === "chair" ? "chair" : "computer", event.clientX, event.clientY);
     }
     if (!dragging) return;
     const dx = event.clientX - previousX;
     const dy = event.clientY - previousY;
     pointerTravel += Math.hypot(dx, dy);
     if (interaction && pointerTravel <= 5) return;
-    clearFocusForCameraInteraction();
+    if (focusIndex !== null) focusCameraPanned = true;
     interaction?.onAgentHover(null, event.clientX, event.clientY);
+    interaction?.onDeskHover?.(null, "chair", event.clientX, event.clientY);
     panX = THREE.MathUtils.clamp(panX - dx * 0.012 / zoom, isLive ? -7.8 : -2.5, isLive ? 7.8 : 2.5);
     panZ = THREE.MathUtils.clamp(panZ - dy * 0.014 / zoom, isLive ? -4.8 : -2, isLive ? 4.8 : 2);
     previousX = event.clientX;
@@ -1090,13 +1498,27 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   };
   const onUp = (event: PointerEvent) => {
     if (interaction && dragging && pointerTravel <= 5 && event.type === "pointerup") {
-      const index = pickAgent(event);
-      if (index !== null) interaction.onAgentSelect(index);
-      else interaction.onEmptySelect?.(event.clientX, event.clientY);
+      const target = pickTarget(event);
+      if (target?.kind === "agent") interaction.onAgentSelect(target.index);
+      else if (target) interaction.onDeskSelect?.(target.index, target.kind, event.clientX, event.clientY);
+      else {
+        if (focusIndex !== null) {
+          focusIndex = null;
+          selectedAgent = null;
+          returningView = isLive ? viewBeforeFocus : null;
+          viewBeforeFocus = null;
+          focusCameraPanned = false;
+          interaction.onFocusCleared?.(event.clientX, event.clientY);
+        }
+        interaction.onEmptySelect?.(event.clientX, event.clientY);
+      }
     }
     dragging = false;
   };
-  const onLeave = () => interaction?.onAgentHover(null, 0, 0);
+  const onLeave = () => {
+    interaction?.onAgentHover(null, 0, 0);
+    interaction?.onDeskHover?.(null, "chair", 0, 0);
+  };
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
     const current = focusIndex !== null ? focusedZoom : zoom;
@@ -1134,7 +1556,18 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   let lastRenderTime = performance.now() / 1000;
   let lastPreviewOffset = 0;
   let lastRoomKey = "";
+  let lastShadowUpdate = -Infinity;
+  let lastLightingUpdate = -Infinity;
+  let lastDiscreteRefresh = -Infinity;
+  let lastDarkTheme: boolean | null = null;
   let lastVisibleDesks = -1;
+  let light = sampleDaylight(0);
+  let night = THREE.MathUtils.clamp(1 - light.sun / 2, 0, 1);
+  let moonStrength = light.moon / 0.45;
+  let daylightShadow = Math.min(1, light.sun / 3.2);
+  let appliedCameraZoom = Number.NaN;
+  let appliedCameraX = Number.NaN;
+  let appliedCameraZ = Number.NaN;
   const projected = new THREE.Vector3();
   const projectPoint = (x: number, y: number, z: number) => {
     projected.set(x, y, z).project(camera);
@@ -1160,6 +1593,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       }
       if (next !== null) returningView = null;
       if (next !== null && next !== selectedAgent) focusedZoom = isLive ? 1.45 : 1.3;
+      if (next !== selectedAgent) focusCameraPanned = false;
       selectedAgent = next;
       focusIndex = selectedAgent;
     },
@@ -1173,57 +1607,114 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       return agent && index < simulation.progress.capacity && agent.x < 50 ?
         projectPoint(agent.x, 1.15, agent.z) : null;
     },
-    render(elapsed: number, previewOffset: number, alpha: number, advanced: boolean) {
+    render(elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme = false) {
       const now = performance.now() / 1000;
       const frameDelta = Math.max(0, Math.min(0.05, now - lastRenderTime));
       lastRenderTime = now;
       const animationTime = elapsed;
+      if (signMascot) signMascot.animate(animationTime, reducedMotion);
       const roomKey = `${simulation.progress.capacity}/${simulation.progress.context}/${simulation.progress.workflow}`;
-      if (advanced || previewOffset !== lastPreviewOffset || roomKey !== lastRoomKey) {
+      const roomChanged = roomKey !== lastRoomKey;
+      const themeChanged = isLive && darkTheme !== lastDarkTheme;
+      const previewChanged = previewOffset !== lastPreviewOffset;
+      if ((advanced && now - lastShadowUpdate >= 0.12) || previewChanged ||
+        roomKey !== lastRoomKey || themeChanged) {
         renderer.shadowMap.needsUpdate = true;
+        lastShadowUpdate = now;
+      }
+      if (themeChanged) {
+        const wallColor = darkTheme ? 0x303334 : 0x48443d;
+        const wallGlow = darkTheme ? 0x242626 : 0x30271e;
+        for (const mesh of liveWallMeshes) {
+          const wallMaterial = mesh.material as THREE.MeshStandardMaterial;
+          wallMaterial.color.setHex(wallColor);
+          wallMaterial.emissive.setHex(wallGlow);
+          wallMaterial.emissiveIntensity = darkTheme ? 0.12 : 0.09;
+        }
+        lastDarkTheme = darkTheme;
       }
       lastPreviewOffset = previewOffset;
       lastRoomKey = roomKey;
-      const light = sampleDaylight(simulation.time, previewOffset);
-      const direct = light.sun + light.moon;
-      const moonShare = direct > 0 ? light.moon / direct : 0;
-      const moonStrength = light.moon / 0.45;
-      const night = THREE.MathUtils.clamp(1 - light.sun / 2, 0, 1);
-      foliageMaterial.color.setHex(0xffffff).lerp(nightFoliage, moonStrength * 0.7);
-      sunlight.color.setHex(light.sunColor).lerp(moonColor, moonShare);
-      sunlight.intensity = direct;
-      sunlight.position.set(
-        THREE.MathUtils.lerp(light.sunX, -3.4, moonShare),
-        THREE.MathUtils.lerp(light.sunY, 6.6, moonShare), -24,
-      );
-      ambient.color.setHex(light.skyColor)
-        .lerp(moonAmbient, moonStrength * 0.32)
-        .lerp(warmAmbient, light.lamp * (0.28 - moonStrength * 0.1));
-      ambient.intensity = light.ambient;
-      skyBounce.color.setHex(light.bounceColor).lerp(moonBounce, moonStrength * 0.32);
-      skyBounce.groundColor.setHex(0xb47976);
-      skyBounce.intensity = light.ambient * 0.95;
-      const daylightShadow = Math.min(1, light.sun / 3.2);
-      const shadeMaterial = floorShade.material as THREE.ShaderMaterial;
-      shadeMaterial.uniforms.uSunSide.value = THREE.MathUtils.clamp(light.sunX / 6, -1, 1) * daylightShadow;
-      shadeMaterial.uniforms.uNight.value = night;
-      contacts.forEach(({ mesh, opacity }) => {
-        mesh.material.opacity = opacity * (0.72 + daylightShadow * 0.28);
-      });
-      coreGlow.intensity = 0.9 + night * 1.35 + light.lamp * 0.35;
-      coffeeGlow.intensity = 0.25 + night * 1.4;
-      deskGlow.intensity = 0.25 + light.lamp * 1.1;
-      sconces.forEach(({ bulb, glow, wash }) => {
-        (bulb.material as THREE.MeshStandardMaterial).emissiveIntensity = light.lamp * (isLive ? 1 : 0.75);
-        glow.intensity = light.lamp * (isLive ? 2.2 : 1.25);
-        if (wash) (wash.material as THREE.MeshBasicMaterial).opacity = Math.min(0.75, 0.16 + light.lamp * 0.35);
-      });
-      floorLamps.forEach(({ shade, glow, halo, pool }) => {
-        (shade.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.2 + light.lamp * 0.58;
-        glow.intensity = 0.3 + light.lamp * 1.6;
-        (halo.material as THREE.MeshBasicMaterial).opacity = Math.min(0.9, 0.18 + light.lamp * 0.45);
-        (pool.material as THREE.MeshBasicMaterial).opacity = Math.min(0.58, 0.09 + light.lamp * 0.25);
-      });
+      const lightingRefresh = now - lastLightingUpdate >= 1 / 15 || previewChanged || themeChanged;
+      if (lightingRefresh) {
+        light = sampleDaylight(simulation.time, previewOffset);
+        const direct = light.sun * 1.46 + light.moon * 0.72;
+        const moonShare = (light.sun + light.moon) > 0 ? light.moon / (light.sun + light.moon) : 0;
+        moonStrength = light.moon / 0.45;
+        night = THREE.MathUtils.clamp(1 - light.sun / 2, 0, 1);
+        daylightShadow = Math.min(1, light.sun / 3.2);
+        for (const windowSky of windowSkyMaterials) {
+          windowSky.color.setHex(light.skyColor).lerp(moonAmbient, moonStrength * 0.35);
+        }
+        plantLighting.daylight.value = THREE.MathUtils.clamp(light.sun / 2.8, 0, 1);
+        plantLighting.night.value = night;
+        plantLighting.warmth.value = light.warmth;
+        plantLighting.sunSide.value = THREE.MathUtils.clamp(light.sunX / 6, -1, 1);
+        foliageMaterial.color.setHex(0xffffff).lerp(nightFoliage, moonStrength * 0.7);
+        sunlight.color.setHex(light.sunColor).lerp(moonColor, moonShare);
+        sunlight.intensity = direct;
+        sunlight.position.set(
+          THREE.MathUtils.lerp(light.sunX, -3.4, moonShare),
+          THREE.MathUtils.lerp(light.sunY, 6.6, moonShare), -24,
+        );
+        ambient.color.setHex(light.skyColor)
+          .lerp(moonAmbient, moonStrength * 0.32)
+          .lerp(warmAmbient, light.lamp * (0.28 - moonStrength * 0.1));
+        ambient.intensity = light.ambient * 0.76;
+        skyBounce.color.setHex(light.bounceColor).lerp(moonBounce, moonStrength * 0.32);
+        skyBounce.groundColor.setHex(0xb47976);
+        skyBounce.intensity = light.ambient * 0.7;
+        const shadeMaterial = floorShade.material as THREE.ShaderMaterial;
+        shadeMaterial.uniforms.uSunSide.value = THREE.MathUtils.clamp(light.sunX / 6, -1, 1) * daylightShadow;
+        shadeMaterial.uniforms.uNight.value = night;
+        contacts.forEach(({ mesh, opacity }) => {
+          mesh.material.opacity = opacity * (0.72 + daylightShadow * 0.28);
+        });
+        coreGlow.intensity = 0.9 + night * 1.35 + light.lamp * 0.35;
+        coffeeGlow.intensity = 0.25 + night * 1.4;
+        deskGlow.intensity = 0.3 + light.lamp * 1.3;
+        sconces.forEach(({ bulb, glow, wash }) => {
+          (bulb.material as THREE.MeshStandardMaterial).emissiveIntensity = light.lamp * (isLive ? 1 : 0.75);
+          glow.intensity = light.lamp * (isLive ? 3.0 : 1.65);
+          if (wash) (wash.material as THREE.MeshBasicMaterial).opacity = Math.min(0.46, 0.07 + light.lamp * 0.2);
+        });
+        floorLamps.forEach(({ shade, glow, halo, pool }) => {
+          (shade.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.2 + light.lamp * 0.58;
+          glow.intensity = 0.45 + light.lamp * 2.25;
+          (halo.material as THREE.MeshBasicMaterial).opacity = Math.min(0.58, 0.1 + light.lamp * 0.25);
+          (pool.material as THREE.MeshBasicMaterial).opacity = Math.min(0.4, 0.06 + light.lamp * 0.18);
+        });
+        monitors.forEach((_monitor, index) => {
+          const active = simulation.agents[index]?.state === "working";
+          if (isLive) monitorHalos[index].material.opacity = 0.2 + night * 0.1 + (active ? 0.04 : 0);
+          screenGlows[index].intensity = index < simulation.progress.capacity ?
+            isLive ? 0.25 + night * 0.5 + (active ? 0.12 : 0) :
+              0.12 + night * 1.45 + (active ? 0.3 : 0) : 0;
+        });
+        skyMaterial.uniforms.uDay.value = Math.min(1, light.sun / 3.2);
+        skyMaterial.uniforms.uWarm.value = light.warmth;
+        (skyMaterial.uniforms.uSkyTint.value as THREE.Color).setHex(light.skyColor);
+        (skyMaterial.uniforms.uSun.value as THREE.Vector3).copy(sunlight.position).normalize();
+        for (const { x, shaft, pool } of beams) {
+          const fall = (room.windowY - 0.08) / (sunlight.position.y - room.windowY);
+          const endX = x + (x - sunlight.position.x) * fall;
+          const endZ = room.back + (room.back - sunlight.position.z) * fall;
+          const insideRoom = THREE.MathUtils.clamp((room.halfWidth - 0.9 - Math.abs(endX)) / 0.7, 0, 1);
+          const vertices = (shaft.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+          vertices.set([
+            x - 0.82, room.windowY + 0.06, room.back + 0.2, x + 0.82, room.windowY + 0.06, room.back + 0.2,
+            endX - 1.15, 0.08, endZ, endX + 1.15, 0.08, endZ,
+          ]);
+          shaft.geometry.attributes.position.needsUpdate = true;
+          shaft.geometry.computeBoundingSphere();
+          (shaft.material as THREE.MeshBasicMaterial).color.copy(sunlight.color);
+          (shaft.material as THREE.MeshBasicMaterial).opacity = (daylightShadow * 0.4 + moonStrength * 0.04) * insideRoom;
+          (pool.material as THREE.MeshBasicMaterial).color.copy(sunlight.color);
+          (pool.material as THREE.MeshBasicMaterial).opacity = (light.sun / 3.2 * 0.22 + moonStrength * 0.12) * insideRoom;
+          pool.position.set(endX, 0.067, endZ);
+        }
+        lastLightingUpdate = now;
+      }
       steamEmitters.forEach(({ wisps, width, height }, emitterIndex) => {
         wisps.forEach((wisp, layer) => {
           const phase = reducedMotion ? (layer ? 0.66 : 0.3) :
@@ -1237,50 +1728,22 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       });
       if (neonHalo) {
         (neonHalo.material as THREE.MeshBasicMaterial).opacity =
-          0.43 + night * 0.18 + (reducedMotion ? 0 : Math.sin(animationTime * 1.1) * 0.02);
+          0.26 + night * 0.12 + (reducedMotion ? 0 : Math.sin(animationTime * 1.1) * 0.015);
       }
       if (neonLight) neonLight.intensity = 0.45 + night * 0.6;
       renderer.toneMappingExposure = 1.34 - night * 0.16;
-      skyMaterial.uniforms.uDay.value = Math.min(1, light.sun / 3.2);
-      skyMaterial.uniforms.uWarm.value = light.warmth;
-      (skyMaterial.uniforms.uSkyTint.value as THREE.Color).setHex(light.skyColor);
       skyMaterial.uniforms.uTime.value = reducedMotion ? 0 : simulation.time;
-      (skyMaterial.uniforms.uSun.value as THREE.Vector3).copy(sunlight.position).normalize();
-      for (const { x, shaft, pool, dust } of beams) {
-        const fall = (room.windowY - 0.08) / (sunlight.position.y - room.windowY);
-        const endX = x + (x - sunlight.position.x) * fall;
-        const endZ = room.back + (room.back - sunlight.position.z) * fall;
-        const insideRoom = THREE.MathUtils.clamp((room.halfWidth - 0.9 - Math.abs(endX)) / 0.7, 0, 1);
-        const vertices = (shaft.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-        vertices.set([
-          x - 0.82, room.windowY + 0.06, room.back + 0.2, x + 0.82, room.windowY + 0.06, room.back + 0.2,
-          endX - 1.15, 0.08, endZ, endX + 1.15, 0.08, endZ,
-        ]);
-        shaft.geometry.attributes.position.needsUpdate = true;
-        shaft.geometry.computeBoundingSphere();
-        (shaft.material as THREE.MeshBasicMaterial).color.copy(sunlight.color);
-        (shaft.material as THREE.MeshBasicMaterial).opacity = (daylightShadow * 0.4 + moonStrength * 0.04) * insideRoom;
-        (pool.material as THREE.MeshBasicMaterial).color.copy(sunlight.color);
-        (pool.material as THREE.MeshBasicMaterial).opacity = (light.sun / 3.2 * 0.22 + moonStrength * 0.12) * insideRoom;
-        pool.position.set(endX, 0.067, endZ);
-        const dustPositions = (dust.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-        for (let i = 0; i < 12; i++) {
-          const depth = 0.14 + ((i * 0.31 + x * 0.13 + 1) % 1) * 0.7;
-          const drift = reducedMotion ? 0 : Math.sin(animationTime * 0.38 + i * 2.3 + x);
-          const along = depth + drift * 0.025;
-          const across = Math.sin(i * 15.73 + x * 7.19) * 0.68;
-          dustPositions[i * 3] = THREE.MathUtils.lerp(x, endX, along) + across * (0.6 + along * 0.3);
-          dustPositions[i * 3 + 1] = THREE.MathUtils.lerp(room.windowY, 0.12, along);
-          dustPositions[i * 3 + 2] = THREE.MathUtils.lerp(room.back + 0.22, endZ, along);
-        }
-        dust.geometry.attributes.position.needsUpdate = true;
-        dust.geometry.computeBoundingSphere();
-        (dust.material as THREE.PointsMaterial).color.copy(sunlight.color);
-        (dust.material as THREE.PointsMaterial).opacity = (daylightShadow * 0.42 + moonStrength * 0.09) * insideRoom;
-      }
       while (agentMeshes.length < simulation.agents.length) {
         agentMeshes.push(makeAgentModel(agentMeshes.length));
         personas.push(agentMeshes.length - 1);
+      }
+      if (isLive) {
+        deskEquipment.forEach((equipment, index) => {
+          const agent = simulation.agents[index];
+          const occupied = index < DESKS.length ||
+            (index < simulation.progress.capacity && !!agent && agent.x < 50);
+          if (equipment.visible !== occupied) equipment.visible = occupied;
+        });
       }
       const busy = simulation.agents.some((a) => a.taskId !== undefined);
       if (core) {
@@ -1297,57 +1760,57 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
           lastVisibleDesks = count;
         }
       }
-      stationLights.forEach((light, i) => {
-        const active = simulation.agents[i]?.state === "working";
-        (light.material as THREE.MeshStandardMaterial).emissiveIntensity = i < simulation.progress.capacity ? active ? 1.1 : 0.45 : 0;
-        (light.material as THREE.MeshStandardMaterial).color.setHex(i < simulation.progress.capacity ? active ? 0xffffff : 0xa6c9be : palette.edge);
-      });
-      monitors.forEach((monitor, i) => {
-        const material = monitor.material as THREE.MeshStandardMaterial;
-        const powered = !isLive || i < simulation.progress.capacity;
-        const active = simulation.agents[i]?.state === "working";
-        if (isLive) {
-          const frame = powered ? onMonitorFrames[i] : offMonitorFrames[i];
-          if (!frame) throw new Error(`Missing monitor art for station ${i}`);
-          if (material.map !== frame) {
-            material.map = frame;
+      const refreshDiscrete = advanced || roomChanged || now - lastDiscreteRefresh >= 0.1;
+      if (refreshDiscrete) {
+        stationLights.forEach((light, i) => {
+          const active = simulation.agents[i]?.state === "working";
+          (light.material as THREE.MeshStandardMaterial).emissiveIntensity = i < simulation.progress.capacity ? active ? 1.1 : 0.45 : 0;
+          (light.material as THREE.MeshStandardMaterial).color.setHex(i < simulation.progress.capacity ? active ? 0xffffff : 0xa6c9be : palette.edge);
+        });
+        monitors.forEach((monitor, i) => {
+          const powered = !isLive || i < simulation.progress.capacity;
+          const active = simulation.agents[i]?.state === "working";
+          const screenMaterial = monitorScreens[i].material as THREE.MeshStandardMaterial;
+          const screenTexture = active ? workingScreenFrames[i] : faceScreenTexture;
+          if (screenTexture && screenMaterial.map !== screenTexture) {
+            screenMaterial.map = screenTexture;
+            screenMaterial.emissiveMap = screenTexture;
+            screenMaterial.needsUpdate = true;
           }
-          const halo = monitorHalos[i];
-          halo.visible = powered;
-          halo.material.opacity = 0.38 + night * 0.12 + (active ? 0.06 : 0);
-        }
-        material.emissiveIntensity = powered ?
-          isLive ? 0.52 + night * 0.3 + (active ? 0.12 : 0) :
-            0.24 + night * 0.58 : 0;
-        screenGlows[i].intensity = i < simulation.progress.capacity ?
-          isLive ? 0.25 + night * 0.5 + (active ? 0.12 : 0) :
-            0.12 + night * 1.45 + (active ? 0.3 : 0) : 0;
-      });
-      workflowKits.forEach((kit, i) => {
-        kit.visible = i < simulation.progress.capacity && simulation.progress.workflow > 0;
-        (kit.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.18 + simulation.progress.workflow * 0.1;
-      });
+          screenMaterial.opacity = active ? 0.56 : 0.9;
+          screenMaterial.emissiveIntensity = active ? 0.24 : powered ? 0.36 : 0.2;
+          if (isLive) monitorHalos[i].visible = powered;
+        });
+        workflowKits.forEach((kit, i) => {
+          kit.visible = i < simulation.progress.capacity && simulation.progress.workflow > 0;
+          (kit.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.18 + simulation.progress.workflow * 0.1;
+        });
+        notices.forEach((notice, i) => {
+          const request = simulation.requests.find((r) => r.stationId === i &&
+            (r.status === "queued" || r.status === "assigned" || r.status === "working" ||
+              (isLive && r.status === "failed"))) ??
+            simulation.requests.find((r) => r.stationId === i && r.resolvedAt !== undefined &&
+              simulation.time - r.resolvedAt < 2.5);
+          const deskIdle = isLive && simulation.agents[i]?.deskIdle &&
+            simulation.agents[i]?.state === "idle";
+          notice.visible = (!!request || !!deskIdle) && i < simulation.progress.capacity;
+          if (!request && !deskIdle) return;
+          if (liveNoticeFrames) {
+            const activity = deskIdle ? "idle" : interaction?.noticeActivityForStation?.(i);
+            if (!activity) throw new Error(`Missing live notice activity for station ${i}`);
+            (notice.material as THREE.MeshBasicMaterial).map = liveNoticeFrames[activity];
+            notice.scale.setScalar(deskIdle ? 0.65 : 1);
+            (notice.material as THREE.MeshBasicMaterial).opacity = deskIdle ? 0.7 : 1;
+          } else {
+            if (!request) throw new Error(`Missing request for station ${i}`);
+            const step = request.status === "working" ? Math.min(16, Math.floor(request.progress * 16)) : 0;
+            (notice.material as THREE.MeshBasicMaterial).map = noticeFrames[request.status][step];
+          }
+        });
+        lastDiscreteRefresh = now;
+      }
       notices.forEach((notice, i) => {
-        const request = simulation.requests.find((r) => r.stationId === i &&
-          (r.status === "queued" || r.status === "assigned" || r.status === "working" ||
-            (isLive && r.status === "failed"))) ??
-          simulation.requests.find((r) => r.stationId === i && r.resolvedAt !== undefined &&
-            simulation.time - r.resolvedAt < 2.5);
-        const deskIdle = isLive && simulation.agents[i]?.deskIdle &&
-          simulation.agents[i]?.state === "idle";
-        notice.visible = (!!request || !!deskIdle) && i < simulation.progress.capacity;
-        if (!request && !deskIdle) return;
-        if (liveNoticeFrames) {
-          const activity = deskIdle ? "idle" : interaction?.noticeActivityForStation?.(i);
-          if (!activity) throw new Error(`Missing live notice activity for station ${i}`);
-          (notice.material as THREE.MeshBasicMaterial).map = liveNoticeFrames[activity];
-          notice.scale.setScalar(deskIdle ? 0.65 : 1);
-          (notice.material as THREE.MeshBasicMaterial).opacity = deskIdle ? 0.7 : 1;
-        } else {
-          if (!request) throw new Error(`Missing request for station ${i}`);
-          const step = request.status === "working" ? Math.min(16, Math.floor(request.progress * 16)) : 0;
-          (notice.material as THREE.MeshBasicMaterial).map = noticeFrames[request.status][step];
-        }
+        if (!notice.visible) return;
         notice.position.y = 2.06 + (reducedMotion ? 0 : Math.sin(animationTime * 1.45 + i * 0.9) * 0.09);
         notice.rotation.z = reducedMotion ? 0 : Math.sin(animationTime * 0.95 + i) * 0.025;
       });
@@ -1402,16 +1865,18 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
         const frame = model.frames[pose][model.facing];
         if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {
           (model.figure.material as THREE.MeshStandardMaterial).map = frame;
-          (model.figure.material as THREE.MeshStandardMaterial).emissiveMap = frame;
+          if (model.figure.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
+            model.figure.customDepthMaterial.map = frame;
+            model.figure.customDepthMaterial.needsUpdate = true;
+          }
           (model.backing.material as THREE.MeshStandardMaterial).map = frame;
-          (model.backing.material as THREE.MeshStandardMaterial).emissiveMap = frame;
         }
       });
       specks.forEach((speck, i) => {
         speck.position.y = 2.2 + (reducedMotion ? 0 : Math.sin(animationTime * 1.2 + i * 2.1) * 0.15);
         speck.visible = busy || i % 3 === 0;
       });
-      if (focusIndex !== null && focusIndex < simulation.progress.capacity) {
+      if (focusIndex !== null && focusIndex < simulation.progress.capacity && !focusCameraPanned) {
         const agent = simulation.agents[focusIndex];
         const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
         panX = THREE.MathUtils.lerp(panX, THREE.MathUtils.clamp(agent.x + 1.15, isLive ? -7.8 : -5.5, isLive ? 7.8 : 5.5), easing);
@@ -1431,11 +1896,17 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
           returningView = null;
         }
       }
-      camera.zoom = zoom;
-      camera.position.set(cameraBase.x + panX, cameraBase.y, cameraBase.z + panZ);
-      camera.lookAt(panX, 0.4, panZ);
-      camera.updateProjectionMatrix();
-      sky.position.copy(camera.position);
+      if (zoom !== appliedCameraZoom || panX !== appliedCameraX || panZ !== appliedCameraZ) {
+        const zoomChanged = zoom !== appliedCameraZoom;
+        camera.zoom = zoom;
+        camera.position.set(cameraBase.x + panX, cameraBase.y, cameraBase.z + panZ);
+        camera.lookAt(panX, 0.4, panZ);
+        if (zoomChanged) camera.updateProjectionMatrix();
+        sky.position.copy(camera.position);
+        appliedCameraZoom = zoom;
+        appliedCameraX = panX;
+        appliedCameraZ = panZ;
+      }
       if (!contextLost) renderer.render(scene, camera);
     },
     dispose() {
@@ -1448,10 +1919,12 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
+      worldDisposed = true;
       host.classList.remove("context-lost");
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose();
+          object.customDepthMaterial?.dispose();
           if (object.material instanceof THREE.MeshBasicMaterial && object.material.map === beamTexture) {
             object.material.map = null;
           }

@@ -1,0 +1,225 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { chmod, mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { dirname } from "node:path";
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey, type JWTPayload } from "jose";
+
+const ISSUER = "https://auth.openai.com";
+const RESOURCE = "https://api.openai.com/v1";
+const AUTHORIZE = `${ISSUER}/api/accounts/authorize`;
+const TOKEN = `${ISSUER}/api/accounts/oauth/token`;
+const JWKS = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks.json`));
+const OPENID_CONFIGURATION = `${ISSUER}/.well-known/openid-configuration`;
+const CHATGPT_SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+
+type ChatGPTCredential = {
+  id: string; provider: "chatgpt"; clientId: string; subject: string; email?: string; name?: string;
+  idToken: string; accessToken: string; refreshToken: string; scopes: string[]; expiresAt: number; updatedAt: number;
+};
+type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; claudeCredentials?: ClaudeCredential[] };
+type ClaudeCredential = { id: string; provider: "claude"; token: string; label: string; updatedAt: number };
+type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[] };
+export type PublicConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number; planUsage: boolean;
+  email?: string; name?: string };
+type PendingAuthorization = { state: string; nonce: string; verifier: string; redirectUri: string; clientId?: string; connectionId?: string; createdAt: number };
+type VerifyIdToken = (token: string, clientId: string, nonce: string) => Promise<JWTPayload>;
+
+function randomSecret(bytes = 32): string { return randomBytes(bytes).toString("base64url"); }
+
+/** Local per-user credential file, separate from Room state and always written owner-only. */
+export class ConnectionStore {
+  private data: StoredCredentialFile = { hostId: `urn:uuid:${randomUUID()}`, credentials: [], claudeCredentials: [] };
+  private initialized: Promise<void> | null = null;
+  private queue: Promise<void> = Promise.resolve();
+  constructor(private readonly file: string) {}
+
+  async init(): Promise<void> {
+    if (!this.initialized) this.initialized = (async () => {
+      try {
+        const data = JSON.parse(await readFile(this.file, "utf8")) as CredentialFile;
+        if (typeof data.hostId === "string" && Array.isArray(data.credentials)) this.data = { ...data, claudeCredentials: Array.isArray(data.claudeCredentials) ? data.claudeCredentials : [] };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Provider credential file is unreadable; refusing to replace it.");
+      }
+      await this.persist();
+      await chmod(dirname(this.file), 0o700);
+      await chmod(this.file, 0o600);
+    })();
+    await this.initialized;
+  }
+
+  private persist(): Promise<void> {
+    const snapshot = JSON.stringify(this.data);
+    const next = this.queue.then(async () => {
+      await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
+      await chmod(dirname(this.file), 0o700);
+      const temp = `${this.file}.${randomUUID()}.tmp`;
+      try {
+        const handle = await open(temp, "wx", 0o600);
+        try { await handle.writeFile(snapshot); await handle.sync(); } finally { await handle.close(); }
+        await rename(temp, this.file);
+        const directory = await open(dirname(this.file), "r");
+        try { await directory.sync(); } finally { await directory.close(); }
+      } catch (error) { await rm(temp, { force: true }); throw error; }
+    });
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
+  list(): PublicConnection[] {
+    return [...this.data.credentials.map(item => ({ id: item.id, provider: item.provider,
+      label: item.email ?? item.name ?? `ChatGPT account · ${item.id.slice(-4)}`, connectedAt: item.updatedAt,
+      ...(item.email ? { email: item.email } : {}), ...(item.name ? { name: item.name } : {}),
+      planUsage: item.scopes.includes("chatgpt.tokens.use.direct") })), ...(this.data.claudeCredentials ?? []).map(item => ({
+      id: item.id, provider: item.provider, label: item.label, connectedAt: item.updatedAt, planUsage: true
+    }))];
+  }
+  get(id: string): ChatGPTCredential | undefined { return this.data.credentials.find(item => item.id === id); }
+  async save(credential: ChatGPTCredential): Promise<void> {
+    const index = this.data.credentials.findIndex(item => item.id === credential.id);
+    if (index < 0) this.data.credentials.push(credential); else this.data.credentials[index] = credential;
+    await this.persist();
+  }
+  async remove(id: string): Promise<void> {
+    this.data.credentials = this.data.credentials.filter(item => item.id !== id);
+    this.data.claudeCredentials = (this.data.claudeCredentials ?? []).filter(item => item.id !== id);
+    await this.persist();
+  }
+  getClaude(id: string): ClaudeCredential | undefined { return (this.data.claudeCredentials ?? []).find(item => item.id === id); }
+  async saveClaude(token: string, label = "Claude Code account"): Promise<PublicConnection> {
+    const id = createHash("sha256").update(token).digest("hex").slice(0, 24);
+    this.data.claudeCredentials ??= [];
+    this.data.claudeCredentials = this.data.claudeCredentials.filter(item => item.id !== id);
+    const record = { id, provider: "claude" as const, token, label, updatedAt: Date.now() };
+    this.data.claudeCredentials.push(record);
+    await this.persist();
+    return { id, provider: record.provider, label, connectedAt: record.updatedAt, planUsage: true };
+  }
+  hostId(): string { return this.data.hostId; }
+}
+
+export class ChatGPTSignIn {
+  private pending = new Map<string, PendingAuthorization>();
+  private refreshing = new Map<string, Promise<string>>();
+  constructor(private readonly store: ConnectionStore, private readonly appName: string, private readonly fetcher: typeof fetch = fetch,
+    private readonly verifyIdToken: VerifyIdToken = async (token, clientId, nonce) => {
+      const { payload } = await jwtVerify(token, JWKS as JWTVerifyGetKey, { issuer: ISSUER, audience: clientId });
+      if (payload.nonce !== nonce) throw new Error("ChatGPT identity token nonce did not match this sign-in attempt.");
+      return payload;
+    }) {}
+
+  async revoke(id: string): Promise<boolean> {
+    await this.refreshing.get(id)?.catch(() => undefined);
+    const credential = this.store.get(id);
+    if (!credential) return true;
+    try {
+      const metadataResponse = await this.fetcher(OPENID_CONFIGURATION, { signal: AbortSignal.timeout(8_000) });
+      if (!metadataResponse.ok) return false;
+      const metadata = await metadataResponse.json() as { revocation_endpoint?: string };
+      if (!metadata.revocation_endpoint) return false;
+      const response = await this.fetcher(metadata.revocation_endpoint, { method: "POST", signal: AbortSignal.timeout(8_000),
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: credential.refreshToken, token_type_hint: "refresh_token", client_id: credential.clientId }) });
+      return response.status === 200;
+    } catch { return false; }
+  }
+
+  start(redirectUri: string, existingConnectionId?: string): string {
+    for (const [state, request] of this.pending) if (Date.now() - request.createdAt > 10 * 60_000) this.pending.delete(state);
+    const existing = existingConnectionId ? this.store.get(existingConnectionId) : undefined;
+    if (existingConnectionId && !existing) throw new Error("Selected ChatGPT account was not found.");
+    const state = randomSecret();
+    const nonce = randomSecret();
+    const verifier = randomSecret(48);
+    this.pending.set(state, { state, nonce, verifier, redirectUri, ...(existing ? { clientId: existing.clientId, connectionId: existing.id } : {}), createdAt: Date.now() });
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const url = new URL(AUTHORIZE);
+    const params: Record<string, string> = {
+      client_id: existing?.clientId ?? "dynamic_agent_client", response_type: "code", redirect_uri: redirectUri,
+      scope: CHATGPT_SCOPE, resource: RESOURCE, state, nonce, code_challenge_method: "S256",
+      code_challenge: challenge, ext_agent_host_id: this.store.hostId()
+    };
+    if (existing) {
+      params.id_token_hint = existing.idToken;
+      if (existing.email) params.login_hint = existing.email;
+    } else params.agent_name_hint = this.appName;
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    return url.toString();
+  }
+
+  async complete(query: URLSearchParams): Promise<void> {
+    const state = query.get("state") ?? "";
+    const attempt = this.pending.get(state);
+    if (!attempt || Date.now() - attempt.createdAt > 10 * 60_000) throw new Error("Sign-in expired or state did not match. Start again.");
+    this.pending.delete(state);
+    if (query.has("error")) throw new Error(query.get("error_description") ?? "ChatGPT sign-in was cancelled.");
+    const code = query.get("code");
+    const returnedClientId = query.get("client_id") ?? attempt.clientId;
+    if (!code) throw new Error("ChatGPT did not return an authorization code.");
+    if (!returnedClientId) throw new Error("ChatGPT did not return its registered client ID.");
+    if (attempt.clientId && returnedClientId !== attempt.clientId) throw new Error("ChatGPT returned a different client registration than the one selected.");
+    const tokenResponse = await this.fetcher(TOKEN, { method: "POST", signal: AbortSignal.timeout(15_000), headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "authorization_code", client_id: returnedClientId, code,
+        code_verifier: attempt.verifier, redirect_uri: attempt.redirectUri, resource: RESOURCE }) });
+    if (!tokenResponse.ok) throw new Error(`ChatGPT token exchange failed (${tokenResponse.status}). Start a fresh sign-in.`);
+    const tokens = await tokenResponse.json() as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number };
+    if (!tokens.access_token || !tokens.refresh_token || !tokens.id_token) throw new Error("ChatGPT returned an incomplete credential response.");
+    const verified = await this.verifyIdToken(tokens.id_token, returnedClientId, attempt.nonce);
+    const subject = verified.sub;
+    if (!subject) throw new Error("ChatGPT identity token has no subject.");
+    if (attempt.connectionId && this.store.get(attempt.connectionId)?.subject !== subject) {
+      throw new Error("The signed-in ChatGPT account did not match the selected account. Its existing credentials were kept.");
+    }
+    const id = attempt.connectionId ?? createHash("sha256").update(`${returnedClientId}:${subject}`).digest("hex").slice(0, 24);
+    await this.store.save({ id, provider: "chatgpt", clientId: returnedClientId, subject,
+      ...(typeof verified.email === "string" ? { email: verified.email } : {}),
+      ...(typeof verified.name === "string" ? { name: verified.name } : {}),
+      idToken: tokens.id_token, accessToken: tokens.access_token, refreshToken: tokens.refresh_token,
+      scopes: (tokens.scope ?? "").split(/\s+/).filter(Boolean), expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+      updatedAt: Date.now() });
+  }
+
+  async accessToken(id: string): Promise<string> {
+    const credential = this.store.get(id);
+    if (!credential) throw new Error("ChatGPT account is disconnected.");
+    if (credential.expiresAt > Date.now() + 60_000) return credential.accessToken;
+    const current = this.refreshing.get(id);
+    if (current) return current;
+    const refresh = this.refreshCredential(credential);
+    this.refreshing.set(id, refresh);
+    try { return await refresh; }
+    finally { if (this.refreshing.get(id) === refresh) this.refreshing.delete(id); }
+  }
+
+  private async refreshCredential(credential: ChatGPTCredential): Promise<string> {
+    const response = await this.fetcher(TOKEN, { method: "POST", signal: AbortSignal.timeout(15_000), headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", client_id: credential.clientId,
+        refresh_token: credential.refreshToken, resource: RESOURCE }) });
+    if (!response.ok) throw new Error("ChatGPT sign-in expired. Reconnect the account.");
+    const next = await response.json() as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number };
+    if (!next.access_token || !next.refresh_token) throw new Error("ChatGPT returned an incomplete refresh response.");
+    credential.accessToken = next.access_token;
+    credential.refreshToken = next.refresh_token;
+    credential.idToken = next.id_token ?? credential.idToken;
+    credential.scopes = (next.scope ?? credential.scopes.join(" ")).split(/\s+/).filter(Boolean);
+    credential.expiresAt = Date.now() + (next.expires_in ?? 3600) * 1000;
+    credential.updatedAt = Date.now();
+    await this.store.save(credential);
+    return credential.accessToken;
+  }
+
+  async planAccessToken(id: string): Promise<string> {
+    const credential = this.store.get(id);
+    if (!credential?.scopes.includes("chatgpt.tokens.use.direct")) {
+      throw new Error("This ChatGPT account did not grant plan usage. Reconnect and allow the optional plan-usage permission.");
+    }
+    return this.accessToken(id);
+  }
+
+  async models(id: string): Promise<{ id: string; name: string }[]> {
+    const response = await this.fetcher(`${RESOURCE}/models`, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${await this.planAccessToken(id)}` } });
+    if (!response.ok) throw new Error(`Could not load ChatGPT models (${response.status}).`);
+    const result = await response.json() as { models?: { slug?: string; display_name?: string; visibility?: string }[] };
+    return (result.models ?? []).filter(model => model.visibility === "list" && model.slug)
+      .map(model => ({ id: model.slug!, name: model.display_name ?? model.slug! }));
+  }
+}

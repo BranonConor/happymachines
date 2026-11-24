@@ -1,0 +1,2305 @@
+/* Layout and responsive structure only; interactive visuals come from shadcn components. */
+@layer components {
+.live-shell {
+  --office-inset: 12px;
+  --panel-inline: 20px;
+  --panel-section-block: 16px;
+  --hm-chat-panel-width: min(460px, calc(100vw - 24px));
+  --hm-management-panel-width: min(460px, calc(100vw - 24px));
+  --hm-canvas-panel-width: min(1280px, calc(100vw - 24px));
+  --hm-chat-panel-height: calc(100dvh - 24px);
+  --hm-chat-column-width: min(460px, calc(100vw - 24px));
+  --hm-conversation-width: min(460px, calc(100vw - 24px));
+  --conversation-run-gap: 8px;
+}
+
+.boot-message {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px;
+}
+
+@media (max-width: 720px) {
+  .live-shell {
+    --hm-management-panel-width: min(460px, calc(100vw - 20px));
+    --hm-canvas-panel-width: min(1280px, calc(100vw - 20px));
+  }
+}
+.boot-message img { width: 56px; height: 56px; object-fit: contain; }
+
+@media (max-width: 720px) {
+  .live-shell {
+    --office-inset: 10px;
+    --panel-inline: 16px;
+    --panel-section-block: 14px;
+    --hm-chat-panel-width: min(460px, calc(100vw - 20px));
+    --hm-chat-panel-height: calc(100dvh - 20px);
+    --hm-chat-column-width: min(460px, calc(50vw - 16px));
+    --hm-conversation-width: min(460px, calc(100vw - 20px));
+  }
+}
+
+
+.boot-message {
+  display: grid;
+  justify-items: center;
+  gap: var(--hm-space-3);
+  padding: var(--hm-space-6);
+}
+.boot-message img { width: 56px; height: 56px; object-fit: contain; }
+
+.live-shell .identity,
+.live-shell .top-stats {
+  min-height: 42px;
+}
+.live-shell .brand-logo { display: block; width: 230px; height: auto; flex: none; }
+.live-shell .identity-controls { gap: 7px; padding-left: 9px; }
+.live-shell .identity,
+.live-shell .top-stats { gap: 6px; padding: 4px 6px; }
+.live-shell .identity-controls { gap: 5px; padding-left: 7px; }
+.live-shell .brand-logo { width: 205px; }
+.live-shell .activity-header { padding: 12px 16px; }
+.live-shell .activity-panel .activity-tabs { gap: 6px; padding-block: 8px; }
+.live-shell .agent-setup-card,
+.live-shell .overview-model-form {
+  padding: 14px;
+}
+.live-shell .overview-list .activity-row { padding-block: 12px; }
+.live-shell .world-callout.live-callout {
+  gap: 6px;
+  padding: 5px 8px;
+}
+.live-shell .conversation-composer { padding-block: 10px 12px; }
+.live-shell .conversation-composer > div { gap: 5px; padding: 4px; }
+
+@media (max-width: 720px) {
+  .live-shell .brand-logo { width: 166px; }
+}
+.live-shell .identity,
+.live-shell .top-stats {
+  min-height: 42px;
+  gap: 6px;
+  padding: 5px 6px;
+}
+.live-shell .brand-logo { width: 158px; }
+.live-shell .identity-controls { gap: 5px; }
+.live-shell .top-stats .add-agent-button:disabled { opacity: .58; }
+.live-shell .time-control { position: relative; }
+.live-shell .time-popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  left: 0;
+  box-sizing: border-box;
+  width: 218px;
+  padding: 12px;
+}
+.time-popover-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.time-popover :is(button) {
+  cursor: pointer;
+}
+.time-popover .time-lock-toggle { margin-top: 7px; }
+.time-popover .time-slider-label { display: block; margin: 0 0 8px; }
+.time-popover .time-slider {
+  display: block;
+  width: 100%;
+  height: 18px;
+  padding: 0;
+  cursor: pointer;
+}
+.time-slider-endpoints { display: flex; justify-content: space-between; margin-top: 3px; }
+.live-shell .sidebar.activity-panel {
+  transform: translateY(-7px) scale(.985);
+}
+.live-shell .sidebar.activity-panel.sidebar-open { transform: translateY(0) scale(1); }
+.live-shell .workspace-navigation {
+  transform: translateY(-7px) scale(.985);
+}
+.live-shell .workspace-navigation.workspace-navigation-open { transform: translateY(0) scale(1); }
+.live-shell .activity-header { padding: 12px 14px; }
+.live-shell .activity-title-row { gap: 8px; }
+.live-shell .activity-tabs { gap: 5px; padding: 8px 12px; }
+.live-shell .activity-view > .panel-section,
+.live-shell .persona-details > .panel-section,
+.live-shell .activity-view > .activity-row,
+.live-shell .overview-list > .activity-row { margin: 8px 10px; }
+.live-shell .overview-metrics { gap: 8px; margin-top: 4px; }
+.live-shell .activity-row { padding: 12px; }
+.live-shell .activity-row-heading { gap: 8px; margin-bottom: 7px; }
+.live-shell .activity-scroll.activity-list-scroll { padding-block: 6px; }
+.live-shell .conversation-row { padding-inline: 14px; }
+.live-shell .agent-actions { padding-block: 9px; }
+.live-shell .agent-setup-card,
+.live-shell .agent-setup-form,
+.live-shell .persona-details { gap: 10px; }
+.live-shell .conversation-messages { padding: 16px 30px 24px; }
+.live-shell .conversation-message {
+  max-width: 100%;
+  margin: 0 0 15px;
+}
+.live-shell .conversation-message.user { margin-left: 0; }
+.live-shell .conversation-message.assistant { margin-right: 0; }
+.live-shell .conversation-message-content { width: auto; flex: 1 1 auto; }
+.live-shell .conversation-thinking-row { display: flex; align-items: center; gap: 10px; margin: 2px 0 20px; }
+.live-shell .thinking-avatar { display: block; flex: 0 0 28px; width: 28px; height: 28px; object-fit: contain; }
+.live-shell .conversation-thinking { margin: 0; }
+.live-shell .conversation-message .message-bubble {
+  position: relative;
+  width: fit-content;
+  max-width: min(100%, 34rem);
+  box-sizing: border-box;
+  margin-top: 0;
+}
+.live-shell .conversation-message .copy-message {
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  left: -34px;
+  transform: translateY(-50%);
+}
+.live-shell .conversation-message.user .copy-message {
+  right: -34px;
+  left: auto;
+}
+.live-shell .conversation-composer { padding: 10px 14px 12px; }
+@media (max-width: 420px) {
+  .live-shell .brand-logo { width: clamp(104px, 27vw, 132px); }
+  .live-shell .identity { gap: 4px; }
+}
+@media (max-width: 420px) { .live-shell .brand-logo { width: 132px; } }
+.live-shell .identity,
+.live-shell .top-stats {
+  z-index: 12;
+  min-height: 46px;
+  gap: 6px;
+  padding: 5px 7px;
+}
+.live-shell .identity { top: 0; left: 0; }
+.live-shell .top-stats { top: 0; right: 0; }
+.live-shell .navigation-toggle,
+.live-shell .navigation-close {
+  flex: none;
+  cursor: pointer;
+}
+.live-shell .brand-logo { width: 184px; }
+.live-shell .drawer-scrim {
+  position: fixed;
+  z-index: 8;
+  inset: 0;
+  cursor: default;
+}
+.live-shell .workspace-navigation {
+  position: fixed;
+  z-index: 13;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  width: min(246px, 84vw);
+}
+.live-shell .workspace-navigation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 12px 14px;
+}
+.live-shell .workspace-navigation nav { display: grid; gap: 5px; padding: 12px 9px; }
+.live-shell .workspace-navigation nav button {
+  cursor: pointer;
+}
+.live-shell .sidebar.activity-panel {
+  z-index: 10;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(436px, 100vw);
+  height: 100dvh;
+  transform: translateX(100%);
+}
+.live-shell .sidebar.activity-panel.sidebar-open { transform: translateX(0); }
+
+@media (max-width: 720px) {
+  .live-shell .identity { max-width: calc(100vw - 120px); }
+  .live-shell .brand-logo { width: clamp(98px, 27vw, 150px); }
+  .live-shell .top-stats { max-width: 52vw; gap: 4px; }
+}
+.live-shell .identity,
+.live-shell .top-stats {
+  top: max(var(--office-inset), env(safe-area-inset-top));
+  min-height: 48px;
+  padding: 6px 8px;
+  gap: 7px;
+}
+.live-shell .identity { left: max(var(--office-inset), env(safe-area-inset-left)); }
+.live-shell .top-stats { right: max(var(--office-inset), env(safe-area-inset-right)); }
+.live-shell .sidebar.activity-panel {
+  top: max(var(--office-inset), env(safe-area-inset-top));
+  right: max(var(--office-inset), env(safe-area-inset-right));
+  bottom: max(var(--office-inset), env(safe-area-inset-bottom));
+  width: min(460px, calc(100vw - var(--office-inset) - var(--office-inset)));
+  height: calc(100dvh - max(var(--office-inset), env(safe-area-inset-top)) - max(var(--office-inset), env(safe-area-inset-bottom)));
+  transform: translateX(calc(100% + var(--office-inset)));
+}
+.live-shell .sidebar.activity-panel.sidebar-open { transform: translateX(0); }
+.live-shell .sidebar.activity-panel.chat-open {
+  width: min(520px, calc(100vw - var(--office-inset) - var(--office-inset)));
+}
+.live-shell .workspace-navigation {
+  inset: max(var(--office-inset), env(safe-area-inset-top)) auto max(var(--office-inset), env(safe-area-inset-bottom))
+    max(var(--office-inset), env(safe-area-inset-left));
+  width: min(264px, calc(100vw - var(--office-inset) - var(--office-inset)));
+  overflow: hidden;
+  transform: translateX(calc(-100% - var(--office-inset)));
+}
+.live-shell .workspace-navigation.workspace-navigation-open { transform: translateX(0); }
+.live-shell .workspace-navigation-header { min-height: 52px; }
+.live-shell .workspace-navigation nav { gap: 4px; padding: 10px; }
+.live-shell .activity-header { padding: 16px 18px; }
+.live-shell .activity-title-row { gap: 8px; }
+.live-shell .activity-title-row h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-shell .chat-status { flex: none; margin-left: 0; }
+.live-shell .activity-panel :is(.chat-back, .sidebar-close, .chat-options-toggle, .profile-header-edit) {
+  flex: none;
+}
+.live-shell .activity-panel .profile-header-edit svg { width: 16px; height: 16px; }
+.live-shell .activity-panel .chat-options { flex: none; }
+.live-shell .activity-tabs {
+  gap: 6px;
+  padding: 10px 16px;
+}
+.live-shell .activity-scroll { padding: 12px 0; }
+.live-shell .activity-view > .panel-section,
+.live-shell .persona-details > .panel-section {
+  margin: 10px 14px;
+  padding: 16px;
+}
+.live-shell .activity-view > .activity-row,
+.live-shell .overview-list > .activity-row {
+  margin: 10px 14px;
+  padding: 16px;
+}
+.live-shell .activity-row-first { padding-top: 16px; }
+.live-shell .activity-tag { padding: 4px 9px; }
+.live-shell .agent-setup-card,
+.live-shell .overview-model-form { padding: 16px; }
+.live-shell .conversation-messages { padding: 20px var(--panel-inline) 28px; }
+.live-shell .conversation-message { margin-bottom: 18px; }
+.live-shell .conversation-message .message-markdown { min-width: 0; overflow-wrap: anywhere; }
+.live-shell .conversation-message .copy-message {
+  top: -8px;
+  right: -8px;
+  bottom: auto;
+  left: auto;
+  transform: none;
+}
+.live-shell .conversation-composer {
+  padding: 14px 18px 16px;
+}
+.live-shell .conversation-composer label { margin-bottom: 7px; }
+.live-shell .conversation-composer > div {
+  gap: 8px;
+  padding: 7px;
+}
+.live-shell .conversation-scroll,
+.live-shell .conversation-view,
+.live-shell .conversation-messages { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
+.live-shell .conversation-scroll,
+.live-shell .conversation-messages { overflow-x: hidden; }
+.live-shell .conversation-message { width: 100%; min-width: 0; }
+.live-shell .conversation-message .message-bubble {
+  width: fit-content;
+  max-width: min(82%, 34rem);
+  min-width: 0;
+}
+.live-shell .conversation-message .message-markdown { max-width: 100%; min-width: 0; box-sizing: border-box; }
+.live-shell .conversation-message.user .message-bubble { align-self: flex-end; }
+.live-shell .conversation-message.assistant .message-bubble { align-self: flex-start; }
+.live-shell .conversation-message .copy-message {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+.live-shell .conversation-message.user .copy-message { right: auto; left: -34px; }
+.live-shell .conversation-message.assistant .copy-message { right: -34px; left: auto; }
+.live-shell .activity-panel .agent-menu-toggle {
+  flex: 0 0 28px;
+}
+.live-shell .agent-actions { padding-block: 7px; }
+.live-shell .identity,
+.live-shell .top-stats {
+  box-sizing: border-box;
+  align-items: center;
+  min-height: 42px;
+  gap: 5px;
+  padding: 5px;
+}
+.live-shell .identity-controls { gap: 4px; padding-left: 6px; }
+.live-shell .top-stats .add-agent-button:disabled { opacity: .58; }
+.live-shell .time-preview .time-arrow .toggle-chevron { margin: 0; }
+.live-shell .toggle-chevron { margin: 0; }
+.live-shell .sidebar.activity-panel.chat-open {
+  width: var(--hm-chat-panel-width);
+  overflow: visible;
+}
+.live-shell .activity-panel-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
+.live-shell.canvas-open .sidebar.activity-panel.chat-open {
+  box-sizing: border-box;
+  gap: 12px;
+}
+.live-shell.canvas-layout .activity-panel-main {
+  box-sizing: border-box;
+  flex: 0 0 var(--hm-chat-column-width);
+  width: var(--hm-chat-column-width);
+  min-width: 0;
+  height: 100%;
+}
+.live-shell.canvas-open .activity-panel-main { overflow: hidden; }
+.live-shell .agent-canvas {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 0;
+  flex-direction: column;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+.live-shell.canvas-layout .sidebar.activity-panel.chat-open { flex-direction: row; }
+.live-shell.canvas-open .agent-canvas {
+  flex: 0 0 var(--hm-chat-column-width);
+  width: var(--hm-chat-column-width);
+  opacity: 1;
+}
+.live-shell .agent-canvas-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 18px 20px;
+}
+.live-shell .agent-canvas-heading-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.live-shell .canvas-pull-request-link {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 9px;
+  white-space: nowrap;
+}
+.live-shell .canvas-branch-picker {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.live-shell .canvas-toggle {
+  position: absolute;
+  z-index: 13;
+  left: -18px;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 42px;
+  padding: 0;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.live-shell .canvas-toggle svg { width: 17px; height: 17px; }
+.live-shell .canvas-header-toggle {
+  flex: none;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .live-shell.canvas-open .sidebar.activity-panel.chat-open { gap: 8px; }
+  .live-shell .agent-canvas-heading { padding: 14px 12px; }
+}
+
+@media (max-width: 720px) {
+  .live-shell .identity { max-width: calc(100vw - 120px); }
+  .live-shell .top-stats { max-width: 52vw; }
+  .live-shell .sidebar.activity-panel.chat-open {
+    width: calc(100vw - var(--office-inset) - var(--office-inset));
+  }
+  .live-shell .activity-view > .panel-section,
+  .live-shell .persona-details > .panel-section,
+  .live-shell .activity-view > .activity-row,
+  .live-shell .overview-list > .activity-row { margin-inline: 10px; }
+}
+.live-shell.canvas-open::before {
+  content: "";
+  position: fixed;
+  z-index: 9;
+  inset: 0;
+  pointer-events: auto;
+}
+.live-shell.canvas-open .identity {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-8px);
+}
+.live-shell.canvas-open .sidebar.activity-panel.chat-open {
+  top: max(var(--office-inset), env(safe-area-inset-top));
+  right: max(var(--office-inset), env(safe-area-inset-right));
+  bottom: auto;
+  left: auto;
+  width: var(--hm-chat-panel-width);
+  height: var(--hm-chat-panel-height);
+  padding: 12px;
+  gap: 12px;
+  transform: translate(
+    calc(max(var(--office-inset), env(safe-area-inset-right)) - (100vw - var(--hm-chat-panel-width)) / 2),
+    calc((100dvh - var(--hm-chat-panel-height)) / 2 - max(var(--office-inset), env(safe-area-inset-top)))
+  );
+}
+.live-shell.canvas-open .activity-panel-main,
+.live-shell.canvas-open .agent-canvas {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+}
+.live-shell.canvas-open .activity-panel-main {
+  flex: 0 0 var(--hm-chat-column-width);
+  width: var(--hm-chat-column-width);
+  overflow: hidden;
+  isolation: isolate;
+}
+.live-shell.canvas-open .agent-canvas {
+  flex: 1 1 0;
+  width: 0;
+}
+.live-shell.canvas-open .activity-header { padding: 8px 18px; }
+.live-shell.canvas-open .agent-canvas-heading { padding: 8px 18px; }
+@media (max-width: 720px) {
+  .live-shell.canvas-open .sidebar.activity-panel.chat-open {
+    top: 10px;
+    right: 10px;
+    padding: 8px;
+    gap: 8px;
+    transform: translate(0, 0);
+  }
+}
+.live-shell .workspace-navigation {
+  inset: max(var(--office-inset), env(safe-area-inset-top)) auto max(var(--office-inset), env(safe-area-inset-bottom))
+    max(var(--office-inset), env(safe-area-inset-left));
+  width: min(460px, calc(100vw - var(--office-inset) - var(--office-inset)));
+}
+.live-shell .workspace-navigation-header {
+  min-height: 56px;
+  padding: 10px 16px;
+}
+.live-shell .workspace-navigation-header .navigation-close {
+  flex: none;
+}
+.live-shell .workspace-navigation-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 0 14px;
+  overflow: auto;
+}
+.live-shell .workspace-navigation-content .overview-list > .activity-row { margin-inline: 14px; }
+.live-shell .workspace-navigation-content .overview-group-label { margin: 16px 16px 8px; }
+.live-shell .agent-canvas-heading { gap: 10px; }
+.live-shell .agent-canvas-heading .canvas-header-toggle {
+  flex: none;
+}
+.live-shell.canvas-closing .activity-panel-main {
+  flex: 0 0 var(--hm-chat-panel-width);
+  width: var(--hm-chat-panel-width);
+  min-width: 0;
+}
+.live-shell.canvas-closing .agent-canvas {
+  flex: 1 1 0;
+  width: 0;
+  opacity: 1;
+}
+.live-shell.canvas-closing .sidebar.activity-panel.chat-open {
+  top: max(var(--office-inset), env(safe-area-inset-top));
+  right: max(var(--office-inset), env(safe-area-inset-right));
+  bottom: max(var(--office-inset), env(safe-area-inset-bottom));
+  height: calc(100dvh - max(var(--office-inset), env(safe-area-inset-top)) - max(var(--office-inset), env(safe-area-inset-bottom)));
+  width: var(--hm-chat-panel-width);
+  padding: 0;
+  gap: 0;
+  transform: translateX(0);
+}
+.live-shell:not(.canvas-open) .sidebar.activity-panel.chat-open {
+  width: var(--hm-chat-panel-width);
+}
+.live-shell.canvas-open .activity-panel-main {
+  flex: 0 0 var(--hm-chat-column-width);
+  width: var(--hm-chat-column-width);
+  min-width: 0;
+}
+.live-shell.canvas-closing .activity-panel-main {
+  flex: 0 0 var(--hm-chat-panel-width);
+  width: var(--hm-chat-panel-width);
+}
+.live-shell:not(.canvas-open) .sidebar.activity-panel.chat-open .activity-panel-main {
+  overflow: hidden;
+}
+.live-shell.canvas-open .activity-header,
+.live-shell.canvas-open .agent-canvas-heading {
+  box-sizing: border-box;
+  height: 58px;
+  min-height: 58px;
+  padding: 12px;
+  align-items: center;
+}
+.live-shell .activity-panel.chat-open .activity-header,
+.live-shell .activity-panel.chat-open .conversation-composer,
+.live-shell .agent-canvas-heading,
+.live-shell.canvas-open .activity-header,
+.live-shell.canvas-open .agent-canvas-heading { padding: 12px; }
+.live-shell.canvas-open:not(.canvas-closing) .activity-panel-main {
+  align-self: stretch;
+  height: calc(100% + 24px);
+  margin: -12px -12px -12px 0;
+  overflow: hidden;
+}
+.live-shell.canvas-open .sidebar.activity-panel.chat-open {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.live-shell.canvas-open .activity-panel-main {
+  align-self: stretch;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+.live-shell.canvas-open:not(.canvas-closing) .activity-panel-main {
+  height: 100%;
+  margin: 0;
+}
+.live-shell.canvas-open .activity-header,
+.live-shell.canvas-open .agent-canvas-heading {
+  height: 58px;
+  min-height: 58px;
+  padding: 12px;
+  box-sizing: border-box;
+}
+.live-shell.canvas-closing .sidebar.activity-panel.chat-open {
+  overflow: hidden;
+}
+.live-shell .canvas-tab {
+  position: absolute;
+  z-index: 13;
+  top: 50%;
+  left: -41px;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.live-shell .canvas-tab svg {
+  flex: none;
+}
+.live-shell .canvas-tab-count {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+}
+.live-shell .canvas-change-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.live-shell .canvas-diff-empty {
+  display: grid; flex: 1 1 auto; align-content: center; justify-items: center; gap: 10px; min-height: 0; padding: 32px; text-align: center;
+}
+.live-shell .canvas-diff-empty-icon {
+  display: grid; width: 42px; height: 42px; place-items: center; margin-bottom: 4px;
+}
+.live-shell .canvas-diff-empty p { max-width: 380px; margin: 0; }
+.live-shell .canvas-diff-empty small { max-width: 400px; }
+.live-shell .canvas-diff-workspace {
+  display: grid; flex: 1 1 auto; grid-template-columns: minmax(180px, 245px) minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden;
+}
+.live-shell .canvas-diff-files { min-width: 0; max-width: 100%; overflow: auto; }
+.live-shell .canvas-diff-files-heading {
+  display: flex; align-items: center; justify-content: space-between; padding: 13px 14px 10px;
+}
+.live-shell .canvas-diff-file { margin: 2px 6px; cursor: pointer;
+}
+.live-shell .diff-file-status {
+  display: grid; width: 17px; height: 17px; place-items: center;
+}
+.live-shell .diff-file-name { display: grid; min-width: 0; gap: 2px; }
+.live-shell .diff-file-name strong, .live-shell .diff-file-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .diff-file-counts { display: flex; gap: 5px; white-space: nowrap; }
+.live-shell .canvas-diff-detail { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; }
+.live-shell .canvas-diff-file-header {
+  display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 14px;
+}
+.live-shell .canvas-diff-file-header > div:first-child { display: flex; min-width: 0; align-items: center; gap: 9px; }
+.live-shell .canvas-diff-file-header > div:first-child { overflow: hidden; }
+.live-shell .canvas-diff-file-header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .canvas-diff-code {
+  box-sizing: border-box; flex: 1 1 auto; width: 100%; max-width: 100%; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 0 18px;
+}
+.live-shell .diff-line { display: grid; min-width: max-content; grid-template-columns: 42px 42px 22px minmax(0, 1fr); }
+.live-shell .diff-line-number { padding-right: 8px; opacity: .72; text-align: right; user-select: none; }
+.live-shell .diff-line-marker { text-align: center; user-select: none; }
+.live-shell .diff-line code { min-width: 0; padding-right: 24px; white-space: pre; }
+.live-shell .diff-line-hunk { margin: 7px 0; padding: 3px 0; }
+.live-shell .diff-line-hunk:first-child { margin-top: 0; }
+.live-shell .diff-line-hunk code { padding: 0 12px; }
+.live-shell .canvas-diff-binary { padding: 24px; }
+.live-shell .canvas-diff-truncated, .live-shell .canvas-diff-notice { flex: none; padding: 8px 14px; }
+@media (max-width: 720px) {
+  .live-shell .canvas-diff-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(84px, 20%) minmax(0, 1fr); }
+  .live-shell .canvas-diff-files { display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; }
+  .live-shell .canvas-diff-files-heading { display: none; }
+  .live-shell .canvas-diff-file { flex: 0 0 190px; }
+  .live-shell .canvas-branch-picker [data-slot="select-trigger"] { max-width: 42vw; }
+}
+.live-shell .activity-panel.chat-open .activity-panel-main {
+  box-sizing: border-box;
+}
+.live-shell .sidebar.activity-panel.chat-open { box-sizing: border-box; }
+.live-shell .sidebar.activity-panel.chat-open .activity-panel-main,
+.live-shell.canvas-open .sidebar.activity-panel.chat-open .activity-panel-main,
+.live-shell.canvas-closing .sidebar.activity-panel.chat-open .activity-panel-main {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: var(--hm-conversation-width);
+  min-width: 0;
+  max-width: var(--hm-conversation-width);
+}
+.live-shell.canvas-open .sidebar.activity-panel.chat-open .activity-panel-main,
+.live-shell.canvas-closing .sidebar.activity-panel.chat-open .activity-panel-main {
+  flex: 0 0 var(--hm-conversation-width);
+}
+.live-shell.canvas-layout .agent-canvas-heading .canvas-heading-code-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-left: -3px;
+}
+.live-shell .hm-button.hm-button-icon {
+  flex: 0 0 30px;
+}
+.live-shell .hm-button.hm-button-icon::after { inset: 0; }
+.live-shell .sidebar.activity-panel.chat-open .activity-panel-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.live-shell .activity-panel.chat-open .conversation-scroll {
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.live-shell .activity-panel.chat-open .conversation-view {
+  flex: 1 0 auto;
+  min-height: 100%;
+}
+.live-shell .activity-panel.chat-open .conversation-composer {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
+.live-shell .canvas-branch-picker { min-width: 0; }
+.live-shell .canvas-branch-picker [data-slot="select-trigger"] { width: min(320px, 28vw); min-width: 220px; }
+.live-shell .canvas-branch-picker [data-slot="select-value"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .canvas-branch-picker [data-slot="select-content"] { min-width: 240px; max-width: min(360px, calc(100vw - 24px)); }
+.live-shell .canvas-branch-picker .canvas-branch-option { display: block; overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) {
+  .live-shell .canvas-branch-picker [data-slot="select-trigger"] { min-width: 0; width: min(42vw, 220px); }
+}
+
+/* The code/chat split uses shadcn's Resizable primitive; fixed chat sizing stays
+   in effect until code is opened, then both panels are measured by the group. */
+.live-shell .agent-panel-split {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.live-shell .agent-panel-split [data-slot="resizable-panel"] > :is(.agent-canvas, .conversation-panel) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.live-shell .agent-panel-split .conversation-panel {
+  flex: 1 1 0;
+}
+.live-shell .canvas-panel-inner {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.live-shell .agent-panel-split .agent-canvas {
+  display: flex;
+  flex: 1 1 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  opacity: 1;
+}
+.live-shell.canvas-open .agent-panel-split .agent-canvas {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.live-shell .agent-panel-split .activity-panel-main,
+.live-shell.canvas-layout .agent-panel-split .activity-panel-main {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.live-shell .canvas-resize-handle {
+  z-index: 2;
+  width: 5px;
+  flex: 0 0 5px;
+  opacity: 0;
+  pointer-events: none;
+  background: transparent;
+  transition: opacity 120ms ease;
+}
+.live-shell .canvas-resize-handle.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.live-shell .canvas-resize-handle > div { background: var(--border); }
+.live-shell .canvas-resize-handle:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+.live-shell .drawer-portal-container { display: contents; }
+
+/* Keep management drawers aligned and make the conversation/code split use the
+   full width that its resizable panels need. */
+.live-shell .workspace-navigation,
+.live-shell .sidebar.activity-panel:not(.chat-open) {
+  width: var(--hm-management-panel-width);
+}
+.live-shell .sidebar.activity-panel.chat-open { overflow: visible !important; }
+.live-shell.canvas-layout .sidebar.activity-panel.chat-open,
+.live-shell.canvas-open .sidebar.activity-panel.chat-open,
+.live-shell.canvas-closing .sidebar.activity-panel.chat-open {
+  position: relative;
+  inset: auto;
+  width: var(--hm-canvas-panel-width) !important;
+  max-width: calc(100vw - 2 * var(--office-inset));
+  height: 100%;
+  padding: 0;
+  transform: none !important;
+  flex-direction: row;
+  overflow: visible !important;
+  gap: 0;
+}
+.live-shell.canvas-open .agent-panel-split .activity-panel-main,
+.live-shell.canvas-layout .agent-panel-split .activity-panel-main {
+  flex: 1 1 0%;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.live-shell.canvas-open .agent-panel-split .agent-canvas {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+.live-shell .activity-tabs-shell { width: 100%; padding: 4px 12px 10px; }
+.live-shell .activity-tabs {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 3px;
+  gap: 4px;
+}
+.live-shell .activity-tabs [data-slot="tabs-trigger"] {
+  min-width: 0;
+  min-height: 34px;
+  flex: 1 1 0;
+  padding-inline: 12px;
+}
+.live-shell .conversation-row {
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+}
+.live-shell .agent-row-main {
+  min-width: 0;
+  gap: 12px;
+  padding: 9px 8px;
+  border-radius: var(--radius-lg);
+  text-align: left;
+}
+.live-shell .agent-row-main .worker-avatar { flex: none; }
+.live-shell .conversation-row-text { flex: 1 1 auto; min-width: 0; }
+.live-shell .agent-actions { flex: none; padding: 0; }
+.live-shell .agent-menu-toggle { flex: none; }
+.live-shell .agent-hover {
+  height: auto;
+  max-width: min(240px, calc(100vw - 24px));
+  padding: 6px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-md);
+}
+.live-shell .conversation-scroller-item { flex: none; }
+.live-shell .conversation-trace { width: calc(100% - 40px); margin-left: 40px; padding-inline: 0; }
+.live-shell .conversation-trace-step { width: fit-content; max-width: 100%; }
+.live-shell .conversation-trace-detail { max-width: 36rem; font-size: 0.875rem; }
+
+/* Conversation rows share one message edge whether or not a run shows its avatar. */
+.live-shell .conversation-scroller-item,
+.live-shell .conversation-message-group { width: 100%; min-width: 0; }
+.live-shell .conversation-message {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: 0;
+  margin-inline: 0;
+}
+.live-shell .conversation-message .message-avatar { flex: none; margin: 0 0 4px; }
+.live-shell .conversation-message-content {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.live-shell .conversation-message-content > span { align-self: flex-start; margin: 0 0 2px; }
+.live-shell .conversation-message .message-bubble { align-self: flex-start; max-width: min(100%, 42rem); margin: 0; }
+.live-shell .conversation-message.user .conversation-message-content { align-items: flex-end; }
+.live-shell .conversation-message.user .conversation-message-content > span,
+.live-shell .conversation-message.user .message-bubble { align-self: flex-end; }
+.live-shell .conversation-trace { width: 100%; max-width: 100%; margin: 0 0 14px; padding-inline: 0; }
+
+/* Full-bleed selection surface with the row controls kept above it. */
+.live-shell .conversation-row { isolation: isolate; }
+.live-shell .conversation-row::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: var(--radius-lg);
+  content: "";
+  pointer-events: none;
+}
+.live-shell .conversation-row:hover::before,
+.live-shell .conversation-row:focus-within::before { background: var(--muted); }
+.live-shell .conversation-row .agent-row-main,
+.live-shell .conversation-row .agent-actions { position: relative; z-index: 1; }
+
+/* A roomy two-column agent-to-desk assignment surface. */
+.live-shell .desk-choice-dialog {
+  width: min(860px, calc(100vw - 32px));
+  max-width: min(860px, calc(100vw - 32px));
+  max-height: min(88vh, 820px);
+  overflow: auto;
+}
+.live-shell .desk-assignment-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(230px, 0.78fr) minmax(360px, 1.22fr);
+  gap: 24px;
+  min-height: 370px;
+  padding: 10px 0;
+}
+.live-shell .desk-assignment-board h3 { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; }
+.live-shell .desk-agent-sources { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
+.live-shell .desk-agent-source {
+  display: flex;
+  width: 100%;
+  min-height: 64px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 9px 12px;
+  text-align: left;
+  touch-action: none;
+  cursor: grab;
+}
+.live-shell .desk-agent-source:active { cursor: grabbing; }
+.live-shell .desk-agent-source-avatar { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: var(--radius-md); background: var(--muted); object-fit: contain; }
+.live-shell .desk-agent-source-copy { display: grid; min-width: 0; gap: 3px; }
+.live-shell .desk-agent-source-copy strong,
+.live-shell .desk-agent-source-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .desk-agent-source-copy small { color: var(--muted-foreground); }
+.live-shell .desk-agent-source-grip { margin-left: auto; color: var(--muted-foreground); font-size: 1.2rem; }
+.live-shell .desk-choice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 9px; margin: 0; }
+.live-shell .desk-choice-grid h3 { grid-column: 1 / -1; }
+.live-shell .desk-choice-option {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 72px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.live-shell .desk-choice-option:disabled { cursor: not-allowed; }
+.live-shell .desk-choice-option.is-drop-target { outline: 2px solid var(--ring); outline-offset: 2px; }
+.live-shell .desk-choice-number { font-size: 0.75rem; color: var(--muted-foreground); }
+.live-shell .desk-choice-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.live-shell .desk-choice-indicator { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
+.live-shell .desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent); }
+.live-shell .desk-assignment-connector { position: fixed; z-index: 100; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+.live-shell .desk-assignment-connector path { fill: none; stroke: var(--primary); stroke-width: 2px; stroke-dasharray: 5 5; animation: desk-line-flow 0.55s linear infinite; }
+.live-shell .desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
+@keyframes desk-line-flow { to { stroke-dashoffset: -20; } }
+.live-shell .canvas-diff-files { border-right: 1px solid var(--border); padding: 8px; }
+.live-shell .canvas-diff-file { min-height: 54px; margin: 3px 0; padding: 8px 10px; }
+.live-shell .canvas-diff-files-heading { min-height: 34px; padding-inline: 8px; }
+
+/* Keep the shared panel geometry and plain interaction rows consistent. */
+.live-shell #workspace-navigation.live-left-drawer,
+.live-shell #system-panel.live-sidebar-popup { margin: 12px !important; }
+.live-shell .canvas-tabber-button { width: 32px; min-width: 32px; height: 32px; }
+.live-shell .canvas-tabber-button > svg { width: 16px; height: 16px; }
+.live-shell .canvas-branch-select { width: min(320px, 28vw); margin-left: auto; }.live-shell .conversation-message-content { box-sizing: border-box; padding-inline: 8px; }
+.live-shell .desk-choice-dialog { width: min(1040px, calc(100vw - 32px)) !important; max-width: min(1040px, calc(100vw - 32px)) !important; }
+.live-shell .desk-assignment-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(250px, .9fr) minmax(300px, 1.1fr);
+  gap: 28px;
+  min-height: 460px;
+  overflow: visible;
+}
+.live-shell .desk-agent-sources,
+.live-shell .desk-choice-grid { position: relative; z-index: 1; display: flex; min-width: 0; flex-direction: column; gap: 7px; }
+.live-shell .desk-agent-sources { max-height: min(58vh, 640px); overflow: auto; }
+.live-shell .desk-choice-grid { max-height: min(58vh, 640px); overflow: auto; }
+.live-shell .desk-assignment-board h3 { position: sticky; z-index: 2; top: 0; margin: 0; padding: 8px 4px; background: var(--popover); }
+.live-shell .desk-agent-source,
+.live-shell .desk-choice-option {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--background);
+  color: var(--foreground);
+  text-align: left;
+  touch-action: none;
+  cursor: grab;
+}
+.live-shell .desk-agent-source:hover,
+.live-shell .desk-choice-option:not(:disabled):hover { background: var(--muted); }
+.live-shell .desk-agent-source.is-selected,
+.live-shell .desk-choice-option.is-drop-target { border-color: var(--ring); outline: 2px solid color-mix(in srgb, var(--ring) 28%, transparent); outline-offset: 1px; }
+.live-shell .desk-agent-source-avatar { width: 34px; height: 34px; }
+.live-shell .desk-agent-source-copy { flex: 1; }
+.live-shell .desk-agent-source-status { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--border); }
+.live-shell .desk-agent-source-status.is-on,
+.live-shell .desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent); }
+.live-shell .desk-choice-option { min-height: 48px; cursor: pointer; }
+.live-shell .desk-choice-option:disabled { opacity: .6; cursor: not-allowed; }
+.live-shell .desk-choice-number { min-width: 62px; }
+.live-shell .desk-choice-label { flex: 1; }
+.live-shell .desk-choice-indicator { position: static; width: 8px; height: 8px; flex: none; }
+.live-shell .desk-assignment-connector { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.live-shell .desk-assignment-link { fill: none; stroke: color-mix(in srgb, var(--primary) 58%, transparent); stroke-width: 1.5px; stroke-dasharray: 4 4; }
+.live-shell .desk-assignment-link.is-dragging { stroke: var(--primary); stroke-width: 2.5px; stroke-dasharray: none; }
+.live-shell .desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
+.live-shell {
+  --hm-management-panel-width: min(460px, 100vw);
+  --hm-chat-panel-width: min(460px, 100vw);
+  --hm-canvas-panel-width: min(1280px, 100vw);
+  --hm-chat-column-width: calc(var(--hm-canvas-panel-width) / 2);
+}
+.live-shell .live-left-drawer,
+.live-shell .live-sidebar-popup {
+  max-width: calc(100vw - var(--office-inset) - var(--office-inset));
+}
+.live-shell .live-sidebar-popup { overflow: visible !important; }
+.live-shell.canvas-layout .sidebar.activity-panel.chat-open,
+.live-shell.canvas-open .sidebar.activity-panel.chat-open {
+  max-width: 100vw;
+}
+.live-shell .activity-title-row h2,
+.live-shell .workspace-navigation-header > span,
+.live-shell .agent-canvas-heading > span {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+}
+.live-shell .activity-title-row h2 { font-size: 1rem; }
+.live-shell .time-preview { min-width: 126px; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.live-shell .time-value { display: inline-block; width: 5.25ch; text-align: center; font-variant-numeric: tabular-nums; }
+.live-shell .agent-canvas-heading { border-bottom: 1px solid var(--border); }
+.live-shell .canvas-branch-picker [data-slot="select-content"] { z-index: 60; }
+.live-shell .canvas-diff-workspace { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
+.live-shell .canvas-diff-files { padding: 6px 0; }
+.live-shell .canvas-diff-file {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 0 !important;
+  text-align: left;
+}
+.live-shell .diff-file-name { display: block; flex: 1 1 auto; overflow: hidden; text-align: left; }
+.live-shell .diff-file-name strong {
+  display: block;
+  direction: rtl;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
+  white-space: nowrap;
+}
+.live-shell .canvas-diff-file .diff-file-counts { margin-left: 8px; }
+.live-shell .conversation-row { padding: 0; }
+.live-shell .conversation-row::before { border-radius: 0; }
+.live-shell .conversation-row .agent-row-main {
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: inherit;
+}
+.live-shell .conversation-row .agent-row-main:hover,
+.live-shell .conversation-row .agent-menu-toggle:hover { background: transparent !important; color: inherit; }
+.live-shell .conversation-row .agent-menu-toggle { flex: none; }
+.live-shell .conversation-panel,
+.live-shell .conversation-panel > .activity-panel-main,
+.live-shell .conversation-panel .conversation-composer { min-width: 0; max-width: none; }
+.live-shell .conversation-panel .conversation-composer { width: 100%; box-sizing: border-box; }
+.live-shell.canvas-open .agent-panel-split .conversation-panel > .activity-panel-main {
+  flex: 1 1 0%;
+  width: 100%;
+  max-width: none;
+}
+.live-shell .canvas-tab-count { display: none !important; }
+.live-shell .conversation-trace-detail > div { display: grid; gap: 3px; margin-top: 6px; }
+.live-shell .conversation-trace-detail > div:first-child { margin-top: 0; }
+.live-shell .conversation-trace-detail code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+}
+@media (max-width: 640px) {
+  .live-shell .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .live-shell .desk-agent-sources { max-height: 180px; overflow: auto; }
+  .live-shell .desk-choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Current HUD follow-up: stable split sizing and compact lists. */
+.live-shell {
+  --hm-management-panel-width: min(460px, 100vw);
+  --hm-chat-panel-width: min(460px, 100vw);
+  --hm-canvas-panel-width: min(1280px, 100vw);
+  --hm-chat-column-width: calc(var(--hm-canvas-panel-width) / 2);
+}
+.live-shell .live-left-drawer,
+.live-shell .live-sidebar-popup { max-width: calc(100vw - var(--office-inset) - var(--office-inset)); border-radius: var(--radius-xl) !important; }
+.live-shell .live-sidebar-popup { overflow: visible !important; }
+.live-shell.canvas-layout .sidebar.activity-panel.chat-open,
+.live-shell.canvas-open .sidebar.activity-panel.chat-open { max-width: 100vw; }
+.live-shell .activity-title-row h2,
+.live-shell .workspace-navigation-header > span,
+.live-shell .agent-canvas-heading > span {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+}
+.live-shell .activity-title-row h2 { font-size: 1rem; }
+.live-shell .time-preview { min-width: 126px; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.live-shell .time-value { display: inline-block; width: 5.25ch; text-align: center; font-variant-numeric: tabular-nums; }
+.live-shell .agent-canvas-heading { border-bottom: 1px solid var(--border); }
+.live-shell .canvas-branch-picker [data-slot="select-content"] { z-index: 60; }
+.live-shell .canvas-diff-workspace { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
+.live-shell .canvas-diff-files { padding: 6px 0; }
+.live-shell .canvas-diff-file {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 0 !important;
+  text-align: left;
+}
+.live-shell .diff-file-name { display: block; flex: 1 1 auto; overflow: hidden; text-align: left; }
+.live-shell .diff-file-name strong {
+  display: block;
+  direction: rtl;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
+  white-space: nowrap;
+}
+.live-shell .canvas-diff-file .diff-file-counts { margin-left: 8px; }
+.live-shell .conversation-row { padding: 0; }
+.live-shell .conversation-row::before { border-radius: 0; }
+.live-shell .conversation-row .agent-row-main {
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: inherit;
+}
+.live-shell .conversation-row .agent-row-main:hover,
+.live-shell .conversation-row .agent-menu-toggle:hover { background: transparent !important; color: inherit; }
+.live-shell .conversation-row .agent-menu-toggle { flex: none; }
+.live-shell .conversation-panel,
+.live-shell .conversation-panel > .activity-panel-main,
+.live-shell .conversation-panel .conversation-composer { min-width: 0; max-width: none; }
+.live-shell .conversation-panel .conversation-composer { width: 100%; box-sizing: border-box; }
+.live-shell.canvas-open .agent-panel-split .conversation-panel > .activity-panel-main {
+  flex: 1 1 0%;
+  width: 100%;
+  max-width: none;
+}
+.live-shell .canvas-tab-count { display: none !important; }
+.live-shell .conversation-trace-detail > div { display: grid; gap: 3px; margin-top: 6px; }
+.live-shell .conversation-trace-detail > div:first-child { margin-top: 0; }
+.live-shell .conversation-trace-detail code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+}
+
+/* DialogContent is portaled outside .live-shell, so its layout selectors must
+   intentionally target the dialog classes directly. */
+.desk-choice-dialog { width: min(860px, calc(100vw - 32px)) !important; max-width: min(860px, calc(100vw - 32px)) !important; max-height: min(88vh, 820px); overflow: auto; }
+.desk-assignment-board { position: relative; display: grid; grid-template-columns: minmax(230px, 0.78fr) minmax(360px, 1.22fr); gap: 24px; min-height: 370px; padding: 10px 0; }
+.desk-assignment-board h3 { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; }
+.desk-agent-sources { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
+.desk-agent-source { display: flex; width: 100%; min-height: 64px; justify-content: flex-start; gap: 12px; padding: 9px 12px; text-align: left; white-space: normal; touch-action: none; cursor: grab; }
+.desk-agent-source:active { cursor: grabbing; }
+.desk-agent-source-avatar { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: var(--radius-md); background: var(--muted); object-fit: contain; }
+.desk-agent-source-copy { display: grid; min-width: 0; gap: 3px; }
+.desk-agent-source-copy strong, .desk-agent-source-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-agent-source-copy small { color: var(--muted-foreground); }
+.desk-agent-source-grip { margin-left: auto; color: var(--muted-foreground); font-size: 1.2rem; }
+.desk-choice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 9px; margin: 0; }
+.desk-choice-grid h3 { grid-column: 1 / -1; }
+.desk-choice-option { position: relative; display: flex; min-width: 0; min-height: 72px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; padding: 10px 12px; text-align: left; white-space: normal; cursor: pointer; }
+.desk-choice-option:disabled { cursor: not-allowed; }
+.desk-choice-option.is-drop-target { outline: 2px solid var(--ring); outline-offset: 2px; }
+.desk-choice-number { font-size: 0.75rem; color: var(--muted-foreground); }
+.desk-choice-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.desk-choice-indicator { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
+.desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent); }
+.desk-assignment-connector { position: fixed; z-index: 100; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+.desk-assignment-connector path { fill: none; stroke: var(--primary); stroke-width: 2px; stroke-dasharray: 5 5; animation: desk-line-flow 0.55s linear infinite; }
+.desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
+@media (max-width: 900px) {
+  .desk-choice-dialog { width: min(680px, calc(100vw - 32px)) !important; max-width: min(680px, calc(100vw - 32px)) !important; }
+  .desk-assignment-board { grid-template-columns: minmax(190px, 0.72fr) minmax(300px, 1.28fr); gap: 16px; }
+}
+@media (max-width: 640px) {
+  .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .desk-agent-sources { max-height: 180px; overflow: auto; }
+  .desk-choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.live-shell { --hm-chat-column-width: calc(var(--hm-canvas-panel-width) / 2); }
+.live-shell.canvas-open .sidebar.activity-panel.chat-open .agent-panel-split .conversation-panel > .activity-panel-main {
+  flex: 1 1 0% !important;
+  width: 100% !important;
+  max-width: none !important;
+}
+.live-shell .conversation-message-group { display: flex; flex-direction: column; gap: var(--conversation-run-gap); margin-bottom: 12px; }
+.live-shell .conversation-message { margin: 0 !important; }
+.live-shell .conversation-message-author { display: flex; min-height: 24px; align-items: center; align-self: flex-start; gap: 7px; margin-bottom: var(--conversation-run-gap); color: var(--muted-foreground); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; font-weight: 600; line-height: 1.25; letter-spacing: 0.01em; text-transform: none; }
+.live-shell .conversation-message-author.is-user { align-self: flex-end; }
+.live-shell .conversation-message-author .message-avatar { width: 24px; height: 24px; margin: 0; }
+.live-shell .conversation-message-author .message-avatar img { width: 24px; height: 24px; object-fit: contain; }
+}
+
+/* These small layout corrections intentionally sit outside the component layer
+   so they can override Tailwind utilities on shadcn primitives. */
+.live-shell .activity-tabs-shell { width: 100%; padding: 4px 12px 10px; }
+.live-shell .activity-tabs { display: flex; width: 100%; min-height: 40px; padding: 3px; gap: 4px; }
+.live-shell .activity-tabs [data-slot="tabs-trigger"] { min-width: 0; min-height: 34px; flex: 1 1 0; padding-inline: 12px; }
+.live-shell .agent-row-main { border-radius: var(--radius-lg); }
+.live-shell .agent-hover { height: auto; padding: 6px 10px; box-shadow: var(--shadow-md); }
+.live-shell .conversation-trace { width: calc(100% - 40px); margin-left: 40px; padding-inline: 0; }
+.live-shell.canvas-open .agent-panel-split .activity-panel-main,
+.live-shell.canvas-layout .agent-panel-split .activity-panel-main { flex: 1 1 0%; width: 100%; height: 100%; min-width: 0; }
+.live-shell.canvas-open .agent-panel-split .agent-canvas { flex: 1 1 100%; width: 100%; min-width: 0; }
+.live-shell .conversation-panel > .activity-panel-main { flex: 1 1 auto; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.live-shell .activity-list-scroll { overflow-anchor: none; }
+.live-shell .agent-canvas { container-type: inline-size; }
+.live-shell .canvas-diff-code { flex: 1 1 auto; min-height: 0; overflow: hidden; border-radius: 0; border: 0; background: transparent; box-shadow: none; }
+.live-shell .canvas-diff-code-header { min-height: 44px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--card); }
+.live-shell .canvas-diff-code-title { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.live-shell .canvas-diff-code-title > svg { flex: none; }
+.live-shell .canvas-diff-code-title > [data-slot="badge"] { flex: none; }
+.live-shell .canvas-diff-code-actions { position: static; margin: 0; opacity: 1; }
+.live-shell .scene-desk-popover-anchor {
+  position: fixed !important;
+  z-index: -1;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.live-shell .scene-desk-popover { width: min(320px, calc(100vw - 24px)); }
+.live-shell .scene-desk-popover-copy { margin: -6px 4px 0; color: var(--muted-foreground); font-size: 0.875rem; line-height: 1.4; }
+.live-shell .scene-desk-assignee-list { display: grid; gap: 4px; max-height: min(42vh, 360px); overflow-y: auto; }
+.live-shell .scene-desk-assignee { display: flex; width: 100%; min-width: 0; justify-content: space-between; gap: 12px; text-align: left; }
+.live-shell .scene-desk-assignee > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .scene-desk-assignee-status { flex: none; color: var(--muted-foreground); font-size: 0.8rem; }
+.live-shell .canvas-diff-content { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; font-size: 12px; line-height: 1.55; }
+.live-shell .canvas-diff-lines { width: max-content; min-width: 100%; padding: 0 0 16px; }
+.live-shell .diff-line { display: grid; box-sizing: border-box; width: max-content; min-width: 100%; min-height: 1.55em; grid-template-columns: 3.25rem 3.25rem 1.5rem max-content; align-items: baseline; }
+.live-shell .diff-line-number { padding-right: 8px; color: var(--muted-foreground); text-align: right; user-select: none; }
+.live-shell .diff-line-marker { text-align: center; user-select: none; }
+.live-shell .diff-line code { display: block; width: max-content; min-width: 0; padding-right: 24px; white-space: pre; }
+.live-shell .diff-line-add { background: color-mix(in srgb, #22c55e 11%, var(--background)); }
+.live-shell .diff-line-delete { background: color-mix(in srgb, #ef4444 11%, var(--background)); }
+.live-shell .diff-line-hunk { display: block; margin: 8px 0; padding: 3px 12px; color: var(--muted-foreground); background: var(--muted); }
+.live-shell .diff-line-hunk code { padding: 0 12px; }
+.live-shell .canvas-diff-binary { padding: 24px; }
+@media (max-width: 720px) {
+  .live-shell .canvas-diff-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 74px minmax(0, 1fr); }
+  .live-shell .canvas-diff-files { display: flex; align-items: stretch; gap: 4px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); }
+  .live-shell .canvas-diff-files-heading { display: none; }
+  .live-shell .canvas-diff-file { flex: 0 0 168px; margin: 5px 0 5px 6px; }
+}
+
+/* Final overrides: the imported chat and page utility layers otherwise reapply
+   the avatar gutter to the progress trace after the conversation styles load. */
+.live-shell .conversation-scroller-item,
+.live-shell .conversation-message-group { width: 100%; min-width: 0; }
+.live-shell .conversation-message { display: flex; flex-direction: column; align-items: stretch; width: 100%; gap: 0; margin-inline: 0; }
+.live-shell .conversation-message .message-avatar { flex: none; margin: 0 0 4px; }
+.live-shell .conversation-message-content { display: flex; width: 100%; min-width: 0; flex: none; flex-direction: column; align-items: flex-start; }
+.live-shell .conversation-message-content > span { align-self: flex-start; margin: 0 0 2px; }
+.live-shell .conversation-message .message-bubble { align-self: flex-start; max-width: min(100%, 42rem); margin: 0; }
+.live-shell .conversation-message.user .conversation-message-content { align-items: flex-end; }
+.live-shell .conversation-message.user .conversation-message-content > span,
+.live-shell .conversation-message.user .message-bubble { align-self: flex-end; }
+.live-shell .conversation-trace { width: 100%; max-width: 100%; margin: 0 0 14px; padding-inline: 0; }
+
+.live-shell .desk-choice-dialog {
+  width: min(860px, calc(100vw - 32px)) !important;
+  max-width: min(860px, calc(100vw - 32px)) !important;
+  max-height: min(88vh, 820px);
+  overflow: auto;
+}
+.live-shell .desk-assignment-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(230px, 0.78fr) minmax(360px, 1.22fr);
+  gap: 24px;
+  min-height: 370px;
+  padding: 10px 0;
+}
+.live-shell .desk-assignment-board h3 { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; }
+.live-shell .desk-agent-sources { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
+.live-shell .desk-agent-source {
+  display: flex;
+  width: 100%;
+  min-height: 64px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 9px 12px;
+  text-align: left;
+  white-space: normal;
+  touch-action: none;
+  cursor: grab;
+}
+.live-shell .desk-agent-source:active { cursor: grabbing; }
+.live-shell .desk-agent-source-avatar { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: var(--radius-md); background: var(--muted); object-fit: contain; }
+.live-shell .desk-agent-source-copy { display: grid; min-width: 0; gap: 3px; }
+.live-shell .desk-agent-source-copy strong,
+.live-shell .desk-agent-source-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .desk-agent-source-copy small { color: var(--muted-foreground); }
+.live-shell .desk-agent-source-grip { margin-left: auto; color: var(--muted-foreground); font-size: 1.2rem; }
+.live-shell .desk-choice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 9px; margin: 0; }
+.live-shell .desk-choice-grid h3 { grid-column: 1 / -1; }
+.live-shell .desk-choice-option {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 72px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 12px;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+.live-shell .desk-choice-option:disabled { cursor: not-allowed; }
+.live-shell .desk-choice-option.is-drop-target { outline: 2px solid var(--ring); outline-offset: 2px; }
+.live-shell .desk-choice-number { font-size: 0.75rem; color: var(--muted-foreground); }
+.live-shell .desk-choice-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.live-shell .desk-choice-indicator { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
+.live-shell .desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent); }
+.live-shell .desk-assignment-connector { position: fixed; z-index: 100; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+.live-shell .desk-assignment-connector path { fill: none; stroke: var(--primary); stroke-width: 2px; stroke-dasharray: 5 5; animation: desk-line-flow 0.55s linear infinite; }
+.live-shell .desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
+.live-shell .canvas-tabber {
+  position: absolute;
+  z-index: 1001;
+  top: 50%;
+  right: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform: translateY(-50%);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.live-shell .canvas-tabber-button {
+  position: relative;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: var(--radius-xl);
+  transition: none !important;
+}
+.live-shell .canvas-tabber-button > svg { width: 18px; height: 18px; }
+.live-shell .canvas-tabber-button:disabled { opacity: 0.48; }
+.live-shell.canvas-open .canvas-tabber {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(8px, -50%);
+}
+.live-shell .canvas-diff-files { border-right: 1px solid var(--border); padding: 8px; }
+.live-shell .canvas-diff-file { min-height: 54px; margin: 3px 0; padding: 8px 10px; }
+.live-shell .canvas-diff-files-heading { min-height: 34px; padding-inline: 8px; }
+@media (max-width: 900px) {
+  .live-shell .desk-choice-dialog { width: min(680px, calc(100vw - 32px)) !important; max-width: min(680px, calc(100vw - 32px)) !important; }
+  .live-shell .desk-assignment-board { grid-template-columns: minmax(190px, 0.72fr) minmax(300px, 1.28fr); gap: 16px; }
+}
+@media (max-width: 640px) {
+  .live-shell .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .live-shell .desk-agent-sources { max-height: 180px; overflow: auto; }
+  .live-shell .desk-choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .live-shell .canvas-tabber { right: 100%; }
+  .live-shell .canvas-tabber-button { width: 36px; min-width: 36px; height: 36px; }
+}
+
+/* Keep the shadcn/Base UI drawer's floating, rounded shell. Inner app panels
+   retain their layout without reapplying legacy edge-to-edge drawer rules. */
+.live-shell #workspace-navigation.live-left-drawer,
+.live-shell #system-panel.live-sidebar-popup {
+  box-sizing: border-box;
+  margin: 0 !important;
+  overflow: visible !important;
+}
+.live-shell #workspace-navigation.live-left-drawer > [data-slot="drawer-content"] .workspace-navigation,
+.live-shell #system-panel.live-sidebar-popup > [data-slot="drawer-content"] .sidebar.activity-panel {
+  position: relative !important;
+  inset: auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: 100% !important;
+  transform: none !important;
+  border: 0 !important;
+  border-radius: inherit !important;
+  overflow: hidden !important;
+}
+.live-shell #workspace-navigation.live-left-drawer > [data-slot="drawer-content"] .workspace-navigation {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Panel layout is intentionally unlayered: generated shadcn utilities are
+   layered, so these durable layout rules must win across all open states. */
+.live-shell #system-panel.live-sidebar-popup > [data-slot="drawer-content"] .activity-header {
+  flex: none;
+  min-height: 56px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.live-shell #system-panel .activity-panel-main {
+  min-width: 0;
+}
+.live-shell #system-panel .conversation-view {
+  min-width: 0;
+}
+.live-shell #system-panel .conversation-messages {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 16px 20px 22px;
+}
+.live-shell #system-panel .conversation-message-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.live-shell #system-panel .conversation-message-author {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+}
+.live-shell #system-panel .conversation-message-group > [data-slot="message"] {
+  gap: 0;
+}
+.live-shell #system-panel .conversation-trace {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 14px;
+  padding: 0;
+}
+.live-shell #system-panel .conversation-composer {
+  box-sizing: border-box;
+  flex: none;
+  width: 100%;
+  margin: 0;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border);
+}
+.live-shell #system-panel .conversation-composer > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+}
+.live-shell #system-panel .agent-canvas-heading {
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.live-shell #system-panel .canvas-tabber {
+  transition: none;
+}
+.live-shell #system-panel .activity-tabs-shell {
+  padding: 8px 16px 12px;
+}
+.live-shell #workspace-navigation .workspace-navigation-header {
+  flex: none;
+  min-height: 56px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.live-shell #workspace-navigation .workspace-navigation-content {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 16px;
+}.live-shell .canvas-branch-select {
+  width: min(320px, 28vw);
+  min-width: 220px;
+}
+.live-shell .canvas-branch-select > div {
+  width: 100%;
+  gap: 0;
+}.live-shell .canvas-branch-select [data-slot="select-value"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Shared compact sizing and drawer inset. */
+.live-shell #workspace-navigation.live-left-drawer,
+.live-shell #system-panel.live-sidebar-popup { margin: 12px !important; }
+.live-shell .canvas-tabber-button { width: 32px; min-width: 32px; height: 32px; }
+.live-shell .canvas-tabber-button > svg { width: 16px; height: 16px; }
+.live-shell .canvas-branch-select { width: min(320px, 28vw); min-width: 180px; margin-left: auto; }.live-shell .agent-canvas-heading-actions { flex: 1 1 auto; }
+.live-shell .canvas-branch-picker { margin-left: auto; }
+.live-shell .agent-row-main { display: flex; align-items: center; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.live-shell .keyboard-agent-target { padding: 0; border: 0; background: transparent; color: inherit; }
+.live-shell .canvas-diff-file { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.live-shell .canvas-diff-file:hover { background: var(--muted); }
+.live-shell .canvas-diff-file.is-selected { background: var(--muted); }
+.live-shell .conversation-message-content { box-sizing: border-box; padding-inline: 8px; }
+.live-shell .desk-choice-dialog { width: min(1040px, calc(100vw - 32px)) !important; max-width: min(1040px, calc(100vw - 32px)) !important; }
+.live-shell .desk-assignment-board { position: relative; display: grid; grid-template-columns: minmax(250px,.9fr) minmax(300px,1.1fr); gap: 28px; min-height: 460px; overflow: visible; }
+.live-shell .desk-agent-sources, .live-shell .desk-choice-grid { position: relative; z-index: 1; display: flex; min-width: 0; max-height: min(58vh,640px); flex-direction: column; gap: 7px; overflow: auto; }
+.live-shell .desk-assignment-board h3 { position: sticky; z-index: 2; top: 0; margin: 0; padding: 8px 4px; background: var(--popover); }
+.live-shell .desk-agent-source, .live-shell .desk-choice-option { position: relative; box-sizing: border-box; display: flex; width: 100%; min-width: 0; min-height: 48px; align-items: center; justify-content: flex-start; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); color: var(--foreground); text-align: left; touch-action: none; cursor: grab; }
+.live-shell .desk-agent-source:hover, .live-shell .desk-choice-option:not(:disabled):hover { background: var(--muted); }
+.live-shell .desk-agent-source.is-selected, .live-shell .desk-choice-option.is-drop-target { border-color: var(--ring); outline: 2px solid color-mix(in srgb,var(--ring) 28%,transparent); outline-offset: 1px; }
+.live-shell .desk-agent-source-avatar { width: 34px; height: 34px; }
+.live-shell .desk-agent-source-copy { flex: 1; }
+.live-shell .desk-agent-source-status { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--border); }
+.live-shell .desk-agent-source-status.is-on, .live-shell .desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb,#22c55e 16%,transparent); }
+.live-shell .desk-choice-option { cursor: pointer; }
+.live-shell .desk-choice-option:disabled { opacity: .6; cursor: not-allowed; }
+.live-shell .desk-choice-number { min-width: 62px; }
+.live-shell .desk-choice-label { flex: 1; }
+.live-shell .desk-choice-indicator { position: static; width: 8px; height: 8px; flex: none; }
+.live-shell .desk-assignment-connector { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.live-shell .desk-assignment-link { fill: none; stroke: color-mix(in srgb,var(--primary) 58%,transparent); stroke-width: 1.5px; stroke-dasharray: 4 4; }
+.live-shell .desk-assignment-link.is-dragging { stroke: var(--primary); stroke-width: 2.5px; stroke-dasharray: none; }
+.live-shell .desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
+@media (max-width: 640px) {
+  .live-shell .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .live-shell .desk-agent-sources, .live-shell .desk-choice-grid { max-height: 34vh; }
+}
+
+/* The seating map scrolls as one relationship canvas, with its action row pinned. */
+.desk-choice-dialog {
+  display: flex !important;
+  flex-direction: column;
+  gap: 0 !important;
+  width: min(1080px, calc(100vw - 32px)) !important;
+  max-width: min(1080px, calc(100vw - 32px)) !important;
+  max-height: min(92dvh, 900px) !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+.desk-choice-header {
+  flex: none;
+  gap: 8px !important;
+  padding: 20px 24px 12px;
+}
+.desk-choice-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.desk-choice-title-row [data-slot="dialog-title"] { min-width: 0; }
+.desk-choice-close { flex: none; }
+.desk-choice-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 24px 20px;
+}
+.desk-choice-dialog > .send-home-error { flex: none; margin-inline: 24px; }
+.desk-choice-dialog .send-home-buttons {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  margin: 0 !important;
+  padding: 12px 24px !important;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl) !important;
+  background: var(--popover);
+}
+.desk-assignment-board {
+  display: flex !important;
+  align-items: stretch;
+  gap: clamp(20px, 7vw, 84px) !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+}
+.desk-agent-sources,
+.desk-choice-grid {
+  flex: 1 1 0;
+  width: 0;
+  max-height: none !important;
+  min-height: 0;
+  overflow: visible !important;
+  padding: 0 !important;
+}
+.desk-assignment-board h3 {
+  position: static !important;
+  background: transparent !important;
+}
+.desk-assignment-connector { z-index: 2; }
+.desk-choice-dialog .send-home-buttons button { min-height: 32px; }
+
+/* Keep the agent list as a set of full-width rows; long previews truncate inside the row. */
+.live-shell #system-panel .activity-scroll-shell,
+.live-shell #system-panel .activity-scroll,
+.live-shell #system-panel .conversations-list {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+.live-shell #system-panel .conversations-list { padding-inline: 0; }
+.live-shell #system-panel .conversation-row {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  gap: 8px;
+  overflow: hidden;
+  padding: 4px 16px;
+  border-radius: 0;
+}
+.live-shell #system-panel .conversation-row::before { border-radius: 0; }
+.live-shell #system-panel .agent-row-main {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: 0;
+}
+.live-shell #system-panel .conversation-row-text { min-width: 0; overflow: hidden; }
+.live-shell #system-panel .conversation-preview,
+.live-shell #system-panel .conversation-row-text small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-shell #system-panel .agent-actions { flex: none; }
+
+/* Layout only for the UI SDK Tabs primitives; no GlassLayer wrapper. */
+.live-shell .activity-tabs-shell { display: flex; width: 100%; min-width: 0; padding: 8px 16px 12px; }
+.live-shell .activity-tabs-list {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-lg);
+  background: var(--muted);
+}
+.live-shell .activity-tab {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 30px;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-lg) - 2px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.live-shell .activity-tab[data-selected] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.live-shell .activity-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* Keep message groups flush with the conversation's inner edge; only the far edge
+   of each bubble is inset, which preserves the alternating chat silhouette. */
+.live-shell #system-panel .conversation-message-content { padding-inline: 0 !important; }
+.live-shell #system-panel .message-bubble {
+  width: fit-content;
+  max-width: 95% !important;
+  min-width: 0;
+}
+.live-shell #system-panel .conversation-message.assistant .message-bubble { margin-right: auto; margin-left: 0; }
+.live-shell #system-panel .conversation-message.user .message-bubble { margin-right: 0; margin-left: auto; }
+.live-shell #system-panel .conversation-message-content > span { max-width: 95%; }
+
+/* Header rows share one fixed control height and alignment regardless of the branch select. */
+.live-shell #system-panel .activity-header,
+.live-shell #system-panel .agent-canvas-heading {
+  box-sizing: border-box;
+  display: flex;
+  min-height: 56px;
+  height: 56px;
+  align-items: center;
+  padding: 0 16px !important;
+}
+.live-shell #system-panel .agent-canvas-heading-actions { min-height: 32px; align-self: center; }
+.live-shell #system-panel .canvas-branch-picker { display: flex; align-items: center; }.live-shell #system-panel .activity-title-row h2,
+.live-shell #system-panel .agent-canvas-heading > span {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.live-shell #system-panel .canvas-diff-files { padding: 0 !important; }
+.live-shell .canvas-tabber { right: calc(100% + 8px) !important; gap: 8px; }
+.live-shell .canvas-tabber-button:disabled { opacity: 1; }
+
+@media (max-width: 640px) {
+  .desk-choice-header { padding-inline: 16px; }
+  .desk-choice-scroll { padding-inline: 16px; }
+  .desk-choice-dialog .send-home-buttons { padding-inline: 16px !important; }
+  .desk-assignment-board { gap: 12px !important; }
+}
+
+@media (max-width: 480px) {
+  .live-shell .canvas-tabber { right: calc(100% + 8px) !important; }
+}
+
+/* The conversation keeps its selected width when the code canvas joins it. The
+   outer drawer animates between its normal and canvas widths; the split handle
+   itself remains immediate while it is being dragged. */
+.live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"] {
+  transition-property: transform, height, width, opacity, filter !important;
+  transition-duration: 280ms !important;
+  transition-timing-function: cubic-bezier(.2, .8, .2, 1) !important;
+}
+.live-shell #system-panel .activity-view {
+  animation: activity-view-enter 150ms cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes activity-view-enter {
+  from { opacity: .76; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"],
+  .live-shell #system-panel .activity-view {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+  }
+}
+
+/* Keep the branch control compact and the file rail
+   dense enough to scan without wasting vertical space. */
+.live-shell #system-panel .canvas-branch-select,
+.live-shell #system-panel .canvas-branch-select > div {
+  width: auto;
+  min-width: 0;
+  gap: 0;
+}.live-shell #system-panel .canvas-diff-workspace {
+  grid-template-columns: minmax(0, 180px) minmax(0, 1fr);
+}
+.live-shell #system-panel .canvas-diff-file {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: .8125rem;
+  line-height: 1.25;
+}
+.live-shell #system-panel .canvas-diff-file .diff-file-counts { gap: 3px; font-size: .75rem; }
+
+/* The unlabeled branch picker follows the same compact geometry as other
+   controls without reserving space for an empty label. */
+.live-shell #system-panel .canvas-branch-picker,
+.live-shell #system-panel .canvas-branch-select,
+.live-shell #system-panel .canvas-branch-select > div {
+  box-sizing: border-box;
+  display: flex;
+  height: auto !important;
+  min-height: 0;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+}
+.live-shell #system-panel .canvas-branch-select,
+.live-shell #system-panel .canvas-branch-select > div {
+  width: min(260px, 28vw);
+  min-width: 150px;
+  flex-direction: row;
+  gap: 0;
+}.live-shell #system-panel .agent-canvas-heading-actions,
+.live-shell #system-panel .canvas-branch-picker { align-self: center; }
+
+/* Occupied desks stay easy to scan, with the name treated as supporting info. */
+.live-shell #system-panel .desk-management-panel .desk-choice-option {
+  min-height: 38px;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.live-shell #system-panel .desk-management-panel .desk-choice-number {
+  min-width: 52px;
+  font-size: .75rem;
+}
+.live-shell #system-panel .desk-management-panel .desk-choice-label {
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  font-weight: 500;
+}
+.live-shell #system-panel .desk-management-panel .desk-choice-indicator {
+  width: 7px;
+  height: 7px;
+}
+
+/* Preserve the filename tail when long paths are clipped. */
+.live-shell #system-panel .diff-file-name strong {
+  direction: rtl;
+  unicode-bidi: normal;
+  text-align: left;
+}
+
+/* The Desks tab keeps one shared scroll viewport around both relationship columns. */
+.live-shell .desk-management-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 0 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 100%;
+  flex-direction: column;
+  padding: 16px 20px 20px;
+}
+.live-shell .desk-management-heading {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 0 12px;
+}
+.live-shell .desk-management-heading h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+.live-shell .desk-management-heading p { margin: 4px 0 0; color: var(--muted-foreground); font-size: .875rem; }
+.live-shell .desk-choice-scroll {
+  box-sizing: border-box;
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 0 8px;
+}
+.live-shell .desk-assignment-board {
+  position: relative;
+  display: flex !important;
+  align-items: stretch;
+  gap: clamp(20px, 4vw, 56px) !important;
+  min-height: 100%;
+  padding: 0 !important;
+}
+.live-shell .desk-agent-sources,
+.live-shell .desk-choice-grid {
+  box-sizing: border-box;
+  display: flex !important;
+  width: 0;
+  max-height: none !important;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  overflow: visible !important;
+  padding: 0 !important;
+}
+.live-shell .desk-assignment-board h3 {
+  position: sticky !important;
+  z-index: 2;
+  top: 0;
+  flex: none;
+  margin: 0 0 2px !important;
+  padding: 8px 8px 10px !important;
+  border-bottom: 1px solid var(--border);
+  background: var(--background) !important;
+}
+.live-shell .desk-assignment-connector { z-index: 0; }
+.live-shell .desk-selection-hint { flex: none; margin: 8px 0 0; color: var(--muted-foreground); font-size: .8125rem; }
+.live-shell .desk-management-panel > .send-home-error { flex: none; margin: 8px 0 0; }
+.live-shell #system-panel .sidebar.activity-panel.desk-tab-open {
+  width: min(860px, calc(100vw - 24px)) !important;
+  max-width: calc(100vw - 24px);
+}
+
+/* Drawer shells retain the floating shadcn geometry and keep a visible outline on every edge. */
+.live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"],
+.live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"] {
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-xl) !important;
+  background: var(--popover);
+  box-shadow: var(--shadow-lg);
+}
+.live-shell #workspace-navigation.live-left-drawer > [data-slot="drawer-content"],
+.live-shell #system-panel.live-sidebar-popup > [data-slot="drawer-content"] { border-radius: inherit; }
+
+/* Header actions anchor to the right while the title and status stay grouped on the left. */
+.live-shell #system-panel .activity-title-row { display: flex; width: 100%; align-items: center; gap: 8px; }
+.live-shell #system-panel .activity-title-row h2 { min-width: 0; flex: 0 1 auto; }
+.live-shell #system-panel .activity-title-row > .chat-options { margin-left: auto; }
+.live-shell #system-panel .activity-title-row > [data-slot="drawer-close"] { flex: none; }
+.live-shell #workspace-navigation .workspace-navigation-header { display: flex; align-items: center; justify-content: space-between; }
+.live-shell #system-panel .agent-canvas-heading-actions { margin-left: auto; align-self: center; }
+.live-shell #system-panel .canvas-branch-picker,
+.live-shell #system-panel .canvas-branch-select,
+.live-shell #system-panel .canvas-branch-select > div {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  margin: 0;
+  padding-block: 0;
+}/* Give both sides of the chat the same inset from the scroll viewport edge. */
+.live-shell #system-panel .conversation-scroll { padding-inline: 16px !important; }
+.live-shell #system-panel .conversation-view,
+.live-shell #system-panel .conversation-message-group { width: 100%; min-width: 0; }
+
+/* Panel switches and width changes feel quick while respecting reduced motion. */
+.live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"],
+.live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"] {
+  transition-duration: 240ms !important;
+  transition-timing-function: cubic-bezier(.2,.8,.2,1) !important;
+}
+.live-shell #system-panel .activity-view,
+.live-shell #workspace-navigation .workspace-navigation-content > * {
+  animation: panel-content-arrive 160ms cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes panel-content-arrive {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-shell #system-panel .activity-view,
+  .live-shell #workspace-navigation .workspace-navigation-content > * { animation: none; }
+}
+
+.live-shell .agent-creation-pending { display: grid; align-content: start; gap: 14px; padding: 18px 16px; }
+.live-shell .agent-creation-pending-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.live-shell .agent-creation-pending-heading strong { font-size: 1rem; }
+.live-shell .agent-creation-pending-heading p { margin: 3px 0 0; color: var(--muted-foreground); }
+.live-shell .creation-spinner { display: grid; width: 36px; height: 36px; flex: none; place-items: center; }
+.live-shell .creation-spinner svg { width: 20px; height: 20px; animation: spin 1s linear infinite; }
+.live-shell .creation-skeleton { height: 14px; border-radius: var(--radius-md); background: var(--muted); animation: creation-pulse 1.2s ease-in-out infinite alternate; }
+.live-shell .creation-skeleton-title { width: 48%; height: 20px; }
+.live-shell .creation-skeleton-short { width: 70%; }
+.live-shell .creation-skeleton-large { width: 100%; height: 112px; margin-top: 4px; }
+@keyframes creation-pulse { to { opacity: .48; } }
+
+@media (max-width: 640px) {
+  .live-shell .desk-management-panel { padding: 12px; }
+  .live-shell .desk-assignment-board { gap: 12px !important; }
+  .live-shell .desk-assignment-connector { display: block; }
+}
+
+/* The transcript itself spans the conversation viewport. Individual messages
+   supply their own 5% breathing room on the far edge, not on the sender edge. */
+.live-shell #system-panel .conversation-messages {
+  padding-inline: 0 !important;
+}
+.live-shell #system-panel .conversation-message-content {
+  box-sizing: border-box;
+  width: 100%;
+  padding-inline: 0 !important;
+}
+.live-shell #system-panel .conversation-message .message-bubble {
+  box-sizing: border-box;
+  width: fit-content !important;
+  max-width: 95% !important;
+}
+.live-shell #system-panel .conversation-message.assistant .message-bubble {
+  align-self: flex-start;
+  margin-inline: 0 auto;
+}
+.live-shell #system-panel .conversation-message.user .message-bubble {
+  align-self: flex-end;
+  margin-inline: auto 0;
+}
+.live-shell #system-panel .conversation-trace {
+  width: 100%;
+  margin-left: 0;
+  padding-inline: 0;
+}
+
+/* Keep both panel headers on the same 56px center line. */
+.live-shell #system-panel .agent-canvas-heading {
+  justify-content: flex-start;
+  line-height: 1.25;
+}
+.live-shell #system-panel .agent-canvas-heading-actions,
+.live-shell #system-panel .canvas-branch-picker {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+/* File rows touch the file rail edges; only the row contents have padding. */
+.live-shell #system-panel .canvas-diff-files {
+  gap: 0;
+  padding: 0 !important;
+}
+.live-shell #system-panel .canvas-diff-file {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border-radius: 0;
+  padding: 10px 12px;
+}
+
+/* Desk seating is a relationship map, not a grid of glass controls. The dialog
+   is portaled to document.body, so keep these selectors unscoped. */
+.desk-choice-dialog {
+  width: min(1080px, calc(100vw - 32px)) !important;
+  max-width: min(1080px, calc(100vw - 32px)) !important;
+  max-height: min(92dvh, 900px);
+  overflow: auto;
+}
+.desk-assignment-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 84px;
+  min-height: 500px;
+  padding: 8px 0 12px;
+}
+.desk-agent-sources,
+.desk-choice-grid {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  max-height: min(58dvh, 620px);
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  margin: 0;
+  padding: 0 4px 4px;
+}
+.desk-assignment-board h3 {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  flex: none;
+  margin: 0;
+  padding: 8px 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--popover);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.desk-agent-source,
+.desk-choice-option {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  touch-action: none;
+  cursor: grab;
+  transition: background-color 120ms ease, border-color 120ms ease, outline-color 120ms ease;
+}
+.desk-choice-option { flex-direction: row; min-height: 52px; }
+.desk-agent-source:hover,
+.desk-choice-option:not(:disabled):hover {
+  background: var(--muted);
+}
+.desk-agent-source:active,
+.desk-choice-option:not(:disabled):active { cursor: grabbing; }
+.desk-agent-source.is-selected,
+.desk-choice-option.is-drop-target {
+  border-color: var(--ring);
+  outline: 2px solid color-mix(in srgb, var(--ring) 24%, transparent);
+  outline-offset: 1px;
+}
+.desk-agent-source-avatar { width: 36px; height: 36px; }
+.desk-agent-source-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
+.desk-agent-source-copy strong,
+.desk-agent-source-copy small,
+.desk-choice-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-agent-source-copy small { color: var(--muted-foreground); }
+.desk-agent-source-status,
+.desk-choice-indicator {
+  position: static;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--border);
+}
+.desk-agent-source-status.is-on,
+.desk-choice-indicator.is-on {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent);
+}
+.desk-choice-option { cursor: pointer; }
+.desk-choice-option:disabled { opacity: .62; cursor: not-allowed; }
+.desk-choice-number { min-width: 62px; color: var(--muted-foreground); font-size: .8125rem; }
+.desk-choice-label { min-width: 0; flex: 1; font-weight: 500; }
+.desk-assignment-connector {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.desk-assignment-link {
+  fill: none;
+  stroke: color-mix(in srgb, var(--primary) 46%, var(--border));
+  stroke-width: 1.75px;
+}
+.desk-assignment-link.is-dragging {
+  stroke: var(--primary);
+  stroke-width: 2.5px;
+  stroke-dasharray: 5 4;
+}
+.desk-assignment-connector circle {
+  fill: var(--primary);
+  stroke: var(--background);
+  stroke-width: 2px;
+}
+@media (max-width: 760px) {
+  .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 0; }
+  .desk-agent-sources, .desk-choice-grid { max-height: 34dvh; }
+  .desk-assignment-connector { display: none; }
+}
+
+/* Keep the desktop diff structure independent from the chat resizer. */
+.live-shell #system-panel .canvas-diff-workspace {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) !important;
+  min-width: 0;
+}
+.live-shell #system-panel .canvas-diff-files {
+  box-sizing: border-box;
+  width: 180px;
+  min-width: 180px;
+  max-width: 180px;
+  flex: 0 0 180px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.live-shell #system-panel .canvas-diff-detail,
+.live-shell #system-panel .canvas-diff-code,
+.live-shell #system-panel .canvas-diff-code-header,
+.live-shell #system-panel .canvas-diff-code-title,
+.live-shell #system-panel .canvas-diff-code-actions { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.live-shell #system-panel .canvas-diff-code-title { overflow: hidden; }
+.live-shell #system-panel .canvas-diff-code-title .canvas-diff-path {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-shell #system-panel .canvas-diff-code-title [data-slot="badge"] { flex: none; }
+.live-shell #system-panel .canvas-diff-code-actions { flex: none; }
+.live-shell #system-panel .canvas-branch-option-label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The desks page widens its drawer, but the tab switcher stays tidy and left aligned. */
+.live-shell #system-panel .activity-tabs-shell {
+  box-sizing: border-box;
+  align-self: flex-start;
+  width: 100%;
+  max-width: var(--hm-management-panel-width);
+}
+.live-shell #system-panel .activity-tabs-list { width: 100%; }
+
+/* Keep every desk row single-line and its column labels softly rounded. */
+.live-shell #system-panel .desk-management-panel .desk-choice-option {
+  box-sizing: border-box;
+  display: flex !important;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  flex: 0 0 40px;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 5px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+.live-shell #system-panel .desk-management-panel .desk-choice-number {
+  display: block;
+  min-width: 52px;
+  flex: 0 0 52px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.live-shell #system-panel .desk-management-panel .desk-choice-label {
+  display: block;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  color: var(--muted-foreground);
+}
+.live-shell #system-panel .desk-management-panel .desk-assignment-board h3 {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--muted) !important;
+}
+
+/* The base drawer adds a gesture-bleed pseudo-element beyond the panel edge.
+   Floating HUD drawers don't need it and it appears as a stray skinny strip. */
+.live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"]::after,
+.live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"]::after {
+  content: none !important;
+  display: none !important;
+}
+
+@media (max-width: 720px) {
+  .live-shell #system-panel .canvas-diff-workspace {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: 74px minmax(0, 1fr);
+  }
+  .live-shell #system-panel .canvas-diff-files {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    flex: none;
+    align-items: stretch;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .live-shell #system-panel .canvas-diff-file { flex: 0 0 168px; }
+}
