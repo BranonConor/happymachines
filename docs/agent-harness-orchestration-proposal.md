@@ -116,7 +116,7 @@ The user-facing policy remains simple: repository Read or Edit. The server shoul
 
 ### Phase 1: dependable single-agent runs
 
-- Persist tasks, run attempts, state transitions, and sequenced provider-neutral events. (Task event history is implemented; see current status.)
+- Persist tasks, run attempts, state transitions, and sequenced provider-neutral events. (Task event history and sequence-driven trace ordering are implemented; see current status.)
 - Make start, cancel, reconnect, and retry idempotent.
 - Add checkpoint/resume validation for repository and branch identity.
 - Refresh file changes and diff snapshots while the agent is working, not only after it exits.

@@ -959,7 +959,13 @@ export class RoomController {
     task.trace = task.trace.slice(-64);
     const workspaceStep = saved.toolName === "workspace.setup";
     const summary = [saved.title, saved.inputSummary].filter(Boolean).join(" · ");
-    if (!previous) this.recordTaskEvent(task, workspaceStep ? "workspace.started" : "tool.started", summary, saved.id);
+    if (!previous) {
+      this.recordTaskEvent(task, workspaceStep ? "workspace.started" : "tool.started", summary, saved.id);
+      if (saved.status !== "running") this.recordTaskEvent(task,
+        workspaceStep ? (saved.status === "error" ? "tool.failed" : "workspace.ready") :
+          saved.status === "error" ? "tool.failed" : "tool.completed",
+        [saved.title, saved.inputSummary, saved.outputSummary].filter(Boolean).join(" · "), saved.id);
+    }
     else if (previous.status !== saved.status && saved.status !== "running") {
       this.recordTaskEvent(task, workspaceStep ? (saved.status === "error" ? "tool.failed" : "workspace.ready") :
         saved.status === "error" ? "tool.failed" : "tool.completed",

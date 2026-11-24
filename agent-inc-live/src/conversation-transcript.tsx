@@ -129,6 +129,11 @@ function TaskProgress({ task, onRetry, onReview }: {
   const [retryStarted, setRetryStarted] = useState(false);
   const retryRequestId = useRef("");
   const taskTrace = task.trace;
+  const traceById = new Map(taskTrace.map(step => [step.id, step]));
+  const eventTraceIds = [...new Set((task.events ?? []).filter(event => event.traceStepId)
+    .sort((left, right) => left.sequence - right.sequence).map(event => event.traceStepId!))];
+  const orderedTrace = [...eventTraceIds.map(id => traceById.get(id)).filter((step): step is AgentTraceStep => !!step),
+    ...taskTrace.filter(step => !eventTraceIds.includes(step.id))];
   if (!taskTrace.length && !task.branch && task.status !== "failed" && task.status !== "interrupted" && task.status !== "cancelled") return null;
   const statusText = task.status === "running" ? "In progress" : task.status === "completed" ? "Complete" :
     task.status === "cancelled" ? "Stopped" : task.status === "interrupted" ? "Interrupted" : "Needs attention";
@@ -163,13 +168,22 @@ function TaskProgress({ task, onRetry, onReview }: {
         </AppButton>
         {!retryStarted && <span>A fresh attempt will appear below.</span>}
       </div> : null}
-    {taskTrace.map(step => <TraceCollapsible key={step.id} className="conversation-trace-step">
+    {orderedTrace.map(step => {
+      const stepEvents = (task.events ?? []).filter(event => event.traceStepId === step.id);
+      const startedEvent = stepEvents.find(event => event.type === "tool.started" || event.type === "workspace.started");
+      const completedEvent = [...stepEvents].reverse().find(event => event.type === "tool.completed" || event.type === "tool.failed" ||
+        event.type === "workspace.ready");
+      const elapsedMs = startedEvent && completedEvent ? completedEvent.occurredAt - startedEvent.occurredAt :
+        step.completedAt ? step.completedAt - step.startedAt : undefined;
+      const elapsed = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0 ?
+        elapsedMs < 1000 ? `${Math.round(elapsedMs)} ms` : `${(elapsedMs / 1000).toFixed(1)} s` : undefined;
+      return <TraceCollapsible key={step.id} className="conversation-trace-step">
         <TraceCollapsibleTrigger aria-label={`${step.title}: ${step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : "Done"}`}>
           <TraceLine status={step.status === "done" ? undefined : step.status === "error" ? "error" : "running"}>
             <TraceIcon>{step.status === "done" ? <CheckIcon /> : step.status === "error" ? <CircleAlertIcon /> : <LoaderCircleIcon className="animate-spin" />}</TraceIcon>
             <TraceTitle>{step.inputSummary ? `${step.title} · ${step.inputSummary.slice(0, 88)}` : step.title}</TraceTitle>
             <TraceDescription>{step.title.startsWith("Turn stopped") ? "Stopped" :
-              step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : "Done"}</TraceDescription>
+              step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : `Done${elapsed ? ` · ${elapsed}` : ""}`}</TraceDescription>
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="conversation-trace-detail">
@@ -179,6 +193,7 @@ function TaskProgress({ task, onRetry, onReview }: {
           {!step.toolName && !step.inputSummary && !step.outputSummary &&
             (step.status === "running" ? "The agent is working on this step." : step.status === "error" ? "This step needs attention." : "This step is complete.")}
         </TraceCollapsibleContent>
-      </TraceCollapsible>)}
+      </TraceCollapsible>;
+    })}
   </Trace>;
 }
