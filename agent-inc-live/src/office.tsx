@@ -94,9 +94,6 @@ type Meeting = {
 };
 type SdkRoom = ServerRoom & { agents: SdkAgent[]; personas?: AgentPersona[]; assignments?: Assignment[];
   projects?: ProjectPolicy[]; meetings?: Meeting[] };
-type DeskChoice = { kind: "create" } | { kind: "move"; agentId: string; deskIndex: number } |
-  { kind: "restore"; agentId: string };
-type DeskDrag = { source: DeskChoice; startX: number; startY: number; x: number; y: number; targetIndex: number | null };
 type ProviderConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number;
   planUsage: boolean; email?: string; name?: string };
 type AgentDiffFile = { path: string; status: "added" | "modified" | "deleted" | "renamed";
@@ -348,7 +345,7 @@ function LiveOffice() {
   const [selectedDiffBranch, setSelectedDiffBranch] = useState("");
   const selectedDiffBranchRef = useRef("");
   const [leftMenuOpen, setLeftMenuOpen] = useState(false);
-  const [tab, setTab] = useState<"store" | "agents" | "meetings" | "desks">("agents");
+  const [tab, setTab] = useState<"store" | "agents" | "meetings">("agents");
   const [meetingKind, setMeetingKind] = useState<Meeting["kind"]>("meeting");
   const [meetingParticipants, setMeetingParticipants] = useState<string[]>([]);
   const [meetingAgenda, setMeetingAgenda] = useState("");
@@ -367,6 +364,7 @@ function LiveOffice() {
   const [selected, setSelected] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null);
+  const [furnitureHover, setFurnitureHover] = useState<{ deskIndex: number; kind: "computer" | "chair"; x: number; y: number } | null>(null);
   const [sceneDeskPopover, setSceneDeskPopover] = useState<{ deskIndex: number; x: number; y: number } | null>(null);
   const [draft, setDraft] = useState("");
   const [repoHint, setRepoHint] = useState("");
@@ -381,14 +379,10 @@ function LiveOffice() {
   const [freshSnapshot, setFreshSnapshot] = useState(false);
   const [actionError, setActionError] = useState("");
   const [searchCapability, setSearchCapability] = useState("Checking web search availability…");
-  const [menuAgentId, setMenuAgentId] = useState<string | null>(null);
   const [drawerPortalContainer, setDrawerPortalContainer] = useState<HTMLElement | null>(null);
   const attachDrawerPortal = useCallback((node: HTMLDivElement | null) => {
     setDrawerPortalContainer(current => current === node ? current : node);
   }, []);
-  const [deskChoice, setDeskChoice] = useState<DeskChoice | null>(null);
-  const [deskDrag, setDeskDrag] = useState<DeskDrag | null>(null);
-  const [deskLinkPaths, setDeskLinkPaths] = useState<{ id: string; path: string; startX: number; startY: number; endX: number; endY: number }[]>([]);
   const [deskBusy, setDeskBusy] = useState(false);
   const [agentCreationPending, setAgentCreationPending] = useState(false);
   const chatOptionsOpen = useRef(false);
@@ -460,67 +454,11 @@ function LiveOffice() {
   const hoverDeskRef = useRef<number | null>(null);
   const sceneFurnitureHoverRef = useRef<{ index: number; kind: "computer" | "chair" } | null>(null);
   const hoverLabelRef = useRef<HTMLDivElement>(null);
+  const furnitureActionsRef = useRef<HTMLDivElement>(null);
+  const furnitureHoverTimer = useRef<number | null>(null);
   const confirmCheckboxRef = useRef<HTMLInputElement>(null);
   const confirmTriggerRef = useRef<HTMLButtonElement>(null);
   const agentMenuTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
-  const deskPanelRef = useRef<HTMLElement>(null);
-  const deskScrollRef = useRef<HTMLDivElement>(null);
-  const deskDragRef = useRef<DeskDrag | null>(null);
-  const deskPointerRef = useRef<{ x: number; y: number } | null>(null);
-  const deskAutoScrollFrame = useRef(0);
-  const suppressDeskClick = useRef(false);
-  useLayoutEffect(() => {
-    if (tab !== "desks") { setDeskLinkPaths([]); return; }
-    let disposed = false;
-    let animationFrame = 0;
-    let board: HTMLElement | null = null;
-    const resizeObserver = new ResizeObserver(() => update());
-    const mutationObserver = new MutationObserver(() => {
-      if (!board) attach();
-      else update();
-    });
-    const update = () => {
-      if (disposed || !board) return;
-      const currentBoard = board;
-      const paths = (sdkRoom?.agents ?? []).filter(agent => !agent.archived && agent.deskIndex != null)
-        .flatMap(agent => {
-          const source = currentBoard.querySelector<HTMLElement>(`[data-agent-source="${CSS.escape(agent.id)}"]`);
-          const target = currentBoard.querySelector<HTMLElement>(`[data-desk-target="${agent.deskIndex}"]`);
-          if (!source || !target) return [];
-          const a = source.getBoundingClientRect();
-          const b = target.getBoundingClientRect();
-          const bounds = currentBoard.getBoundingClientRect();
-          const x1 = a.right - bounds.left, y1 = a.top + a.height / 2 - bounds.top;
-          const x2 = b.left - bounds.left, y2 = b.top + b.height / 2 - bounds.top;
-          return [{ id: agent.id, path: `M ${x1} ${y1} C ${x1 + 52} ${y1}, ${x2 - 52} ${y2}, ${x2} ${y2}`,
-            startX: x1, startY: y1, endX: x2, endY: y2 }];
-        });
-      setDeskLinkPaths(current => JSON.stringify(current) === JSON.stringify(paths) ? current : paths);
-    };
-    const attach = () => {
-      if (disposed) return;
-      board = deskPanelRef.current?.querySelector<HTMLElement>(".desk-assignment-board") ?? null;
-      if (!board) { animationFrame = requestAnimationFrame(attach); return; }
-      resizeObserver.observe(board);
-      if (deskScrollRef.current) resizeObserver.observe(deskScrollRef.current);
-      board.querySelectorAll<HTMLElement>("[data-agent-source], [data-desk-target]").forEach(element => resizeObserver.observe(element));
-      mutationObserver.observe(board, { childList: true, subtree: true });
-      deskScrollRef.current?.addEventListener("scroll", update, true);
-      update();
-    };
-    attach();
-    window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(animationFrame);
-      resizeObserver.disconnect();
-      mutationObserver.disconnect();
-      deskScrollRef.current?.removeEventListener("scroll", update, true);
-      window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
-    };
-  }, [tab, sdkRoom]);
   const chatScroll = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
   const seenReviews = useRef(new Set<string>());
@@ -706,109 +644,17 @@ function LiveOffice() {
       return false;
     } finally { setAgentCreationPending(false); }
   };
-  const openDeskChoice = (choice: NonNullable<typeof deskChoice>, trigger: HTMLElement) => {
-    void trigger;
-    setDeskDrag(null);
-    deskDragRef.current = null;
-    setActionError("");
-    setMenuAgentId(null);
-    setDeskChoice(choice);
-    setSelected("");
-    selectedRef.current = "";
-    unfocusActor();
-    closeCanvasImmediately();
-    setSettingsOpen(false);
-    setProfileEditingId(null);
-    setTab("desks");
-    setPanelOpen(true);
+  const openDeskChoice = (agentId: string) => {
+    const agent = roomRef.current?.agents.find(item => item.id === agentId);
+    const deskIndex = firstEmptyDesk ?? agent?.lastDeskIndex ?? 0;
+    const point = worldRef.current?.projectDesk(deskIndex);
+    const hostRect = host.current?.getBoundingClientRect();
+    if (point && hostRect) setSceneDeskPopover({ deskIndex, x: hostRect.left + point.x, y: hostRect.top + point.y });
   };
-  const closeDeskChoice = () => {
-    setDeskChoice(null);
-    setDeskDrag(null);
-    deskDragRef.current = null;
-    deskPointerRef.current = null;
-    cancelAnimationFrame(deskAutoScrollFrame.current);
-  };
-  const chooseDesk = async (index: number, occupantId: string | null, sourceChoice: DeskChoice | null = deskChoice) => {
-    if (!sourceChoice || deskBusy) return;
-    const agent = sourceChoice.kind === "create" ? undefined :
-      roomRef.current?.agents.find(item => item.id === sourceChoice.agentId);
-    if (sourceChoice.kind !== "create" && !agent) {
-      setActionError("Agent no longer exists. Reopen the seating plan.");
-      return;
-    }
-    setDeskBusy(true);
-    try {
-      setActionError("");
-      if (sourceChoice.kind === "create") {
-        if (await createAgent(index)) closeDeskChoice();
-      } else if (sourceChoice.kind === "restore") {
-        if (await act("restore", { agentId: agent!.id, deskIndex: index })) closeDeskChoice();
-      } else if (await act("move-desk", { agentId: agent!.id, deskIndex: index,
-        expectedDeskIndex: sourceChoice.deskIndex, expectedOccupantId: occupantId })) {
-        closeDeskChoice();
-      }
-    } finally {
-      setDeskBusy(false);
-    }
-  };
-  const startDeskDrag = (event: React.PointerEvent<HTMLButtonElement>, source: DeskChoice) => {
-    if (event.button !== 0 || deskBusy) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const board = deskPanelRef.current?.querySelector<HTMLElement>(".desk-assignment-board")?.getBoundingClientRect();
-    const drag = { source, startX: rect.right - (board?.left ?? 0), startY: rect.top + rect.height / 2 - (board?.top ?? 0),
-      x: event.clientX - (board?.left ?? 0), y: event.clientY - (board?.top ?? 0), targetIndex: null } satisfies DeskDrag;
-    deskDragRef.current = drag;
-    deskPointerRef.current = { x: event.clientX, y: event.clientY };
-    setDeskChoice(source);
-    setDeskDrag(drag);
-    event.currentTarget.setPointerCapture(event.pointerId);
-    cancelAnimationFrame(deskAutoScrollFrame.current);
-    const autoScroll = () => {
-      const point = deskPointerRef.current;
-      const scroller = deskScrollRef.current;
-      if (!deskDragRef.current || !point || !scroller) return;
-      const bounds = scroller.getBoundingClientRect();
-      const edge = 64;
-      const velocity = point.y > bounds.bottom - edge ? Math.ceil((point.y - (bounds.bottom - edge)) / 4) :
-        point.y < bounds.top + edge ? -Math.ceil(((bounds.top + edge) - point.y) / 4) : 0;
-      if (velocity) {
-        scroller.scrollTop += Math.max(-18, Math.min(18, velocity));
-        updateDeskDragPosition(point.x, point.y);
-      }
-      deskAutoScrollFrame.current = requestAnimationFrame(autoScroll);
-    };
-    deskAutoScrollFrame.current = requestAnimationFrame(autoScroll);
-    event.preventDefault();
-  };
-  const updateDeskDragPosition = (clientX: number, clientY: number) => {
-    const current = deskDragRef.current;
-    if (!current) return;
-    deskPointerRef.current = { x: clientX, y: clientY };
-    const hovered = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-desk-target]");
-    const candidate = hovered && !hovered.hasAttribute("disabled") ? Number(hovered.dataset.deskTarget) : NaN;
-    const board = deskPanelRef.current?.querySelector<HTMLElement>(".desk-assignment-board")?.getBoundingClientRect();
-    const next = { ...current, x: clientX - (board?.left ?? 0), y: clientY - (board?.top ?? 0),
-      targetIndex: Number.isInteger(candidate) ? candidate : null };
-    deskDragRef.current = next;
-    setDeskDrag(next);
-  };
-  const moveDeskDrag = (event: React.PointerEvent<HTMLElement>) => {
-    updateDeskDragPosition(event.clientX, event.clientY);
-  };
-  const endDeskDrag = (_event: React.PointerEvent<HTMLElement>) => {
-    const current = deskDragRef.current;
-    if (!current) return;
-    deskDragRef.current = null;
-    deskPointerRef.current = null;
-    cancelAnimationFrame(deskAutoScrollFrame.current);
-    setDeskDrag(null);
-    if (current.targetIndex !== null) {
-      suppressDeskClick.current = true;
-      window.setTimeout(() => { suppressDeskClick.current = false; }, 0);
-      const occupant = roomRef.current?.agents.find(item => !item.archived && item.deskIndex === current.targetIndex);
-      void chooseDesk(current.targetIndex, occupant?.id ?? null, current.source);
-    }
+  const openSceneDeskPopover = (deskIndex: number) => {
+    const point = worldRef.current?.projectDesk(deskIndex);
+    const hostRect = host.current?.getBoundingClientRect();
+    if (point && hostRect) setSceneDeskPopover({ deskIndex, x: hostRect.left + point.x, y: hostRect.top + point.y });
   };
   const meetingAction = async (path: string, body: Record<string, unknown>): Promise<SdkRoom | null> => {
     setMeetingBusy(true);
@@ -919,7 +765,6 @@ function LiveOffice() {
     returnFocus.current = true;
     setPanelOpen(false);
     closeCanvasImmediately();
-    setMenuAgentId(null);
     chatOptionsOpen.current = false;
   };
   const closeConfirmation = () => {
@@ -953,12 +798,10 @@ function LiveOffice() {
     setSettingsOpen(false);
     setPanelOpen(true);
     setTab("agents");
-    setMenuAgentId(null);
     chatOptionsOpen.current = false;
   };
 
   useEffect(() => {
-    if (deskChoice) return;
     const focusTimer = window.setTimeout(() => {
       if (panelOpen) {
         if (selected || !document.activeElement?.closest("#system-panel")) activityClose.current?.focus();
@@ -968,15 +811,15 @@ function LiveOffice() {
       }
     }, 50);
     return () => window.clearTimeout(focusTimer);
-  }, [panelOpen, selected, deskChoice]);
+  }, [panelOpen, selected]);
 
   useEffect(() => {
     if (!panelOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (deskChoice) {
-          if (!deskBusy) closeDeskChoice();
+        if (sceneDeskPopover) {
+          setSceneDeskPopover(null);
         } else if (confirmAgentId) {
           if (!confirmSubmitting) closeConfirmation();
         } else if (assignmentAgentId && !assignmentSubmitting) {
@@ -985,7 +828,6 @@ function LiveOffice() {
           chatOptionsOpen.current = false;
           chatOptionsButton.current?.focus();
         }
-        else if (menuAgentId) setMenuAgentId(null);
         else if (selectedRef.current && (settingsOpen || profileEditingId)) backToConversation();
         else if (selectedRef.current) backToActivity();
         else if (tab === "store") backToOverview();
@@ -994,7 +836,7 @@ function LiveOffice() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [panelOpen, tab, selected, settingsOpen, profileEditingId, menuAgentId, confirmAgentId, confirmSubmitting, assignmentAgentId, assignmentSubmitting, deskChoice, deskBusy]);
+  }, [panelOpen, tab, selected, settingsOpen, profileEditingId, confirmAgentId, confirmSubmitting, assignmentAgentId, assignmentSubmitting, sceneDeskPopover, deskBusy]);
 
   useEffect(() => {
     if (!leftMenuOpen) return;
@@ -1008,10 +850,6 @@ function LiveOffice() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [leftMenuOpen]);
-
-  useEffect(() => {
-    if (deskChoice) deskPanelRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [deskChoice]);
 
   useLayoutEffect(() => {
     if (selected) return;
@@ -1068,19 +906,24 @@ function LiveOffice() {
           if (actor) selectActor(actor.key);
         },
         onDeskHover(index, kind) {
+          if (furnitureHoverTimer.current !== null) window.clearTimeout(furnitureHoverTimer.current);
           const previous = sceneFurnitureHoverRef.current;
           if ((index === null && previous === null) || (previous?.index === index && previous.kind === kind)) return;
-          sceneFurnitureHoverRef.current = index === null ? null : { index, kind };
-          hoverDeskRef.current = null;
           if (index === null) {
-            if (!selectedRef.current) setHover(null);
+            furnitureHoverTimer.current = window.setTimeout(() => {
+              if (!furnitureActionsRef.current?.matches(":hover")) {
+                sceneFurnitureHoverRef.current = null;
+                setFurnitureHover(null);
+              }
+            }, 180);
             return;
           }
+          sceneFurnitureHoverRef.current = { index, kind };
+          hoverDeskRef.current = null;
           const position = world?.projectDesk(index);
           if (!position) return;
-          const occupant = roomRef.current?.agents.find(agent => isActive(agent) && agent.deskIndex === index);
-          const occupantName = occupant ? agentName(roomRef.current, occupant).split(/\s+/)[0] : "Desk";
-          setHover({ name: kind === "computer" && occupant ? `${occupantName}'s computer` : `Desk ${index + 1}`, ...position });
+          setHover(null);
+          setFurnitureHover({ deskIndex: index, kind, ...position });
         },
         onDeskSelect(index, kind, clientX, clientY) {
           if (kind === "computer") {
@@ -1214,6 +1057,14 @@ function LiveOffice() {
             if (position) {
               hoverLabelRef.current.style.left = `${position.x}px`;
               hoverLabelRef.current.style.top = `${position.y}px`;
+            }
+          }
+          if (sceneFurnitureHoverRef.current && furnitureActionsRef.current) {
+            const position = world.projectDesk(sceneFurnitureHoverRef.current.index);
+            furnitureActionsRef.current.hidden = !position;
+            if (position) {
+              furnitureActionsRef.current.style.left = `${position.x}px`;
+              furnitureActionsRef.current.style.top = `${position.y}px`;
             }
           }
           agentFocusButtonsRef.current.forEach((button, deskIndex) => {
@@ -1740,7 +1591,6 @@ function LiveOffice() {
     }
   };
   const archiveAgent = async (agent: SdkAgent) => {
-    setMenuAgentId(null);
     if (await act("archive", { agentId: agent.id })) {
       closeActivity();
       setTab("agents");
@@ -2100,7 +1950,7 @@ function LiveOffice() {
             onClick={() => setPanelOpen(true)}>Manage agents
             {(blocked > 0 || !connected) && <span className={`activity-attention ${!connected ? "connection-attention" : ""}`}
               aria-hidden="true">{blocked || "!"}</span>}
-            <span className="toggle-chevron" aria-hidden="true" /></Button>
+            <ChevronDownIcon aria-hidden="true" /></Button>
         </div>
       </header>
       <DrawerContent id="workspace-navigation" container={drawerPortalContainer}
@@ -2134,28 +1984,60 @@ function LiveOffice() {
               <PopoverContent className="scene-desk-popover" side="bottom" align="start" sideOffset={8}
                 aria-label={`Assign an agent to desk ${sceneDeskPopover ? sceneDeskPopover.deskIndex + 1 : ""}`}>
                 <PopoverTitle>Desk {sceneDeskPopover ? sceneDeskPopover.deskIndex + 1 : ""}</PopoverTitle>
-                <p className="scene-desk-popover-copy">Choose an agent for this desk. Occupied desks swap assignments.</p>
+                <p className="scene-desk-popover-copy">Currently here: {activeAgents.find(agent => agent.deskIndex === sceneDeskPopover?.deskIndex)
+                  ? agentName(sdkRoom, activeAgents.find(agent => agent.deskIndex === sceneDeskPopover?.deskIndex)!) : "Empty"}</p>
                 <div className="scene-desk-assignee-list">
-                  {activeAgents.map(agent => {
+                  {(sdkRoom?.agents ?? []).map(agent => {
                     const currentDesk = agent.deskIndex === sceneDeskPopover?.deskIndex;
                     const occupant = activeAgents.find(candidate => candidate.deskIndex === sceneDeskPopover?.deskIndex);
                     return <AppButton key={agent.id} type="button" variant={currentDesk ? "secondary" : "outline"}
-                      className="scene-desk-assignee" disabled={deskBusy || currentDesk}
+                      className="scene-desk-assignee" disabled={deskBusy || currentDesk || (agent.archived && (officeFull || !!occupant))}
                       onClick={async () => {
                         if (!sceneDeskPopover || currentDesk) return;
                         setDeskBusy(true);
-                        const moved = await act("move-desk", { agentId: agent.id, deskIndex: sceneDeskPopover.deskIndex,
-                          expectedDeskIndex: agent.deskIndex, expectedOccupantId: occupant?.id ?? null });
+                        const moved = await act(agent.archived ? "restore" : "move-desk", { agentId: agent.id, deskIndex: sceneDeskPopover.deskIndex,
+                          expectedDeskIndex: agent.deskIndex ?? agent.lastDeskIndex ?? null, expectedOccupantId: occupant?.id ?? null });
                         setDeskBusy(false);
                         if (moved) setSceneDeskPopover(null);
                       }}>
                       <span>{agentName(sdkRoom, agent)}</span>
-                      <span className="scene-desk-assignee-status">{currentDesk ? "Here" : `Desk ${agent.deskIndex + 1}`}</span>
+                      <span className="scene-desk-assignee-status">{currentDesk ? "Here" : agent.archived ? "Restore here" : `Desk ${(agent.deskIndex ?? 0) + 1}`}</span>
                     </AppButton>;
                   })}
                 </div>
+                <div className="scene-desk-popover-footer">
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setSceneDeskPopover(null)}>Cancel</Button>
+                </div>
               </PopoverContent>
             </Popover>
+            <div ref={furnitureActionsRef} className="scene-furniture-actions" hidden={!furnitureHover}
+              style={{ left: furnitureHover?.x, top: furnitureHover?.y }}
+              onPointerEnter={() => {
+                if (furnitureHoverTimer.current !== null) window.clearTimeout(furnitureHoverTimer.current);
+                furnitureHoverTimer.current = null;
+              }}
+              onPointerLeave={() => {
+                furnitureHoverTimer.current = window.setTimeout(() => {
+                  sceneFurnitureHoverRef.current = null;
+                  setFurnitureHover(null);
+                }, 160);
+              }}>
+              {furnitureHover && (() => {
+                const occupant = activeAgents.find(agent => agent.deskIndex === furnitureHover.deskIndex);
+                const firstName = occupant ? agentName(sdkRoom, occupant).trim().split(/\s+/)[0] : null;
+                return <div className="scene-furniture-control" role="group" aria-label={`Desk ${furnitureHover.deskIndex + 1}`}>
+                  <Button type="button" size="sm" variant="outline" className="scene-desk-trigger"
+                    onClick={() => openSceneDeskPopover(furnitureHover.deskIndex)}>Desk {furnitureHover.deskIndex + 1}</Button>
+                  <Button type="button" size="sm" variant="outline" className="scene-computer-trigger" disabled={!occupant}
+                    onClick={() => {
+                      if (!occupant) return;
+                      selectActor(occupant.sessionId);
+                      setCanvasOpen(true);
+                      setCanvasLayoutOpen(true);
+                    }}>{firstName ? `${firstName}'s computer` : "Available computer"}</Button>
+                </div>;
+              })()}
+            </div>
             {activeAgents.map(agent => {
               const actor = actors.find(item => item.key === agent.sessionId);
               const inMeeting = sceneMeeting?.participantIds.includes(agent.id) ?? false;
@@ -2189,18 +2071,18 @@ function LiveOffice() {
         </section>
         <DrawerContent id="system-panel" container={drawerPortalContainer}
         className="live-sidebar-popup h-[var(--drawer-height)] max-h-none"
-          contentClassName={`sidebar activity-panel sidebar-open ${selectedAgent ? "chat-open" : tab === "desks" ? "desk-tab-open" : ""} relative inset-auto h-full w-full max-h-full transform-none border-0 rounded-[inherit] bg-transparent p-0 shadow-none`}
+          contentClassName={`sidebar activity-panel sidebar-open ${selectedAgent ? "chat-open" : ""} relative inset-auto h-full w-full max-h-full transform-none border-0 rounded-[inherit] bg-transparent p-0 shadow-none`}
         style={{ "--drawer-inset": "12px",
             "--drawer-content-width": selectedAgent
               ? canvasLayoutOpen
               ? "var(--hm-canvas-panel-width)"
               : "var(--hm-chat-panel-width)"
-              : tab === "desks" ? "min(860px, calc(100vw - 24px))" : "var(--hm-management-panel-width)",
+              : "var(--hm-management-panel-width)",
             "--drawer-height": "calc(100dvh - 24px)",
             "--hm-canvas-panel-width": "calc(100vw - 24px)",
             "--hm-chat-column-width": `min(${preferredChatWidth}px, calc(100vw - 24px))` } as React.CSSProperties}
           role="complementary"
-          aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${setupOpen ? "profile setup" : settingsOpen ? "settings" : "conversation"}` : tab === "store" ? "Store" : tab === "meetings" ? "Meetings" : tab === "desks" ? "Desks" : "Agents"}
+          aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${setupOpen ? "profile setup" : settingsOpen ? "settings" : "conversation"}` : tab === "store" ? "Store" : tab === "meetings" ? "Meetings" : "Agents"}
           aria-hidden={!panelOpen} inert={!panelOpen}>
           <ResizablePanelGroup groupRef={canvasGroupRef} id="agent-panel-split" orientation="horizontal"
             defaultLayout={{ codeCanvas: 0, conversation: 100 }} className="agent-panel-split">
@@ -2214,8 +2096,11 @@ function LiveOffice() {
                 aria-label={`${canvasOpen ? "Close" : "Open"} code canvas`} title={`${canvasOpen ? "Close" : "Open"} code canvas`} onClick={toggleCanvas}>
                 <PanelLeftCloseIcon aria-hidden="true" />
               </IconButton>
-              <CodeXmlIcon className="canvas-heading-code-icon" aria-hidden="true" />
-              <span>Code</span>
+              <MonitorIcon className="canvas-heading-code-icon" aria-hidden="true" />
+              <span>Computer</span>
+              <Badge variant="secondary" className="computer-app-indicator" aria-label="Open app: Code">
+                <CodeXmlIcon aria-hidden="true" />Code
+              </Badge>
               <div className="agent-canvas-heading-actions">
                 {diffSnapshot?.pullRequestUrl && <Button size="sm" className="canvas-pull-request-link"
                   render={<a href={diffSnapshot.pullRequestUrl} target="_blank" rel="noreferrer" />}>Pull request <ArrowUpRightIcon aria-hidden="true" /></Button>}
@@ -2329,7 +2214,7 @@ function LiveOffice() {
                 <IconButton ref={storeBack} type="button" className="chat-back" onClick={backToOverview}
                   aria-label="Back to Overview"><ArrowLeftIcon aria-hidden="true" /></IconButton>}
               <h2>{selectedAgent ? settingsOpen ? "Agent settings" : setupOpen && selectedPersona?.setupCompleted !== false ?
-                "Edit agent" : selectedActor?.name : tab === "store" ? "Store" : tab === "meetings" ? "Meetings" : tab === "desks" ? "Desks" : "Agents"}</h2>
+                "Edit agent" : selectedActor?.name : tab === "store" ? "Store" : tab === "meetings" ? "Meetings" : "Agents"}</h2>
               {selectedAgent && <Badge variant="secondary" className={`activity-tag chat-status status-${selectedActor?.status}`}>
                 {selectedAgent.archived ? "Archived" : selectedAgent.phase}</Badge>}
               {selectedAgent && !setupOpen && !settingsOpen && <div className="chat-options" data-chat-options>
@@ -2351,11 +2236,10 @@ function LiveOffice() {
             </div>
           </div>
           {!selectedAgent && tab !== "store" && <Tabs className="activity-tabs-shell" value={tab}
-            onValueChange={value => { if (value === "agents" || value === "meetings" || value === "desks") setTab(value); }}>
+            onValueChange={value => { if (value === "agents" || value === "meetings") setTab(value); }}>
             <TabsList aria-label="Manage views" className="activity-tabs-list">
               <TabsTab value="agents" className="activity-tab">Agents</TabsTab>
               <TabsTab value="meetings" className="activity-tab">Meetings</TabsTab>
-              <TabsTab value="desks" className="activity-tab">Desks</TabsTab>
             </TabsList>
           </Tabs>}
           <MessageScrollerProvider key={selectedAgent ? selectedAgent.id : "activity-list"}
@@ -2581,10 +2465,10 @@ function LiveOffice() {
                       {agent.review && <Badge variant="destructive" className="activity-tag activity-tag-warning">Review</Badge>}
                     </button>
                     <div className="agent-actions" data-agent-menu>
-                      <DropdownMenu open={menuAgentId === agent.id} onOpenChange={open => setMenuAgentId(open ? agent.id : null)}>
+                      <DropdownMenu>
                         <DropdownMenuTrigger render={<IconButton type="button" className="agent-menu-toggle"
                           ref={button => { if (button) agentMenuTriggerRefs.current.set(agent.id, button); else agentMenuTriggerRefs.current.delete(agent.id); }}
-                          aria-label={`Actions for ${name}`} onClick={event => event.currentTarget.scrollIntoView({ block: "center" })}><MoreVerticalIcon aria-hidden="true" /></IconButton>} />
+                          aria-label={`Actions for ${name}`}><MoreVerticalIcon aria-hidden="true" /></IconButton>} />
                         <DropdownMenuContent align="end" className="agent-action-menu w-[min(285px,calc(100vw-68px))]">
                           <DropdownMenuItem disabled={!canStartAssignment(agent)}
                             onClick={() => { setAssignmentAgentId(agent.id); setAssignmentOutcome("");
@@ -2592,17 +2476,15 @@ function LiveOffice() {
                             }}>New assignment…</DropdownMenuItem>
                           {agent.archived ?
                             <DropdownMenuItem disabled={officeFull}
-                              onClick={() => openDeskChoice({ kind: "restore", agentId: agent.id }, agentMenuTriggerRefs.current.get(agent.id)!)}>Restore to office…</DropdownMenuItem> :
+                              onClick={() => openDeskChoice(agent.id)}>Restore to office…</DropdownMenuItem> :
                             <>
-                              <DropdownMenuItem onClick={() => openDeskChoice({ kind: "move", agentId: agent.id,
-                                deskIndex: agent.deskIndex! }, agentMenuTriggerRefs.current.get(agent.id)!)}>Move desk…</DropdownMenuItem>
                               <DropdownMenuItem disabled={lifecycleBusy(agent)} onClick={() => void archiveAgent(agent)}>Archive · keep conversation</DropdownMenuItem>
                             </>}
                           <DropdownMenuSeparator />
                           <DropdownMenuItem variant="destructive" disabled={lifecycleBusy(agent)}
                             onClick={() => { confirmTriggerRef.current = agentMenuTriggerRefs.current.get(agent.id) ?? null;
                               setConfirmAgentId(agent.id); setConfirmIdentity(""); setRetention("keep"); setConfirmError("");
-                            }}>Fire agent…</DropdownMenuItem>
+                          }}>Let agent go…</DropdownMenuItem>
                           {lifecycleBusy(agent) && <div className="px-2 py-1 text-xs text-muted-foreground">Wait for the turn or decide the permission first.</div>}
                           {agent.archived && officeFull && <div className="px-2 py-1 text-xs text-muted-foreground">Office full: archive another agent before restoring.</div>}
                         </DropdownMenuContent>
@@ -2654,82 +2536,6 @@ function LiveOffice() {
                 </>}
               </section>
             )}
-            {!selectedAgent && tab === "desks" && (
-              <section ref={deskPanelRef} className="activity-view desk-management-panel" aria-label="Desk assignments">
-                <div className="desk-choice-scroll" ref={deskScrollRef}>
-                  <div className="desk-assignment-board">
-                    <section className="desk-agent-sources" aria-label="Agents">
-                      <h3>Agents</h3>
-                      <button type="button" className={`desk-agent-source desk-new-agent${deskChoice?.kind === "create" ? " is-selected" : ""}`}
-                        disabled={officeFull || deskBusy}
-                        onPointerDown={event => startDeskDrag(event, { kind: "create" })}
-                        onPointerMove={moveDeskDrag} onPointerUp={endDeskDrag}
-                        onClick={() => { if (!suppressDeskClick.current) setDeskChoice({ kind: "create" }); }}>
-                        <span className="desk-agent-source-avatar"><PlusIcon aria-hidden="true" /></span>
-                        <span className="desk-agent-source-copy"><strong>New agent</strong><small>Start a fresh conversation</small></span>
-                        <span className="desk-agent-source-status is-on" aria-hidden="true" />
-                      </button>
-                      {[...(sdkRoom?.agents ?? [])].sort((a, b) => {
-                        if (a.archived !== b.archived) return a.archived ? 1 : -1;
-                        const aDesk = a.archived ? (a.lastDeskIndex ?? Number.MAX_SAFE_INTEGER) : (a.deskIndex ?? Number.MAX_SAFE_INTEGER);
-                        const bDesk = b.archived ? (b.lastDeskIndex ?? Number.MAX_SAFE_INTEGER) : (b.deskIndex ?? Number.MAX_SAFE_INTEGER);
-                        return aDesk - bDesk;
-                      }).map(agent => {
-                        const sourceChoice: DeskChoice = agent.archived
-                          ? { kind: "restore", agentId: agent.id }
-                          : { kind: "move", agentId: agent.id, deskIndex: agent.deskIndex ?? 0 };
-                        const selectedSource = deskChoice?.kind !== "create" && deskChoice?.agentId === agent.id;
-                        return <button key={agent.id} type="button" data-agent-source={agent.id}
-                          className={`desk-agent-source${selectedSource ? " is-selected" : ""}${agent.archived ? " is-archived" : ""}`}
-                          disabled={deskBusy} onPointerDown={event => startDeskDrag(event, sourceChoice)}
-                          onPointerMove={moveDeskDrag} onPointerUp={endDeskDrag}
-                          onClick={() => { if (!suppressDeskClick.current) setDeskChoice(sourceChoice); }}>
-                          <img className="desk-agent-source-avatar" src={agentPortrait(agentArt(sdkRoom, agent))} alt="" />
-                          <span className="desk-agent-source-copy"><strong>{agentName(sdkRoom, agent)}</strong>
-                            <small>{agent.archived ? "Archived · drag to restore" : `Desk ${(agent.deskIndex ?? 0) + 1}`}</small></span>
-                          <span className={`desk-agent-source-status${agent.archived ? "" : " is-on"}`} aria-hidden="true" />
-                        </button>;
-                      })}
-                    </section>
-                    <section className="desk-choice-grid" aria-label="Office desks">
-                      <h3>Desks</h3>
-                      {Array.from({ length: MAX_AGENTS }, (_, index) => {
-                        const occupant = activeAgents.find(item => item.deskIndex === index);
-                        const self = deskChoice?.kind !== "create" && !!deskChoice && occupant?.id === deskChoice.agentId;
-                        const former = deskChoice?.kind === "restore" &&
-                          sdkRoom?.agents.find(item => item.id === deskChoice.agentId)?.lastDeskIndex === index;
-                        const disabled = deskBusy || !!self || (!!occupant && !!deskChoice && deskChoice.kind !== "move");
-                        const selectDesk = () => {
-                          if (deskChoice) void chooseDesk(index, occupant?.id ?? null);
-                          else if (occupant) setDeskChoice({ kind: "move", agentId: occupant.id, deskIndex: index });
-                        };
-                        return <button type="button" key={index} data-desk-target={index}
-                          className={`desk-choice-option${deskDrag?.targetIndex === index ? " is-drop-target" : ""}${occupant ? " is-occupied" : ""}`}
-                          disabled={disabled} aria-label={`Desk ${index + 1}: ${occupant ? `occupied by ${agentName(sdkRoom, occupant)}` : "empty"}${former ? ", former desk" : ""}`}
-                          onClick={selectDesk}>
-                          <span className="desk-choice-number">Desk {index + 1}</span>
-                          <span className={`desk-choice-label${occupant ? " is-occupied" : ""}`}>{occupant ? agentName(sdkRoom, occupant) : former ? "Former desk" : "Available"}</span>
-                          <span className={`desk-choice-indicator${occupant ? " is-on" : ""}`} aria-hidden="true" />
-                        </button>;
-                      })}
-                    </section>
-                    <svg className="desk-assignment-connector" aria-hidden="true">
-                      {deskLinkPaths.map(link => <g key={link.id}>
-                        <path className="desk-assignment-link" d={link.path} />
-                        <circle cx={link.startX} cy={link.startY} r="3" />
-                        <circle cx={link.endX} cy={link.endY} r="3" />
-                      </g>)}
-                      {deskDrag && <path className="desk-assignment-link is-dragging"
-                        d={`M ${deskDrag.startX} ${deskDrag.startY} C ${deskDrag.startX + 52} ${deskDrag.startY}, ${deskDrag.x - 52} ${deskDrag.y}, ${deskDrag.x} ${deskDrag.y}`} />}
-                      {deskDrag && <circle cx={deskDrag.x} cy={deskDrag.y} r="5" />}
-                    </svg>
-                  </div>
-                </div>
-                {deskChoice && <p className="desk-selection-hint" role="status">{deskChoice.kind === "create" ? "Choose an open desk for the new agent." :
-                  `Choose a desk for ${agentName(sdkRoom, sdkRoom?.agents.find(item => item.id === deskChoice.agentId))}.`}</p>}
-                {actionError && <p className="send-home-error" role="alert">{actionError}</p>}
-              </section>
-            )}
             {selectedAgent && setupOpen && selectedPersona && (
               <section className="activity-view agent-setup" aria-label={`${selectedPersona.name} profile setup`}>
                 <div className="agent-setup-intro panel-section">
@@ -2741,7 +2547,7 @@ function LiveOffice() {
                   {selectedAgent.archived && selectedPersona.setupCompleted === false && <p role="status">
                     This agent is archived. Restore it to an open desk before completing setup.
                     <AppButton type="button" disabled={officeFull}
-                      onClick={event => openDeskChoice({ kind: "restore", agentId: selectedAgent.id }, event.currentTarget)}>
+                      onClick={event => openDeskChoice(selectedAgent.id)}>
                       Restore to office
                     </AppButton>
                   </p>}
@@ -2788,13 +2594,12 @@ function LiveOffice() {
                       `Home desk ${selectedAgent.deskIndex! + 1}`}</p>
                     {selectedAgent.archived ?
                       <AppButton type="button" disabled={officeFull}
-                        onClick={event => openDeskChoice({ kind: "restore", agentId: selectedAgent.id }, event.currentTarget)}>
+                        onClick={event => openDeskChoice(selectedAgent.id)}>
                         Restore to an empty desk…
                       </AppButton> :
                       <AppButton type="button"
-                        onClick={event => openDeskChoice({ kind: "move", agentId: selectedAgent.id,
-                          deskIndex: selectedAgent.deskIndex! }, event.currentTarget)}>
-                        Move desk…
+                        onClick={() => openSceneDeskPopover(selectedAgent.deskIndex!)}>
+                        Assign desk…
                       </AppButton>}
                     </div>
                     <Disclosure.Root className="agent-settings-more panel-section">
@@ -3063,7 +2868,7 @@ function LiveOffice() {
       <Dialog open={!!confirmAgent} onOpenChange={open => { if (!open && !confirmSubmitting) closeConfirmation(); }}>
         <DialogContent className="send-home-dialog" showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Fire {confirmName}?</DialogTitle>
+            <DialogTitle>Let {confirmName} go?</DialogTitle>
             <DialogDescription>Remove this agent from the office and its active assignment.
               Choose what happens to the SDK session. Your working files and Git worktrees are never deleted.</DialogDescription>
           </DialogHeader>
@@ -3086,7 +2891,7 @@ function LiveOffice() {
             <Button size="sm" type="button" disabled={confirmSubmitting} onClick={closeConfirmation}>Cancel</Button>
             <Button size="sm" type="button" className="send-home-confirm"
               disabled={!confirmAgent || confirmSubmitting || (confirmIdentity.trim() !== confirmName && confirmIdentity.trim() !== confirmAgent.id)}
-              onClick={() => void confirmSendHome()}>{confirmSubmitting ? "Firing…" : "Fire agent"}</Button>
+              onClick={() => void confirmSendHome()}>{confirmSubmitting ? "Letting go…" : "Let agent go"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

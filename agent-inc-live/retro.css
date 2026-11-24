@@ -16,7 +16,6 @@
 .live-shell .provider-account-chip { justify-content: flex-start; gap: 7px; max-width: 220px; padding: 2px 8px 2px 3px; text-align: left; }
 .provider-account-avatar { width: 26px; height: 26px; }
 .provider-account-label { gap: 1px; }
-.toggle-chevron { width: 6px; height: 6px; }
 .live-shell .sidebar.activity-panel {
   transform: translateY(5px);
 }

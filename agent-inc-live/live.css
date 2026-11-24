@@ -44,12 +44,6 @@
   margin-right: 11px;
   padding-right: 11px;
 }
-.toggle-chevron {
-  width: 6px;
-  height: 6px;
-  margin-top: 0;
-  transform: rotate(45deg);
-}
 .live-shell.activity-visible .top-stats {
   opacity: 0;
   visibility: hidden;

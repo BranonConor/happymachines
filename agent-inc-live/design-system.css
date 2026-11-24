@@ -342,8 +342,6 @@
 }
 .live-shell .identity-controls { gap: 4px; padding-left: 6px; }
 .live-shell .top-stats .add-agent-button:disabled { opacity: .58; }
-.live-shell .time-preview .time-arrow .toggle-chevron { margin: 0; }
-.live-shell .toggle-chevron { margin: 0; }
 .live-shell .sidebar.activity-panel.chat-open {
   width: var(--hm-chat-panel-width);
   overflow: visible;
@@ -1296,6 +1294,7 @@
 .live-shell .scene-desk-assignee { display: flex; width: 100%; min-width: 0; justify-content: space-between; gap: 12px; text-align: left; }
 .live-shell .scene-desk-assignee > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-shell .scene-desk-assignee-status { flex: none; color: var(--muted-foreground); font-size: 0.8rem; }
+.live-shell .scene-desk-popover-footer { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .live-shell .canvas-diff-content { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; font-size: 12px; line-height: 1.55; }
 .live-shell .canvas-diff-lines { width: max-content; min-width: 100%; padding: 0 0 16px; }
 .live-shell .diff-line { display: grid; box-sizing: border-box; width: max-content; min-width: 100%; min-height: 1.55em; grid-template-columns: 3.25rem 3.25rem 1.5rem max-content; align-items: baseline; }
@@ -1756,6 +1755,17 @@
   font-weight: 700;
   line-height: 1.25;
 }
+.live-shell #system-panel .computer-app-indicator {
+  display: inline-flex;
+  min-height: 22px;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+}
+.live-shell #system-panel .computer-app-indicator svg { width: 13px; height: 13px; }
 .live-shell #system-panel .canvas-diff-files { padding: 0 !important; }
 .live-shell .canvas-tabber { right: calc(100% + 8px) !important; gap: 8px; }
 .live-shell .canvas-tabber-button:disabled { opacity: 1; }
@@ -1926,10 +1936,6 @@
 .live-shell .desk-assignment-connector { z-index: 0; }
 .live-shell .desk-selection-hint { flex: none; margin: 8px 0 0; color: var(--muted-foreground); font-size: .8125rem; }
 .live-shell .desk-management-panel > .send-home-error { flex: none; margin: 8px 0 0; }
-.live-shell #system-panel .sidebar.activity-panel.desk-tab-open {
-  width: min(860px, calc(100vw - 24px)) !important;
-  max-width: calc(100vw - 24px);
-}
 
 /* Drawer shells retain the floating shadcn geometry and keep a visible outline on every edge. */
 .live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"],
@@ -2303,3 +2309,25 @@
   }
   .live-shell #system-panel .canvas-diff-file { flex: 0 0 168px; }
 }
+
+/* In-world furniture actions are a compact shadcn control, anchored to the
+   hovered desk without changing the rendered scene. */
+.live-shell .scene-furniture-actions {
+  position: absolute;
+  z-index: 8;
+  transform: translate(-50%, calc(-100% - 14px));
+  pointer-events: auto;
+}
+.live-shell .scene-furniture-actions[hidden] { display: none; }
+.live-shell .scene-furniture-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-lg);
+  white-space: nowrap;
+}
+.live-shell .scene-furniture-control button { pointer-events: auto; }
