@@ -8,7 +8,7 @@ import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollaps
 import { MessageGroup, Message as ShadcnMessage, MessageAvatar, MessageContent } from "./components/ui/message";
 import { Bubble, BubbleContent } from "./components/ui/bubble";
 import { MessageScrollerItem } from "./components/ui/message-scroller";
-import { CheckIcon, CircleAlertIcon, LoaderCircleIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, LoaderCircleIcon, CopyIcon, FileDiffIcon } from "lucide-react";
 
 type Props = {
   sessionId: string;
@@ -141,6 +141,9 @@ function TaskProgress({ task, onRetry, onReview }: {
     task.status === "failed" || task.status === "interrupted" ? <CircleAlertIcon /> : <CheckIcon />;
   const statusKind = task.status === "running" ? "running" : task.status === "failed" || task.status === "interrupted" ? "error" : undefined;
   const subtitle = [task.repository, task.branch].filter(Boolean).join(" · ");
+  const diffFiles = task.diffSnapshot?.files ?? [];
+  const diffAdditions = diffFiles.reduce((total, file) => total + file.additions, 0);
+  const diffDeletions = diffFiles.reduce((total, file) => total + file.deletions, 0);
   return <Trace className="conversation-trace conversation-task-trace" aria-label={`Task progress: ${task.goal}`}>
     <TraceLine status={statusKind}>
       <TraceIcon>{statusIcon}</TraceIcon>
@@ -148,6 +151,11 @@ function TaskProgress({ task, onRetry, onReview }: {
       <TraceDescription>{task.attempt && task.attempt > 1 ? `Attempt ${task.attempt} · ` : ""}{statusText}</TraceDescription>
     </TraceLine>
     {subtitle && <TraceLine className="conversation-task-context"><TraceIcon /><TraceTitle>{subtitle}</TraceTitle></TraceLine>}
+    {task.diffSnapshot && <TraceLine className="conversation-task-diff" aria-label="Latest saved code changes">
+      <TraceIcon><FileDiffIcon /></TraceIcon>
+      <TraceTitle>{diffFiles.length ? `${diffFiles.length} ${diffFiles.length === 1 ? "file" : "files"} changed` : "No file changes yet"}</TraceTitle>
+      <TraceDescription>+{diffAdditions} / −{diffDeletions}{task.diffSnapshot.truncated ? " · more files omitted" : ""}</TraceDescription>
+    </TraceLine>}
     {task.repository && task.branch && <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <AppButton type="button" className="conversation-task-review" variant="outline" onClick={() => onReview(task)}>
         Open task branch
