@@ -191,6 +191,9 @@ function TaskProgress({ task, onRetry, onReview }: {
             <TraceIcon>{step.status === "done" ? <CheckIcon /> : step.status === "error" ? <CircleAlertIcon /> : <LoaderCircleIcon className="animate-spin" />}</TraceIcon>
             <TraceTitle>{step.inputSummary ? `${step.title} · ${step.inputSummary.slice(0, 88)}` : step.title}</TraceTitle>
             <TraceDescription>{step.title.startsWith("Turn stopped") ? "Stopped" :
+              step.verification === "passed" ? `Check passed${elapsed ? ` · ${elapsed}` : ""}` :
+              step.verification === "failed" ? `Check failed${elapsed ? ` · ${elapsed}` : ""}` :
+              step.verification === "blocked" ? "Check blocked" :
               step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : `Done${elapsed ? ` · ${elapsed}` : ""}`}</TraceDescription>
           </TraceLine>
         </TraceCollapsibleTrigger>

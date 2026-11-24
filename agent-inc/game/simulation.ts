@@ -1,3 +1,5 @@
+import { LIVE_OFFICE_ENVIRONMENT } from "./environment-content";
+
 export type AgentState = "idle" | "walking" | "working" | "returning";
 export type RequestStatus = "queued" | "assigned" | "working" | "complete" | "failed";
 export type RequestKind = "chat" | "context";
@@ -54,12 +56,7 @@ export const COFFEE_SPOTS: readonly Point[] = [
   { x: -1.55, z: 4.3 }, { x: -0.52, z: 4.3 },
   { x: 0.52, z: 4.3 }, { x: 1.55, z: 4.3 },
 ];
-export const DESKS: readonly Point[] = [
-  { x: -1, z: 0.15 },
-  { x: 0.85, z: 0.15 },
-  { x: -2.35, z: 1.75 },
-  { x: 2.25, z: 1.75 },
-];
+export const DESKS: readonly Point[] = LIVE_OFFICE_ENVIRONMENT.desks.slice(0, LIVE_OFFICE_ENVIRONMENT.defaultDeskCount);
 const CHAT_REQUESTS = [
   "Why does the moon glow?",
   "Tell me a little story",

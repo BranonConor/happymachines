@@ -41,7 +41,8 @@ import {
 } from "../../agent-inc/game/live-layout";
 import { agentPortrait } from "../../agent-inc/game/sprite-art";
 import { createWorld } from "../../agent-inc/game/world";
-import { effectiveProjectAccess, noticeActivityForActor, roomActors } from "./room";
+import { effectiveProjectAccess, roomActors } from "./room";
+import { projectWorldActivity } from "./world-activity";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { SafeMarkdown } from "./markdown";
 import { ConversationTranscript } from "./conversation-transcript";
@@ -957,7 +958,7 @@ function LiveOffice() {
         },
         noticeActivityForStation(index) {
           const actor = actorsRef.current[index];
-          return actor ? noticeActivityForActor(actor) : null;
+          return actor ? projectWorldActivity(actor).workstationNotice : null;
         },
       });
       worldRef.current = world;

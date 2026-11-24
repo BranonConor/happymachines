@@ -126,6 +126,8 @@ Implementation status on `feat/personified-agent-workspace`: task identity is pe
 
 Provider trace fidelity is being tightened: permission decisions no longer count as tool completion. Claude Code tool rows finish from the SDK's `tool_result` blocks, and Codex command rows finish from `item/completed`, including an exit code when provided. These events describe observed tool activity; they are not yet a formal verification checklist or proof that a requested outcome is correct.
 
+Recognized verification commands now add `verification.passed`, `verification.failed`, or `verification.blocked` to the durable task event history when their actual provider tool result is received. The UI labels those steps as checks. This is a narrow evidence primitive, not yet a manager-owned verification plan or a guarantee that every project-specific check is recognized.
+
 **Exit condition:** a local run survives browser refresh and server restart, and the user can inspect the accurate branch diff throughout the run.
 
 ### Phase 2: manager plans and one worker

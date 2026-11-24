@@ -1,42 +1,26 @@
 import type { Point } from "./simulation";
+import { LIVE_OFFICE_ENVIRONMENT } from "./environment-content";
 
-export const LIVE_ROOM = { halfWidth: 9.4, back: -6.4, front: 7.2, windowY: 1.72 };
-export const LIVE_COFFEE_Z = -4.75;
-export const LIVE_COFFEE_COUNTER = { width: 3.12, height: 1.82, y: 0.92 };
-export const LIVE_DIVIDER_X = 3.45;
-export const LIVE_DIVIDER_START_Z = 0.25;
-export const LIVE_DIVIDER_END_Z = 5.15;
-export const LIVE_AISLE_Z = -1.05;
-export const LIVE_DIVIDER_PLANTS = [
-  { x: -3, z: 5.55, size: 1.1 }, { x: 3, z: 5.55, size: 1.1 },
-] as const;
+const environment = LIVE_OFFICE_ENVIRONMENT;
+export const LIVE_ROOM = environment.room;
+export const LIVE_COFFEE_Z = environment.coffee.z;
+export const LIVE_COFFEE_COUNTER = environment.coffee.counter;
+export const LIVE_DIVIDER_X = environment.divider.x;
+export const LIVE_DIVIDER_START_Z = environment.divider.startZ;
+export const LIVE_DIVIDER_END_Z = environment.divider.endZ;
+export const LIVE_AISLE_Z = environment.divider.aisleZ;
+export const LIVE_DIVIDER_PLANTS = environment.divider.plants.map((point) => ({ ...point, size: 1.1 }));
 
-export const EXTRA_DESKS: readonly Point[] = [
-  { x: -4.7, z: -0.35 }, { x: 4.7, z: -0.35 },
-  { x: -6.8, z: -0.35 }, { x: 6.8, z: -0.35 },
-  { x: -4.7, z: 1.65 }, { x: 4.7, z: 1.65 },
-  { x: -6.8, z: 1.65 }, { x: 6.8, z: 1.65 },
-  { x: -4.7, z: 3.65 }, { x: 4.7, z: 3.65 },
-  { x: -6.8, z: 3.65 }, { x: 6.8, z: 3.65 },
-];
+export const EXTRA_DESKS: readonly Point[] = environment.desks.slice(environment.defaultDeskCount);
 
-export const MIN_LIVE_DESKS = 4;
+export const MIN_LIVE_DESKS = environment.defaultDeskCount;
 export const MIN_VISIBLE_LIVE_DESKS = MIN_LIVE_DESKS + 4;
 export const MAX_LIVE_DESKS = MIN_LIVE_DESKS + EXTRA_DESKS.length;
-export const LIVE_RUG_X = 6.1;
-export const LIVE_LOUNGE_Z = 5.65;
-export const LIVE_LOUNGE_SOFA_X = LIVE_RUG_X;
-export const LIVE_LOUNGE_SEATS_PER_WING = 3;
-const loungePositions: readonly Point[] = [
-  { x: LIVE_LOUNGE_SOFA_X + 0.92, z: LIVE_LOUNGE_Z },
-  { x: LIVE_LOUNGE_SOFA_X, z: LIVE_LOUNGE_Z },
-  { x: LIVE_LOUNGE_SOFA_X - 0.92, z: LIVE_LOUNGE_Z },
-  { x: 8.8, z: 5.95 },
-  { x: 4.18, z: 6.2 },
-  { x: 8.7, z: 4.1 },
-];
-export const LOUNGE_SPOTS: readonly Point[] = loungePositions.flatMap(({ x, z }) =>
-  [{ x: -x, z }, { x, z }]);
+export const LIVE_RUG_X = environment.lounge.rugX;
+export const LIVE_LOUNGE_Z = environment.lounge.z;
+export const LIVE_LOUNGE_SOFA_X = environment.lounge.sofaX;
+export const LIVE_LOUNGE_SEATS_PER_WING = environment.lounge.seatsPerWing;
+export const LOUNGE_SPOTS: readonly Point[] = environment.lounge.seats;
 
 export function assignLoungeSpots(idle: readonly boolean[]): (Point | null)[] {
   const occupied = [0, 0];

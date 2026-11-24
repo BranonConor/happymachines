@@ -45,6 +45,20 @@ function summarizeToolPayload(value: unknown, limit = 700): string | undefined {
   return source.replace(/\s+/g, " ").trim().slice(0, limit) || undefined;
 }
 
+function verificationCommand(inputSummary?: string): boolean {
+  if (!inputSummary) return false;
+  let command = inputSummary;
+  try {
+    const parsed = JSON.parse(inputSummary) as { command?: unknown };
+    if (typeof parsed.command === "string") command = parsed.command;
+  } catch { /* Some providers give a plain command string. */ }
+  return /(?:^|&&|;|\|\|)\s*(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|typecheck|check|lint)\b|(?:npx\s+)?(?:tsc\s+--noEmit|vitest(?:\s|$)|jest(?:\s|$)|pytest(?:\s|$)|python\s+-m\s+pytest\b|cargo\s+(?:test|check|clippy)\b|go\s+test\b))/i.test(command);
+}
+
+function verificationWasBlocked(errorSummary?: string): boolean {
+  return !!errorSummary && /\b(denied|rejected|not authorized|not permitted|unavailable|approval required)\b/i.test(errorSummary);
+}
+
 async function isInsideWorktree(target: string, root: string): Promise<boolean> {
   if (!isAbsolute(target)) return false;
   const trustedRoot = await realpath(root);
@@ -331,6 +345,7 @@ export class RoomController {
         step.toolCallId !== undefined && (typeof step.toolCallId !== "string" || step.toolCallId.length > 200) ||
         step.inputSummary !== undefined && (typeof step.inputSummary !== "string" || step.inputSummary.length > 1000) ||
         step.outputSummary !== undefined && (typeof step.outputSummary !== "string" || step.outputSummary.length > 1000) ||
+        step.verification !== undefined && !["passed", "failed", "blocked"].includes(step.verification) ||
         !["running", "done", "error"].includes(step.status) || !Number.isFinite(step.startedAt) ||
         step.completedAt !== undefined && !Number.isFinite(step.completedAt)) ||
       !Number.isSafeInteger(task.eventSequence) || task.eventSequence! < 0 || !Array.isArray(task.events) || task.events.length > 256 ||
@@ -339,6 +354,7 @@ export class RoomController {
         !Number.isSafeInteger(event.sequence) || event.sequence < 1 ||
         event.sequence > task.eventSequence! || (eventIndex > 0 && task.events![eventIndex - 1].sequence >= event.sequence) ||
         typeof event.type !== "string" || !["task.started", "workspace.started", "workspace.ready", "tool.started", "tool.completed", "task.diff.updated",
+          "verification.passed", "verification.failed", "verification.blocked",
           "tool.failed", "task.completed", "task.cancelled", "task.failed", "task.interrupted"].includes(event.type) ||
         !Number.isFinite(event.occurredAt) || typeof event.summary !== "string" || event.summary.length > 1000 ||
         event.traceStepId !== undefined && (typeof event.traceStepId !== "string" || !event.traceStepId || event.traceStepId.length > 200)) ||
@@ -1011,6 +1027,10 @@ export class RoomController {
       this.recordTaskEvent(task, workspaceStep ? (saved.status === "error" ? "tool.failed" : "workspace.ready") :
         saved.status === "error" ? "tool.failed" : "tool.completed",
       [saved.title, saved.inputSummary, saved.outputSummary].filter(Boolean).join(" · "), saved.id);
+    }
+    if (saved.verification && previous?.verification !== saved.verification) {
+      this.recordTaskEvent(task, `verification.${saved.verification}` as AgentTaskEventType,
+        `${saved.title} · ${saved.verification}`, saved.id);
     }
   }
 
@@ -2293,6 +2313,9 @@ export class RoomController {
           runningStep.completedAt = Date.now();
           const output = summarizeToolPayload(event.data.error ?? event.data.result);
           if (output) runningStep.outputSummary = this.redact(output);
+          if (runningStep.toolName?.toLowerCase() === "bash" && verificationCommand(runningStep.inputSummary)) {
+            runningStep.verification = event.data.error ? verificationWasBlocked(output) ? "blocked" : "failed" : "passed";
+          }
           this.saveTaskTrace(this.activeTask(agentId), runningStep);
         }
         agent.phase = "thinking";

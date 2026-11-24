@@ -22,7 +22,8 @@ export type NewAgentProfile = { name?: string; workingStyle?: string; instructio
   project?: { fullName: string; access: "read" | "edit" } };
 export type AgentTaskStatus = "running" | "completed" | "cancelled" | "failed" | "interrupted";
 export type AgentTaskEventType = "task.started" | "workspace.started" | "workspace.ready" | "tool.started" |
-  "tool.completed" | "tool.failed" | "task.diff.updated" | "task.completed" | "task.cancelled" | "task.failed" | "task.interrupted";
+  "tool.completed" | "tool.failed" | "verification.passed" | "verification.failed" | "verification.blocked" |
+  "task.diff.updated" | "task.completed" | "task.cancelled" | "task.failed" | "task.interrupted";
 /** Event links are opaque IDs: event history can outlive the bounded detailed trace snapshot. */
 export type AgentTaskEvent = { id: string; sequence: number; type: AgentTaskEventType; occurredAt: number;
   summary: string; traceStepId?: string };
@@ -89,6 +90,7 @@ export type AgentTraceStep = {
   toolName?: string;
   inputSummary?: string;
   outputSummary?: string;
+  verification?: "passed" | "failed" | "blocked";
   status: "running" | "done" | "error";
   startedAt: number;
   completedAt?: number;

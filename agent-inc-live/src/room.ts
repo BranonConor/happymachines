@@ -1,4 +1,3 @@
-import type { LiveNoticeActivity } from "../../agent-inc/game/sprite-art";
 import type { RemoteRepository } from "../../server/github-repositories";
 
 export type ProjectPolicy = { repository: RemoteRepository; sharedRead: boolean; sharedWrite?: boolean };
@@ -162,29 +161,4 @@ export function roomActors(room: Room): Actor[] {
     seen.add(name);
     return { ...actor, name };
   });
-}
-
-function toolNotice(kind: string): LiveNoticeActivity {
-  switch (kind) {
-    case "Terminal": return "terminal";
-    case "Checks": return "checks";
-    case "Research": return "research";
-    case "Editing": return "editing";
-    case "Delegating": return "delegating";
-    default: return "working";
-  }
-}
-
-export function noticeActivityForActor(
-  actor: Pick<Actor, "status" | "activity" | "recentTool">, now = Date.now(),
-): LiveNoticeActivity | null {
-  if (actor.status === "idle" || actor.status === "offline") return null;
-  if (actor.status === "blocked") return "blocked";
-  if (actor.status === "thinking") {
-    if (actor.activity === "Helpers at work") return "delegating";
-    const recent = actor.recentTool;
-    return recent && now >= recent.at && now - recent.at < 5_000 ?
-      toolNotice(recent.kind) : "thinking";
-  }
-  return toolNotice(actor.activity);
 }
