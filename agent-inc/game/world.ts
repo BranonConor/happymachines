@@ -9,7 +9,7 @@ import {
 } from "./live-layout";
 import { sampleDaylight } from "./lighting";
 import { interpolatePosition } from "./animation";
-import { loadApprovedSpriteTexture } from "./asset-registry";
+import { loadApprovedSpriteTexture, PIXEL_ASSET_REGISTRY } from "./asset-registry";
 import { HD2DProp } from "./hd2d-prop";
 import { createNormalizedSpriteDepthMaterial, createNormalizedSpriteMaterial, createSpriteNormalMap } from "./sprite-normalization";
 import {
@@ -20,7 +20,7 @@ import {
 } from "./sprite-art";
 import type { AgentArt, Facing, LiveNoticeActivity } from "./sprite-art";
 import {
-  LIVE_OFFICE_ENVIRONMENT, workstationObject,
+  LIVE_OFFICE_ENVIRONMENT, validateEnvironmentAssetReferences, workstationObject,
   type WorkstationAffordance, type WorkstationObjectDefinition, type WorkstationTargetKind,
 } from "./environment-content";
 import { characterPoseFor, LIVE_COWORKER_CHARACTER } from "./character-content";
@@ -602,6 +602,7 @@ export type WorldInteraction = {
 
 export function createWorld(host: HTMLElement, simulation: Simulation, variant: "game" | "live" = "game",
   interaction?: WorldInteraction): World {
+  validateEnvironmentAssetReferences(LIVE_OFFICE_ENVIRONMENT, PIXEL_ASSET_REGISTRY.map((asset) => asset.id));
   const isLive = variant === "live";
   if (isLive && !interaction?.noticeActivityForStation) {
     throw new Error("Live office needs a notice activity source.");

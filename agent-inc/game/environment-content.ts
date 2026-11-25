@@ -156,6 +156,19 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
   }
 }
 
+/** Validate higher-level content against the renderer's registered low-level assets. */
+export function validateEnvironmentAssetReferences(
+  environment: WorldEnvironmentDefinition,
+  availableAssetIds: readonly string[],
+): void {
+  const available = new Set(availableAssetIds);
+  for (const object of environment.workstation.objects) {
+    if (!available.has(object.assetId)) {
+      throw new RangeError(`Environment ${environment.id} workstation object ${object.id} references unknown pixel asset ${object.assetId}.`);
+    }
+  }
+}
+
 export function workstationObject(id: WorkstationObjectDefinition["id"], definition = LIVE_OFFICE_ENVIRONMENT.workstation): WorkstationObjectDefinition {
   const object = definition.objects.find((candidate) => candidate.id === id);
   if (!object) throw new RangeError(`Workstation ${definition.id} is missing its ${id} object.`);
