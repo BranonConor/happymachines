@@ -52,6 +52,7 @@ import type { ModelProfile } from "../../server/providers";
 import type { RemoteRepository } from "../../server/github-repositories";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
   type ProgressEvent, type Specialty } from "../../server/progression";
+import type { WorkstationAffordance } from "../../agent-inc/game/environment-content";
 
 const LIVE_DESKS = [...DESKS, ...EXTRA_DESKS];
 const LIVE_COFFEE_SPOTS = COFFEE_SPOTS.map(({ x }) => ({ x, z: LIVE_COFFEE_Z + 0.75 }));
@@ -376,7 +377,9 @@ function LiveOffice() {
   const [selected, setSelected] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null);
-  const [furnitureHover, setFurnitureHover] = useState<{ deskIndex: number; kind: "computer" | "chair"; x: number; y: number } | null>(null);
+  const [furnitureHover, setFurnitureHover] = useState<{
+    deskIndex: number; kind: "computer" | "chair"; affordance: WorkstationAffordance; x: number; y: number;
+  } | null>(null);
   const [sceneDeskPopover, setSceneDeskPopover] = useState<{ deskIndex: number; x: number; y: number } | null>(null);
   const [draft, setDraft] = useState("");
   const sendRequestIds = useRef(new Map<string, string>());
@@ -468,7 +471,9 @@ function LiveOffice() {
   const nextBreakRef = useRef(Infinity);
   const occupiedRef = useRef<boolean[]>(Array(MIN_LIVE_DESKS).fill(false));
   const hoverDeskRef = useRef<number | null>(null);
-  const sceneFurnitureHoverRef = useRef<{ index: number; kind: "computer" | "chair" } | null>(null);
+  const sceneFurnitureHoverRef = useRef<{
+    index: number; kind: "computer" | "chair"; affordance: WorkstationAffordance;
+  } | null>(null);
   const hoverLabelRef = useRef<HTMLDivElement>(null);
   const furnitureActionsRef = useRef<HTMLDivElement>(null);
   const furnitureHoverTimer = useRef<number | null>(null);
@@ -925,10 +930,11 @@ function LiveOffice() {
           const actor = actorsRef.current[index];
           if (actor) selectActor(actor.key);
         },
-        onDeskHover(index, kind) {
+        onDeskHover(index, kind, affordance) {
           if (furnitureHoverTimer.current !== null) window.clearTimeout(furnitureHoverTimer.current);
           const previous = sceneFurnitureHoverRef.current;
-          if ((index === null && previous === null) || (previous?.index === index && previous.kind === kind)) return;
+          if ((index === null && previous === null) ||
+              (previous?.index === index && previous.kind === kind && previous.affordance === affordance)) return;
           if (index === null) {
             furnitureHoverTimer.current = window.setTimeout(() => {
               if (!furnitureActionsRef.current?.matches(":hover")) {
@@ -938,15 +944,15 @@ function LiveOffice() {
             }, 180);
             return;
           }
-          sceneFurnitureHoverRef.current = { index, kind };
+          sceneFurnitureHoverRef.current = { index, kind, affordance };
           hoverDeskRef.current = null;
           const position = world?.projectDesk(index);
           if (!position) return;
           setHover(null);
-          setFurnitureHover({ deskIndex: index, kind, ...position });
+          setFurnitureHover({ deskIndex: index, kind, affordance, ...position });
         },
-        onDeskSelect(index, kind, clientX, clientY) {
-          if (kind === "computer") {
+        onDeskSelect(index, _kind, affordance, clientX, clientY) {
+          if (affordance === "open-agent-computer") {
             const occupant = roomRef.current?.agents.find(agent => isActive(agent) && agent.deskIndex === index);
             if (!occupant) return;
             selectActor(occupant.sessionId);
@@ -2068,7 +2074,8 @@ function LiveOffice() {
               {furnitureHover && (() => {
                 const occupant = activeAgents.find(agent => agent.deskIndex === furnitureHover.deskIndex);
                 const firstName = occupant ? agentName(sdkRoom, occupant).trim().split(/\s+/)[0] : null;
-                return <div className="scene-furniture-control" role="group" aria-label={`Desk ${furnitureHover.deskIndex + 1}`}>
+                return <div className="scene-furniture-control" role="group"
+                  data-affordance={furnitureHover.affordance} aria-label={`Desk ${furnitureHover.deskIndex + 1}`}>
                   <Button type="button" size="sm" variant="outline" className="scene-desk-trigger"
                     onClick={() => openSceneDeskPopover(furnitureHover.deskIndex)}>Desk {furnitureHover.deskIndex + 1}</Button>
                   <Button type="button" size="sm" variant="outline" className="scene-computer-trigger" disabled={!occupant}

@@ -21,10 +21,16 @@ export type WorldEnvironmentDefinition = {
 };
 
 export type WorkstationTargetKind = "computer" | "chair";
+export type WorkstationAffordance = "open-agent-computer" | "assign-desk";
+export type WorkstationInteractionDefinition = {
+  /** Semantic action offered by this surface; it is independent of rendering. */
+  affordance: WorkstationAffordance;
+};
 export type WorkstationObjectDefinition = {
   id: "desk" | WorkstationTargetKind;
   assetId: "desk-full" | "chair-full" | "monitor-live";
   target?: WorkstationTargetKind;
+  interaction?: WorkstationInteractionDefinition;
   /** Local [x, y, z] offset from the authored workstation position. */
   offset: readonly [number, number, number];
   /** World-space width and height used by the current cutout renderer. */
@@ -84,8 +90,10 @@ export const LIVE_OFFICE_ENVIRONMENT: WorldEnvironmentDefinition = {
     id: "happymachines.standard-workstation",
     objects: [
       { id: "desk", assetId: "desk-full", offset: [0, 0.58, -0.56], size: [1.55, 1.23], castsShadow: true },
-      { id: "chair", assetId: "chair-full", target: "chair", offset: [0.35, 0.49, 0.37], size: [0.66, 0.94], castsShadow: true },
-      { id: "computer", assetId: "monitor-live", target: "computer", offset: [-0.1, 1.14, -0.6], size: [0.88, 0.88] },
+      { id: "chair", assetId: "chair-full", target: "chair", interaction: { affordance: "assign-desk" },
+        offset: [0.35, 0.49, 0.37], size: [0.66, 0.94], castsShadow: true },
+      { id: "computer", assetId: "monitor-live", target: "computer", interaction: { affordance: "open-agent-computer" },
+        offset: [-0.1, 1.14, -0.6], size: [0.88, 0.88] },
     ],
   },
   coffee: { z: -4.75, counter: { width: 3.12, height: 1.82, y: 0.92 } },
@@ -119,6 +127,9 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       workstationObjects.size !== environment.workstation.objects.length ||
       environment.workstation.objects.some((object) => !object.assetId.trim() ||
         (object.target !== undefined && object.id !== object.target) ||
+        (object.target === undefined && object.interaction !== undefined) ||
+        (object.target === "chair" && object.interaction?.affordance !== "assign-desk") ||
+        (object.target === "computer" && object.interaction?.affordance !== "open-agent-computer") ||
         object.offset.some((coordinate) => !Number.isFinite(coordinate)) ||
         object.size.some((dimension) => !Number.isFinite(dimension) || dimension <= 0))) {
     throw new RangeError(`Environment ${environment.id} has an incomplete or invalid workstation definition.`);

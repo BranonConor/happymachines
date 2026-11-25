@@ -19,7 +19,10 @@ import {
   monsteraArt, posterArt, stackArt, stationNoticeArt, statusLightArt, workflowKitArt,
 } from "./sprite-art";
 import type { AgentArt, Facing, LiveNoticeActivity } from "./sprite-art";
-import { LIVE_OFFICE_ENVIRONMENT, workstationObject, type WorkstationObjectDefinition, type WorkstationTargetKind } from "./environment-content";
+import {
+  LIVE_OFFICE_ENVIRONMENT, workstationObject,
+  type WorkstationAffordance, type WorkstationObjectDefinition, type WorkstationTargetKind,
+} from "./environment-content";
 import { characterPoseFor, LIVE_COWORKER_CHARACTER } from "./character-content";
 
 const palette = {
@@ -44,10 +47,10 @@ const moonBounce = new THREE.Color(0xb4ccf4);
 const warmAmbient = new THREE.Color(0xffdac1);
 const nightFoliage = new THREE.Color(0x728baa);
 
-function workstationTarget(id: WorkstationTargetKind): WorkstationTargetKind {
-  const target = LIVE_OFFICE_ENVIRONMENT.workstation.objects.find((object) => object.id === id)?.target;
-  if (!target) throw new Error(`Live office workstation object ${id} has no interaction target.`);
-  return target;
+function workstationInteraction(id: WorkstationTargetKind): { kind: WorkstationTargetKind; affordance: WorkstationAffordance } {
+  const object = workstationObject(id);
+  if (!object.target || !object.interaction) throw new Error(`Live office workstation object ${id} has no interaction definition.`);
+  return { kind: object.target, affordance: object.interaction.affordance };
 }
 
 function material(color: number, emissive = 0, intensity = 0) {
@@ -590,8 +593,8 @@ export type World = {
 export type WorldInteraction = {
   onAgentHover: (index: number | null, clientX: number, clientY: number) => void;
   onAgentSelect: (index: number) => void;
-  onDeskHover?: (index: number | null, kind: WorkstationTargetKind, clientX: number, clientY: number) => void;
-  onDeskSelect?: (index: number, kind: WorkstationTargetKind, clientX: number, clientY: number) => void;
+  onDeskHover?: (index: number | null, kind: WorkstationTargetKind, affordance: WorkstationAffordance, clientX: number, clientY: number) => void;
+  onDeskSelect?: (index: number, kind: WorkstationTargetKind, affordance: WorkstationAffordance, clientX: number, clientY: number) => void;
   onEmptySelect?: (clientX: number, clientY: number) => void;
   onFocusCleared?: (clientX: number, clientY: number) => void;
   noticeActivityForStation?: (index: number) => LiveNoticeActivity | null;
@@ -1179,7 +1182,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       if (Array.isArray(fallbackMaterial)) fallbackMaterial.forEach((item) => item.dispose());
       else fallbackMaterial.dispose();
       monitors[index] = monitor;
-      deskTargets.set(monitor, { index, kind: workstationTarget("computer") });
+      deskTargets.set(monitor, { index, ...computerInteraction });
     });
   }).catch((error: unknown) => console.warn("Could not load the proposed workstation monitor sprite:", error));
   const haloMap = lampHaloMap;
@@ -1455,12 +1458,15 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   const pointer = new THREE.Vector2();
   const pickableFigures: THREE.Object3D[] = [];
   const figureIndices = new WeakMap<THREE.Object3D, number>();
-  const deskTargets = new WeakMap<THREE.Object3D, { index: number; kind: WorkstationTargetKind }>();
-  chairs.forEach((chair, index) => deskTargets.set(chair, { index, kind: workstationTarget("chair") }));
-  monitors.forEach((monitor, index) => deskTargets.set(monitor, { index, kind: workstationTarget("computer") }));
+  const deskTargets = new WeakMap<THREE.Object3D, { index: number; kind: WorkstationTargetKind; affordance: WorkstationAffordance }>();
+  const chairInteraction = workstationInteraction("chair");
+  const computerInteraction = workstationInteraction("computer");
+  chairs.forEach((chair, index) => deskTargets.set(chair, { index, ...chairInteraction }));
+  monitors.forEach((monitor, index) => deskTargets.set(monitor, { index, ...computerInteraction }));
   const spriteAlphaMasks = new WeakMap<HTMLCanvasElement, Uint8Array>();
   let pickableCapacity = -1;
-  const pickTarget = (event: PointerEvent): { kind: "agent"; index: number } | ({ kind: WorkstationTargetKind; index: number }) | null => {
+  const pickTarget = (event: PointerEvent): { kind: "agent"; index: number; affordance?: never } |
+    ({ kind: WorkstationTargetKind; index: number; affordance: WorkstationAffordance }) | null => {
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
       -(event.clientY - rect.top) / rect.height * 2 + 1);
@@ -1511,7 +1517,9 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
       renderer.domElement.style.cursor = target ? "pointer" : "grab";
       interaction.onAgentHover(target?.kind === "agent" ? target.index : null, event.clientX, event.clientY);
       interaction.onDeskHover?.(target && target.kind !== "agent" ? target.index : null,
-        target?.kind === "chair" ? "chair" : "computer", event.clientX, event.clientY);
+        target?.kind === "chair" ? target.kind : "computer",
+        target?.kind === "chair" ? target.affordance : computerInteraction.affordance,
+        event.clientX, event.clientY);
     }
     if (!dragging) return;
     const dx = event.clientX - previousX;
@@ -1520,7 +1528,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     if (interaction && pointerTravel <= 5) return;
     if (focusIndex !== null) focusCameraPanned = true;
     interaction?.onAgentHover(null, event.clientX, event.clientY);
-    interaction?.onDeskHover?.(null, "chair", event.clientX, event.clientY);
+    interaction?.onDeskHover?.(null, "chair", chairInteraction.affordance, event.clientX, event.clientY);
     panX = THREE.MathUtils.clamp(panX - dx * 0.012 / zoom, isLive ? -7.8 : -2.5, isLive ? 7.8 : 2.5);
     panZ = THREE.MathUtils.clamp(panZ - dy * 0.014 / zoom, isLive ? -4.8 : -2, isLive ? 4.8 : 2);
     previousX = event.clientX;
@@ -1530,7 +1538,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     if (interaction && dragging && pointerTravel <= 5 && event.type === "pointerup") {
       const target = pickTarget(event);
       if (target?.kind === "agent") interaction.onAgentSelect(target.index);
-      else if (target) interaction.onDeskSelect?.(target.index, target.kind, event.clientX, event.clientY);
+      else if (target) interaction.onDeskSelect?.(target.index, target.kind, target.affordance, event.clientX, event.clientY);
       else {
         if (focusIndex !== null) {
           focusIndex = null;
@@ -1547,7 +1555,7 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
   };
   const onLeave = () => {
     interaction?.onAgentHover(null, 0, 0);
-    interaction?.onDeskHover?.(null, "chair", 0, 0);
+    interaction?.onDeskHover?.(null, "chair", chairInteraction.affordance, 0, 0);
   };
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
