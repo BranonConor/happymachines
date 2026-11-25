@@ -1115,8 +1115,11 @@ export function createWorld(host: HTMLElement, simulation: Simulation, variant: 
     const equipment = deskEquipment[index];
     const furniture = desk(station, x, z, index, track, variant, equipment);
     chairs.push(furniture.chair);
-    contact(equipment, x, z - 0.56, 1.24, 0.52);
-    contact(equipment, x + 0.35, z + 0.37, 0.48, 0.32, 0.065, 0.42);
+    for (const object of LIVE_OFFICE_ENVIRONMENT.workstation.objects) {
+      const shadow = object.groundingShadow;
+      if (shadow) contact(equipment, x + shadow.offset[0], z + shadow.offset[1],
+        shadow.size[0], shadow.size[1], shadow.y, shadow.opacity);
+    }
     return furniture.monitor;
   });
   const computerDefinition = workstationObject("computer");
