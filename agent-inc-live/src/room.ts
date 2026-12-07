@@ -1,6 +1,7 @@
 import type { RemoteRepository } from "../../server/github-repositories";
 
-export type ProjectPolicy = { repository: RemoteRepository; sharedRead: boolean; sharedWrite?: boolean };
+export type ProjectPolicy = { repository: RemoteRepository; sharedRead: boolean; sharedWrite?: boolean;
+  memories?: { id: string; text: string; provenance: string; approvedAt: number }[] };
 export type PersonaRepositoryPolicy = { fullName: string; read: boolean; write?: boolean; excluded: boolean };
 export type EffectiveProjectAccess = {
   project: ProjectPolicy;
@@ -36,6 +37,7 @@ export function groupedProjectAccess(access: readonly EffectiveProjectAccess[]):
 }
 
 export type Status = "idle" | "thinking" | "tool" | "blocked" | "offline";
+export type RecoveryCause = "interrupted" | "error" | "disconnected";
 export type RecentTool = {
   kind: "Terminal" | "Checks" | "Research" | "Editing" | "Delegating" | "Working";
   at: number;
@@ -55,6 +57,7 @@ export type Session = {
   sessionId: string;
   title?: string;
   status: Status;
+  recoveryCause?: RecoveryCause;
   activity: string;
   tools: string[];
   recentTool?: RecentTool;
@@ -70,9 +73,12 @@ export type Actor = {
   name: string;
   sessionTitle: string;
   status: Status;
+  recoveryCause?: RecoveryCause;
   activity: string;
   helper: boolean;
   recentTool?: RecentTool;
+  /** Latest persisted agent update; helpers may omit it. */
+  updatedAt?: number;
 };
 
 const givenNames = [
@@ -145,7 +151,8 @@ export function roomActors(room: Room): Actor[] {
   const actors: Omit<Actor, "name">[] = [
     ...sorted.map((session) => ({
       key: session.sessionId, sessionTitle: sessionName(session, room.currentSessionId),
-      status: session.status, activity: session.activity, helper: false, recentTool: session.recentTool,
+      status: session.status, recoveryCause: session.recoveryCause,
+      activity: session.activity, helper: false, recentTool: session.recentTool, updatedAt: session.updatedAt,
     })),
     ...sorted.flatMap((session) => session.subagents.map((worker, index) => ({
       key: `${session.sessionId}:helper:${worker.id ?? index}`,

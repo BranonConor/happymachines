@@ -1,0 +1,1473 @@
+{
+  "id": "happymachines.copperleaf-commons",
+  "version": 1,
+  "name": "Copperleaf Commons",
+  "room": {
+    "halfWidth": 9.4,
+    "back": -6.4,
+    "front": 7.2,
+    "windowY": 1.72
+  },
+  "surfaces": {
+    "floorBase": 7824196,
+    "floorBoards": [
+      10190933,
+      8415047,
+      10585945,
+      9269326,
+      7429443,
+      9861714
+    ],
+    "floorEdge": 3550256,
+    "wall": 2506551,
+    "wallEmissive": 4745808,
+    "wallEmissiveIntensity": 0.16,
+    "trim": 12952941,
+    "wallCap": 8940364,
+    "themes": {
+      "light": {
+        "wall": 6388578,
+        "wallEmissive": 7902316,
+        "wallEmissiveIntensity": 0.11
+      },
+      "dark": {
+        "wall": 2505525,
+        "wallEmissive": 4086343,
+        "wallEmissiveIntensity": 0.15
+      }
+    }
+  },
+  "floor": {
+    "textureSize": [
+      1024,
+      768
+    ],
+    "rowHeight": 64,
+    "rowStartOffsets": [
+      -20,
+      -116
+    ],
+    "plankWidthMin": 188,
+    "plankWidthVariation": 53,
+    "planeInset": 0.18,
+    "edgeHeight": 0.55,
+    "shadeY": 0.047,
+    "contactY": 0.065,
+    "planeY": 0.028
+  },
+  "daylight": [
+    {
+      "time": 0,
+      "sun": 0,
+      "ambient": 0.62,
+      "lamp": 1.7,
+      "warmth": 0.25,
+      "sunColor": 13940611,
+      "skyColor": 3623764,
+      "bounceColor": 5399636
+    },
+    {
+      "time": 0.25,
+      "sun": 0.65,
+      "ambient": 0.82,
+      "lamp": 1.25,
+      "warmth": 0.38,
+      "sunColor": 16044960,
+      "skyColor": 9349794,
+      "bounceColor": 12760714
+    },
+    {
+      "time": 0.5,
+      "sun": 1.8,
+      "ambient": 1.02,
+      "lamp": 0.72,
+      "warmth": 0.48,
+      "sunColor": 16769197,
+      "skyColor": 11782573,
+      "bounceColor": 13813142
+    },
+    {
+      "time": 0.75,
+      "sun": 0.65,
+      "ambient": 0.86,
+      "lamp": 1.3,
+      "warmth": 0.42,
+      "sunColor": 15121802,
+      "skyColor": 8165776,
+      "bounceColor": 11904894
+    },
+    {
+      "time": 1,
+      "sun": 0,
+      "ambient": 0.62,
+      "lamp": 1.7,
+      "warmth": 0.25,
+      "sunColor": 13940611,
+      "skyColor": 3623764,
+      "bounceColor": 5399636
+    }
+  ],
+  "camera": {
+    "position": [
+      0,
+      18,
+      26
+    ],
+    "target": [
+      0,
+      0.4,
+      0
+    ],
+    "fieldOfView": 28,
+    "shadowExtent": 14
+  },
+  "wall": {
+    "windowCenters": [
+      -6.4,
+      -2.05,
+      2.05,
+      6.4
+    ],
+    "structuralSeams": [
+      -5.2,
+      -3.2,
+      -0.95,
+      0.95,
+      3.2,
+      5.2
+    ],
+    "sconceCenters": [
+      -4.2,
+      4.2
+    ],
+    "window": {
+      "openingHalfWidth": 0.9,
+      "openingHeight": 1.14,
+      "skySize": [
+        1.72,
+        1.08
+      ],
+      "foliageSize": [
+        1.72,
+        1.08
+      ],
+      "exterior": {
+        "foliagePalette": [
+          "#3f6552",
+          "#5d805e",
+          "#8ba16b",
+          "#c2b77c",
+          "#31564b"
+        ],
+        "glassColor": 13952466,
+        "skyBaseColor": 15981742
+      },
+      "glassSize": [
+        1.65,
+        1.08
+      ],
+      "glassZOffset": 0.02,
+      "sill": {
+        "y": 1.14,
+        "zOffset": 0.2,
+        "size": [
+          1.98,
+          0.11,
+          0.36
+        ]
+      },
+      "header": {
+        "y": 2.3,
+        "zOffset": 0.12,
+        "size": [
+          1.92,
+          0.11,
+          0.22
+        ]
+      },
+      "mullions": {
+        "offsets": [
+          -0.88,
+          0,
+          0.88
+        ],
+        "zOffset": 0.12,
+        "size": [
+          0.09,
+          1.13,
+          0.15
+        ]
+      }
+    },
+    "seam": {
+      "centerY": 1.68,
+      "zOffset": 0.12,
+      "size": [
+        0.035,
+        2.05,
+        0.03
+      ],
+      "color": 5398892
+    },
+    "sconce": {
+      "wash": {
+        "size": [
+          2.35,
+          2.5
+        ],
+        "position": [
+          1.73,
+          0.112
+        ]
+      },
+      "mount": {
+        "y": 2.22,
+        "zOffset": 0.3,
+        "size": [
+          0.31,
+          0.15,
+          0.2
+        ],
+        "color": 7230304
+      },
+      "bulb": {
+        "y": 2.13,
+        "zOffset": 0.42,
+        "size": [
+          0.15,
+          0.12,
+          0.14
+        ],
+        "color": 16766368,
+        "emissive": 16762250,
+        "intensity": 0.5
+      },
+      "light": {
+        "y": 2.08,
+        "zOffset": 0.38,
+        "color": 16758651,
+        "distance": 5.2,
+        "decay": 2
+      }
+    },
+    "sections": [
+      {
+        "id": "lower-wall",
+        "region": "full-width",
+        "centerY": 0.575,
+        "height": 1.15,
+        "depth": 0.2
+      },
+      {
+        "id": "window-bays",
+        "region": "window-gaps",
+        "centerY": 1.72,
+        "height": 1.14,
+        "depth": 0.2
+      },
+      {
+        "id": "upper-wall",
+        "region": "full-width",
+        "centerY": 2.52,
+        "height": 0.46,
+        "depth": 0.2
+      }
+    ],
+    "cap": {
+      "centerY": 2.75,
+      "zOffset": 0,
+      "height": 0.17,
+      "depth": 0.3
+    },
+    "trim": [
+      {
+        "id": "lower-wall-trim",
+        "centerY": 0.38,
+        "zOffset": 0.12,
+        "widthInset": 0.2,
+        "height": 0.55,
+        "depth": 0.06,
+        "color": 4016469
+      },
+      {
+        "id": "upper-wall-trim",
+        "centerY": 0.74,
+        "zOffset": 0.16,
+        "widthInset": 0.1,
+        "height": 0.08,
+        "depth": 0.1,
+        "color": 9280670
+      }
+    ],
+    "bookcases": [
+      {
+        "id": "office-bookcase-left",
+        "assetId": "bookcase",
+        "variant": 0,
+        "position": [
+          -8.3,
+          1.13,
+          -5.91
+        ],
+        "size": [
+          1.27,
+          2.12
+        ]
+      },
+      {
+        "id": "office-bookcase-right",
+        "assetId": "bookcase",
+        "variant": 1,
+        "position": [
+          8.3,
+          1.13,
+          -5.91
+        ],
+        "size": [
+          1.27,
+          2.12
+        ]
+      }
+    ],
+    "posters": [
+      {
+        "id": "office-wall-poster-center",
+        "assetId": "poster",
+        "variant": 0,
+        "position": [
+          0,
+          1.65,
+          -6.23
+        ],
+        "size": [
+          0.66,
+          0.81
+        ]
+      }
+    ]
+  },
+  "sign": {
+    "assetId": "office-sign",
+    "position": [
+      0,
+      3.24,
+      0.27
+    ],
+    "size": [
+      4.16,
+      1.03
+    ],
+    "frame": [
+      {
+        "offset": [
+          0,
+          0,
+          -0.26
+        ],
+        "size": [
+          4.36,
+          1.08,
+          0.17
+        ],
+        "color": 2698028
+      },
+      {
+        "offset": [
+          0,
+          0.55,
+          -0.19
+        ],
+        "size": [
+          4.5,
+          0.09,
+          0.19
+        ],
+        "color": 7760731
+      },
+      {
+        "offset": [
+          0,
+          -0.54,
+          -0.19
+        ],
+        "size": [
+          4.5,
+          0.09,
+          0.19
+        ],
+        "color": 7760731
+      }
+    ],
+    "halo": {
+      "size": [
+        5.15,
+        1.7
+      ],
+      "offset": [
+        0,
+        0,
+        -0.09
+      ],
+      "color": 15840622,
+      "opacity": 0.38
+    },
+    "light": {
+      "offset": [
+        0,
+        -0.06,
+        0.28
+      ],
+      "color": 16760184,
+      "distance": 3.5,
+      "decay": 2
+    }
+  },
+  "defaultDeskCount": 12,
+  "desks": [
+    {
+      "id": "copperleaf-commons-desk-01",
+      "slot": 0,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": -5,
+        "z": -0.2
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-02",
+      "slot": 1,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": 0,
+        "z": -0.2
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-03",
+      "slot": 2,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": 5,
+        "z": -0.2
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-04",
+      "slot": 3,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": -5,
+        "z": 1.65
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-05",
+      "slot": 4,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": 0,
+        "z": 1.65
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-06",
+      "slot": 5,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": 5,
+        "z": 1.65
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-07",
+      "slot": 6,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": -5,
+        "z": 3.5
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-08",
+      "slot": 7,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": 0,
+        "z": 3.5
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-09",
+      "slot": 8,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": 5,
+        "z": 3.5
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-10",
+      "slot": 9,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": -5,
+        "z": 5.35
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-11",
+      "slot": 10,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": 0,
+        "z": 5.35
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "copperleaf-commons-desk-12",
+      "slot": 11,
+      "workstationId": "happymachines.standard-workstation",
+      "position": {
+        "x": 5,
+        "z": 5.35
+      },
+      "rotationDegrees": 0,
+      "footprint": {
+        "offset": [
+          0,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          0.95
+        ]
+      },
+      "approachOffset": [
+        0,
+        0
+      ]
+    }
+  ],
+  "workstation": {
+    "id": "happymachines.standard-workstation",
+    "decorationKinds": [
+      "plant",
+      "mug",
+      "lamp",
+      "books",
+      "notes",
+      "headphones"
+    ],
+    "decorationSlots": [
+      {
+        "offset": [
+          -0.56,
+          0.96,
+          -0.45
+        ],
+        "size": [
+          0.4,
+          0.43
+        ]
+      },
+      {
+        "offset": [
+          0.55,
+          0.96,
+          -0.45
+        ],
+        "size": [
+          0.4,
+          0.43
+        ]
+      }
+    ],
+    "decorationEffects": {
+      "mug": {
+        "steam": {
+          "offset": [
+            0,
+            0.05,
+            0.06
+          ],
+          "size": [
+            0.22,
+            0.35
+          ]
+        }
+      }
+    },
+    "objects": [
+      {
+        "id": "desk",
+        "assetId": "desk-full",
+        "offset": [
+          0,
+          0.58,
+          -0.56
+        ],
+        "size": [
+          1.55,
+          1.23
+        ],
+        "castsShadow": true,
+        "groundingShadow": {
+          "offset": [
+            0,
+            -0.56
+          ],
+          "size": [
+            1.24,
+            0.52
+          ]
+        }
+      },
+      {
+        "id": "chair",
+        "assetId": "chair-full",
+        "target": "chair",
+        "interaction": {
+          "affordance": "assign-desk",
+          "hitArea": {
+            "offset": [
+              0.35,
+              0.49,
+              0.37
+            ],
+            "size": [
+              0.66,
+              0.94
+            ]
+          }
+        },
+        "offset": [
+          0.35,
+          0.49,
+          0.37
+        ],
+        "size": [
+          0.66,
+          0.94
+        ],
+        "castsShadow": true,
+        "groundingShadow": {
+          "offset": [
+            0.35,
+            0.37
+          ],
+          "size": [
+            0.48,
+            0.32
+          ],
+          "opacity": 0.42
+        }
+      },
+      {
+        "id": "computer",
+        "assetId": "monitor-live",
+        "sceneBehavior": "live-monitor",
+        "target": "computer",
+        "interaction": {
+          "affordance": "open-agent-computer",
+          "hitArea": {
+            "offset": [
+              -0.1,
+              1.14,
+              -0.6
+            ],
+            "size": [
+              0.88,
+              0.88
+            ]
+          }
+        },
+        "offset": [
+          -0.1,
+          1.14,
+          -0.6
+        ],
+        "size": [
+          0.88,
+          0.88
+        ],
+        "screen": {
+          "offset": [
+            0,
+            0.002,
+            0.192
+          ],
+          "size": [
+            0.7333333333,
+            0.385
+          ]
+        },
+        "replacementSprite": {
+          "assetId": "catalog:modern-sleek-monitor-01",
+          "anchorOffset": [
+            0,
+            -0.42,
+            0.18
+          ],
+          "height": 0.88
+        }
+      }
+    ],
+    "activityPalette": {
+      "activity": {
+        "idle": 10930622,
+        "thinking": 14595967,
+        "terminal": 9158112,
+        "checks": 7978141,
+        "research": 10930579,
+        "editing": 14983554,
+        "delegating": 11968724,
+        "working": 7981242,
+        "blocked": 14255499
+      },
+      "recovery": {
+        "interrupted": 14725999,
+        "error": 14255499,
+        "disconnected": 9083050
+      }
+    },
+    "activityKeywords": {
+      "checks": [
+        "test",
+        "check",
+        "lint",
+        "typecheck",
+        "verify",
+        "build"
+      ],
+      "terminal": [
+        "terminal",
+        "shell",
+        "command",
+        "exec",
+        "bash",
+        "powershell"
+      ],
+      "editing": [
+        "edit",
+        "write",
+        "patch",
+        "create file",
+        "apply diff"
+      ],
+      "research": [
+        "search",
+        "read",
+        "inspect",
+        "research",
+        "fetch",
+        "browse"
+      ],
+      "delegating": [
+        "delegate",
+        "subagent",
+        "helper"
+      ]
+    }
+  },
+  "plants": [
+    {
+      "id": "copperleaf-commons-plant-window-left",
+      "assetId": "catalog:office-monstera-01",
+      "variant": 0,
+      "position": {
+        "x": -6.6,
+        "z": -5.36
+      },
+      "size": 1,
+      "flipX": false
+    },
+    {
+      "id": "copperleaf-commons-plant-window-right",
+      "assetId": "catalog:office-monstera-01",
+      "variant": 0,
+      "position": {
+        "x": 6.6,
+        "z": -5.36
+      },
+      "size": 1,
+      "flipX": true
+    },
+    {
+      "id": "copperleaf-commons-plant-lounge-left",
+      "assetId": "catalog:office-monstera-01",
+      "variant": 0,
+      "position": {
+        "x": -8.6,
+        "z": 4.6
+      },
+      "size": 0.82,
+      "flipX": false
+    },
+    {
+      "id": "copperleaf-commons-plant-lounge-right",
+      "assetId": "catalog:office-monstera-01",
+      "variant": 0,
+      "position": {
+        "x": 8.6,
+        "z": 4.6
+      },
+      "size": 0.82,
+      "flipX": true
+    }
+  ],
+  "floorLamps": [
+    {
+      "id": "office-floor-lamp-left",
+      "position": {
+        "x": -3.45,
+        "z": 0
+      }
+    },
+    {
+      "id": "office-floor-lamp-right",
+      "position": {
+        "x": 3.45,
+        "z": 0
+      }
+    }
+  ],
+  "floorLamp": {
+    "base": {
+      "centerY": 0.07,
+      "size": [
+        0.55,
+        0.14,
+        0.55
+      ],
+      "color": 6969705
+    },
+    "pole": {
+      "centerY": 0.98,
+      "size": [
+        0.1,
+        1.74,
+        0.1
+      ],
+      "color": 12093040
+    },
+    "shade": {
+      "centerY": 2,
+      "size": [
+        0.65,
+        0.48,
+        0.58
+      ],
+      "color": 16172942,
+      "emissive": 16756083,
+      "intensity": 0.25
+    },
+    "shadeCap": {
+      "centerY": 2.27,
+      "size": [
+        0.69,
+        0.07,
+        0.62
+      ],
+      "color": 6442592
+    },
+    "pool": {
+      "size": [
+        2.9,
+        2
+      ],
+      "y": 0.073,
+      "zOffset": 0.2,
+      "color": 16759930
+    },
+    "halo": {
+      "size": [
+        1.95,
+        1.75
+      ],
+      "y": 2.02,
+      "zOffset": 0.38,
+      "color": 16756072
+    },
+    "light": {
+      "y": 2.02,
+      "zOffset": 0.16,
+      "color": 16759174,
+      "distance": 5,
+      "decay": 2
+    }
+  },
+  "loungeRugs": [
+    {
+      "id": "copperleaf-commons-lounge-rug-left",
+      "position": {
+        "x": -7.5,
+        "z": 1.7
+      },
+      "size": [
+        3,
+        6.1
+      ],
+      "surfaceY": 0.053
+    },
+    {
+      "id": "copperleaf-commons-lounge-rug-right",
+      "position": {
+        "x": 7.5,
+        "z": 1.7
+      },
+      "size": [
+        3,
+        6.1
+      ],
+      "surfaceY": 0.053
+    }
+  ],
+  "coffee": {
+    "position": {
+      "x": 0,
+      "z": -4.75
+    },
+    "glow": {
+      "color": 16756859,
+      "intensity": 0.25,
+      "nightBoost": 1.4,
+      "distance": 4,
+      "decay": 2,
+      "offset": [
+        0,
+        1.35,
+        0.1
+      ]
+    },
+    "contact": {
+      "size": [
+        2.65,
+        0.62
+      ],
+      "y": 0.065
+    },
+    "counter": {
+      "width": 3.12,
+      "height": 1.82,
+      "y": 0.92
+    },
+    "breakSpots": [
+      {
+        "x": -1.55,
+        "z": -4
+      },
+      {
+        "x": -0.52,
+        "z": -4
+      },
+      {
+        "x": 0.52,
+        "z": -4
+      },
+      {
+        "x": 1.55,
+        "z": -4
+      },
+      {
+        "x": -1.55,
+        "z": -3.4
+      },
+      {
+        "x": -0.52,
+        "z": -3.4
+      },
+      {
+        "x": 0.52,
+        "z": -3.4
+      },
+      {
+        "x": 1.55,
+        "z": -3.4
+      },
+      {
+        "x": -1.55,
+        "z": -2.8
+      },
+      {
+        "x": -0.52,
+        "z": -2.8
+      },
+      {
+        "x": 0.52,
+        "z": -2.8
+      },
+      {
+        "x": 1.55,
+        "z": -2.8
+      }
+    ],
+    "cups": [
+      {
+        "id": "office-coffee-cup-left",
+        "anchor": [
+          20,
+          14
+        ],
+        "steamSize": [
+          0.25,
+          0.52
+        ]
+      },
+      {
+        "id": "office-coffee-cup-center",
+        "anchor": [
+          42,
+          18
+        ],
+        "steamSize": [
+          0.22,
+          0.48
+        ]
+      },
+      {
+        "id": "office-coffee-cup-right",
+        "anchor": [
+          55,
+          18
+        ],
+        "steamSize": [
+          0.22,
+          0.48
+        ]
+      }
+    ]
+  },
+  "divider": {
+    "x": 3.45,
+    "startZ": 0.25,
+    "endZ": 5.15,
+    "aisleZ": -1.05,
+    "structure": {
+      "base": {
+        "centerY": 0.43,
+        "size": [
+          0.22,
+          0.86
+        ],
+        "color": 8875635
+      },
+      "cap": {
+        "centerY": 0.89,
+        "size": [
+          0.3,
+          0.12
+        ],
+        "color": 14265992
+      },
+      "glass": {
+        "centerY": 1.23,
+        "height": 0.56,
+        "endInset": 0.24,
+        "color": 11917000,
+        "opacity": 0.32
+      },
+      "rail": {
+        "centerY": 1.55,
+        "size": [
+          0.22,
+          0.1
+        ],
+        "color": 7626091
+      },
+      "posts": {
+        "centerY": 1.24,
+        "size": [
+          0.26,
+          0.76,
+          0.17
+        ],
+        "locations": [
+          "start",
+          "middle",
+          "end"
+        ],
+        "color": 16769709
+      }
+    }
+  },
+  "lounge": {
+    "seatGroups": [
+      {
+        "id": "left",
+        "seats": [
+          {
+            "x": -8.4,
+            "z": 6.1
+          },
+          {
+            "x": -7.5,
+            "z": 6.1
+          },
+          {
+            "x": -6.6,
+            "z": 6.1
+          }
+        ]
+      },
+      {
+        "id": "right",
+        "seats": [
+          {
+            "x": 6.6,
+            "z": 6.1
+          },
+          {
+            "x": 7.5,
+            "z": 6.1
+          },
+          {
+            "x": 8.4,
+            "z": 6.1
+          }
+        ]
+      }
+    ],
+    "sofas": [
+      {
+        "id": "copperleaf-commons-lounge-sofa-left",
+        "position": {
+          "x": -7.5,
+          "z": 5.65
+        },
+        "body": {
+          "assetId": "sofa",
+          "variant": 0,
+          "offset": [
+            0,
+            0,
+            -0.23
+          ],
+          "centerY": 0.56,
+          "size": [
+            3.08,
+            1.12
+          ]
+        },
+        "front": {
+          "assetId": "sofa-front",
+          "variant": 0,
+          "offset": [
+            0,
+            0,
+            0.17
+          ],
+          "centerY": 0.3,
+          "size": [
+            3.08,
+            0.42
+          ]
+        },
+        "groundingShadow": {
+          "offset": [
+            0,
+            -0.08
+          ],
+          "size": [
+            2.9,
+            0.72
+          ],
+          "y": 0.065,
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "copperleaf-commons-lounge-sofa-right",
+        "position": {
+          "x": 7.5,
+          "z": 5.65
+        },
+        "body": {
+          "assetId": "sofa",
+          "variant": 1,
+          "offset": [
+            0,
+            0,
+            -0.23
+          ],
+          "centerY": 0.56,
+          "size": [
+            3.08,
+            1.12
+          ]
+        },
+        "front": {
+          "assetId": "sofa-front",
+          "variant": 1,
+          "offset": [
+            0,
+            0,
+            0.17
+          ],
+          "centerY": 0.3,
+          "size": [
+            3.08,
+            0.42
+          ]
+        },
+        "groundingShadow": {
+          "offset": [
+            0,
+            -0.08
+          ],
+          "size": [
+            2.9,
+            0.72
+          ],
+          "y": 0.065,
+          "opacity": 0.6
+        }
+      }
+    ]
+  },
+  "upgrades": {
+    "garden": {
+      "plants": [
+        {
+          "id": "upgrade-garden-left",
+          "assetId": "catalog:office-monstera-01",
+          "variant": 0,
+          "position": {
+            "x": -5.4,
+            "z": -5.58
+          },
+          "flipX": true,
+          "height": 1.5
+        },
+        {
+          "id": "upgrade-garden-right",
+          "assetId": "catalog:office-monstera-01",
+          "variant": 0,
+          "position": {
+            "x": 5.4,
+            "z": -5.58
+          },
+          "flipX": false,
+          "height": 1.5
+        }
+      ]
+    },
+    "rug": {
+      "position": {
+        "x": 0,
+        "z": 4.6
+      },
+      "radius": 1.35,
+      "y": 0.07,
+      "color": 9662364
+    },
+    "lamp": {
+      "fixtures": [
+        {
+          "id": "upgrade-lamp-left",
+          "position": {
+            "x": -7.1,
+            "z": -5.75
+          },
+          "size": [
+            0.21,
+            0.3,
+            0.21
+          ],
+          "color": 16300919,
+          "emissive": 16300919,
+          "intensity": 1,
+          "centerY": 1
+        },
+        {
+          "id": "upgrade-lamp-right",
+          "position": {
+            "x": 7.1,
+            "z": -5.75
+          },
+          "size": [
+            0.21,
+            0.3,
+            0.21
+          ],
+          "color": 16300919,
+          "emissive": 16300919,
+          "intensity": 1,
+          "centerY": 1
+        }
+      ]
+    }
+  },
+  "contextPoint": {
+    "x": 3,
+    "z": -1.8
+  },
+  "navigation": {
+    "characterClearance": 0.18,
+    "waypointInset": 0.015
+  }
+}

@@ -1,37 +1,16 @@
-import { LIVE_OFFICE_ENVIRONMENT } from "./environment-content";
+import { workstationApproachPoint, type WorldEnvironmentDefinition } from "./environment-content";
+import type { Point } from "./geometry";
+import type { SceneAgent, SceneAgentState, SceneRequest, SceneRequestKind, SceneRequestStatus } from "./scene-state";
 
-export type AgentState = "idle" | "walking" | "working" | "returning";
-export type RequestStatus = "queued" | "assigned" | "working" | "complete" | "failed";
-export type RequestKind = "chat" | "context";
-export type Point = { x: number; z: number };
+export type { Point } from "./geometry";
+
+export type AgentState = SceneAgentState;
+export type RequestStatus = SceneRequestStatus;
+export type RequestKind = SceneRequestKind;
 export type AgentLevels = { speed: number; accuracy: number };
 
-export type Request = {
-  id: number;
-  stationId: number;
-  title: string;
-  kind: RequestKind;
-  status: RequestStatus;
-  agentId?: number;
-  reward: number;
-  progress: number;
-  loss?: number;
-  resolvedAt?: number;
-};
-
-export type Agent = {
-  id: number;
-  state: AgentState;
-  deskIdle?: boolean;
-  x: number;
-  z: number;
-  target: Point;
-  route: Point[];
-  taskId?: number;
-  workLeft: number;
-  workTotal: number;
-  visitedContext: boolean;
-};
+export type Request = SceneRequest;
+export type Agent = SceneAgent;
 
 export type Progress = {
   version: 1;
@@ -51,12 +30,6 @@ export type Progress = {
 
 export type OfflineReport = { seconds: number; completed: number; tokens: number };
 
-const CONTEXT: Point = { x: 3.0, z: -1.8 };
-export const COFFEE_SPOTS: readonly Point[] = [
-  { x: -1.55, z: 4.3 }, { x: -0.52, z: 4.3 },
-  { x: 0.52, z: 4.3 }, { x: 1.55, z: 4.3 },
-];
-export const DESKS: readonly Point[] = LIVE_OFFICE_ENVIRONMENT.desks.slice(0, LIVE_OFFICE_ENVIRONMENT.defaultDeskCount);
 const CHAT_REQUESTS = [
   "Why does the moon glow?",
   "Tell me a little story",
@@ -160,16 +133,28 @@ export function applyOffline(progress: Progress, now: number): OfflineReport {
 }
 
 export class Simulation {
+  readonly mode = "game" as const;
   progress: Progress;
   agents: Agent[] = [];
   requests: Request[] = [];
   time = 0;
   paused = false;
   speed = 1;
-  private nextArrival = COFFEE_SPOTS.map((_, id) => 1.8 + id * 3.7);
+  private readonly coffeeSpots: readonly Point[];
+  private readonly desks: readonly Point[];
+  private readonly contextPoint: Point;
+  private nextArrival: number[];
   lastResult: { success: boolean; amount: number; agentId: number } | null = null;
 
-  constructor(progress = initialProgress()) {
+  constructor(progress: Progress, environment: WorldEnvironmentDefinition) {
+    const deskSpots = [...environment.desks].sort((left, right) => left.slot - right.slot)
+      .map(workstationApproachPoint);
+    this.desks = deskSpots.slice(0, environment.defaultDeskCount);
+    // A room without a dedicated break station uses the agent's workstation
+    // as its home point instead of requiring office-specific set dressing.
+    this.coffeeSpots = environment.coffee?.breakSpots ?? deskSpots;
+    this.contextPoint = environment.contextPoint;
+    this.nextArrival = this.coffeeSpots.map((_, id) => 1.8 + id * 3.7);
     this.progress = {
       ...progress, stationLevels: [...progress.stationLevels],
       agentLevels: progress.agentLevels.map((levels) => ({ ...levels })),
@@ -179,7 +164,7 @@ export class Simulation {
 
   private addAgent() {
     const id = this.agents.length;
-    const { x, z } = COFFEE_SPOTS[id];
+    const { x, z } = this.coffeeSpots[id];
     this.agents.push({
       id, state: "idle", x, z, target: { x, z }, route: [],
       workLeft: 0, workTotal: 0, visitedContext: false,
@@ -213,7 +198,7 @@ export class Simulation {
       agent.taskId = request.id;
       agent.state = "walking";
       agent.visitedContext = false;
-      agent.route = [...(request.kind === "context" ? [{ ...CONTEXT }] : []), { ...DESKS[agent.id] }];
+      agent.route = [...(request.kind === "context" ? [{ ...this.contextPoint }] : []), { ...this.desks[agent.id] }];
       agent.target = agent.route.shift()!;
       agent.workTotal = (request.kind === "context" ? 7.2 : 5.4 + this.random() * 1.4) *
         (1 - this.progress.workflow * 0.1) * (1 - this.progress.agentLevels[agent.id].speed * 0.12);
@@ -243,7 +228,7 @@ export class Simulation {
     this.nextArrival[request.stationId] = Math.max(this.nextArrival[request.stationId], 3.5);
     agent.taskId = undefined;
     agent.state = "returning";
-    agent.target = { ...COFFEE_SPOTS[agent.id] };
+    agent.target = { ...this.coffeeSpots[agent.id] };
   }
 
   private move(agent: Agent, delta: number) {
@@ -262,7 +247,7 @@ export class Simulation {
       agent.state = "idle";
       return;
     }
-    if (agent.target.x === CONTEXT.x && agent.target.z === CONTEXT.z) agent.visitedContext = true;
+    if (agent.target.x === this.contextPoint.x && agent.target.z === this.contextPoint.z) agent.visitedContext = true;
     const next = agent.route.shift();
     if (next) {
       agent.target = next;

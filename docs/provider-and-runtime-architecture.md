@@ -7,8 +7,19 @@ and session lifecycle. The Copilot SDK remains the adapter for Copilot and API-k
 local model profiles. ChatGPT plan profiles use the documented Codex app-server
 configuration with Responses, and Claude Code profiles use Anthropic's Agent SDK.
 These engines are selected as immutable profiles and stored on assignments so resume
-does not silently change providers. Their tool catalogs are provider-native today;
-they do not yet expose every HappyMachines custom tool identically.
+does not silently change providers. Each supported coding runtime receives the same
+bounded HappyMachines repository research and access-request tools, plus configured
+web search when available. Provider-native tools and sandbox controls still differ,
+so a shared app tool set does not imply identical permissions or behavior.
+When a session changes repository, the adapter receives the newly validated grant
+and refreshes that provider's sandbox policy before switching its working directory.
+Revoking a grant replaces the old repository policy instead of carrying its paths
+into the next assignment.
+Copilot's options update can return `success: false` without rejecting the RPC; the
+adapter treats that as a failed permission change and does not switch directories.
+Room-level rollback restores the prior grant and working directory. If that also
+fails, HappyMachines disconnects the uncertain session, closes any active task as
+interrupted, and requires a reconnect under the saved grant before more work can run.
 
 ## Recommended shape
 
@@ -39,9 +50,21 @@ workspace registrations.
 
 The current ChatGPT plan runtime uses the documented Codex app-server configuration:
 the account token is supplied as `ACCESS_TOKEN`, the model provider uses Responses,
-and the CLI owns the local coding loop. HappyMachines adapts app-server notifications
-and approval requests into its session and permission contract. It starts in a
-read-only sandbox and prompts before Codex escalates to command or file-change access.
+and the CLI owns the local coding loop. When a new Codex thread starts, HappyMachines
+registers repository research, repository access requests, and configured web search
+as app-server dynamic tools. Those calls return to the active HappyMachines session
+and use its current repository grant callbacks. Research also verifies the grant is
+unchanged after reading. App-server thread resume does not accept a new dynamic-tool
+catalog, so an older saved thread keeps the tools it had when it was created; starting
+a new agent session registers the current catalog. HappyMachines
+adapts app-server notifications, dynamic tool calls, and approval requests into its session
+and permission contract. Read assignments start in Codex's `read-only` sandbox.
+Edit assignments start in `workspace-write` for the assigned task worktree. Because
+Git worktrees keep branch metadata in the approved repository's shared Git directory,
+HappyMachines adds that exact, validated directory as an extra writable root for Edit
+sessions only. Switching repositories updates or clears that root before the session
+resumes. Codex requests that need access beyond the configured sandbox still go through
+the app's permission decision; Edit does not grant unrestricted access to the computer.
 Codex app-server state is kept in a private `.local/codex` home by default, separate
 from the user's regular Codex profile; set `HAPPYMACHINES_CODEX_HOME` to override it.
 The Codex CLI must be installed and available as `codex`, or configured with
@@ -50,23 +73,35 @@ account. The interface uses ChatGPT plan consent; identity-only grants cannot ru
 this engine. Codex's command environment policy is explicitly configured to keep
 token-named variables such as `ACCESS_TOKEN` out of shell tool subprocesses.
 
+Team plan suggestions use a separate disposable Codex home and empty temporary
+workspace. The prompt contains only the bounded meeting context; the planner has
+no registered HappyMachines tools, starts in a read-only sandbox, and rejects
+permission requests. This path is used even if a participant already has a saved
+Codex conversation, so planning never resumes or adds messages to a worker's live
+thread and never needs that worker's repository access.
+
 ## Claude Code / Agent SDK
 
 Claude Code uses a separate setup-token entry (`claude setup-token`) and stores the
 token only in the protected local connection vault. HappyMachines passes it to the
 Agent SDK as `CLAUDE_CODE_OAUTH_TOKEN`; it never reads private CLI credential files.
-Tool approval callbacks are translated to the room's permission review. The SDK's
-native tool set differs from the Copilot and Codex runtimes. When a repository
-assignment changes, HappyMachines closes the idle SDK query and resumes its
-conversation in the new working directory; custom repository research tools are
-not yet shared across runtimes.
+Tool approval callbacks are translated to the room's permission review. Claude
+also receives HappyMachines' in-process repository research and access-request
+tools, plus web search when it is configured. Repository research is read-only
+and limited to a matching grant; access requests record a request for the user
+and never grant access themselves. Meeting turns cannot call these tools. When a
+repository assignment changes, HappyMachines closes the idle SDK query and
+resumes its conversation with the newly derived sandbox settings and working
+directory. Codex and Claude still
+have different native tool sets and permission behavior; custom tool parity
+does not make their filesystem sandboxes equivalent.
 Review the Agent SDK's Anthropic Commercial Terms before redistributing the app.
 
 ## Migration sequence
 
 1. **Implemented foundation:** application-owned runtime events and permission decisions; Copilot translation at the adapter boundary.
 2. **Implemented local connections:** private atomic credential vault; ChatGPT OAuth refresh and remote revoke; Claude setup-token storage and disconnect.
-3. **Implemented first runtimes:** ChatGPT plan through Codex app-server and Claude through Agent SDK. Continue aligning custom tools, repository grant flows, usage, and runtime-specific sandbox semantics across providers.
+3. **Implemented first runtimes:** ChatGPT plan through Codex app-server and Claude through Agent SDK. Copilot, Claude, and new Codex threads expose the same bounded repository research, access-request, and configured web-search tools. Existing Codex threads retain the tools registered when they were created. Continue aligning usage and runtime-specific sandbox semantics across providers.
 4. Keep API keys, Azure, Ollama, and compatible endpoints as explicit model profiles. Consider OpenRouter-style gateways as one option, not the abstraction for subscription sign-in.
 
 ## Compatibility and security invariants

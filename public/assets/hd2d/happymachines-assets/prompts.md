@@ -2,6 +2,14 @@
 
 Mode: built-in image_gen for both generative edits; no CLI/API fallback.
 
+## Task folio — review candidate
+
+Use case: a compact desk prop that makes ongoing agent work feel present in the office. Review only; it is not referenced by a room and is not scene-eligible.
+
+Tool: `pxl` code-as-art DSL, source commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e` from `https://github.com/uilianks/pxl`. Authored 2026-12-03. Source: `art-src/task-folio.px.js`. Build parameters: `node <pxl>/bin/pxl.js build art-src/task-folio.px.js --out .local/art-staging/world-review --only task-folio`; lint: `node <pxl>/bin/pxl.js lint art-src/task-folio.px.js task-folio`; format conversion: `node scripts/pxl-png-to-rgba.mjs <indexed.png> <rgba.png>`. Canvas output: 29 × 36 RGBA, binary alpha, anchor [13, 31]. The indexed PNG is losslessly expanded to RGBA without changing any pixels. Colors are sampled from the approved office monstera and modern monitor assets; no external image reference or generative image model was used. SHA-256 is recorded beside `task-folio-review-01` in `manifest.json`.
+
+Exact art brief: A tiny readable task folio for an agent's desk in the HappyMachines office. Make a compact bound paper card with a warm brown cover, a light sheet, a small clip, a few ruled task rows, and one completed green status mark. Use crisp pixel clusters at desk-accessory scale, a limited palette from approved HappyMachines assets, a tinted dark outline, and a top-left highlight. Keep the silhouette simple at room zoom. Transparent background; no cast shadow, glow, lettering, soft pixels, or baked lighting. This remains a review candidate and must not be placed in a live room without user approval.
+
 ## Neutral master
 Use case: lighting-weather. EDIT TARGET: the attached HAPPY>_*MACHINES ENVIRONMENT SPRITE SHEET. Create a neutral-lit production-oriented master candidate of THIS exact asset collection. Preserve original silhouettes, proportions, poses, palettes, branch arrangements, furniture geometry, decorative details, material shading and pixel clusters as closely as possible. No redesign, no added assets. Retain rich green/gold foliage and original colored pots, character designs, screens, desks and chairs. Remove external long floor cast shadows, golden sunlight spill, floor reflections, bloom, illumination halos and background edge contamination. Keep intentional intrinsic pixel shading/highlights. Flat solid dark charcoal background, distinct empty spacing around items. Maintain original category layout, all five floor plants and six desk plants, monitor fronts/backs, chairs, sofas, books, props, architecture and surfaces. Preserve separate shadow utilities category as explicitly labeled optional utilities, remove floor-lighting effects from every other category. Do not merge independent objects; separate desk/chair assets where feasible without inventing unseen parts. Crisp pixel-art style, no smoothing, no global repixelation or stylization. Match original 1536x1024 landscape proportions. This is a conservative lighting cleanup and spacing pass, not a new interpretation.
 
@@ -13,3 +21,23 @@ Use case: background-extraction. Edit target: this single floor plant crop from 
 Input: 94 × 130 crop of neutral master, x=455 y=138. transparent_background=true.
 
 This generated alternate was not selected because it changed the artwork. The main PNG instead uses the neutral crop at its original size and a deterministic background mask, preserving retained RGB values. Mask criteria in 8-bit RGB: r<49, g<54, b<57, 0<=g-r<12, 0<=b-r<17. Mask pixels become transparent. Eight-connected foreground components of <=2 pixels are removed. Remaining alpha is 255. No RGB repainting or resampling of the main asset.
+
+## Mara, office guide — character review candidate
+
+Use case: personified office-guide character, for asset review only. Do not assign to live agents until the user approves the appearance and it is integrated through the character content contract.
+
+Tool: PixelLab MCP `create_character`. Character ID: `0f8688ec-b8d6-436c-833e-a2cdc6b89289`; state group: `086bcefa-0083-4846-a503-ddadd8afab67`. Submitted 2026-11-27 America/Los_Angeles; PixelLab reports completion on 2026-11-28 UTC. Requested 48px size; PixelLab returned 68×68 padded frames. Parameters: standard mode, eight directions, low top-down view, humanoid, medium detail, selective outline, basic shading, transparent background, no reference image.
+
+Prompt: A warm, quietly confident office guide coworker for a cozy pixel-art agent workspace. Full body, upright adult human proportions with a large readable head and short sturdy limbs. Distinctive muted plum-brown hair, a soft moss-green jacket, cream shirt, warm medium skin, and a small copper-colored notebook held close to the body. Friendly focused expression. Crisp chunky 48 by 48 pixel art, limited palette, clear silhouette at tiny scale, selective dark plum outlines, simple GBA-era pixel clusters. Neutral lighting. Transparent background. Character only, no floor, shadow, glow, text, props beyond the tiny notebook. Keep body proportions, outfit, hair, and face consistent across all 8 directions; mirror side details cleanly.
+
+Walk clip: PixelLab MCP `animate_character`, template `walking`, mode `template`, six frames per direction, keep first frame. Generated south (job `0d4e0b3d-7e54-4939-9cd2-6018627af3cd`, group `810a0bcf-a828-40ba-a593-33e8440b54b9`), east (job `5fd29f4d-f50f-4625-8d85-0ef4816207c5`), and north (job `6e721d3e-f547-433b-bd1b-007ea18fb8eb`) in group `20c11408-6271-4d63-b61f-7772a14c4ec2`. West was mirrored from east in the PixelLab tool (no generation). Workbench joined the 8 idle views into `mara-idle-directions-review-01` (544×68) and the 24 walk frames into `mara-walk-4-directions-review-01` (408×272). Both sheets have binary alpha; no pixels were resampled or repainted. SHA-256 values are recorded beside the review candidate entries in `manifest.json`.
+
+## Teal cardigan coworker — alternate 48px review candidate
+
+Use case: an alternate office coworker appearance, for visual review only. This is separate from the Mara guide candidate above. Do not assign it to a live character until the user approves the appearance and it is integrated through the character content contract.
+
+Tool: PixelLab MCP `create_character`. Character ID: `eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad`; state group: `315c1e87-5f52-47ca-94a1-302e86c0f0ad`. Submitted 2026-11-29 America/Los_Angeles; export completed 2026-11-30 UTC. Requested a 34px figure in standard mode so PixelLab's transparent animation padding produced 48×48 PNGs. Four directions, low top-down view, mannequin template, transparent background. All four returned PNGs were verified at 48×48 with binary alpha and copied without modification. SHA-256 values are recorded per direction in `manifest.json`.
+
+Exact prompt: A friendly, capable office teammate in chunky readable handheld-era pixel art. Front-facing low top-down RPG view, short dark chestnut hair with a small side part, warm medium skin, deep teal cardigan over a cream shirt, charcoal trousers, simple dark shoes, tiny muted coral lanyard accent. Compact chibi proportions with a large expressive head and simple limbs, clean pixel clusters, crisp pixel edges, limited cozy palette, no props, no shadow, transparent background. Keep the outfit silhouette simple and consistent in all four directions.
+
+The export contains idle poses only; it has no movement or work animation. This candidate is review-only and is not registered as scene-eligible.

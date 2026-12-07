@@ -13,3 +13,5 @@ test-results/
 *.p12
 *.log
 .DS_Store
+# Hidden staging files used while room packs are published atomically.
+.happymachines.*.json.*.tmp

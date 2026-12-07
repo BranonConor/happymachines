@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "status": "Complete sheet extraction; review candidates for integration",
   "reference": {
     "file": "reference/original-north-star.png",
@@ -5042,6 +5042,8 @@
       "method": "Bottom-right 128 \u00d7 128 quadrant cropped to alpha bounds with two-pixel transparent padding; original RGBA alpha preserved; integrated as a fixed-view WebGL cutout",
       "worldScale": null,
       "status": "proposed office plant; active in live office scene",
+      "sceneEligible": true,
+      "sceneBehavior": "floor-plant",
       "kind": "sprite",
       "sha256": "d71eb5953f18865c5d9ef1efad9bffb44617957c012e69971032c3b6bc55a8a9"
     },
@@ -5074,7 +5076,120 @@
       "method": "Original 48 \u00d7 48 PixelLab PNG copied without modification",
       "worldScale": null,
       "status": "proposed workstation monitor; active on scene desks",
+      "sceneEligible": true,
       "sha256": "73a7bbe6e6ba9c58d368eda369e5cc21e451be6565febdf3c60fd805441b8611"
+    },
+    {
+      "id": "task-folio-review-01",
+      "file": "props/task-folio.png",
+      "category": "props",
+      "kind": "sprite",
+      "width": 29,
+      "height": 36,
+      "rgba": true,
+      "alphaMode": "binary",
+      "opaquePixels": 595,
+      "boundsInclusive": [
+        3,
+        2,
+        23,
+        30
+      ],
+      "anchorPixels": [
+        13,
+        31
+      ],
+      "anchorConvention": "provisional bottom-center of folio silhouette; review-only and not calibrated in scene",
+      "source": "pxl code-as-art DSL at uilianks/pxl commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e",
+      "method": "Reproducible 29 × 36 sprite authored in art-src/task-folio.px.js, built with pxl, and losslessly expanded to 8-bit RGBA by scripts/pxl-png-to-rgba.mjs; colors sampled from approved office assets",
+      "status": "review candidate; not used by any room pack",
+      "sha256": "0b88ade4cddac1a504856a62af81d1afa413eff63ecfc25ab83ee43fac00a0ec"
+    },
+    {
+      "id": "mara-idle-directions-review-01",
+      "file": "characters/mara-idle-directions-review-01.png",
+      "category": "characters",
+      "kind": "spritesheet",
+      "frameGrid": { "frameWidth": 68, "frameHeight": 68, "columns": 8, "rows": 1 },
+      "width": 544,
+      "height": 68,
+      "rgba": true,
+      "alphaMode": "binary",
+      "source": "PixelLab character 0f8688ec-b8d6-436c-833e-a2cdc6b89289; PixelLab workbench joined eight directional idle views",
+      "method": "Lossless horizontal join of eight 68x68 frames; no resampling or pixel edits",
+      "status": "review candidate; not assigned to live characters",
+      "sha256": "6d86de71a9f43fb8bab056a595d4cfcc1064134267408b70327ba636cf49d81d"
+    },
+    {
+      "id": "mara-walk-directions-review-01",
+      "file": "characters/mara-walk-4-directions-review-01.png",
+      "category": "characters",
+      "kind": "spritesheet",
+      "frameGrid": { "frameWidth": 68, "frameHeight": 68, "columns": 6, "rows": 4 },
+      "width": 408,
+      "height": 272,
+      "rgba": true,
+      "alphaMode": "binary",
+      "source": "PixelLab character 0f8688ec-b8d6-436c-833e-a2cdc6b89289; PixelLab workbench joined 24 animation frames",
+      "method": "Lossless join of six 68x68 frames in each of four direction rows; west mirrored from east; no resampling or pixel edits",
+      "status": "review candidate; not assigned to live characters",
+      "sha256": "cddb25114979980e5e09597515987dd4e2404dcee70f8552a00927804a1664e5"
+    },
+    {
+      "id": "mara-alternate-east-48-review-01",
+      "file": "characters/mara-alternate-48-review-01/east.png",
+      "category": "characters",
+      "kind": "directional frame",
+      "width": 48,
+      "height": 48,
+      "rgba": true,
+      "alphaMode": "binary",
+      "source": "PixelLab character eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad, group 315c1e87-5f52-47ca-94a1-302e86c0f0ad, east rotation",
+      "method": "Original PNG copied without modification",
+      "status": "review candidate; alternate appearance; not assigned to live characters",
+      "sha256": "96dbeec2be6d7d3f202e6c58202ae9ddb1523ea130456065bbfcfb6be53f0d8c"
+    },
+    {
+      "id": "mara-alternate-north-48-review-01",
+      "file": "characters/mara-alternate-48-review-01/north.png",
+      "category": "characters",
+      "kind": "directional frame",
+      "width": 48,
+      "height": 48,
+      "rgba": true,
+      "alphaMode": "binary",
+      "source": "PixelLab character eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad, group 315c1e87-5f52-47ca-94a1-302e86c0f0ad, north rotation",
+      "method": "Original PNG copied without modification",
+      "status": "review candidate; alternate appearance; not assigned to live characters",
+      "sha256": "01cd380912dc23a2b4ecb2765777fa46650954b06cd637f9e3c3664e89abde87"
+    },
+    {
+      "id": "mara-alternate-south-48-review-01",
+      "file": "characters/mara-alternate-48-review-01/south.png",
+      "category": "characters",
+      "kind": "directional frame",
+      "width": 48,
+      "height": 48,
+      "rgba": true,
+      "alphaMode": "binary",
+      "source": "PixelLab character eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad, group 315c1e87-5f52-47ca-94a1-302e86c0f0ad, south rotation",
+      "method": "Original PNG copied without modification",
+      "status": "review candidate; alternate appearance; not assigned to live characters",
+      "sha256": "9b01ac545992814185a0cae68c663459c8deb61b19e4bf928745f958f62f4066"
+    },
+    {
+      "id": "mara-alternate-west-48-review-01",
+      "file": "characters/mara-alternate-48-review-01/west.png",
+      "category": "characters",
+      "kind": "directional frame",
+      "width": 48,
+      "height": 48,
+      "rgba": true,
+      "alphaMode": "binary",
+      "source": "PixelLab character eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad, group 315c1e87-5f52-47ca-94a1-302e86c0f0ad, west rotation",
+      "method": "Original PNG copied without modification",
+      "status": "review candidate; alternate appearance; not assigned to live characters",
+      "sha256": "33c3a063927992760d84e3fe62ff45477387a7d4838368ed6d783795e0c0ed63"
     }
   ],
   "qa": {

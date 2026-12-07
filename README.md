@@ -12,15 +12,21 @@ to agents already running in provider apps or CLIs.
 
 | In the office | What you can do |
 | --- | --- |
-| **Desks & chats** | Hire up to 16 agents, choose their home desks, move or swap seats, and archive or restore without losing conversations. |
-| **Projects & assignments** | Share verified GitHub repos for reading, or explicitly approve a separate edit worktree for one task. Start a fresh assignment without erasing the old one. |
+| **Desks & chats** | Hire up to 16 agents, chat with them at their desks, and move or swap seats in the office. Conversations stay with each agent. |
+| **Projects & assignments** | Give an agent Read or Edit access to a verified GitHub repo. Edit lets HappyMachines manage the code branch and routine work steps behind the scenes. |
 | **Meetings & reviews** | Hand selected agents an agenda and excerpts, approving each turn yourself. Record decisions and follow-ups. |
 | **A little progress** | Confirm outcomes or verified merged PRs to earn career XP and office credits; spend credits on decor. |
 | **Your choice of engine** | Use Copilot, ChatGPT plan through Codex app-server, Claude Code, or configure an API/local model profile. Optional Brave-powered web search is opt-in. |
 
 ## Get the doors open
 
-You'll need **Git, npm, Node.js 22.12+ (or 20.19+), and a WebGL-capable browser**.
+You'll need **Git, npm, Node.js 22.23.1, and a WebGL-capable browser**. The
+project pins Node.js 22.23.1 and npm 10.9.8. With nvm, run
+`nvm install && nvm use`. Build and run commands select the pinned Node even if
+another version is first on your PATH, and pass it to helper processes. They can
+find pinned installations managed by nvm, asdf, mise, Volta, fnm, or nodenv.
+Dependency installs reject a mismatched Node version. Run
+`npm run node:check` to see which Node the project commands use.
 For the default Copilot profile, install and sign in to
 [Copilot CLI](https://github.com/github/copilot-sdk/blob/main/docs/getting-started.md)
 (`copilot login` if needed). ChatGPT plan use requires the Codex CLI; Claude Code
@@ -32,34 +38,33 @@ Overview settings.
 git clone https://github.com/BranonConor/happymachines.git
 cd happymachines
 npm install
-npm run dev -- --workspace ./sandbox
+npm run dev
 ```
 
-Open the printed URL (normally **http://127.0.0.1:4173**) on the **same machine**.
-`./sandbox` must be empty or previously created by this app. Pick a new,
-dedicated scratch directory, not your home directory or an existing checkout.
-The default workspace and `.local/` state are gitignored. [Setup and model
-profiles](docs/getting-started.md) covers alternate paths, ports, and credentials.
+Open the printed URL (normally **http://127.0.0.1:4174**) on the **same machine**.
+The app creates a dedicated default workspace and state under `.local/`. To use
+separate ones, pass `--workspace ./sandbox` and `--state .local/other-state.json`.
+Both `.local/` and `./sandbox` are gitignored. [Setup and model profiles](docs/getting-started.md)
+covers alternate paths, ports, and credentials.
 
 ## Your first five minutes
 
-1. Click **+** above an empty desk (or **+ Add agent** in the header).
-2. Name your new hire, add a working style or instructions, and choose **Save & start chat**.
-3. Ask a small question. Each agent has its own chat and SDK session.
-4. To work with code, ask for a GitHub repo. Check the **verified owner/repo**
-   and choose a read scope; editing needs a separate **Edit worktree** approval.
+1. Click **+ Add agent** in the header, name your new hire, and choose **Save & start chat**.
+2. Ask a small question. Each agent has its own chat and SDK session.
+3. To work with code, add a verified GitHub repository in that agent's settings and choose **Read access** or **Edit access**.
+   Edit lets the agent read and change code on a managed branch; you can review the result in its computer view.
+4. Click a desk label in the scene to move or swap an agent. Click its computer to open that agent's chat and code view.
 5. Try **Manage agents → Meetings** for a turn-by-turn handoff, or
    **Overview → Open Store** after you've confirmed earned rewards.
 
 **Before granting access:** This is a **local, single-user, loopback-only** app,
-not a remote service or an OS sandbox. A Git worktree keeps edits separate from
-your checkout but **does not confine a shell**. Built-in tool requests need
-individual **Allow once / Deny** decisions by default. Optional
-**Allow autonomous local work for this task** is explicit, task-scoped consent
-for selected built-in tools; an approved shell can still reach anything your
-host account can. Choose repositories and model endpoints you trust, and don't
-paste secrets into chat. [Read the safety and recovery guide](docs/safety-and-data.md)
-before enabling autonomy or sharing sensitive work.
+not a remote service or an OS sandbox. Read access is for bounded repository
+research. Edit access lets the agent change files in its assigned branch and
+allows routine supported work steps without a separate prompt. A Git worktree
+keeps changes separate from your checkout but **does not confine a shell**;
+commands can still reach files and services available to your computer account.
+Choose repositories and model endpoints you trust, and don't paste secrets into
+chat. [Read the safety and recovery guide](docs/safety-and-data.md).
 
 ## The handbook
 

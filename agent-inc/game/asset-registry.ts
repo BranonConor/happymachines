@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import {
-  agentArt, bookcaseArt, bookSpineArt, chairArt, coffeeCounterArt, deskArt, deskDetailArt, deskSurfaceArt,
+  agentArt, bookcaseArt, bookSpineArt, chairArt, coffeeCounterArt, contextConsoleArt, coreBodyArt, deskArt, deskDetailArt, deskSurfaceArt,
   happyMachinesNeonArt, keyboardArt, liveNoticeArt, monitorArt, monsteraArt, mouseArt,
-  plantPotArt, posterArt, upholsteryArt, loungeFrontArt, loungeSofaArt,
+  plantPotArt, posterArt, upholsteryArt, loungeFrontArt, loungeSofaArt, stackArt,
 } from "./sprite-art-design";
 import type { DeskProp } from "./live-layout";
+import { SPRITE_CATALOG } from "./sprite-catalog.generated";
 
 export type ApprovedSpriteAsset = {
   id: string;
@@ -13,28 +14,47 @@ export type ApprovedSpriteAsset = {
   height: number;
   anchorPixels?: readonly [number, number] | number[];
   category?: string;
+  status?: string;
+  /** Optional renderer capability; art categories alone never enable behavior. */
+  sceneBehavior?: "live-monitor" | "floor-plant" | "character-sheet";
+  kind?: string;
+  frameGrid?: { frameWidth: number; frameHeight: number; columns: number; rows: number };
+  /** Explicit approval for room packs to place this PNG in a live or game scene. */
+  sceneEligible?: boolean;
 };
 
 const APPROVED_ASSET_ROOT = "/assets/hd2d/happymachines-assets/";
-let approvedManifest: Promise<ApprovedSpriteAsset[]> | null = null;
+const approvedManifest = SPRITE_CATALOG as readonly ApprovedSpriteAsset[];
+const approvedManifestById = new Map(approvedManifest.map((asset) => [asset.id, asset]));
 
 /** The design showcase and production renderer share this unchanged approved PNG registry. */
 export function loadApprovedSpriteManifest(): Promise<ApprovedSpriteAsset[]> {
-  approvedManifest ??= fetch(`${APPROVED_ASSET_ROOT}manifest.json`).then((response) => {
-    if (!response.ok) throw new Error(`Could not load approved sprite manifest (${response.status}).`);
-    return response.json() as Promise<{ assets: ApprovedSpriteAsset[] }>;
-  }).then((manifest) => manifest.assets.filter((asset) => !asset.id.includes("generative-alternate")));
-  return approvedManifest;
+  return Promise.resolve([...approvedManifest]);
 }
 
 export function approvedSpriteUrl(asset: Pick<ApprovedSpriteAsset, "file">): string {
   return `${APPROVED_ASSET_ROOT}${asset.file}`;
 }
 
+/** Read approved art metadata synchronously when scene geometry needs its authored anchor. */
+export function approvedSpriteAssetById(id: string): ApprovedSpriteAsset | undefined {
+  return approvedManifestById.get(id);
+}
+
 export async function loadApprovedSpriteTexture(id: string): Promise<{ asset: ApprovedSpriteAsset; texture: THREE.Texture }> {
-  const asset = (await loadApprovedSpriteManifest()).find((item) => item.id === id);
-  if (!asset) throw new RangeError(`Unknown approved HappyMachines sprite: ${id}`);
+  const asset = approvedSpriteAssetById(id);
+  if (!asset) throw new RangeError(`Unknown HappyMachines sprite: ${id}`);
+  if (asset.sceneEligible !== true) {
+    throw new RangeError(`HappyMachines sprite ${id} is a review-only asset and is not eligible for scene rendering.`);
+  }
   const texture = await new THREE.TextureLoader().loadAsync(approvedSpriteUrl(asset));
+  const image = texture.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
+  const width = image?.naturalWidth ?? image?.width;
+  const height = image?.naturalHeight ?? image?.height;
+  if (width !== asset.width || height !== asset.height) {
+    texture.dispose();
+    throw new RangeError(`Sprite ${asset.id} loaded at ${width ?? "unknown"}×${height ?? "unknown"}; its catalog size is ${asset.width}×${asset.height}.`);
+  }
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
@@ -50,8 +70,8 @@ export type PixelAssetId =
   | "agent" | "plant-floor" | "plant-desk" | "plant-pot"
   | "monitor-game" | "monitor-live" | "monitor-off"
   | "desk-surface" | "desk-full" | "keyboard" | "mouse" | `desk-${DeskProp}`
-  | "chair-fabric" | "chair-full" | "sofa" | "sofa-front" | "bookcase" | "book-spine"
-  | "office-sign" | "poster" | "coffee-counter" | "notice-idle";
+  | "chair-fabric" | "chair-full" | "sofa" | "sofa-front" | "bookcase" | "book-spine" | "book-stack"
+  | "office-sign" | "poster" | "coffee-counter" | "coffee-counter-game" | "core-body" | "context-console" | "notice-idle";
 
 export type PixelAssetDefinition = {
   id: PixelAssetId;
@@ -62,6 +82,8 @@ export type PixelAssetDefinition = {
   implementation: "CanvasTexture · pixel sprite" | "CanvasTexture · surface tile";
   description: string;
   variants: number;
+  /** Renderer capabilities for assets with a shared scene-specific treatment. */
+  sceneBehavior?: "live-monitor" | "floor-plant" | "character-sheet";
   create: (variant: number) => THREE.CanvasTexture;
 };
 
@@ -79,6 +101,7 @@ const definitions: PixelAssetDefinition[] = [
     } },
   { id: "plant-floor", name: "Floor plant", group: "Plants", width: 80, height: 80,
     implementation: "CanvasTexture · pixel sprite", description: "Fixed-view foliage sprite used by dimensional floor planters.", variants: 3,
+    sceneBehavior: "floor-plant",
     create: (i) => monsteraArt(i) },
   { id: "plant-desk", name: "Desk plant", group: "Plants", width: 32, height: 32,
     implementation: "CanvasTexture · pixel sprite", description: "Compact pixel-art plant used as a desk accessory.", variants: 4,
@@ -91,6 +114,7 @@ const definitions: PixelAssetDefinition[] = [
     create: (i) => monitorArt(i, true, "game") },
   { id: "monitor-live", name: "CRT · live activity", group: "Workstations", width: 40, height: 40,
     implementation: "CanvasTexture · pixel sprite", description: "Monitor sprite with compact activity UI for the live office.", variants: 4,
+    sceneBehavior: "live-monitor",
     create: (i) => monitorArt(i, true, "live") },
   { id: "monitor-off", name: "CRT · idle screen", group: "Workstations", width: 40, height: 40,
     implementation: "CanvasTexture · pixel sprite", description: "Powered-down display state used by unoccupied desks.", variants: 4,
@@ -131,12 +155,24 @@ const definitions: PixelAssetDefinition[] = [
   { id: "book-spine", name: "Book spines", group: "Books & storage", width: 16, height: 32,
     implementation: "CanvasTexture · pixel sprite", description: "Repeatable book detail used on the dimensional office shelf.", variants: 1,
     create: () => bookSpineArt() },
+  { id: "book-stack", name: "Book stack", group: "Books & storage", width: 40, height: 52,
+    implementation: "CanvasTexture · pixel sprite", description: "Stacked illustrated books used as standalone-game set dressing.", variants: 2,
+    create: (i) => stackArt(i) },
   { id: "office-sign", name: "Office sign", group: "Architecture", width: 384, height: 96,
     implementation: "CanvasTexture · pixel sprite", description: "Shared HappyMachines neon-sign sprite for the office wall.", variants: 1,
     create: () => happyMachinesNeonArt() },
   { id: "coffee-counter", name: "Coffee counter", group: "Architecture", width: 96, height: 56,
     implementation: "CanvasTexture · pixel sprite", description: "Pixel-faced counter finish in the live office.", variants: 1,
     create: () => coffeeCounterArt("live") },
+  { id: "coffee-counter-game", name: "Coffee counter · game", group: "Architecture", width: 96, height: 56,
+    implementation: "CanvasTexture · pixel sprite", description: "Standalone-room coffee counter sprite.", variants: 1,
+    create: () => coffeeCounterArt("game") },
+  { id: "core-body", name: "AI Core", group: "Architecture", width: 48, height: 64,
+    implementation: "CanvasTexture · pixel sprite", description: "Classic-scene focal computer core.", variants: 1,
+    create: () => coreBodyArt() },
+  { id: "context-console", name: "Context console", group: "Architecture", width: 64, height: 63,
+    implementation: "CanvasTexture · pixel sprite", description: "Standalone room's contextual interaction console.", variants: 1,
+    create: () => contextConsoleArt() },
   { id: "poster", name: "Wall poster", group: "Wall decor", width: 48, height: 64,
     implementation: "CanvasTexture · pixel sprite", description: "Small illustrative wall print used around the office.", variants: 3,
     create: (i) => posterArt(i) },
@@ -146,6 +182,13 @@ const definitions: PixelAssetDefinition[] = [
 ];
 
 export const PIXEL_ASSET_REGISTRY: readonly PixelAssetDefinition[] = definitions;
+/** IDs that room packs may use without introducing new renderer code. */
+export const ENVIRONMENT_ASSET_REGISTRY = [
+  ...definitions.map(({ id, variants, sceneBehavior }) => ({ id, variants, ...(sceneBehavior ? { sceneBehavior } : {}) })),
+  ...approvedManifest.filter((asset) => asset.sceneEligible)
+    .map((asset) => ({ id: `catalog:${asset.id}`, variants: 1,
+      ...(asset.sceneBehavior ? { sceneBehavior: asset.sceneBehavior } : {}) })),
+] as const;
 const byId = new Map(definitions.map((definition) => [definition.id, definition]));
 
 export function getPixelAssetDefinition(id: PixelAssetId): PixelAssetDefinition {

@@ -636,6 +636,12 @@
   min-height: 0;
   overflow: hidden;
 }
+.live-shell .canvas-check-toolbar { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.live-shell .canvas-check-note { margin-right: auto; color: var(--muted-foreground); font-size: 12px; }
+.live-shell .canvas-check-select { width: min(220px, 34vw); }
+.live-shell .canvas-check-output { flex: none; max-height: 180px; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.live-shell .canvas-check-output summary { cursor: pointer; font-size: .875rem; }
+.live-shell .canvas-check-output pre { margin: 8px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .live-shell .canvas-diff-empty {
   display: grid; flex: 1 1 auto; align-content: center; justify-items: center; gap: 10px; min-height: 0; padding: 32px; text-align: center;
 }
@@ -689,18 +695,12 @@
   box-sizing: border-box;
 }
 .live-shell .sidebar.activity-panel.chat-open { box-sizing: border-box; }
-.live-shell .sidebar.activity-panel.chat-open .activity-panel-main,
-.live-shell.canvas-open .sidebar.activity-panel.chat-open .activity-panel-main,
-.live-shell.canvas-closing .sidebar.activity-panel.chat-open .activity-panel-main {
+.live-shell:not(.canvas-layout) .sidebar.activity-panel.chat-open .activity-panel-main {
   box-sizing: border-box;
   flex: 1 1 auto;
   width: var(--hm-conversation-width);
   min-width: 0;
   max-width: var(--hm-conversation-width);
-}
-.live-shell.canvas-open .sidebar.activity-panel.chat-open .activity-panel-main,
-.live-shell.canvas-closing .sidebar.activity-panel.chat-open .activity-panel-main {
-  flex: 0 0 var(--hm-conversation-width);
 }
 .live-shell.canvas-layout .agent-canvas-heading .canvas-heading-code-icon {
   flex: none;
@@ -881,9 +881,32 @@
   box-shadow: var(--shadow-md);
 }
 .live-shell .conversation-scroller-item { flex: none; }
-.live-shell .conversation-trace { width: calc(100% - 40px); margin-left: 40px; padding-inline: 0; }
 .live-shell .conversation-trace-step { width: fit-content; max-width: 100%; }
 .live-shell .conversation-trace-detail { max-width: 36rem; font-size: 0.875rem; }
+.live-shell .conversation-task-activity-detail { max-width: min(42rem, 100%); }
+.live-shell .conversation-task-activity-note { margin: 0 0 8px; color: var(--muted-foreground); font-size: 0.8rem; }
+.live-shell .conversation-task-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: min(22rem, 45vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 5px;
+}
+.live-shell .conversation-task-activity-event { width: 100%; }
+.live-shell .conversation-task-replay-controls { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; }
+.live-shell .conversation-task-replay-position { margin-left: 4px; color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.live-shell .conversation-task-activity-event.is-replay-current {
+  margin-inline: -5px;
+  padding-inline: 5px;
+  border-radius: .375rem;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--foreground);
+}
+.live-shell .conversation-task-activity-export { align-self: flex-start; margin-top: 10px; }
+.live-shell .conversation-review-criteria-detail ul { margin: 0; padding-inline-start: 1.25rem; }
+.live-shell .conversation-review-criteria-detail li + li { margin-top: 5px; }
 
 /* Conversation rows share one message edge whether or not a run shows its avatar. */
 .live-shell .conversation-scroller-item,
@@ -910,7 +933,6 @@
 .live-shell .conversation-message.user .conversation-message-content { align-items: flex-end; }
 .live-shell .conversation-message.user .conversation-message-content > span,
 .live-shell .conversation-message.user .message-bubble { align-self: flex-end; }
-.live-shell .conversation-trace { width: 100%; max-width: 100%; margin: 0 0 14px; padding-inline: 0; }
 
 /* Full-bleed selection surface with the row controls kept above it. */
 .live-shell .conversation-row { isolation: isolate; }
@@ -928,64 +950,6 @@
 .live-shell .conversation-row .agent-actions { position: relative; z-index: 1; }
 
 /* A roomy two-column agent-to-desk assignment surface. */
-.live-shell .desk-choice-dialog {
-  width: min(860px, calc(100vw - 32px));
-  max-width: min(860px, calc(100vw - 32px));
-  max-height: min(88vh, 820px);
-  overflow: auto;
-}
-.live-shell .desk-assignment-board {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(230px, 0.78fr) minmax(360px, 1.22fr);
-  gap: 24px;
-  min-height: 370px;
-  padding: 10px 0;
-}
-.live-shell .desk-assignment-board h3 { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; }
-.live-shell .desk-agent-sources { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
-.live-shell .desk-agent-source {
-  display: flex;
-  width: 100%;
-  min-height: 64px;
-  justify-content: flex-start;
-  gap: 12px;
-  padding: 9px 12px;
-  text-align: left;
-  touch-action: none;
-  cursor: grab;
-}
-.live-shell .desk-agent-source:active { cursor: grabbing; }
-.live-shell .desk-agent-source-avatar { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: var(--radius-md); background: var(--muted); object-fit: contain; }
-.live-shell .desk-agent-source-copy { display: grid; min-width: 0; gap: 3px; }
-.live-shell .desk-agent-source-copy strong,
-.live-shell .desk-agent-source-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-shell .desk-agent-source-copy small { color: var(--muted-foreground); }
-.live-shell .desk-agent-source-grip { margin-left: auto; color: var(--muted-foreground); font-size: 1.2rem; }
-.live-shell .desk-choice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 9px; margin: 0; }
-.live-shell .desk-choice-grid h3 { grid-column: 1 / -1; }
-.live-shell .desk-choice-option {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  min-height: 72px;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 5px;
-  padding: 10px 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.live-shell .desk-choice-option:disabled { cursor: not-allowed; }
-.live-shell .desk-choice-option.is-drop-target { outline: 2px solid var(--ring); outline-offset: 2px; }
-.live-shell .desk-choice-number { font-size: 0.75rem; color: var(--muted-foreground); }
-.live-shell .desk-choice-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.live-shell .desk-choice-indicator { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
-.live-shell .desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent); }
-.live-shell .desk-assignment-connector { position: fixed; z-index: 100; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
-.live-shell .desk-assignment-connector path { fill: none; stroke: var(--primary); stroke-width: 2px; stroke-dasharray: 5 5; animation: desk-line-flow 0.55s linear infinite; }
-.live-shell .desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
 @keyframes desk-line-flow { to { stroke-dashoffset: -20; } }
 .live-shell .canvas-diff-files { border-right: 1px solid var(--border); padding: 8px; }
 .live-shell .canvas-diff-file { min-height: 54px; margin: 3px 0; padding: 8px 10px; }
@@ -997,58 +961,6 @@
 .live-shell .canvas-tabber-button { width: 32px; min-width: 32px; height: 32px; }
 .live-shell .canvas-tabber-button > svg { width: 16px; height: 16px; }
 .live-shell .canvas-branch-select { width: min(320px, 28vw); margin-left: auto; }.live-shell .conversation-message-content { box-sizing: border-box; padding-inline: 8px; }
-.live-shell .desk-choice-dialog { width: min(1040px, calc(100vw - 32px)) !important; max-width: min(1040px, calc(100vw - 32px)) !important; }
-.live-shell .desk-assignment-board {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(250px, .9fr) minmax(300px, 1.1fr);
-  gap: 28px;
-  min-height: 460px;
-  overflow: visible;
-}
-.live-shell .desk-agent-sources,
-.live-shell .desk-choice-grid { position: relative; z-index: 1; display: flex; min-width: 0; flex-direction: column; gap: 7px; }
-.live-shell .desk-agent-sources { max-height: min(58vh, 640px); overflow: auto; }
-.live-shell .desk-choice-grid { max-height: min(58vh, 640px); overflow: auto; }
-.live-shell .desk-assignment-board h3 { position: sticky; z-index: 2; top: 0; margin: 0; padding: 8px 4px; background: var(--popover); }
-.live-shell .desk-agent-source,
-.live-shell .desk-choice-option {
-  position: relative;
-  box-sizing: border-box;
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  min-height: 48px;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--background);
-  color: var(--foreground);
-  text-align: left;
-  touch-action: none;
-  cursor: grab;
-}
-.live-shell .desk-agent-source:hover,
-.live-shell .desk-choice-option:not(:disabled):hover { background: var(--muted); }
-.live-shell .desk-agent-source.is-selected,
-.live-shell .desk-choice-option.is-drop-target { border-color: var(--ring); outline: 2px solid color-mix(in srgb, var(--ring) 28%, transparent); outline-offset: 1px; }
-.live-shell .desk-agent-source-avatar { width: 34px; height: 34px; }
-.live-shell .desk-agent-source-copy { flex: 1; }
-.live-shell .desk-agent-source-status { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--border); }
-.live-shell .desk-agent-source-status.is-on,
-.live-shell .desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent); }
-.live-shell .desk-choice-option { min-height: 48px; cursor: pointer; }
-.live-shell .desk-choice-option:disabled { opacity: .6; cursor: not-allowed; }
-.live-shell .desk-choice-number { min-width: 62px; }
-.live-shell .desk-choice-label { flex: 1; }
-.live-shell .desk-choice-indicator { position: static; width: 8px; height: 8px; flex: none; }
-.live-shell .desk-assignment-connector { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.live-shell .desk-assignment-link { fill: none; stroke: color-mix(in srgb, var(--primary) 58%, transparent); stroke-width: 1.5px; stroke-dasharray: 4 4; }
-.live-shell .desk-assignment-link.is-dragging { stroke: var(--primary); stroke-width: 2.5px; stroke-dasharray: none; }
-.live-shell .desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
 .live-shell {
   --hm-management-panel-width: min(460px, 100vw);
   --hm-chat-panel-width: min(460px, 100vw);
@@ -1058,6 +970,7 @@
 .live-shell .live-left-drawer,
 .live-shell .live-sidebar-popup {
   max-width: calc(100vw - var(--office-inset) - var(--office-inset));
+  border-radius: var(--radius-xl) !important;
 }
 .live-shell .live-sidebar-popup { overflow: visible !important; }
 .live-shell.canvas-layout .sidebar.activity-panel.chat-open,
@@ -1127,122 +1040,22 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.78rem;
 }
-@media (max-width: 640px) {
-  .live-shell .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .live-shell .desk-agent-sources { max-height: 180px; overflow: auto; }
-  .live-shell .desk-choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-/* Current HUD follow-up: stable split sizing and compact lists. */
-.live-shell {
-  --hm-management-panel-width: min(460px, 100vw);
-  --hm-chat-panel-width: min(460px, 100vw);
-  --hm-canvas-panel-width: min(1280px, 100vw);
-  --hm-chat-column-width: calc(var(--hm-canvas-panel-width) / 2);
-}
-.live-shell .live-left-drawer,
-.live-shell .live-sidebar-popup { max-width: calc(100vw - var(--office-inset) - var(--office-inset)); border-radius: var(--radius-xl) !important; }
-.live-shell .live-sidebar-popup { overflow: visible !important; }
-.live-shell.canvas-layout .sidebar.activity-panel.chat-open,
-.live-shell.canvas-open .sidebar.activity-panel.chat-open { max-width: 100vw; }
-.live-shell .activity-title-row h2,
-.live-shell .workspace-navigation-header > span,
-.live-shell .agent-canvas-heading > span {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-weight: 700;
-}
-.live-shell .activity-title-row h2 { font-size: 1rem; }
-.live-shell .time-preview { min-width: 126px; justify-content: space-between; font-variant-numeric: tabular-nums; }
-.live-shell .time-value { display: inline-block; width: 5.25ch; text-align: center; font-variant-numeric: tabular-nums; }
-.live-shell .agent-canvas-heading { border-bottom: 1px solid var(--border); }
-.live-shell .canvas-branch-picker [data-slot="select-content"] { z-index: 60; }
-.live-shell .canvas-diff-workspace { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
-.live-shell .canvas-diff-files { padding: 6px 0; }
-.live-shell .canvas-diff-file {
-  box-sizing: border-box;
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  min-height: 42px;
-  justify-content: flex-start;
-  margin: 0;
-  padding: 7px 10px;
-  border-radius: 0 !important;
-  text-align: left;
-}
-.live-shell .diff-file-name { display: block; flex: 1 1 auto; overflow: hidden; text-align: left; }
-.live-shell .diff-file-name strong {
-  display: block;
-  direction: rtl;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  unicode-bidi: plaintext;
-  white-space: nowrap;
-}
-.live-shell .canvas-diff-file .diff-file-counts { margin-left: 8px; }
-.live-shell .conversation-row { padding: 0; }
-.live-shell .conversation-row::before { border-radius: 0; }
-.live-shell .conversation-row .agent-row-main {
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: inherit;
-}
-.live-shell .conversation-row .agent-row-main:hover,
-.live-shell .conversation-row .agent-menu-toggle:hover { background: transparent !important; color: inherit; }
-.live-shell .conversation-row .agent-menu-toggle { flex: none; }
-.live-shell .conversation-panel,
-.live-shell .conversation-panel > .activity-panel-main,
-.live-shell .conversation-panel .conversation-composer { min-width: 0; max-width: none; }
-.live-shell .conversation-panel .conversation-composer { width: 100%; box-sizing: border-box; }
-.live-shell.canvas-open .agent-panel-split .conversation-panel > .activity-panel-main {
-  flex: 1 1 0%;
-  width: 100%;
-  max-width: none;
-}
-.live-shell .canvas-tab-count { display: none !important; }
-.live-shell .conversation-trace-detail > div { display: grid; gap: 3px; margin-top: 6px; }
-.live-shell .conversation-trace-detail > div:first-child { margin-top: 0; }
-.live-shell .conversation-trace-detail code {
-  overflow-wrap: anywhere;
+.live-shell .conversation-check-output {
+  max-height: 16rem;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: 0.75rem/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   white-space: pre-wrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.78rem;
+  overflow-wrap: anywhere;
 }
 
 /* DialogContent is portaled outside .live-shell, so its layout selectors must
    intentionally target the dialog classes directly. */
-.desk-choice-dialog { width: min(860px, calc(100vw - 32px)) !important; max-width: min(860px, calc(100vw - 32px)) !important; max-height: min(88vh, 820px); overflow: auto; }
-.desk-assignment-board { position: relative; display: grid; grid-template-columns: minmax(230px, 0.78fr) minmax(360px, 1.22fr); gap: 24px; min-height: 370px; padding: 10px 0; }
-.desk-assignment-board h3 { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; }
-.desk-agent-sources { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
-.desk-agent-source { display: flex; width: 100%; min-height: 64px; justify-content: flex-start; gap: 12px; padding: 9px 12px; text-align: left; white-space: normal; touch-action: none; cursor: grab; }
-.desk-agent-source:active { cursor: grabbing; }
-.desk-agent-source-avatar { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: var(--radius-md); background: var(--muted); object-fit: contain; }
-.desk-agent-source-copy { display: grid; min-width: 0; gap: 3px; }
-.desk-agent-source-copy strong, .desk-agent-source-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desk-agent-source-copy small { color: var(--muted-foreground); }
-.desk-agent-source-grip { margin-left: auto; color: var(--muted-foreground); font-size: 1.2rem; }
-.desk-choice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 9px; margin: 0; }
-.desk-choice-grid h3 { grid-column: 1 / -1; }
-.desk-choice-option { position: relative; display: flex; min-width: 0; min-height: 72px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; padding: 10px 12px; text-align: left; white-space: normal; cursor: pointer; }
-.desk-choice-option:disabled { cursor: not-allowed; }
-.desk-choice-option.is-drop-target { outline: 2px solid var(--ring); outline-offset: 2px; }
-.desk-choice-number { font-size: 0.75rem; color: var(--muted-foreground); }
-.desk-choice-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.desk-choice-indicator { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
-.desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent); }
-.desk-assignment-connector { position: fixed; z-index: 100; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
-.desk-assignment-connector path { fill: none; stroke: var(--primary); stroke-width: 2px; stroke-dasharray: 5 5; animation: desk-line-flow 0.55s linear infinite; }
-.desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
-@media (max-width: 900px) {
-  .desk-choice-dialog { width: min(680px, calc(100vw - 32px)) !important; max-width: min(680px, calc(100vw - 32px)) !important; }
-  .desk-assignment-board { grid-template-columns: minmax(190px, 0.72fr) minmax(300px, 1.28fr); gap: 16px; }
-}
-@media (max-width: 640px) {
-  .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .desk-agent-sources { max-height: 180px; overflow: auto; }
-  .desk-choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 .live-shell { --hm-chat-column-width: calc(var(--hm-canvas-panel-width) / 2); }
 .live-shell.canvas-open .sidebar.activity-panel.chat-open .agent-panel-split .conversation-panel > .activity-panel-main {
   flex: 1 1 0% !important;
@@ -1250,6 +1063,10 @@
   max-width: none !important;
 }
 .live-shell .conversation-message-group { display: flex; flex-direction: column; gap: var(--conversation-run-gap); margin-bottom: 12px; }
+.live-shell .conversation-team-plan-action { align-self: flex-start; margin-top: 2px; }
+.live-shell .conversation-team-plan-action button { display: inline-flex; align-items: center; gap: 7px; }
+.live-shell .conversation-team-plan-action svg { width: 14px; height: 14px; }
+.live-shell .meeting-draft-notice { display: block; color: var(--muted-foreground); line-height: 1.45; }
 .live-shell .conversation-message { margin: 0 !important; }
 .live-shell .conversation-message-author { display: flex; min-height: 24px; align-items: center; align-self: flex-start; gap: 7px; margin-bottom: var(--conversation-run-gap); color: var(--muted-foreground); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; font-weight: 600; line-height: 1.25; letter-spacing: 0.01em; text-transform: none; }
 .live-shell .conversation-message-author.is-user { align-self: flex-end; }
@@ -1264,7 +1081,6 @@
 .live-shell .activity-tabs [data-slot="tabs-trigger"] { min-width: 0; min-height: 34px; flex: 1 1 0; padding-inline: 12px; }
 .live-shell .agent-row-main { border-radius: var(--radius-lg); }
 .live-shell .agent-hover { height: auto; padding: 6px 10px; box-shadow: var(--shadow-md); }
-.live-shell .conversation-trace { width: calc(100% - 40px); margin-left: 40px; padding-inline: 0; }
 .live-shell.canvas-open .agent-panel-split .activity-panel-main,
 .live-shell.canvas-layout .agent-panel-split .activity-panel-main { flex: 1 1 0%; width: 100%; height: 100%; min-width: 0; }
 .live-shell.canvas-open .agent-panel-split .agent-canvas { flex: 1 1 100%; width: 100%; min-width: 0; }
@@ -1289,6 +1105,9 @@
   pointer-events: none !important;
 }
 .live-shell .scene-desk-popover { width: min(320px, calc(100vw - 24px)); }
+.live-shell .scene-inspect-popover { width: min(320px, calc(100vw - 24px)); }
+.live-shell .scene-inspect-popover > p { margin: 0; color: var(--muted-foreground); font-size: 0.875rem; line-height: 1.5; }
+.live-shell .world-inspect-hover { pointer-events: none; transform: translate(10px, 10px); }
 .live-shell .scene-desk-popover-copy { margin: -6px 4px 0; color: var(--muted-foreground); font-size: 0.875rem; line-height: 1.4; }
 .live-shell .scene-desk-assignee-list { display: grid; gap: 4px; max-height: min(42vh, 360px); overflow-y: auto; }
 .live-shell .scene-desk-assignee { display: flex; width: 100%; min-width: 0; justify-content: space-between; gap: 12px; text-align: left; }
@@ -1301,6 +1120,8 @@
 .live-shell .diff-line-number { padding-right: 8px; color: var(--muted-foreground); text-align: right; user-select: none; }
 .live-shell .diff-line-marker { text-align: center; user-select: none; }
 .live-shell .diff-line code { display: block; width: max-content; min-width: 0; padding-right: 24px; white-space: pre; }
+.live-shell .diff-line code .shiki-token { color: var(--shiki-light); font-style: var(--shiki-light-font-style, normal); font-weight: var(--shiki-light-font-weight, inherit); }
+:root[data-office-theme="dark"] .live-shell .diff-line code .shiki-token { color: var(--shiki-dark); font-style: var(--shiki-dark-font-style, normal); font-weight: var(--shiki-dark-font-weight, inherit); }
 .live-shell .diff-line-add { background: color-mix(in srgb, #22c55e 11%, var(--background)); }
 .live-shell .diff-line-delete { background: color-mix(in srgb, #ef4444 11%, var(--background)); }
 .live-shell .diff-line-hunk { display: block; margin: 8px 0; padding: 3px 12px; color: var(--muted-foreground); background: var(--muted); }
@@ -1325,68 +1146,6 @@
 .live-shell .conversation-message.user .conversation-message-content { align-items: flex-end; }
 .live-shell .conversation-message.user .conversation-message-content > span,
 .live-shell .conversation-message.user .message-bubble { align-self: flex-end; }
-.live-shell .conversation-trace { width: 100%; max-width: 100%; margin: 0 0 14px; padding-inline: 0; }
-
-.live-shell .desk-choice-dialog {
-  width: min(860px, calc(100vw - 32px)) !important;
-  max-width: min(860px, calc(100vw - 32px)) !important;
-  max-height: min(88vh, 820px);
-  overflow: auto;
-}
-.live-shell .desk-assignment-board {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(230px, 0.78fr) minmax(360px, 1.22fr);
-  gap: 24px;
-  min-height: 370px;
-  padding: 10px 0;
-}
-.live-shell .desk-assignment-board h3 { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; }
-.live-shell .desk-agent-sources { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
-.live-shell .desk-agent-source {
-  display: flex;
-  width: 100%;
-  min-height: 64px;
-  justify-content: flex-start;
-  gap: 12px;
-  padding: 9px 12px;
-  text-align: left;
-  white-space: normal;
-  touch-action: none;
-  cursor: grab;
-}
-.live-shell .desk-agent-source:active { cursor: grabbing; }
-.live-shell .desk-agent-source-avatar { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: var(--radius-md); background: var(--muted); object-fit: contain; }
-.live-shell .desk-agent-source-copy { display: grid; min-width: 0; gap: 3px; }
-.live-shell .desk-agent-source-copy strong,
-.live-shell .desk-agent-source-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-shell .desk-agent-source-copy small { color: var(--muted-foreground); }
-.live-shell .desk-agent-source-grip { margin-left: auto; color: var(--muted-foreground); font-size: 1.2rem; }
-.live-shell .desk-choice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 9px; margin: 0; }
-.live-shell .desk-choice-grid h3 { grid-column: 1 / -1; }
-.live-shell .desk-choice-option {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  min-height: 72px;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 5px;
-  padding: 10px 12px;
-  text-align: left;
-  white-space: normal;
-  cursor: pointer;
-}
-.live-shell .desk-choice-option:disabled { cursor: not-allowed; }
-.live-shell .desk-choice-option.is-drop-target { outline: 2px solid var(--ring); outline-offset: 2px; }
-.live-shell .desk-choice-number { font-size: 0.75rem; color: var(--muted-foreground); }
-.live-shell .desk-choice-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.live-shell .desk-choice-indicator { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
-.live-shell .desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent); }
-.live-shell .desk-assignment-connector { position: fixed; z-index: 100; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
-.live-shell .desk-assignment-connector path { fill: none; stroke: var(--primary); stroke-width: 2px; stroke-dasharray: 5 5; animation: desk-line-flow 0.55s linear infinite; }
-.live-shell .desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
 .live-shell .canvas-tabber {
   position: absolute;
   z-index: 1001;
@@ -1418,15 +1177,6 @@
 .live-shell .canvas-diff-files { border-right: 1px solid var(--border); padding: 8px; }
 .live-shell .canvas-diff-file { min-height: 54px; margin: 3px 0; padding: 8px 10px; }
 .live-shell .canvas-diff-files-heading { min-height: 34px; padding-inline: 8px; }
-@media (max-width: 900px) {
-  .live-shell .desk-choice-dialog { width: min(680px, calc(100vw - 32px)) !important; max-width: min(680px, calc(100vw - 32px)) !important; }
-  .live-shell .desk-assignment-board { grid-template-columns: minmax(190px, 0.72fr) minmax(300px, 1.28fr); gap: 16px; }
-}
-@media (max-width: 640px) {
-  .live-shell .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .live-shell .desk-agent-sources { max-height: 180px; overflow: auto; }
-  .live-shell .desk-choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 480px) {
   .live-shell .canvas-tabber { right: 100%; }
   .live-shell .canvas-tabber-button { width: 36px; min-width: 36px; height: 36px; }
@@ -1494,13 +1244,6 @@
 .live-shell #system-panel .conversation-message-group > [data-slot="message"] {
   gap: 0;
 }
-.live-shell #system-panel .conversation-trace {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  margin: 0 0 14px;
-  padding: 0;
-}
 .live-shell #system-panel .conversation-composer {
   box-sizing: border-box;
   flex: none;
@@ -1563,42 +1306,8 @@
 .live-shell .canvas-diff-file:hover { background: var(--muted); }
 .live-shell .canvas-diff-file.is-selected { background: var(--muted); }
 .live-shell .conversation-message-content { box-sizing: border-box; padding-inline: 8px; }
-.live-shell .desk-choice-dialog { width: min(1040px, calc(100vw - 32px)) !important; max-width: min(1040px, calc(100vw - 32px)) !important; }
-.live-shell .desk-assignment-board { position: relative; display: grid; grid-template-columns: minmax(250px,.9fr) minmax(300px,1.1fr); gap: 28px; min-height: 460px; overflow: visible; }
-.live-shell .desk-agent-sources, .live-shell .desk-choice-grid { position: relative; z-index: 1; display: flex; min-width: 0; max-height: min(58vh,640px); flex-direction: column; gap: 7px; overflow: auto; }
-.live-shell .desk-assignment-board h3 { position: sticky; z-index: 2; top: 0; margin: 0; padding: 8px 4px; background: var(--popover); }
-.live-shell .desk-agent-source, .live-shell .desk-choice-option { position: relative; box-sizing: border-box; display: flex; width: 100%; min-width: 0; min-height: 48px; align-items: center; justify-content: flex-start; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); color: var(--foreground); text-align: left; touch-action: none; cursor: grab; }
-.live-shell .desk-agent-source:hover, .live-shell .desk-choice-option:not(:disabled):hover { background: var(--muted); }
-.live-shell .desk-agent-source.is-selected, .live-shell .desk-choice-option.is-drop-target { border-color: var(--ring); outline: 2px solid color-mix(in srgb,var(--ring) 28%,transparent); outline-offset: 1px; }
-.live-shell .desk-agent-source-avatar { width: 34px; height: 34px; }
-.live-shell .desk-agent-source-copy { flex: 1; }
-.live-shell .desk-agent-source-status { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--border); }
-.live-shell .desk-agent-source-status.is-on, .live-shell .desk-choice-indicator.is-on { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb,#22c55e 16%,transparent); }
-.live-shell .desk-choice-option { cursor: pointer; }
-.live-shell .desk-choice-option:disabled { opacity: .6; cursor: not-allowed; }
-.live-shell .desk-choice-number { min-width: 62px; }
-.live-shell .desk-choice-label { flex: 1; }
-.live-shell .desk-choice-indicator { position: static; width: 8px; height: 8px; flex: none; }
-.live-shell .desk-assignment-connector { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.live-shell .desk-assignment-link { fill: none; stroke: color-mix(in srgb,var(--primary) 58%,transparent); stroke-width: 1.5px; stroke-dasharray: 4 4; }
-.live-shell .desk-assignment-link.is-dragging { stroke: var(--primary); stroke-width: 2.5px; stroke-dasharray: none; }
-.live-shell .desk-assignment-connector circle { fill: var(--primary); stroke: var(--background); stroke-width: 2px; }
-@media (max-width: 640px) {
-  .live-shell .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .live-shell .desk-agent-sources, .live-shell .desk-choice-grid { max-height: 34vh; }
-}
 
 /* The seating map scrolls as one relationship canvas, with its action row pinned. */
-.desk-choice-dialog {
-  display: flex !important;
-  flex-direction: column;
-  gap: 0 !important;
-  width: min(1080px, calc(100vw - 32px)) !important;
-  max-width: min(1080px, calc(100vw - 32px)) !important;
-  max-height: min(92dvh, 900px) !important;
-  overflow: hidden !important;
-  padding: 0 !important;
-}
 .desk-choice-header {
   flex: none;
   gap: 8px !important;
@@ -1607,47 +1316,6 @@
 .desk-choice-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .desk-choice-title-row [data-slot="dialog-title"] { min-width: 0; }
 .desk-choice-close { flex: none; }
-.desk-choice-scroll {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 4px 24px 20px;
-}
-.desk-choice-dialog > .send-home-error { flex: none; margin-inline: 24px; }
-.desk-choice-dialog .send-home-buttons {
-  position: relative;
-  z-index: 3;
-  flex: none;
-  margin: 0 !important;
-  padding: 12px 24px !important;
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius-xl) var(--radius-xl) !important;
-  background: var(--popover);
-}
-.desk-assignment-board {
-  display: flex !important;
-  align-items: stretch;
-  gap: clamp(20px, 7vw, 84px) !important;
-  min-height: 0 !important;
-  padding: 0 !important;
-}
-.desk-agent-sources,
-.desk-choice-grid {
-  flex: 1 1 0;
-  width: 0;
-  max-height: none !important;
-  min-height: 0;
-  overflow: visible !important;
-  padding: 0 !important;
-}
-.desk-assignment-board h3 {
-  position: static !important;
-  background: transparent !important;
-}
-.desk-assignment-connector { z-index: 2; }
-.desk-choice-dialog .send-home-buttons button { min-height: 32px; }
 
 /* Keep the agent list as a set of full-width rows; long previews truncate inside the row. */
 .live-shell #system-panel .activity-scroll-shell,
@@ -1660,6 +1328,31 @@
   overflow-x: hidden;
 }
 .live-shell #system-panel .conversations-list { padding-inline: 0; }
+.live-shell #system-panel .agent-roster-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 16px 8px;
+}
+.live-shell #system-panel .agent-roster-search > svg {
+  position: absolute;
+  left: 10px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.live-shell #system-panel .agent-roster-search input { min-width: 0; padding-left: 34px; }
+.live-shell #system-panel .agent-roster-search-clear {
+  position: absolute;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+}
+.live-shell #system-panel .agent-roster-search-clear svg { width: 14px; height: 14px; }
 .live-shell #system-panel .conversation-row {
   box-sizing: border-box;
   width: 100%;
@@ -1772,9 +1465,6 @@
 
 @media (max-width: 640px) {
   .desk-choice-header { padding-inline: 16px; }
-  .desk-choice-scroll { padding-inline: 16px; }
-  .desk-choice-dialog .send-home-buttons { padding-inline: 16px !important; }
-  .desk-assignment-board { gap: 12px !important; }
 }
 
 @media (max-width: 480px) {
@@ -1843,26 +1533,18 @@
   gap: 0;
 }.live-shell #system-panel .agent-canvas-heading-actions,
 .live-shell #system-panel .canvas-branch-picker { align-self: center; }
+.live-shell #system-panel .canvas-branch-option { min-width: 0; }
+.live-shell #system-panel .canvas-branch-option-label {
+  display: block;
+  width: 100%;
+  max-width: 210px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Occupied desks stay easy to scan, with the name treated as supporting info. */
-.live-shell #system-panel .desk-management-panel .desk-choice-option {
-  min-height: 38px;
-  gap: 8px;
-  padding: 4px 8px;
-}
-.live-shell #system-panel .desk-management-panel .desk-choice-number {
-  min-width: 52px;
-  font-size: .75rem;
-}
-.live-shell #system-panel .desk-management-panel .desk-choice-label {
-  color: var(--muted-foreground);
-  font-size: .8125rem;
-  font-weight: 500;
-}
-.live-shell #system-panel .desk-management-panel .desk-choice-indicator {
-  width: 7px;
-  height: 7px;
-}
 
 /* Preserve the filename tail when long paths are clipped. */
 .live-shell #system-panel .diff-file-name strong {
@@ -1872,70 +1554,7 @@
 }
 
 /* The Desks tab keeps one shared scroll viewport around both relationship columns. */
-.live-shell .desk-management-panel {
-  box-sizing: border-box;
-  display: flex;
-  flex: 1 0 100%;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 100%;
-  flex-direction: column;
-  padding: 16px 20px 20px;
-}
-.live-shell .desk-management-heading {
-  display: flex;
-  flex: none;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 0 0 12px;
-}
-.live-shell .desk-management-heading h3 { margin: 0; font-size: 1rem; font-weight: 650; }
-.live-shell .desk-management-heading p { margin: 4px 0 0; color: var(--muted-foreground); font-size: .875rem; }
-.live-shell .desk-choice-scroll {
-  box-sizing: border-box;
-  position: relative;
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 0 0 8px;
-}
-.live-shell .desk-assignment-board {
-  position: relative;
-  display: flex !important;
-  align-items: stretch;
-  gap: clamp(20px, 4vw, 56px) !important;
-  min-height: 100%;
-  padding: 0 !important;
-}
-.live-shell .desk-agent-sources,
-.live-shell .desk-choice-grid {
-  box-sizing: border-box;
-  display: flex !important;
-  width: 0;
-  max-height: none !important;
-  min-width: 0;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 8px;
-  overflow: visible !important;
-  padding: 0 !important;
-}
-.live-shell .desk-assignment-board h3 {
-  position: sticky !important;
-  z-index: 2;
-  top: 0;
-  flex: none;
-  margin: 0 0 2px !important;
-  padding: 8px 8px 10px !important;
-  border-bottom: 1px solid var(--border);
-  background: var(--background) !important;
-}
-.live-shell .desk-assignment-connector { z-index: 0; }
 .live-shell .desk-selection-hint { flex: none; margin: 8px 0 0; color: var(--muted-foreground); font-size: .8125rem; }
-.live-shell .desk-management-panel > .send-home-error { flex: none; margin: 8px 0 0; }
 
 /* Drawer shells retain the floating shadcn geometry and keep a visible outline on every edge. */
 .live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"],
@@ -1999,12 +1618,6 @@
 .live-shell .creation-skeleton-large { width: 100%; height: 112px; margin-top: 4px; }
 @keyframes creation-pulse { to { opacity: .48; } }
 
-@media (max-width: 640px) {
-  .live-shell .desk-management-panel { padding: 12px; }
-  .live-shell .desk-assignment-board { gap: 12px !important; }
-  .live-shell .desk-assignment-connector { display: block; }
-}
-
 /* The transcript itself spans the conversation viewport. Individual messages
    supply their own 5% breathing room on the far edge, not on the sender edge. */
 .live-shell #system-panel .conversation-messages {
@@ -2028,10 +1641,13 @@
   align-self: flex-end;
   margin-inline: auto 0;
 }
+/* Keep progress traces on the same inset edge as the conversation messages. */
 .live-shell #system-panel .conversation-trace {
+  box-sizing: border-box;
   width: 100%;
-  margin-left: 0;
-  padding-inline: 0;
+  max-width: 100%;
+  margin: 0 0 14px;
+  padding: 0;
 }
 
 /* Keep both panel headers on the same 56px center line. */
@@ -2062,134 +1678,6 @@
 
 /* Desk seating is a relationship map, not a grid of glass controls. The dialog
    is portaled to document.body, so keep these selectors unscoped. */
-.desk-choice-dialog {
-  width: min(1080px, calc(100vw - 32px)) !important;
-  max-width: min(1080px, calc(100vw - 32px)) !important;
-  max-height: min(92dvh, 900px);
-  overflow: auto;
-}
-.desk-assignment-board {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 84px;
-  min-height: 500px;
-  padding: 8px 0 12px;
-}
-.desk-agent-sources,
-.desk-choice-grid {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  min-width: 0;
-  max-height: min(58dvh, 620px);
-  flex-direction: column;
-  gap: 8px;
-  overflow: auto;
-  margin: 0;
-  padding: 0 4px 4px;
-}
-.desk-assignment-board h3 {
-  position: sticky;
-  z-index: 2;
-  top: 0;
-  flex: none;
-  margin: 0;
-  padding: 8px 8px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--popover);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-.desk-agent-source,
-.desk-choice-option {
-  position: relative;
-  box-sizing: border-box;
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  min-height: 52px;
-  flex: none;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--background);
-  color: var(--foreground);
-  font: inherit;
-  text-align: left;
-  touch-action: none;
-  cursor: grab;
-  transition: background-color 120ms ease, border-color 120ms ease, outline-color 120ms ease;
-}
-.desk-choice-option { flex-direction: row; min-height: 52px; }
-.desk-agent-source:hover,
-.desk-choice-option:not(:disabled):hover {
-  background: var(--muted);
-}
-.desk-agent-source:active,
-.desk-choice-option:not(:disabled):active { cursor: grabbing; }
-.desk-agent-source.is-selected,
-.desk-choice-option.is-drop-target {
-  border-color: var(--ring);
-  outline: 2px solid color-mix(in srgb, var(--ring) 24%, transparent);
-  outline-offset: 1px;
-}
-.desk-agent-source-avatar { width: 36px; height: 36px; }
-.desk-agent-source-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
-.desk-agent-source-copy strong,
-.desk-agent-source-copy small,
-.desk-choice-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desk-agent-source-copy small { color: var(--muted-foreground); }
-.desk-agent-source-status,
-.desk-choice-indicator {
-  position: static;
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--border);
-}
-.desk-agent-source-status.is-on,
-.desk-choice-indicator.is-on {
-  background: #22c55e;
-  box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 16%, transparent);
-}
-.desk-choice-option { cursor: pointer; }
-.desk-choice-option:disabled { opacity: .62; cursor: not-allowed; }
-.desk-choice-number { min-width: 62px; color: var(--muted-foreground); font-size: .8125rem; }
-.desk-choice-label { min-width: 0; flex: 1; font-weight: 500; }
-.desk-assignment-connector {
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
-.desk-assignment-link {
-  fill: none;
-  stroke: color-mix(in srgb, var(--primary) 46%, var(--border));
-  stroke-width: 1.75px;
-}
-.desk-assignment-link.is-dragging {
-  stroke: var(--primary);
-  stroke-width: 2.5px;
-  stroke-dasharray: 5 4;
-}
-.desk-assignment-connector circle {
-  fill: var(--primary);
-  stroke: var(--background);
-  stroke-width: 2px;
-}
-@media (max-width: 760px) {
-  .desk-assignment-board { grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 0; }
-  .desk-agent-sources, .desk-choice-grid { max-height: 34dvh; }
-  .desk-assignment-connector { display: none; }
-}
 
 /* Keep the desktop diff structure independent from the chat resizer. */
 .live-shell #system-panel .canvas-diff-workspace {
@@ -2221,15 +1709,6 @@
 }
 .live-shell #system-panel .canvas-diff-code-title [data-slot="badge"] { flex: none; }
 .live-shell #system-panel .canvas-diff-code-actions { flex: none; }
-.live-shell #system-panel .canvas-branch-option-label {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The desks page widens its drawer, but the tab switcher stays tidy and left aligned. */
 .live-shell #system-panel .activity-tabs-shell {
   box-sizing: border-box;
@@ -2240,46 +1719,6 @@
 .live-shell #system-panel .activity-tabs-list { width: 100%; }
 
 /* Keep every desk row single-line and its column labels softly rounded. */
-.live-shell #system-panel .desk-management-panel .desk-choice-option {
-  box-sizing: border-box;
-  display: flex !important;
-  width: 100%;
-  min-width: 0;
-  min-height: 40px;
-  flex: 0 0 40px;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: 5px 10px;
-  text-align: left;
-  white-space: nowrap;
-}
-.live-shell #system-panel .desk-management-panel .desk-choice-number {
-  display: block;
-  min-width: 52px;
-  flex: 0 0 52px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-}
-.live-shell #system-panel .desk-management-panel .desk-choice-label {
-  display: block;
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-  color: var(--muted-foreground);
-}
-.live-shell #system-panel .desk-management-panel .desk-assignment-board h3 {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--muted) !important;
-}
 
 /* The base drawer adds a gesture-bleed pseudo-element beyond the panel edge.
    Floating HUD drawers don't need it and it appears as a stray skinny strip. */
@@ -2331,3 +1770,47 @@
   white-space: nowrap;
 }
 .live-shell .scene-furniture-control button { pointer-events: auto; }
+
+/* Read-only terminal app for commands already recorded in the task trace. */
+.live-shell .canvas-run-terminal {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px;
+}
+.live-shell .canvas-run-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.live-shell .canvas-run-heading h3,
+.live-shell .canvas-run-heading p { margin: 0; }
+.live-shell .canvas-run-heading h3 { font-size: 14px; font-weight: 600; }
+.live-shell .canvas-run-heading p { margin-top: 3px; color: var(--muted-foreground); font-size: 12px; }
+.live-shell .canvas-run-list { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.live-shell .canvas-run-entry { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
+.live-shell .canvas-run-entry-heading { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.live-shell .canvas-run-entry-title { display: inline-flex; min-width: 0; align-items: center; gap: 7px; overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .canvas-run-entry-title svg { width: 14px; height: 14px; flex: 0 0 auto; color: var(--muted-foreground); }
+.live-shell .canvas-run-entry-meta { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.live-shell .canvas-run-entry-heading time { flex: 0 0 auto; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.live-shell .canvas-run-code,
+.live-shell .canvas-run-output { max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-shell .canvas-run-code { background: var(--muted); }
+.live-shell .canvas-run-output { border-top: 1px solid var(--border); color: var(--muted-foreground); }
+.live-shell .canvas-run-empty { min-height: 100%; }
+.live-shell .computer-preview { display: flex; min-width: 0; min-height: 0; height: 100%; flex-direction: column; overflow: hidden; }
+.live-shell .computer-preview-toolbar { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.live-shell .computer-preview-toolbar > div { display: flex; align-items: center; gap: 6px; }
+.live-shell .computer-preview-live-dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #25a56a; box-shadow: 0 0 0 3px color-mix(in srgb, #25a56a 16%, transparent); }
+.live-shell .computer-preview-frame { display: block; width: 100%; min-height: 0; flex: 1 1 auto; border: 0; background: var(--background); }
+.live-shell .computer-preview > .canvas-diff-empty { flex: 1 1 auto; }
+.live-shell .computer-preview-error { width: min(560px, calc(100% - 32px)); margin: 0 auto 12px; }
+@media (max-width: 560px) {
+  .live-shell .computer-preview-toolbar { align-items: flex-start; flex-direction: column; }
+  .live-shell .computer-preview-toolbar > div { width: 100%; flex-wrap: wrap; }
+}

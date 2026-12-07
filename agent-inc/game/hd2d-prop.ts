@@ -2,33 +2,8 @@ import * as THREE from "three";
 import { loadApprovedSpriteManifest, loadApprovedSpriteTexture, type ApprovedSpriteAsset } from "./asset-registry";
 import { PixelArtProp } from "./sprite-preview";
 
-export type HD2DAssetId = "floor-plant-01" | "office-monstera-01";
-
-/** Runtime metadata mirrors the authored extraction manifest; source PNGs stay untouched. */
-export const HD2D_ASSETS: Record<HD2DAssetId, {
-  src: string;
-  width: number;
-  height: number;
-  anchor: readonly [number, number];
-  alphaMode: "binary";
-}> = {
-  "floor-plant-01": {
-    src: "/assets/hd2d/happymachines-assets/plants/floor-plant-01.png",
-    width: 94,
-    height: 130,
-    anchor: [48 / 94, 119 / 130],
-    alphaMode: "binary",
-  },
-  "office-monstera-01": {
-    src: "/assets/hd2d/happymachines-assets/plants/office-monstera-01.png",
-    width: 109,
-    height: 117,
-    anchor: [0.5, 114 / 117],
-    alphaMode: "binary",
-  },
-};
-
-export async function loadHD2DTexture(id: HD2DAssetId): Promise<THREE.Texture> {
+/** Load any scene-approved catalog sprite; art metadata lives in the shared manifest. */
+export async function loadHD2DTexture(id: string): Promise<THREE.Texture> {
   const { texture } = await loadApprovedSpriteTexture(id);
   return texture;
 }
@@ -36,17 +11,14 @@ export async function loadHD2DTexture(id: HD2DAssetId): Promise<THREE.Texture> {
 export { loadApprovedSpriteManifest };
 
 /** Place one authored PNG as a fixed-angle world sprite, aligned by its manifest anchor. */
-export function HD2DProp(parent: THREE.Object3D, source: ApprovedSpriteAsset | HD2DAssetId, texture: THREE.Texture,
+export function HD2DProp(parent: THREE.Object3D, asset: ApprovedSpriteAsset, texture: THREE.Texture,
   position: readonly [number, number, number], worldHeight: number,
   options: { lighting?: "neutral" | "scene"; castShadow?: boolean; receiveShadow?: boolean } = {}) {
-  const asset: ApprovedSpriteAsset = typeof source === "string" ? {
-    id: source,
-    file: HD2D_ASSETS[source].src.replace("/assets/hd2d/happymachines-assets/", ""),
-    width: HD2D_ASSETS[source].width,
-    height: HD2D_ASSETS[source].height,
-    anchorPixels: [HD2D_ASSETS[source].anchor[0] * HD2D_ASSETS[source].width,
-      HD2D_ASSETS[source].anchor[1] * HD2D_ASSETS[source].height],
-  } : source;
+  if (asset.sceneEligible !== true || !Number.isFinite(asset.width) || asset.width <= 0 ||
+      !Number.isFinite(asset.height) || asset.height <= 0 ||
+      !position.every(Number.isFinite) || !Number.isFinite(worldHeight) || worldHeight <= 0) {
+    throw new RangeError(`HD-2D prop ${asset.id} needs a scene-approved asset and finite positive dimensions.`);
+  }
   const worldWidth = worldHeight * asset.width / asset.height;
   const [anchorPixelX, anchorPixelY] = asset.anchorPixels ?? [asset.width / 2, asset.height];
   const anchorX = anchorPixelX / asset.width;

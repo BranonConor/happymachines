@@ -1,0 +1,1661 @@
+/** Generated from public/assets/hd2d/happymachines-assets/manifest.json. Do not edit by hand. */
+export const SPRITE_CATALOG_VERSION = 4 as const;
+export const SPRITE_CATALOG = [
+  {
+    "id": "accessory-plant",
+    "file": "plants/accessory-plant.png",
+    "width": 43,
+    "height": 64,
+    "anchorPixels": [
+      21,
+      60
+    ],
+    "category": "plants",
+    "status": "extracted review candidate",
+    "sha256": "61b8c0bc59c302f47a2075886b62901e238340b0d8b8148c6d64bc0b2353fdf0"
+  },
+  {
+    "id": "agent-idle-front-01",
+    "file": "characters/agent-idle-front-01.png",
+    "width": 43,
+    "height": 47,
+    "anchorPixels": [
+      16.5,
+      44
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "df1e6f4685b3455b8cc2afbeac240b1d119335f0103962aad63a4a11f1d1c902"
+  },
+  {
+    "id": "agent-idle-front-02",
+    "file": "characters/agent-idle-front-02.png",
+    "width": 43,
+    "height": 47,
+    "anchorPixels": [
+      16.5,
+      46
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "290db6594db9fa6e2022cfb2f24103ff61ee09263f5c5c82bc8c2bb158ec1a57"
+  },
+  {
+    "id": "agent-idle-front-03",
+    "file": "characters/agent-idle-front-03.png",
+    "width": 43,
+    "height": 47,
+    "anchorPixels": [
+      15,
+      44
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "a202e41b47f3bdb6c87967d68ae4553a14a42d9f35570b5f837f5b3ad996df37"
+  },
+  {
+    "id": "agent-idle-front-04",
+    "file": "characters/agent-idle-front-04.png",
+    "width": 43,
+    "height": 47,
+    "anchorPixels": [
+      15,
+      44
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "6a7025c40bf992dcb07978963c637528fdcced6d6a7aaf1fd816fb6997da92d1"
+  },
+  {
+    "id": "agent-idle-front-05",
+    "file": "characters/agent-idle-front-05.png",
+    "width": 43,
+    "height": 47,
+    "anchorPixels": [
+      16,
+      44
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "03af660a25a75093c8ea0c6814d430f4252e7315e2c756b15175bc299a0d460b"
+  },
+  {
+    "id": "agent-idle-front-06",
+    "file": "characters/agent-idle-front-06.png",
+    "width": 46,
+    "height": 47,
+    "anchorPixels": [
+      17,
+      44
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "a989fdb4f9d0b9a5ba041a2c06d94e5c5d22d4c4ccb50bc06bf37390c0e4ca33"
+  },
+  {
+    "id": "agent-idle-front-07",
+    "file": "characters/agent-idle-front-07.png",
+    "width": 43,
+    "height": 47,
+    "anchorPixels": [
+      19,
+      44
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "fcf021a43bfa2d5f2211c4fddf6877779aab34bd07121f49468565fb0475a483"
+  },
+  {
+    "id": "agent-idle-front-08",
+    "file": "characters/agent-idle-front-08.png",
+    "width": 43,
+    "height": 47,
+    "anchorPixels": [
+      19,
+      44
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "f8e0b3f95f61a84d66041aee60ac5056828f8fd49fcbb63dfb81b06fdb96f436"
+  },
+  {
+    "id": "agent-large-01",
+    "file": "characters/agent-large-01.png",
+    "width": 91,
+    "height": 126,
+    "anchorPixels": [
+      43.5,
+      120
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "3748dc5424a91de5f99be2b1459baba30498702d7ea50b4c731f9d301cddcc23"
+  },
+  {
+    "id": "agent-large-02",
+    "file": "characters/agent-large-02.png",
+    "width": 91,
+    "height": 126,
+    "anchorPixels": [
+      40.5,
+      119
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "af6d69323cfdbd193d3bba6f2dbc6ff2aefe9fe08cb4dafe7c4e47a79719a373"
+  },
+  {
+    "id": "agent-large-03",
+    "file": "characters/agent-large-03.png",
+    "width": 91,
+    "height": 126,
+    "anchorPixels": [
+      43,
+      119
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "1592e85ec16ba0bdc4b49d4b7b313c56b61916dfe07adbb347a048d9ae025126"
+  },
+  {
+    "id": "agent-large-04",
+    "file": "characters/agent-large-04.png",
+    "width": 91,
+    "height": 126,
+    "anchorPixels": [
+      43.5,
+      120
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "1c70897377ff052ae5baebfe8276aa39deb690889c297895ad6a493c80dc61b2"
+  },
+  {
+    "id": "agent-walk-down-01",
+    "file": "characters/agent-walk-down-01.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      14.5,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "2ac384ff98a549eccc6b050cb2b7c309c5b96d1ace4b7276d4fd1f9fe1e6a9fc"
+  },
+  {
+    "id": "agent-walk-down-02",
+    "file": "characters/agent-walk-down-02.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      14.5,
+      39
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "68b7ac6cbcc4088e8310873598c4333cae8a0743c54967dea527d0c4477e35db"
+  },
+  {
+    "id": "agent-walk-down-03",
+    "file": "characters/agent-walk-down-03.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      13.5,
+      39
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "b90b2380ebc8dce39bd3c90e1007c4bc7bd4c36d67dcf68c06484feae040f840"
+  },
+  {
+    "id": "agent-walk-down-04",
+    "file": "characters/agent-walk-down-04.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      14.5,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "e9792a246baee47bed33b6bd1c4757c0ba28c06df0aa9c99b0b6b6cd3b111566"
+  },
+  {
+    "id": "agent-walk-down-05",
+    "file": "characters/agent-walk-down-05.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      14.5,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "4a1e131a51edf10b64c86703a16b203ff3b0d52179a4fbc0f943583669655c54"
+  },
+  {
+    "id": "agent-walk-down-06",
+    "file": "characters/agent-walk-down-06.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      13.5,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "a89b6fca926327ead8881cafa802a18ece1d4f23b541cabf39b85366514801b8"
+  },
+  {
+    "id": "agent-walk-down-07",
+    "file": "characters/agent-walk-down-07.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      13,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "acc2994e85d1c5614f8986d184805b68803faf532a499f43bec7e09cd45d3f98"
+  },
+  {
+    "id": "agent-walk-down-08",
+    "file": "characters/agent-walk-down-08.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      13,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "194f7f5bb38ec46998cd69ab0c7c7099d6ee4fa4f0ef7d2270acb77ee729ca73"
+  },
+  {
+    "id": "agent-walk-down-09",
+    "file": "characters/agent-walk-down-09.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      13.5,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "23cc578be5f9b6c38cfa2ddf2fccedc20c83abed903153786269610e5f3af97a"
+  },
+  {
+    "id": "agent-walk-down-10",
+    "file": "characters/agent-walk-down-10.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      15,
+      39
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "62ba3d0a530f5cd925299a82c50e1bf5a4f06debca296612653a31544f1657de"
+  },
+  {
+    "id": "agent-walk-down-11",
+    "file": "characters/agent-walk-down-11.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      12.5,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "504ecc6ab49e53ba4f9b327f1d691d86c3fba86e86138b3d47fe1119aa71746b"
+  },
+  {
+    "id": "agent-walk-down-12",
+    "file": "characters/agent-walk-down-12.png",
+    "width": 31,
+    "height": 42,
+    "anchorPixels": [
+      14.5,
+      40
+    ],
+    "category": "characters",
+    "status": "extracted review candidate",
+    "sha256": "a26a2f018eb2f412878387f3905a1b5262c2e89f52baa87e4e60988d642c57fe"
+  },
+  {
+    "id": "book-closed-purple",
+    "file": "props/book-closed-purple.png",
+    "width": 44,
+    "height": 52,
+    "anchorPixels": [
+      22,
+      48
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "1d9f93167f5c224f2a5606ebe85f8404d04db6f63341d6cc31fb0c005ff4347c"
+  },
+  {
+    "id": "book-stack-01",
+    "file": "books/book-stack-01.png",
+    "width": 45,
+    "height": 66,
+    "anchorPixels": [
+      22.5,
+      63
+    ],
+    "category": "books",
+    "status": "extracted review candidate",
+    "sha256": "76310ca87e1ca19f596d3678e2da8301b16bd1b15af8205c2d7f10eebe8692c3"
+  },
+  {
+    "id": "book-stack-02",
+    "file": "books/book-stack-02.png",
+    "width": 59,
+    "height": 84,
+    "anchorPixels": [
+      31.5,
+      80
+    ],
+    "category": "books",
+    "status": "extracted review candidate",
+    "sha256": "52f14324bd47a81f77baf81ae433e1dec0afb89c4634bcc9a6abc6e7f857f6bf"
+  },
+  {
+    "id": "book-stack-orange-green",
+    "file": "props/book-stack-orange-green.png",
+    "width": 49,
+    "height": 42,
+    "anchorPixels": [
+      25,
+      37
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "557eede6b06ba5048437af1e0cc26d63ff7c29a8aec276ee0ac7eac862c5952e"
+  },
+  {
+    "id": "book-stack-pink-green",
+    "file": "props/book-stack-pink-green.png",
+    "width": 48,
+    "height": 37,
+    "anchorPixels": [
+      24,
+      31
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "f03575228d467c71b9108ee8caff09670bd089f178091e25c8db2e62a3d8779d"
+  },
+  {
+    "id": "book-stack-pink-purple",
+    "file": "props/book-stack-pink-purple.png",
+    "width": 49,
+    "height": 52,
+    "anchorPixels": [
+      25.5,
+      50
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "a24b20b377d1e4ad56b390272bb84004654880e26ab833b80a6d4b9641e8406a"
+  },
+  {
+    "id": "book-stack-purple",
+    "file": "props/book-stack-purple.png",
+    "width": 48,
+    "height": 44,
+    "anchorPixels": [
+      25.5,
+      41
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "5456b8a0d968339a09ed6b28759fa98bc767439b9421c588f556be17287f2981"
+  },
+  {
+    "id": "bookcase-tall",
+    "file": "books/bookcase-tall.png",
+    "width": 122,
+    "height": 224,
+    "anchorPixels": [
+      60,
+      220
+    ],
+    "category": "books",
+    "status": "extracted review candidate",
+    "sha256": "d6173eaee2cc0df182811f309247304407e0e9c59b9fa6ca0821d47da204bcc1"
+  },
+  {
+    "id": "books-upright-01",
+    "file": "books/books-upright-01.png",
+    "width": 54,
+    "height": 64,
+    "anchorPixels": [
+      25.5,
+      59
+    ],
+    "category": "books",
+    "status": "extracted review candidate",
+    "sha256": "37ab5bafd44a56d0bc033e0573da392c82543705724f98446dd0717ec4260cc1"
+  },
+  {
+    "id": "books-upright-02",
+    "file": "books/books-upright-02.png",
+    "width": 41,
+    "height": 54,
+    "anchorPixels": [
+      19.5,
+      51
+    ],
+    "category": "books",
+    "status": "extracted review candidate",
+    "sha256": "5ede02a2318b571622079ed4cc7865551c78b90dd244656fd75f15e9ab9f8dc3"
+  },
+  {
+    "id": "books-upright-03",
+    "file": "books/books-upright-03.png",
+    "width": 70,
+    "height": 73,
+    "anchorPixels": [
+      36,
+      66
+    ],
+    "category": "books",
+    "status": "extracted review candidate",
+    "sha256": "692c335ae86ce3fcff6bc496cea66fc94ec8ed1ca304b1742518e237abd98fc0"
+  },
+  {
+    "id": "bookshelf-wall",
+    "file": "books/bookshelf-wall.png",
+    "width": 84,
+    "height": 61,
+    "anchorPixels": [
+      41,
+      57
+    ],
+    "category": "books",
+    "status": "extracted review candidate",
+    "sha256": "29cff48f2fb6e3de8cc63feaffb0b15e0141e65b4c30d0b59093314bc39056d5"
+  },
+  {
+    "id": "bottle-short",
+    "file": "props/bottle-short.png",
+    "width": 39,
+    "height": 50,
+    "anchorPixels": [
+      19,
+      45
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "373ee4cdf19271bbb3c766b947675c63c8b4b65ae8d860d4462996d00f0fecab"
+  },
+  {
+    "id": "bottle-tall",
+    "file": "props/bottle-tall.png",
+    "width": 36,
+    "height": 56,
+    "anchorPixels": [
+      16,
+      49
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "40c7091d43144200fe0fac98feebba58bc5fea9fdb933b6b39805a4dd5c1427b"
+  },
+  {
+    "id": "cabinet-with-plant",
+    "file": "furniture/cabinet-with-plant.png",
+    "width": 94,
+    "height": 136,
+    "anchorPixels": [
+      46.5,
+      131
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "8d1f53f0a4a0f51db7399bc2776ac74eb7945097fb050d3a9096023de9ccbaf9"
+  },
+  {
+    "id": "carpet-tile-brown",
+    "file": "surfaces/carpet-tile-brown.png",
+    "width": 95,
+    "height": 107,
+    "anchorPixels": [
+      47.5,
+      107
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "fed33eab8d5d62e2b5e7be4021c7eedf933045528bcbc93bf013514f849a327a"
+  },
+  {
+    "id": "carpet-tile-green",
+    "file": "surfaces/carpet-tile-green.png",
+    "width": 91,
+    "height": 107,
+    "anchorPixels": [
+      45.5,
+      107
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "46e7127ec05d26e7c68bf5db2c4897c2bf349007367eb4fd5a10cac46bd05cd8"
+  },
+  {
+    "id": "chair-back-01",
+    "file": "furniture/chair-back-01.png",
+    "width": 53,
+    "height": 72,
+    "anchorPixels": [
+      31,
+      68
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "e11fdef9a764a79df87031415aeb8b6e1e0c7155631d095abb20f450379b2562"
+  },
+  {
+    "id": "chair-back-02",
+    "file": "furniture/chair-back-02.png",
+    "width": 53,
+    "height": 72,
+    "anchorPixels": [
+      24.5,
+      68
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "340a20ca0947aef371edbd4c38ece7b254942d5d9bf1769050e59e3158d5e349"
+  },
+  {
+    "id": "chair-back-03",
+    "file": "furniture/chair-back-03.png",
+    "width": 53,
+    "height": 72,
+    "anchorPixels": [
+      27.5,
+      68
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "f021799576e19b4abc0d660e2b0d2da1a79b4a9e321adbe7fd80e5b12206ed7e"
+  },
+  {
+    "id": "chair-back-04",
+    "file": "furniture/chair-back-04.png",
+    "width": 53,
+    "height": 72,
+    "anchorPixels": [
+      26.5,
+      68
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "9c908ecc698b0d70fc9c2eb85f82277daac6aba37cb8b638c7dd8b18338c5555"
+  },
+  {
+    "id": "chair-front-01",
+    "file": "furniture/chair-front-01.png",
+    "width": 50,
+    "height": 77,
+    "anchorPixels": [
+      28,
+      71
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "a5c5f35038a45513e703bad4088f52e29d511659a08fde84d81bf3d0f8d19d89"
+  },
+  {
+    "id": "chair-front-02",
+    "file": "furniture/chair-front-02.png",
+    "width": 50,
+    "height": 77,
+    "anchorPixels": [
+      29,
+      71
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "7c453068725b31e11a0294b309b609687255f3537691516c58112fc31c36bbc7"
+  },
+  {
+    "id": "chair-front-03",
+    "file": "furniture/chair-front-03.png",
+    "width": 50,
+    "height": 77,
+    "anchorPixels": [
+      27,
+      71
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "3ef68a6772b9c89b6658bca6e7fad252450bcb3ad9a08e62687560872cb213f8"
+  },
+  {
+    "id": "chair-front-04",
+    "file": "furniture/chair-front-04.png",
+    "width": 50,
+    "height": 77,
+    "anchorPixels": [
+      25,
+      71
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "7055483784b2696b8bdeeb54859cef1cfeeaa08f1168894b3846593f80c43ebe"
+  },
+  {
+    "id": "coffee-mug",
+    "file": "props/coffee-mug.png",
+    "width": 39,
+    "height": 47,
+    "anchorPixels": [
+      21,
+      39
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "33d70f17a8341a08f486a1d198998a24a85ff9997ff838679963644023bd4fb8"
+  },
+  {
+    "id": "cubicle-wall-left",
+    "file": "architecture/cubicle-wall-left.png",
+    "width": 48,
+    "height": 158,
+    "anchorPixels": [
+      24,
+      152
+    ],
+    "category": "architecture",
+    "status": "extracted review candidate",
+    "sha256": "444879554b4e105e7e341118ebd9accd259f5f02dcfbdcaefdff46e45a1cb883"
+  },
+  {
+    "id": "cubicle-wall-right",
+    "file": "architecture/cubicle-wall-right.png",
+    "width": 48,
+    "height": 157,
+    "anchorPixels": [
+      22,
+      153
+    ],
+    "category": "architecture",
+    "status": "extracted review candidate",
+    "sha256": "dca27b963c1f46b9f5e9ac70491e7444e0ed9d4cff829ca8ce24398f464deb8d"
+  },
+  {
+    "id": "cubicle-workstation-example",
+    "file": "composites/cubicle-workstation-example.png",
+    "width": 438,
+    "height": 162,
+    "anchorPixels": [
+      219,
+      156
+    ],
+    "category": "composites",
+    "status": "extracted review candidate",
+    "sha256": "554c4244b0c7eb2abe5f997ae8b921d246f6e3cae779e6986337ad96ca1195ab"
+  },
+  {
+    "id": "desk-plant-01",
+    "file": "plants/desk-plant-01.png",
+    "width": 40,
+    "height": 63,
+    "anchorPixels": [
+      20.5,
+      56
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "c1e7dbf264b60c99c6162052f5928cff19d2a7fbd9689f7d253d59b461098719"
+  },
+  {
+    "id": "desk-plant-02",
+    "file": "plants/desk-plant-02.png",
+    "width": 48,
+    "height": 66,
+    "anchorPixels": [
+      23,
+      59
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "13ae565108279fe6645c7c5ec14425f1e83770f85de0a17b11df6c09c1f74c40"
+  },
+  {
+    "id": "desk-plant-03",
+    "file": "plants/desk-plant-03.png",
+    "width": 42,
+    "height": 66,
+    "anchorPixels": [
+      21,
+      59
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "9cabb88e1d1b4950075f77fc05a33472851daae6ebb69aa2e2bb0c6170038a21"
+  },
+  {
+    "id": "desk-plant-04",
+    "file": "plants/desk-plant-04.png",
+    "width": 42,
+    "height": 66,
+    "anchorPixels": [
+      19,
+      59
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "e88f2ad94c88be063036f2226574729c036b572b2000f079d87b203faff231c1"
+  },
+  {
+    "id": "desk-plant-05",
+    "file": "plants/desk-plant-05.png",
+    "width": 45,
+    "height": 66,
+    "anchorPixels": [
+      24,
+      59
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "ef19a6d6582900f4402663f96a9527d704ba3e9a2122e39d6130cadc53be4865"
+  },
+  {
+    "id": "desk-plant-06",
+    "file": "plants/desk-plant-06.png",
+    "width": 44,
+    "height": 66,
+    "anchorPixels": [
+      23,
+      59
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "c1545556601cdb3ad39d4105e67a42a57b8e2414d00253fd58c132563d149595"
+  },
+  {
+    "id": "desk-workstation-01",
+    "file": "furniture/desk-workstation-01.png",
+    "width": 120,
+    "height": 148,
+    "anchorPixels": [
+      60,
+      142
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "bc09329bd0da9bec5c12575b5519ae56c64914034fd5b10fa738e946a600e6a6"
+  },
+  {
+    "id": "desk-workstation-02",
+    "file": "furniture/desk-workstation-02.png",
+    "width": 117,
+    "height": 148,
+    "anchorPixels": [
+      60.5,
+      137
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "c1c6fa1009ad78091bb5195ffed52db93145d8142b97d788e74e927e92cc94c0"
+  },
+  {
+    "id": "desk-workstation-03",
+    "file": "furniture/desk-workstation-03.png",
+    "width": 115,
+    "height": 148,
+    "anchorPixels": [
+      58,
+      137
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "e0d75b7cc362022b987d2efa6deec9345e7777e6952bf69d3f5c10f7e703653b"
+  },
+  {
+    "id": "desk-workstation-04",
+    "file": "furniture/desk-workstation-04.png",
+    "width": 119,
+    "height": 148,
+    "anchorPixels": [
+      59,
+      137
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "f638aa8b91eb4e244e9499ce8922761eeb28df595030a5854a85026fc927c33c"
+  },
+  {
+    "id": "drawer-unit-cubicle",
+    "file": "furniture/drawer-unit-cubicle.png",
+    "width": 56,
+    "height": 89,
+    "anchorPixels": [
+      28.5,
+      78
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "5ebf7dffae412781a5f493caa52550ca680265d8db31c3dda245b5bed5889540"
+  },
+  {
+    "id": "floor-lamp",
+    "file": "lighting/floor-lamp.png",
+    "width": 62,
+    "height": 139,
+    "anchorPixels": [
+      31,
+      134
+    ],
+    "category": "lighting",
+    "status": "extracted review candidate",
+    "sha256": "806e0383c414b191256d350c1787e859467c091eb3bdfb7881a978d15ddcd708"
+  },
+  {
+    "id": "floor-lamp-decor",
+    "file": "lighting/floor-lamp-decor.png",
+    "width": 67,
+    "height": 112,
+    "anchorPixels": [
+      38,
+      107
+    ],
+    "category": "lighting",
+    "status": "extracted review candidate",
+    "sha256": "a08b139cdcbfa41e001706a717c2c39aa94301c2ac8e4f37894a4bfb836ca689"
+  },
+  {
+    "id": "floor-plant-01",
+    "file": "plants/floor-plant-01.png",
+    "width": 94,
+    "height": 130,
+    "anchorPixels": [
+      48,
+      119
+    ],
+    "category": "plants",
+    "status": "review candidate; inspect edges and tune anchor in scene",
+    "sha256": "e6b999ab25049d570cc39848f45f4c7756fa1edf414d49e6cdc028384d8b0e59"
+  },
+  {
+    "id": "floor-plant-02",
+    "file": "plants/floor-plant-02.png",
+    "width": 76,
+    "height": 123,
+    "anchorPixels": [
+      38.5,
+      110
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "106fb2261b24f3de10d0a44572f2637952e431c77df46b5c3e07cf4b9bfa9e01"
+  },
+  {
+    "id": "floor-plant-03",
+    "file": "plants/floor-plant-03.png",
+    "width": 81,
+    "height": 123,
+    "anchorPixels": [
+      40,
+      110
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "4af54e30a91f22c51f10211e9d2e9ba120641bc225e74815a96741d5ab621cbe"
+  },
+  {
+    "id": "floor-plant-04",
+    "file": "plants/floor-plant-04.png",
+    "width": 95,
+    "height": 134,
+    "anchorPixels": [
+      46.5,
+      120
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "714e16432717f31598db04fb44af104230427e332284f43537e7dc136208d4e6"
+  },
+  {
+    "id": "floor-plant-05",
+    "file": "plants/floor-plant-05.png",
+    "width": 75,
+    "height": 143,
+    "anchorPixels": [
+      35,
+      128
+    ],
+    "category": "plants",
+    "status": "review candidate; dark fringe and source soft pixels remain",
+    "sha256": "7e1c43cc56127f8c0dd0c4f2a9fc96b80a71697adc73bf2ed30b57e4622d1322"
+  },
+  {
+    "id": "framed-art-reception",
+    "file": "decor/framed-art-reception.png",
+    "width": 48,
+    "height": 51,
+    "anchorPixels": [
+      24.5,
+      48
+    ],
+    "category": "decor",
+    "status": "extracted review candidate",
+    "sha256": "f7f260a35edea94820ffc827be0e63786ea8feea17d34c592e74fc48f8f01c6b"
+  },
+  {
+    "id": "framed-art-small",
+    "file": "decor/framed-art-small.png",
+    "width": 58,
+    "height": 71,
+    "anchorPixels": [
+      29.5,
+      65
+    ],
+    "category": "decor",
+    "status": "extracted review candidate",
+    "sha256": "d488a16d23a98e1370972f97281ad629a7afcacb771e2fde0fa5ad697c64732e"
+  },
+  {
+    "id": "happymachines-wordmark",
+    "file": "branding/happymachines-wordmark.png",
+    "width": 381,
+    "height": 44,
+    "anchorPixels": [
+      190.5,
+      40
+    ],
+    "category": "branding",
+    "status": "extracted review candidate",
+    "sha256": "2fc739dce31d20aef0f57e4773075638f9acb393636ffac045a24fd0523fc7b7"
+  },
+  {
+    "id": "keyboard",
+    "file": "props/keyboard.png",
+    "width": 84,
+    "height": 35,
+    "anchorPixels": [
+      43,
+      31
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "c5064eab526d8de473d64935a80a445466241de898d23d1f8be02962f7725e05"
+  },
+  {
+    "id": "mara-alternate-east-48-review-01",
+    "file": "characters/mara-alternate-48-review-01/east.png",
+    "width": 48,
+    "height": 48,
+    "category": "characters",
+    "status": "review candidate; alternate appearance; not assigned to live characters",
+    "sha256": "96dbeec2be6d7d3f202e6c58202ae9ddb1523ea130456065bbfcfb6be53f0d8c"
+  },
+  {
+    "id": "mara-alternate-north-48-review-01",
+    "file": "characters/mara-alternate-48-review-01/north.png",
+    "width": 48,
+    "height": 48,
+    "category": "characters",
+    "status": "review candidate; alternate appearance; not assigned to live characters",
+    "sha256": "01cd380912dc23a2b4ecb2765777fa46650954b06cd637f9e3c3664e89abde87"
+  },
+  {
+    "id": "mara-alternate-south-48-review-01",
+    "file": "characters/mara-alternate-48-review-01/south.png",
+    "width": 48,
+    "height": 48,
+    "category": "characters",
+    "status": "review candidate; alternate appearance; not assigned to live characters",
+    "sha256": "9b01ac545992814185a0cae68c663459c8deb61b19e4bf928745f958f62f4066"
+  },
+  {
+    "id": "mara-alternate-west-48-review-01",
+    "file": "characters/mara-alternate-48-review-01/west.png",
+    "width": 48,
+    "height": 48,
+    "category": "characters",
+    "status": "review candidate; alternate appearance; not assigned to live characters",
+    "sha256": "33c3a063927992760d84e3fe62ff45477387a7d4838368ed6d783795e0c0ed63"
+  },
+  {
+    "id": "mara-idle-directions-review-01",
+    "file": "characters/mara-idle-directions-review-01.png",
+    "width": 544,
+    "height": 68,
+    "category": "characters",
+    "status": "review candidate; not assigned to live characters",
+    "sha256": "6d86de71a9f43fb8bab056a595d4cfcc1064134267408b70327ba636cf49d81d",
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 68,
+      "frameHeight": 68,
+      "columns": 8,
+      "rows": 1
+    }
+  },
+  {
+    "id": "mara-walk-directions-review-01",
+    "file": "characters/mara-walk-4-directions-review-01.png",
+    "width": 408,
+    "height": 272,
+    "category": "characters",
+    "status": "review candidate; not assigned to live characters",
+    "sha256": "cddb25114979980e5e09597515987dd4e2404dcee70f8552a00927804a1664e5",
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 68,
+      "frameHeight": 68,
+      "columns": 6,
+      "rows": 4
+    }
+  },
+  {
+    "id": "modern-sleek-monitor-01",
+    "file": "computers/modern-sleek-monitor.png",
+    "width": 48,
+    "height": 48,
+    "anchorPixels": [
+      24,
+      46
+    ],
+    "category": "computers",
+    "status": "proposed workstation monitor; active on scene desks",
+    "sceneEligible": true,
+    "sha256": "73a7bbe6e6ba9c58d368eda369e5cc21e451be6565febdf3c60fd805441b8611"
+  },
+  {
+    "id": "monitor-back-01",
+    "file": "computers/monitor-back-01.png",
+    "width": 70,
+    "height": 72,
+    "anchorPixels": [
+      35.5,
+      67
+    ],
+    "category": "computers",
+    "status": "extracted review candidate",
+    "sha256": "500598149eabe8df1868aea2f366e2165f042763b19403a5230114271bfe9dbf"
+  },
+  {
+    "id": "monitor-back-02",
+    "file": "computers/monitor-back-02.png",
+    "width": 89,
+    "height": 72,
+    "anchorPixels": [
+      45,
+      66
+    ],
+    "category": "computers",
+    "status": "extracted review candidate",
+    "sha256": "a8c93fc5e4cc91f5e9797c14978db37b59b1495af56e583fb72a83a6c4dc977a"
+  },
+  {
+    "id": "monitor-back-03",
+    "file": "computers/monitor-back-03.png",
+    "width": 77,
+    "height": 72,
+    "anchorPixels": [
+      42,
+      67
+    ],
+    "category": "computers",
+    "status": "extracted review candidate",
+    "sha256": "7a95a83103fb0124640f927cf864687251758ed4b7e91aaeba744e38d28165c9"
+  },
+  {
+    "id": "monitor-back-04",
+    "file": "computers/monitor-back-04.png",
+    "width": 66,
+    "height": 72,
+    "anchorPixels": [
+      31.5,
+      68
+    ],
+    "category": "computers",
+    "status": "extracted review candidate",
+    "sha256": "15ac7071c00497cbd7417ed09e41c135f249d9e41cc348eb98e5fd390a1267c1"
+  },
+  {
+    "id": "monitor-front-01",
+    "file": "computers/monitor-front-01.png",
+    "width": 80,
+    "height": 84,
+    "anchorPixels": [
+      39.5,
+      77
+    ],
+    "category": "computers",
+    "status": "extracted review candidate",
+    "sha256": "b5c770b684c5439619117496ff841759956dd985a62b506bc761a9ae7e45c622"
+  },
+  {
+    "id": "monitor-front-02",
+    "file": "computers/monitor-front-02.png",
+    "width": 88,
+    "height": 84,
+    "anchorPixels": [
+      45.5,
+      77
+    ],
+    "category": "computers",
+    "status": "extracted review candidate",
+    "sha256": "5c987fb03c43abb3be0b308e3674230e4c243e75ef7e4ab3bf01b4cf0dde0ece"
+  },
+  {
+    "id": "monitor-front-03",
+    "file": "computers/monitor-front-03.png",
+    "width": 88,
+    "height": 84,
+    "anchorPixels": [
+      47,
+      77
+    ],
+    "category": "computers",
+    "status": "extracted review candidate",
+    "sha256": "676ddee4143893d2759c33f0ddd087a8e0abd11be03f2a174b55dc699fa7d17f"
+  },
+  {
+    "id": "monitor-front-04",
+    "file": "computers/monitor-front-04.png",
+    "width": 73,
+    "height": 84,
+    "anchorPixels": [
+      37,
+      76
+    ],
+    "category": "computers",
+    "status": "extracted review candidate",
+    "sha256": "deebeec3dbf6d2533f27a81ef5d92e39a490918108ff4d10443be71e7916b465"
+  },
+  {
+    "id": "mouse",
+    "file": "props/mouse.png",
+    "width": 29,
+    "height": 29,
+    "anchorPixels": [
+      13.5,
+      25
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "dbaa878b2db003667f83bb901e32dd85617dd03230a0d1226bec8b7a4fae8490"
+  },
+  {
+    "id": "note-pad",
+    "file": "props/note-pad.png",
+    "width": 32,
+    "height": 28,
+    "anchorPixels": [
+      15,
+      24
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "5b4b66ac84d9c9c842cfabe6d556079b4c95fe9e1eced12b482ec4c84ca53d88"
+  },
+  {
+    "id": "office-monstera-01",
+    "file": "plants/office-monstera-01.png",
+    "width": 109,
+    "height": 117,
+    "anchorPixels": [
+      54.5,
+      114
+    ],
+    "category": "plants",
+    "status": "proposed office plant; active in live office scene",
+    "sceneEligible": true,
+    "sceneBehavior": "floor-plant",
+    "sha256": "d71eb5953f18865c5d9ef1efad9bffb44617957c012e69971032c3b6bc55a8a9"
+  },
+  {
+    "id": "pencil-cup",
+    "file": "props/pencil-cup.png",
+    "width": 37,
+    "height": 48,
+    "anchorPixels": [
+      18.5,
+      45
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "d79202dfcb763afd11dff38656f5f54611432d41644daf346b752e14c40aeca4"
+  },
+  {
+    "id": "poster-good-agents",
+    "file": "decor/poster-good-agents.png",
+    "width": 84,
+    "height": 144,
+    "anchorPixels": [
+      42,
+      139
+    ],
+    "category": "decor",
+    "status": "extracted review candidate",
+    "sha256": "e7d3309ed3f95566a97d0fdaf4b10c697f5c194ad9a4c80ab55cf9e206f3a69a"
+  },
+  {
+    "id": "reception-desk-equipped",
+    "file": "composites/reception-desk-equipped.png",
+    "width": 232,
+    "height": 127,
+    "anchorPixels": [
+      116.5,
+      121
+    ],
+    "category": "composites",
+    "status": "extracted review candidate",
+    "sha256": "49a979469fea78665ab376d213aad52da8c54633ab194d839bf6c6ee9ef5de9c"
+  },
+  {
+    "id": "robot-figurine",
+    "file": "props/robot-figurine.png",
+    "width": 36,
+    "height": 54,
+    "anchorPixels": [
+      16.5,
+      51
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "798d9a68c899c1ae24dbfd50b88e653980453ecb1bc12ad6a2448b97cb990351"
+  },
+  {
+    "id": "shadow-01",
+    "file": "shadows/shadow-01.png",
+    "width": 92,
+    "height": 37,
+    "anchorPixels": [
+      49,
+      32
+    ],
+    "category": "shadows",
+    "status": "extracted review candidate",
+    "sha256": "b04ccdec2c7278ea2a421e2aa13d185335166469ee37858098cdd28edaa1e985"
+  },
+  {
+    "id": "shadow-02",
+    "file": "shadows/shadow-02.png",
+    "width": 78,
+    "height": 55,
+    "anchorPixels": [
+      36,
+      49
+    ],
+    "category": "shadows",
+    "status": "extracted review candidate",
+    "sha256": "12419df59e2ab3216f01bb4f33b33f222a400c2aedf31b38a40f4ef66e7e7bc3"
+  },
+  {
+    "id": "shadow-03",
+    "file": "shadows/shadow-03.png",
+    "width": 71,
+    "height": 49,
+    "anchorPixels": [
+      37.5,
+      41
+    ],
+    "category": "shadows",
+    "status": "extracted review candidate",
+    "sha256": "64a1204e37ac232b8afde13a31f8cde221cdd33fb1ef268bfcf2cb4a2704df4f"
+  },
+  {
+    "id": "shadow-04",
+    "file": "shadows/shadow-04.png",
+    "width": 55,
+    "height": 91,
+    "anchorPixels": [
+      30,
+      85
+    ],
+    "category": "shadows",
+    "status": "extracted review candidate",
+    "sha256": "05eb24a042d28afe9ce7c9843e6fe013b964ee51158042ca7b382a8739b26ea8"
+  },
+  {
+    "id": "shadow-05",
+    "file": "shadows/shadow-05.png",
+    "width": 77,
+    "height": 60,
+    "anchorPixels": [
+      39,
+      47
+    ],
+    "category": "shadows",
+    "status": "extracted review candidate",
+    "sha256": "d8254d5e0c1e693c1dac92035cb36c70e6d28a96ab868436c039cd8db5ffe669"
+  },
+  {
+    "id": "shadow-06",
+    "file": "shadows/shadow-06.png",
+    "width": 104,
+    "height": 42,
+    "anchorPixels": [
+      62.5,
+      33
+    ],
+    "category": "shadows",
+    "status": "extracted review candidate",
+    "sha256": "4551895e814ca50ecd246805a68707f1bc283e639afa5992eb0399c24da6a92e"
+  },
+  {
+    "id": "side-table-with-books",
+    "file": "furniture/side-table-with-books.png",
+    "width": 64,
+    "height": 102,
+    "anchorPixels": [
+      30.5,
+      97
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "d1bc029214d16563034c7d8152a36867162f4bbdb4760b6e2bc596902ecfe651"
+  },
+  {
+    "id": "side-table-with-plant",
+    "file": "furniture/side-table-with-plant.png",
+    "width": 49,
+    "height": 91,
+    "anchorPixels": [
+      22,
+      86
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "28956d28898e034ed8f7e2e7b2630e76d184aee8dd9d1e02a056524359a4d5f3"
+  },
+  {
+    "id": "sofa-green",
+    "file": "furniture/sofa-green.png",
+    "width": 190,
+    "height": 110,
+    "anchorPixels": [
+      96.5,
+      100
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "96b0f6f78971a847ab43408edfe44afb3a10d27c40ff7f1e470687a10f777c4b"
+  },
+  {
+    "id": "sofa-purple",
+    "file": "furniture/sofa-purple.png",
+    "width": 208,
+    "height": 111,
+    "anchorPixels": [
+      105.5,
+      106
+    ],
+    "category": "furniture",
+    "status": "extracted review candidate",
+    "sha256": "b83506e9ccd150da52100747d6df2dc8ef301cfc03be54a20b6458e16b2c058a"
+  },
+  {
+    "id": "sticky-notes-01",
+    "file": "props/sticky-notes-01.png",
+    "width": 30,
+    "height": 25,
+    "anchorPixels": [
+      15,
+      21
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "1f3b225fd88248107ab5d00ac4d697afe7ccb8d9d291255e7920355fb0a35d55"
+  },
+  {
+    "id": "sticky-notes-02",
+    "file": "props/sticky-notes-02.png",
+    "width": 30,
+    "height": 26,
+    "anchorPixels": [
+      15,
+      22
+    ],
+    "category": "props",
+    "status": "extracted review candidate",
+    "sha256": "cb62576d10c458e2239817a0bac2dc5c834a1a3e7dc60d586737f14bde64a7cf"
+  },
+  {
+    "id": "task-folio-review-01",
+    "file": "props/task-folio.png",
+    "width": 29,
+    "height": 36,
+    "anchorPixels": [
+      13,
+      31
+    ],
+    "category": "props",
+    "status": "review candidate; not used by any room pack",
+    "sha256": "0b88ade4cddac1a504856a62af81d1afa413eff63ecfc25ab83ee43fac00a0ec"
+  },
+  {
+    "id": "terminal-icon",
+    "file": "branding/terminal-icon.png",
+    "width": 93,
+    "height": 83,
+    "anchorPixels": [
+      46.5,
+      77
+    ],
+    "category": "branding",
+    "status": "extracted review candidate",
+    "sha256": "4c4a3660c4c2f6ca162acf8fcc1612a05444c1e727199a85e7eaf4f394d1207f"
+  },
+  {
+    "id": "wall-panel-interior",
+    "file": "architecture/wall-panel-interior.png",
+    "width": 303,
+    "height": 115,
+    "anchorPixels": [
+      151,
+      111
+    ],
+    "category": "architecture",
+    "status": "extracted review candidate",
+    "sha256": "8b7a796105f04d23bddd594eeda9a9e7f341eb2e96b5e17f7f8ace39f72ad7a7"
+  },
+  {
+    "id": "wall-sconce-01",
+    "file": "lighting/wall-sconce-01.png",
+    "width": 37,
+    "height": 42,
+    "anchorPixels": [
+      18.5,
+      35
+    ],
+    "category": "lighting",
+    "status": "extracted review candidate",
+    "sha256": "abdf6984bb417d0ef6221a632608521c64f9cc4a726c5b2410ff5a7fc56d1607"
+  },
+  {
+    "id": "wall-sconce-02",
+    "file": "lighting/wall-sconce-02.png",
+    "width": 37,
+    "height": 44,
+    "anchorPixels": [
+      18,
+      37
+    ],
+    "category": "lighting",
+    "status": "extracted review candidate",
+    "sha256": "8e97fade2113bdec9534427a20f144b5180ceeec46076919d9090ac206f59dcf"
+  },
+  {
+    "id": "wall-sconce-decor",
+    "file": "lighting/wall-sconce-decor.png",
+    "width": 40,
+    "height": 45,
+    "anchorPixels": [
+      21,
+      39
+    ],
+    "category": "lighting",
+    "status": "extracted review candidate",
+    "sha256": "d1396e52b44adec47f0d119c4979a1b4caa5cf0e7b9f042cfa1c6a6e87ae0e44"
+  },
+  {
+    "id": "window-landscape-interior",
+    "file": "architecture/window-landscape-interior.png",
+    "width": 179,
+    "height": 111,
+    "anchorPixels": [
+      89,
+      106
+    ],
+    "category": "architecture",
+    "status": "extracted review candidate",
+    "sha256": "c25cc4381e8f49afbf19a893ba0d53a293d3ffd3d52ddea3c9cbd113ad47bc06"
+  },
+  {
+    "id": "window-landscape-wide",
+    "file": "architecture/window-landscape-wide.png",
+    "width": 160,
+    "height": 112,
+    "anchorPixels": [
+      80.5,
+      107
+    ],
+    "category": "architecture",
+    "status": "extracted review candidate",
+    "sha256": "958e46bae1edac38db5ceff4904767732d26dbea4201c11a8b2ad01c8cbbb0d1"
+  },
+  {
+    "id": "wood-floor-panel-01",
+    "file": "surfaces/wood-floor-panel-01.png",
+    "width": 262,
+    "height": 105,
+    "anchorPixels": [
+      131,
+      105
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "0a3db7c8c362c9a045c3dc20bd94021d9687c28f3836471eaed63073d9088448"
+  },
+  {
+    "id": "wood-floor-panel-02",
+    "file": "surfaces/wood-floor-panel-02.png",
+    "width": 125,
+    "height": 105,
+    "anchorPixels": [
+      62.5,
+      105
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "131b8bda47657031eb64c79b0c7fc2093e40e79a790b370bbae58c694078babe"
+  },
+  {
+    "id": "wood-plank-sample-01",
+    "file": "surfaces/wood-plank-sample-01.png",
+    "width": 225,
+    "height": 30,
+    "anchorPixels": [
+      112.5,
+      30
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "17aaabdb7d46e05021986a0b513f3c761ef6c158baf344a3cadbb08aae0be7e4"
+  },
+  {
+    "id": "wood-plank-sample-02",
+    "file": "surfaces/wood-plank-sample-02.png",
+    "width": 76,
+    "height": 30,
+    "anchorPixels": [
+      38,
+      30
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "efd7586eb75f4008f09602b3f3217ad35517b266c4825d007416d221e0364911"
+  },
+  {
+    "id": "wood-plank-sample-03",
+    "file": "surfaces/wood-plank-sample-03.png",
+    "width": 120,
+    "height": 30,
+    "anchorPixels": [
+      60,
+      30
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "d8f52db25bb752f8a179635cf550e3a4dd118664f02c93f4881ce0639c125be2"
+  },
+  {
+    "id": "wood-plank-sample-04",
+    "file": "surfaces/wood-plank-sample-04.png",
+    "width": 45,
+    "height": 30,
+    "anchorPixels": [
+      22.5,
+      30
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "fee0c2f0730c1675afad1afbac36949c31d4856269198d5ac3872715efb95ad3"
+  },
+  {
+    "id": "wood-plank-sample-05",
+    "file": "surfaces/wood-plank-sample-05.png",
+    "width": 122,
+    "height": 30,
+    "anchorPixels": [
+      61,
+      30
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "02de4a176785abdf3957ce3921864e03b751e2703a7501869cb6109a1d17d54f"
+  },
+  {
+    "id": "wood-plank-sample-06",
+    "file": "surfaces/wood-plank-sample-06.png",
+    "width": 131,
+    "height": 30,
+    "anchorPixels": [
+      65.5,
+      30
+    ],
+    "category": "surfaces",
+    "status": "extracted review candidate",
+    "sha256": "bcc3c7f60faa40306ff0ee813e6e9c2716f6cefe56efbf8b6cad975af9a3e8e6"
+  },
+  {
+    "id": "workstation-front",
+    "file": "composites/workstation-front.png",
+    "width": 178,
+    "height": 159,
+    "anchorPixels": [
+      90.5,
+      153
+    ],
+    "category": "composites",
+    "status": "extracted review candidate",
+    "sha256": "dfdd7177e57f8328cefb32faab89e5b207cb782e873ca62f3b83e2ec44080528"
+  },
+  {
+    "id": "workstation-side",
+    "file": "composites/workstation-side.png",
+    "width": 82,
+    "height": 160,
+    "anchorPixels": [
+      41,
+      153
+    ],
+    "category": "composites",
+    "status": "extracted review candidate",
+    "sha256": "77272c4f3474c0e2c2a0438f166f0732e0639b1713c6d6ec2071233c54ebfd4b"
+  }
+] as const;

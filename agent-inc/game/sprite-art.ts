@@ -1,28 +1,12 @@
 import * as THREE from "three";
 import type { DeskProp } from "./live-layout";
+import { characterAppearanceById, characterAppearanceFor } from "./character-content";
 
 export type CharacterPose = "idle" | "stepA" | "stepB" | "working" | "coffee" | "sitting";
 export type Facing = "left" | "right" | "away";
 export type AgentArt = Record<CharacterPose, Record<Facing, THREE.CanvasTexture>>;
+export type CharacterAppearanceRef = number | string;
 
-const workers = [
-  { coat: "#79bda5", shade: "#568b8d", deep: "#426a7e", hair: "#49445e", hairLight: "#756480", skin: "#e7af8f", skinLight: "#ffd2a6", accent: "#f5e2a2" },
-  { coat: "#b29acb", shade: "#80759f", deep: "#60577f", hair: "#65516a", hairLight: "#9e7887", skin: "#c99074", skinLight: "#eab997", accent: "#f5c39b" },
-  { coat: "#d99683", shade: "#ab727d", deep: "#755d78", hair: "#34374f", hairLight: "#65647b", skin: "#aa745b", skinLight: "#d4a27d", accent: "#d5efbc" },
-  { coat: "#d9bc78", shade: "#a78673", deep: "#786b78", hair: "#a87962", hairLight: "#d2a477", skin: "#ddab85", skinLight: "#f7caa3", accent: "#a7ddd1" },
-  { coat: "#86a9cf", shade: "#617fa9", deep: "#40577e", hair: "#36394d", hairLight: "#656a82", skin: "#b98069", skinLight: "#d9a089", accent: "#e7bf84" },
-  { coat: "#e1a7bd", shade: "#b3779c", deep: "#865a7e", hair: "#5b3c40", hairLight: "#996166", skin: "#e4b998", skinLight: "#f6d2af", accent: "#93d7ba" },
-  { coat: "#85c5ad", shade: "#568e81", deep: "#426b72", hair: "#252e42", hairLight: "#546378", skin: "#9f654e", skinLight: "#cc9070", accent: "#f4c899" },
-  { coat: "#d7ae70", shade: "#ab795f", deep: "#794d56", hair: "#594256", hairLight: "#96728d", skin: "#c99278", skinLight: "#e6b696", accent: "#b9e2e7" },
-  { coat: "#9e98d9", shade: "#7778a9", deep: "#565b86", hair: "#6c4738", hairLight: "#aa7857", skin: "#dda98a", skinLight: "#f2c9a6", accent: "#f5db82" },
-  { coat: "#cb8d7b", shade: "#a16868", deep: "#765867", hair: "#2c3037", hairLight: "#636975", skin: "#8f604c", skinLight: "#bb866a", accent: "#a9d3ea" },
-  { coat: "#9cbd83", shade: "#6f946d", deep: "#506f61", hair: "#936854", hairLight: "#c5916a", skin: "#ebbd9a", skinLight: "#f8d6ac", accent: "#d8a7db" },
-  { coat: "#bd90bb", shade: "#956d9e", deep: "#685677", hair: "#3e3943", hairLight: "#746978", skin: "#bd8665", skinLight: "#e1a582", accent: "#8be0d1" },
-  { coat: "#88c4cb", shade: "#5b93a7", deep: "#44677d", hair: "#574652", hairLight: "#967083", skin: "#d99d80", skinLight: "#f1c4a0", accent: "#f2c47d" },
-  { coat: "#d7a18d", shade: "#ac7c80", deep: "#785f7f", hair: "#42343d", hairLight: "#77606c", skin: "#9a6a51", skinLight: "#c99172", accent: "#b9df89" },
-  { coat: "#aec581", shade: "#829b65", deep: "#5a765a", hair: "#7a5650", hairLight: "#b08575", skin: "#e1ab87", skinLight: "#f4c9a5", accent: "#e3b2d8" },
-  { coat: "#818ec4", shade: "#616ba0", deep: "#434e7a", hair: "#493b31", hairLight: "#897057", skin: "#c58d6b", skinLight: "#e7b08b", accent: "#eda7a8" },
-];
 const outline = "#2d3049";
 
 function pixel(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, width: number, height: number) {
@@ -94,8 +78,9 @@ function drawHappyMachinesMark(ctx: CanvasRenderingContext2D, x: number, y: numb
   }
 }
 
-function drawAgent(ctx: CanvasRenderingContext2D, id: number, pose: CharacterPose, facing: Facing) {
-  const { coat, shade, deep, hair, hairLight, skin, skinLight, accent } = workers[id % workers.length];
+function drawAgent(ctx: CanvasRenderingContext2D, id: CharacterAppearanceRef, pose: CharacterPose, facing: Facing) {
+  const appearance = typeof id === "string" ? characterAppearanceById(id) : characterAppearanceFor(id);
+  const { coat, shade, deep, hair, hairLight, skin, skinLight, accent } = appearance.palette;
   const step = pose === "stepA" ? -2 : pose === "stepB" ? 2 : 0;
   const working = pose === "working";
   const left = facing === "left";
@@ -139,13 +124,13 @@ function drawAgent(ctx: CanvasRenderingContext2D, id: number, pose: CharacterPos
     oval(ctx, hairLight, 13, 9, 5, 3);
     pixel(ctx, skin, 6, 16, 2, 3);
     pixel(ctx, skin, 24, 16, 2, 3);
-    if (id % 4 === 1) {
+    if (appearance.silhouette === "long") {
       pixel(ctx, hair, 7, 16, 4, 7);
       pixel(ctx, hair, 22, 16, 4, 7);
-    } else if (id % 4 === 2) {
+    } else if (appearance.silhouette === "curly") {
       pixel(ctx, hair, 7, 16, 5, 4);
       pixel(ctx, hairLight, 19, 8, 5, 2);
-    } else if (id % 4 === 3) {
+    } else if (appearance.silhouette === "headband") {
       pixel(ctx, accent, 10, 8, 14, 3);
       pixel(ctx, hair, 7, 11, 18, 3);
     } else {
@@ -167,20 +152,20 @@ function drawAgent(ctx: CanvasRenderingContext2D, id: number, pose: CharacterPos
   oval(ctx, skinLight, left ? 13 : 15, 14, 4, 3);
   pixel(ctx, skin, left ? 25 : 6, 15, 2, 3);
 
-  switch (id % 4) {
-    case 0:
+  switch (appearance.silhouette) {
+    case "short":
       oval(ctx, hair, 14, 7, 8, 4);
       pixel(ctx, hairLight, 10, 5, 6, 2);
       pixel(ctx, hair, left ? 6 : 19, 10, 7, 5);
       break;
-    case 1:
+    case "long":
       oval(ctx, hair, 16, 7, 9, 5);
       pixel(ctx, hairLight, 12, 5, 6, 2);
       pixel(ctx, hair, 6, 12, 4, 8);
       pixel(ctx, hair, 23, 11, 3, 8);
       pixel(ctx, accent, 12, 22, 8, 2);
       break;
-    case 2:
+    case "curly":
       oval(ctx, hair, 16, 9, 10, 7);
       pixel(ctx, hairLight, 10, 5, 6, 2);
       pixel(ctx, hair, left ? 6 : 22, 12, 4, 6);
@@ -190,7 +175,7 @@ function drawAgent(ctx: CanvasRenderingContext2D, id: number, pose: CharacterPos
       pixel(ctx, skinLight, 11, 15, 3, 1);
       pixel(ctx, skinLight, 19, 15, 3, 1);
       break;
-    default:
+    case "headband":
       oval(ctx, hair, 16, 9, 9, 6);
       pixel(ctx, outline, 7, 9, 18, 3);
       pixel(ctx, accent, 9, 9, 14, 2);
@@ -213,7 +198,7 @@ function drawAgent(ctx: CanvasRenderingContext2D, id: number, pose: CharacterPos
   }
 }
 
-export function agentArt(id: number): AgentArt {
+export function agentArt(id: CharacterAppearanceRef): AgentArt {
   const draw = (pose: CharacterPose): Record<Facing, THREE.CanvasTexture> => ({
     left: texture(32, 40, (ctx) => drawAgent(ctx, id, pose, "left")),
     right: texture(32, 40, (ctx) => drawAgent(ctx, id, pose, "right")),
@@ -229,8 +214,8 @@ export function agentArt(id: number): AgentArt {
   };
 }
 
-const portraits = new Map<number, string>();
-export function agentPortrait(id: number): string {
+const portraits = new Map<CharacterAppearanceRef, string>();
+export function agentPortrait(id: CharacterAppearanceRef): string {
   const cached = portraits.get(id);
   if (cached) return cached;
   const source = document.createElement("canvas");
@@ -437,13 +422,13 @@ export function stationNoticeArt(status: "queued" | "assigned" | "working" | "co
 }
 
 export type LiveNoticeActivity =
-  "idle" | "thinking" | "terminal" | "checks" | "research" | "editing" | "delegating" | "working" | "blocked";
+  "idle" | "thinking" | "terminal" | "checks" | "research" | "editing" | "delegating" | "working" | "complete" | "review" | "blocked";
 
 export function liveNoticeArt(activity: LiveNoticeActivity): THREE.CanvasTexture {
   const accents: Record<LiveNoticeActivity, string> = {
     idle: "#a6c9be",
     thinking: "#deb77f", terminal: "#8bbde0", checks: "#79bc9d", research: "#a6c993",
-    editing: "#e4a182", delegating: "#b6a0d4", working: "#79c8ba", blocked: "#d9858b",
+    editing: "#e4a182", delegating: "#b6a0d4", working: "#79c8ba", complete: "#63c792", review: "#9b8bd1", blocked: "#d9858b",
   };
   return texture(48, 48, (ctx) => {
     const accent = accents[activity];
@@ -497,6 +482,24 @@ export function liveNoticeArt(activity: LiveNoticeActivity): THREE.CanvasTexture
         ctx.lineTo(22, 30);
         ctx.lineTo(30, 22);
         ctx.stroke();
+        break;
+      case "complete":
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#2e9a65";
+        ctx.beginPath();
+        ctx.moveTo(14, 25);
+        ctx.lineTo(21, 32);
+        ctx.lineTo(35, 16);
+        ctx.stroke();
+        break;
+      case "review":
+        ctx.beginPath();
+        ctx.arc(21, 21, 8, 0, Math.PI * 2);
+        ctx.moveTo(27, 27);
+        ctx.lineTo(35, 35);
+        ctx.stroke();
+        pixel(ctx, outline, 18, 20, 6, 2);
+        pixel(ctx, outline, 20, 17, 2, 8);
         break;
       case "research":
         ctx.beginPath();
@@ -670,11 +673,17 @@ function monsteraLeaf(
   ctx.restore();
 }
 
-export function monsteraArt(): THREE.CanvasTexture {
+export function monsteraArt(variant = 0): THREE.CanvasTexture {
   return texture(80, 96, (ctx) => {
+    const palettes = [
+      { stem: "#244d4d", stemLight: "#8bc194", leaves: [["#4aab77", "#a7d99e"], ["#287e5a", "#79c988"], ["#3b9c68", "#a1d993"], ["#2d9062", "#82ce8c"]] },
+      { stem: "#40534a", stemLight: "#a3bc7d", leaves: [["#8aa64d", "#c9dc8b"], ["#66883d", "#a9cb68"], ["#9caf54", "#d8df91"], ["#718e3f", "#b8d477"]] },
+      { stem: "#254b55", stemLight: "#79b3a6", leaves: [["#428f91", "#91d0bc"], ["#286c78", "#6bb4a4"], ["#4a9a86", "#a0d6ae"], ["#347c7f", "#80c5ad"]] },
+    ] as const;
+    const palette = palettes[((Math.trunc(variant) % palettes.length) + palettes.length) % palettes.length];
     ctx.lineCap = "round";
     ctx.lineWidth = 3;
-    ctx.strokeStyle = "#244d4d";
+    ctx.strokeStyle = palette.stem;
     ctx.beginPath();
     ctx.moveTo(40, 74);
     ctx.lineTo(39, 28);
@@ -686,15 +695,15 @@ export function monsteraArt(): THREE.CanvasTexture {
     ctx.lineTo(28, 59);
     ctx.stroke();
     ctx.lineWidth = 1;
-    ctx.strokeStyle = "#8bc194";
+    ctx.strokeStyle = palette.stemLight;
     ctx.stroke();
 
-    monsteraLeaf(ctx, 28, 57, 9, 7, -0.25, "#4aab77", "#a7d99e");
-    monsteraLeaf(ctx, 20, 40, 14, 12, -0.32, "#287e5a", "#79c988");
-    monsteraLeaf(ctx, 58, 41, 14, 12, 0.27, "#3b9c68", "#a1d993");
-    monsteraLeaf(ctx, 39, 19, 19, 15, 0.07, "#2d9062", "#82ce8c");
+    monsteraLeaf(ctx, 28, 57, 9, 7, -0.25, palette.leaves[0][0], palette.leaves[0][1]);
+    monsteraLeaf(ctx, 20, 40, 14, 12, -0.32, palette.leaves[1][0], palette.leaves[1][1]);
+    monsteraLeaf(ctx, 58, 41, 14, 12, 0.27, palette.leaves[2][0], palette.leaves[2][1]);
+    monsteraLeaf(ctx, 39, 19, 19, 15, 0.07, palette.leaves[3][0], palette.leaves[3][1]);
 
-    pixel(ctx, "#244d4d", 25, 69, 30, 5);
+    pixel(ctx, palette.stem, 25, 69, 30, 5);
     pixel(ctx, "#a27655", 27, 70, 26, 2);
     for (let y = 74; y < 88; y++) {
       const inset = Math.floor((y - 74) / 5);

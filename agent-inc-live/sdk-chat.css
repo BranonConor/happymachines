@@ -95,6 +95,22 @@
   .desk-capacity { display: none; }
 }
 .conversation-composer { flex: none; padding: 12px var(--panel-inline) 15px; }
+.team-plan-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--office-border);
+  border-radius: 10px;
+  background: var(--office-surface);
+  color: var(--office-text);
+  font-size: 12px;
+}
+.team-plan-suggestion-copy { display: grid; gap: 2px; min-width: 0; }
+.team-plan-suggestion-copy span { color: var(--office-secondary); }
+.team-plan-suggestion > button { flex: none; }
 .conversation-composer label { display: block; margin-bottom: 8px; }
 .conversation-composer > div { display: flex; align-items: center; gap: 6px; padding: 5px; }
 .conversation-composer textarea { flex: 1; min-width: 0; resize: vertical; }
@@ -129,6 +145,15 @@
 .worker-avatar img { width: 100%; height: 100%; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .conversation-composer small { display: block; margin-top: 7px; }
+.conversation-composer .queued-prompts { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  margin: 6px 4px 0; color: var(--office-secondary); font-size: 12px; }
+.conversation-composer .queued-prompts-copy { flex: 1; min-width: 0; }
+.conversation-composer .queued-prompts-copy > span { display: block; }
+.conversation-composer .queued-prompts-copy ul { max-height: 156px; overflow-y: auto; overscroll-behavior: contain; margin: 4px 0 0; padding: 0 4px 0 16px; }
+.conversation-composer .queued-prompts-copy li { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; overflow-wrap: anywhere; }
+.conversation-composer .queued-prompts-copy li > span { min-width: 0; }
+.conversation-composer .queued-prompt-remove { flex: none; min-height: 24px; height: 24px; padding-inline: 6px; }
+.conversation-composer .queued-prompts > button { flex: none; }
 .permission-card { flex: none; margin: 0 var(--panel-inline) 10px; padding: 11px; }
 .permission-card strong, .permission-card > span, .permission-card small { display: block; }
 .permission-card strong { margin-bottom: 5px; }

@@ -32,6 +32,8 @@ export interface RepositorySource {
   lookup(hint: string): Promise<RemoteRepository[]>;
   provision(repository: RemoteRepository, signal?: AbortSignal): Promise<RepositorySnapshot>;
   verify(snapshot: RepositorySnapshot): Promise<void>;
+  /** Optional, bounded lookup for a pull request opened from a verified task branch. */
+  pullRequestUrl?(fullName: string, branchName: string): Promise<string | undefined>;
 }
 
 export function parseRepoHint(hint: string, defaultOwner: string): string {
@@ -91,6 +93,7 @@ function metadata(value: unknown, expected?: string): RemoteRepository {
 
 export class GitHubRepositories implements RepositorySource {
   private pullRequestCache = new Map<string, { checkedAt: number; url?: string }>();
+  private pullRequestLookups = new Map<string, Promise<string | undefined>>();
   constructor(
     private readonly root: string,
     private readonly owner: string,
@@ -178,6 +181,15 @@ export class GitHubRepositories implements RepositorySource {
     const key = `${fullName.toLowerCase()}:${branchName}`;
     const cached = this.pullRequestCache.get(key);
     if (cached && Date.now() - cached.checkedAt < 30_000) return cached.url;
+    const inFlight = this.pullRequestLookups.get(key);
+    if (inFlight) return inFlight;
+    const lookup = this.lookupPullRequestUrl(fullName, branchName, key);
+    this.pullRequestLookups.set(key, lookup);
+    try { return await lookup; }
+    finally { if (this.pullRequestLookups.get(key) === lookup) this.pullRequestLookups.delete(key); }
+  }
+
+  private async lookupPullRequestUrl(fullName: string, branchName: string, key: string): Promise<string | undefined> {
     let url: string | undefined;
     try {
       const { stdout } = await this.run("gh", ["pr", "view", branchName, "--repo", fullName,

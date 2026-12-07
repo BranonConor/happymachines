@@ -1,0 +1,28 @@
+{
+  "id": "happymachines.coworker",
+  "version": 1,
+  "characters": [
+    {
+      "id": "happymachines.coworker",
+      "version": 1,
+      "frame": { "width": 32, "height": 40 },
+      "render": { "width": 0.95, "height": 1.32, "y": 0.67, "z": 0 },
+      "facings": ["left", "right", "away"],
+      "poses": ["idle", "stepA", "stepB", "working", "coffee", "sitting"],
+      "activityPoses": {
+        "idle": { "standing": "coffee", "seated": "sitting" },
+        "working": "working",
+        "moving": "walking"
+      },
+      "clips": {
+        "walking": { "frames": ["stepA", "stepB"], "framesPerSecond": 2.5464790894703255, "loop": true }
+      },
+      "activityMotion": {
+        "thinking": { "bobAmplitude": 0.018, "swayAmplitude": 0.012, "speed": 1.15, "tiltAmplitude": 0.006 },
+        "working": { "bobAmplitude": 0.01, "swayAmplitude": 0.006, "speed": 1.55, "tiltAmplitude": 0.002 },
+        "blocked": { "bobAmplitude": 0, "swayAmplitude": 0.008, "speed": 0.72, "tiltAmplitude": 0.022 }
+      },
+      "idle": { "bobAmplitude": 0.04, "classicBobAmplitude": 0.085, "seatedBobAmplitude": 0.01, "swayAmplitude": 0.014, "seatedSwayAmplitude": 0.007, "speed": 1.6, "swaySpeed": 1.05 }
+    }
+  ]
+}

@@ -1,63 +1,240 @@
-import type { Point } from "./simulation";
-import { LIVE_OFFICE_ENVIRONMENT } from "./environment-content";
+import type { Point } from "./geometry";
+import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, workstationApproachPoint, type EnvironmentFloorBounds, type WorkstationDefinition, type WorkstationDecorationKind, type WorldEnvironmentDefinition } from "./environment-content";
 
-const environment = LIVE_OFFICE_ENVIRONMENT;
-export const LIVE_ROOM = environment.room;
-export const LIVE_COFFEE_Z = environment.coffee.z;
-export const LIVE_COFFEE_COUNTER = environment.coffee.counter;
-export const LIVE_DIVIDER_X = environment.divider.x;
-export const LIVE_DIVIDER_START_Z = environment.divider.startZ;
-export const LIVE_DIVIDER_END_Z = environment.divider.endZ;
-export const LIVE_AISLE_Z = environment.divider.aisleZ;
-export const LIVE_DIVIDER_PLANTS = environment.divider.plants.map((point) => ({ ...point, size: 1.1 }));
-
-export const EXTRA_DESKS: readonly Point[] = environment.desks.slice(environment.defaultDeskCount);
-
-export const MIN_LIVE_DESKS = environment.defaultDeskCount;
-export const MIN_VISIBLE_LIVE_DESKS = MIN_LIVE_DESKS + 4;
-export const MAX_LIVE_DESKS = MIN_LIVE_DESKS + EXTRA_DESKS.length;
-export const LIVE_RUG_X = environment.lounge.rugX;
-export const LIVE_LOUNGE_Z = environment.lounge.z;
-export const LIVE_LOUNGE_SOFA_X = environment.lounge.sofaX;
-export const LIVE_LOUNGE_SEATS_PER_WING = environment.lounge.seatsPerWing;
-export const LOUNGE_SPOTS: readonly Point[] = environment.lounge.seats;
-
-export function assignLoungeSpots(idle: readonly boolean[]): (Point | null)[] {
-  const occupied = [0, 0];
+export function assignLoungeSpots(idle: readonly boolean[], environment: WorldEnvironmentDefinition): (Point | null)[] {
+  const lounge = environment.lounge;
+  if (!lounge) return idle.map(() => null);
+  const occupied = lounge.seatGroups.map(() => 0);
   return idle.map((isIdle, index) => {
     if (!isIdle) return null;
-    const side = index % 2;
-    const spot = LOUNGE_SPOTS[occupied[side]++ * 2 + side];
-    if (!spot) throw new RangeError(`No lounge spot for wing worker ${index}`);
+    const preferredGroup = index % lounge.seatGroups.length;
+    let groupIndex = -1;
+    for (let offset = 0; offset < lounge.seatGroups.length; offset++) {
+      const candidate = (preferredGroup + offset) % lounge.seatGroups.length;
+      if (occupied[candidate] < lounge.seatGroups[candidate].seats.length) {
+        groupIndex = candidate;
+        break;
+      }
+    }
+    if (groupIndex < 0) throw new RangeError(`No lounge spot for idle worker ${index}`);
+    const group = lounge.seatGroups[groupIndex];
+    const spot = group.seats[occupied[groupIndex]++];
+    if (!spot) throw new RangeError(`No lounge spot for idle worker ${index}`);
     return spot;
   });
 }
 
-export function isLoungeSeat(point: Point): boolean {
-  return LOUNGE_SPOTS.some((seat, index) =>
-    index < LIVE_LOUNGE_SEATS_PER_WING * 2 && seat.x === point.x && seat.z === point.z);
+export function isLoungeSeat(point: Point, environment: WorldEnvironmentDefinition): boolean {
+  const lounge = environment.lounge;
+  return !!lounge?.seatGroups.some(group => group.seats.some(seat => seat.x === point.x && seat.z === point.z));
 }
 
-const DESK_PROPS = ["plant", "mug", "lamp", "books", "notes", "headphones"] as const;
-export type DeskProp = typeof DESK_PROPS[number];
+export type DeskProp = WorkstationDecorationKind;
 
-export function deskPropsFor(index: number): readonly [DeskProp, DeskProp] {
+export function deskPropsFor(index: number,
+  workstation: WorkstationDefinition): readonly [DeskProp, DeskProp] {
+  const choices = workstation.decorationKinds;
+  if (choices.length < 2) throw new RangeError(`Workstation ${workstation.id} needs at least two decoration kinds.`);
   const seed = (Math.imul(index + 19, 0x9e3779b1) ^ Math.imul(index + 7, 0x85ebca6b)) >>> 0;
-  const first = seed % DESK_PROPS.length;
-  const second = (first + 1 + ((seed >>> 8) % (DESK_PROPS.length - 1))) % DESK_PROPS.length;
-  return [DESK_PROPS[first], DESK_PROPS[second]];
+  const first = seed % choices.length;
+  const second = (first + 1 + ((seed >>> 8) % (choices.length - 1))) % choices.length;
+  return [choices[first], choices[second]];
 }
 
-export function liveDeskCount(workers: number): number {
-  return Math.max(MIN_VISIBLE_LIVE_DESKS, Math.min(MAX_LIVE_DESKS, workers));
+export function liveDeskCount(workers: number, environment: WorldEnvironmentDefinition): number {
+  const maximum = environment.desks.length;
+  const minimumVisible = Math.min(maximum, environment.defaultDeskCount + 4);
+  return Math.min(maximum, Math.max(minimumVisible, Math.floor(workers)));
 }
 
 // Cross between desk sections through the open aisle, not through a divider.
-export function routeAroundDividers(from: Point, to: Point): Point[] {
-  const section = (x: number) => x < -LIVE_DIVIDER_X ? -1 : x > LIVE_DIVIDER_X ? 1 : 0;
+export function routeAroundDividers(from: Point, to: Point, environment: WorldEnvironmentDefinition): Point[] {
+  const divider = environment.divider;
+  if (!divider) return [];
+  const section = (x: number) => x < -divider.x ? -1 : x > divider.x ? 1 : 0;
   if (section(from.x) === section(to.x)) return [];
   return [
-    { x: from.x, z: LIVE_AISLE_Z },
-    { x: to.x, z: LIVE_AISLE_Z },
+    { x: from.x, z: divider.aisleZ },
+    { x: to.x, z: divider.aisleZ },
   ];
+}
+
+type WalkableRect = EnvironmentFloorBounds;
+
+export type NavigationReservation = { point: Point; radius: number };
+
+function segmentEntersRect(from: Point, to: Point, rect: WalkableRect): boolean {
+  let enter = 0;
+  let leave = 1;
+  const axes = [
+    { start: from.x, delta: to.x - from.x, min: rect.minX, max: rect.maxX },
+    { start: from.z, delta: to.z - from.z, min: rect.minZ, max: rect.maxZ },
+  ];
+  for (const axis of axes) {
+    if (Math.abs(axis.delta) < 1e-8) {
+      if (axis.start <= axis.min || axis.start >= axis.max) return false;
+      continue;
+    }
+    const first = (axis.min - axis.start) / axis.delta;
+    const second = (axis.max - axis.start) / axis.delta;
+    enter = Math.max(enter, Math.min(first, second));
+    leave = Math.min(leave, Math.max(first, second));
+    if (leave - enter <= 1e-7) return false;
+  }
+  const middle = (enter + leave) / 2;
+  if (middle < 0 || middle > 1) return false;
+  const x = from.x + (to.x - from.x) * middle;
+  const z = from.z + (to.z - from.z) * middle;
+  return x > rect.minX && x < rect.maxX && z > rect.minZ && z < rect.maxZ;
+}
+
+/**
+ * Find a short, deterministic walk around authored workstation footprints.
+ * This is presentation-only navigation: it never reserves a desk or affects
+ * the agent's task. Points on obstacle edges are allowed; the small clearance
+ * keeps the character from visually clipping through furniture.
+ */
+function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironmentDefinition,
+  reservations: readonly NavigationReservation[]): Point[] | null {
+  const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
+  const inset = environment.navigation?.waypointInset ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.waypointInset;
+  const bounds: WalkableRect[] = [
+    ...environmentFloorObstacleBounds(environment),
+    ...reservations.map(({ point, radius }) => ({
+      minX: point.x - radius, maxX: point.x + radius,
+      minZ: point.z - radius, maxZ: point.z + radius,
+    })),
+  ].map(rect => ({
+    minX: rect.minX - clearance, maxX: rect.maxX + clearance,
+    minZ: rect.minZ - clearance, maxZ: rect.maxZ + clearance,
+  }));
+  const blockers = bounds.filter(rect =>
+    !(from.x > rect.minX && from.x < rect.maxX && from.z > rect.minZ && from.z < rect.maxZ) &&
+    !(to.x > rect.minX && to.x < rect.maxX && to.z > rect.minZ && to.z < rect.maxZ));
+  const clear = (a: Point, b: Point) => blockers.every(rect => !segmentEntersRect(a, b, rect));
+  if (clear(from, to)) return [];
+
+  const corners = blockers.flatMap(rect => [
+    { x: rect.minX - inset, z: rect.minZ - inset },
+    { x: rect.maxX + inset, z: rect.minZ - inset },
+    { x: rect.maxX + inset, z: rect.maxZ + inset },
+    { x: rect.minX - inset, z: rect.maxZ + inset },
+  ]).filter(point => Math.abs(point.x) < environment.room.halfWidth &&
+    point.z > environment.room.back && point.z < environment.room.front &&
+    blockers.every(rect => !(point.x > rect.minX && point.x < rect.maxX && point.z > rect.minZ && point.z < rect.maxZ)));
+  const points = [from, to, ...corners];
+  const distances = points.map(() => Number.POSITIVE_INFINITY);
+  const previous = points.map(() => -1);
+  const visited = points.map(() => false);
+  distances[0] = 0;
+
+  for (let step = 0; step < points.length; step++) {
+    let current = -1;
+    for (let index = 0; index < points.length; index++) {
+      if (!visited[index] && (current < 0 || distances[index] < distances[current])) current = index;
+    }
+    if (current < 0 || !Number.isFinite(distances[current])) break;
+    if (current === 1) break;
+    visited[current] = true;
+    for (let next = 0; next < points.length; next++) {
+      if (visited[next] || next === current || !clear(points[current], points[next])) continue;
+      const distance = distances[current] + Math.hypot(points[next].x - points[current].x, points[next].z - points[current].z);
+      if (distance < distances[next]) {
+        distances[next] = distance;
+        previous[next] = current;
+      }
+    }
+  }
+  // An empty route means the direct segment is clear. `null` means there is
+  // no safe route through the authored room geometry; callers must not turn
+  // that into a direct walk through furniture.
+  if (previous[1] < 0) return null;
+  const route: Point[] = [];
+  for (let current = 1; current > 0; current = previous[current]) route.push(points[current]);
+  route.reverse();
+  route.pop(); // The destination is already stored as the agent's target.
+  return route;
+}
+
+/** Route between destinations through the open aisle, then around authored floor footprints. */
+export function routeThroughEnvironment(from: Point, to: Point,
+  environment: WorldEnvironmentDefinition, reservations: readonly NavigationReservation[] = []): Point[] | null {
+  const dividerRoute = routeAroundDividers(from, to, environment);
+  const waypoints = [...dividerRoute, to];
+  const route: Point[] = [];
+  let start = from;
+  for (const waypoint of waypoints) {
+    const segment = routeAroundObstacles(start, waypoint, environment, reservations);
+    if (segment === null) return null;
+    route.push(...segment);
+    if (waypoint !== to) route.push(waypoint);
+    start = waypoint;
+  }
+  return route;
+}
+
+/**
+ * Return workstation IDs that are not mutually reachable through the authored
+ * room. Checking every origin matters: a route that starts at the first desk
+ * can exist even when a disconnected aisle leaves another pair stranded.
+ * The same presentation-only planner is used by live character movement.
+ */
+export function unreachableWorkstationIds(environment: WorldEnvironmentDefinition): string[] {
+  const unreachable = new Set<string>();
+  for (const origin of environment.desks) {
+    const start = workstationApproachPoint(origin);
+    for (const destination of environment.desks) {
+      if (origin.id === destination.id) continue;
+      if (routeThroughEnvironment(start, workstationApproachPoint(destination), environment) === null) {
+        unreachable.add(destination.id);
+      }
+    }
+  }
+  return [...unreachable];
+}
+
+export type UnreachablePresentationTarget = {
+  path: string;
+  label: string;
+  fromWorkstations: string[];
+};
+
+/** Validate the authored break destinations that live characters also visit. */
+export function unreachablePresentationTargets(environment: WorldEnvironmentDefinition): UnreachablePresentationTarget[] {
+  const targets = [
+    ...(environment.coffee?.breakSpots ?? []).map((point, index) => ({
+      point, path: `coffee.breakSpots[${index}]`, label: `coffee break spot ${index + 1}`,
+    })),
+    ...(environment.lounge?.seatGroups ?? []).flatMap(group => group.seats.map((point, index) => ({
+      point, path: `lounge.seatGroups[${group.id}].seats[${index}]`,
+      label: `lounge seat ${group.id} ${index + 1}`,
+    }))),
+  ];
+  return targets.flatMap(target => {
+    const fromWorkstations = environment.desks.filter(desk =>
+      routeThroughEnvironment(workstationApproachPoint(desk), target.point, environment) === null)
+      .map(desk => desk.id);
+    return fromWorkstations.length ? [{ ...target, fromWorkstations }] : [];
+  });
+}
+
+export type EnvironmentNavigationIssue = { path: string; message: string };
+
+/**
+ * Apply the same movement reachability rules at every room-content boundary.
+ * This is presentation validation only; it never gates harness execution.
+ */
+export function environmentNavigationIssues(environment: WorldEnvironmentDefinition): EnvironmentNavigationIssue[] {
+  const unreachable = unreachableWorkstationIds(environment);
+  const issues: EnvironmentNavigationIssue[] = unreachable.length ? [{
+    path: `desks[${unreachable[0]}].approachPoint`,
+    message: `Environment ${environment.id} has workstations without safe routes between every workstation pair: ${unreachable.join(", ")}.`,
+  }] : [];
+  for (const target of unreachablePresentationTargets(environment)) {
+    issues.push({
+      path: target.path,
+      message: `Environment ${environment.id} ${target.label} cannot be reached from workstation${target.fromWorkstations.length === 1 ? "" : "s"} ${target.fromWorkstations.join(", ")}.`,
+    });
+  }
+  return issues;
 }

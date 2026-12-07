@@ -1,3 +1,6 @@
+import { characterAppearanceIndexById } from "../../agent-inc/game/character-content";
+import type { CharacterAppearanceRef } from "../../agent-inc/game/sprite-art";
+
 const greetings = [
   "What are we working on next?",
   "How can I help?",
@@ -17,6 +20,7 @@ const greetings = [
   "What's on your mind?",
 ] as const;
 
-export function greetingForPersona(persona: number): string {
-  return greetings[persona % greetings.length];
+export function greetingForPersona(persona: CharacterAppearanceRef): string {
+  const index = typeof persona === "string" ? characterAppearanceIndexById(persona) : persona;
+  return greetings[index % greetings.length];
 }

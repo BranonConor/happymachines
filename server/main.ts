@@ -1,27 +1,55 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
-import { readFile, mkdir, readdir, realpath, writeFile } from "node:fs/promises";
+import { readFile, mkdir, readdir, realpath, writeFile, link, unlink } from "node:fs/promises";
 import { resolve, join, extname, dirname, parse } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { FileStore } from "./storage.js";
+import { FileStore, StoreConflictError } from "./storage.js";
 import { SdkAdapter } from "./sdk.js";
 import { RoomController } from "./room.js";
+import { TaskPreviewManager } from "./task-preview.js";
+import { TaskCheckRunner } from "./task-checks.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { CHATGPT_PLAN_DEFAULT_MODEL, safeProviderError } from "./providers.js";
 import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
-import { listWorktreeBranches, readWorktreeDiff } from "./repository.js";
+import { listWorktreeBranches, readWorktreeDiff, validateMeetingIntegrationWorktree, validateOwnedResearchWorktree } from "./repository.js";
 import type { NewAgentProfile } from "./types.js";
+import { LIVE_OFFICE_ENVIRONMENT, validateEnvironmentAssetReferences, validateEnvironmentDefinition, type WorldEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
+import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
+import { inspectEnvironmentPackManifest, loadEnvironmentPacks, type EnvironmentPackSource } from "../agent-inc/game/environment-packs.js";
+import { environmentNavigationIssues } from "../agent-inc/game/live-layout.js";
+
+const root = dirname(fileURLToPath(import.meta.url));
+// PR discovery is optional metadata. Keep the local diff path responsive when
+// GitHub CLI auth or network access is slow; subsequent refreshes can pick up
+// the URL from GitHubRepositories' short-lived cache.
+async function pullRequestUrlQuick(fullName: string, branch: string): Promise<string | undefined> {
+  const lookup = repositories.pullRequestUrl(fullName, branch).catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<undefined>(resolveDeadline => {
+    timer = setTimeout(() => resolveDeadline(undefined), 750);
+  });
+  try { return await Promise.race([lookup, deadline]); }
+  finally { if (timer) clearTimeout(timer); }
+}
+// Keep direct launches from bypassing the exact runtime pin and failing later
+// inside a provider SDK with a less useful error. `.nvmrc` is the source of truth.
+const requiredNode = (await readFile(resolve(root, "../.nvmrc"), "utf8")).trim();
+if (process.versions.node !== requiredNode) {
+  throw new Error(`HappyMachines requires Node.js ${requiredNode}; found ${process.versions.node}. Start it with npm run dev or npm run start so the project launcher can select the pinned runtime.`);
+}
 
 const args = process.argv.slice(2);
 const value = (flag: string): string | undefined => {
   const at = args.indexOf(flag);
   return at < 0 ? undefined : args[at + 1];
 };
-if (!value("--workspace") || args.some(arg => arg.startsWith("--") && !["--workspace", "--port", "--state"].includes(arg))) {
-  throw new Error("Pass a dedicated directory: npm run dev -- --workspace ./sandbox [--port 4173] [--state .local/state.json]");
+if (args.some(arg => arg.startsWith("--") && !["--workspace", "--port", "--state", "--max-team-tasks", "--max-task-history"].includes(arg))) {
+  throw new Error("Use npm run dev, or pass --workspace ./sandbox [--port 4174] [--state .local/state.json] [--max-team-tasks 3] [--max-task-history 500].");
 }
-const selected = resolve(value("--workspace")!);
+// A clean, app-owned default lets the common `npm run dev` workflow work
+// without making the repository itself the agent's writable workspace.
+const selected = resolve(value("--workspace") ?? resolve(root, "../.local/workspaces/default-dev"));
 const workspace = await (async () => {
   await mkdir(selected, { recursive: true });
   const path = await realpath(selected);
@@ -31,9 +59,16 @@ const workspace = await (async () => {
   if (!entries.length) await writeFile(join(path, ".deskbound-workspace"), "Deskbound dedicated working directory\n", { flag: "wx" });
   return path;
 })();
-const port = Number(value("--port") ?? "4173");
+const port = Number(value("--port") ?? process.env.HAPPYMACHINES_PORT ?? "4174");
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Port must be 1–65535.");
-const root = dirname(fileURLToPath(import.meta.url));
+const maxTeamTasks = Number(value("--max-team-tasks") ?? "3");
+if (!Number.isInteger(maxTeamTasks) || maxTeamTasks < 1 || maxTeamTasks > 8) {
+  throw new Error("Maximum automatic team tasks must be an integer from 1 to 8.");
+}
+const maxTaskHistory = Number(value("--max-task-history") ?? "500");
+if (!Number.isInteger(maxTaskHistory) || maxTaskHistory < 50 || maxTaskHistory > 5_000) {
+  throw new Error("Maximum task history must be an integer from 50 to 5,000.");
+}
 process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
 const connectionStore = new ConnectionStore(resolve(root, "../.local/connections.json"));
@@ -42,8 +77,48 @@ const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
 const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
   async id => chatGPTSignIn.planAccessToken(id).catch(() => undefined));
 const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
-const room = await RoomController.open(adapter, new FileStore(resolve(value("--state") ?? resolve(root, "../.local/state.json"))),
-  workspace, resolve(root, "../.local/worktrees"), repositories);
+const statePath = resolve(value("--state") ?? resolve(root, "../.local/happymachines-dev-state.json"));
+const releaseStateOwnership = await FileStore.acquireOwnership(statePath);
+const room = await RoomController.open(adapter, new FileStore(statePath),
+  workspace, resolve(root, "../.local/worktrees"), repositories, undefined, undefined, maxTeamTasks, maxTaskHistory);
+const taskPreviews = new TaskPreviewManager();
+const taskChecks = new TaskCheckRunner();
+
+async function stopTaskPreviews(filter: { agentId?: string; repository?: string }): Promise<void> {
+  const repository = filter.repository?.toLowerCase();
+  const taskIds = new Set((room.state.tasks ?? []).filter(task =>
+    (!filter.agentId || task.agentId === filter.agentId) &&
+    (!repository || task.repository?.toLowerCase() === repository)).map(task => task.id));
+  await Promise.all([...taskIds].map(taskId => taskPreviews.stop(taskId)));
+}
+
+async function stopTaskChecks(filter: { agentId?: string; repository?: string }): Promise<void> {
+  const repository = filter.repository?.toLowerCase();
+  const taskIds = new Set((room.state.tasks ?? []).filter(task =>
+    (!filter.agentId || task.agentId === filter.agentId) &&
+    (!repository || task.repository?.toLowerCase() === repository)).map(task => task.id));
+  await Promise.all([...taskIds].map(taskId => taskChecks.stop(taskId)));
+}
+
+async function stopIneligibleTaskPreviews(filter: { agentId?: string; repository?: string }): Promise<void> {
+  const repository = filter.repository?.toLowerCase();
+  const tasks = (room.state.tasks ?? []).filter(task =>
+    (!filter.agentId || task.agentId === filter.agentId) &&
+    (!repository || task.repository?.toLowerCase() === repository));
+  await Promise.all(tasks.map(async task => {
+    if (!await room.taskReviewGrant(task.id, task.branch)) await taskPreviews.stop(task.id);
+  }));
+}
+
+async function stopIneligibleTaskChecks(filter: { agentId?: string; repository?: string }): Promise<void> {
+  const repository = filter.repository?.toLowerCase();
+  const tasks = (room.state.tasks ?? []).filter(task =>
+    (!filter.agentId || task.agentId === filter.agentId) &&
+    (!repository || task.repository?.toLowerCase() === repository));
+  await Promise.all(tasks.map(async task => {
+    if (!await room.taskReviewGrant(task.id, task.branch)) await taskChecks.stop(task.id);
+  }));
+}
 
 async function useFirstChatGPTAccountForNewAgents(): Promise<void> {
   if (room.state.agents.length || room.state.defaultModelProfileId !== "copilot" || room.state.modelProfiles?.length !== 1) return;
@@ -72,12 +147,12 @@ function json(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   response.end(JSON.stringify(body));
 }
-async function payload(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function payload(request: IncomingMessage, maxBytes = 50_000): Promise<Record<string, unknown>> {
   if (request.headers["content-type"] !== "application/json") throw new Error("Expected application/json.");
   let body = "";
   for await (const chunk of request) {
     body += chunk.toString();
-    if (body.length > 50_000) throw new Error("Request too large.");
+    if (body.length > maxBytes) throw new Error("Request too large.");
   }
   const parsed: unknown = JSON.parse(body);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Expected a JSON object.");
@@ -87,6 +162,12 @@ const mime: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".ico": "image/x-icon"
 };
+const environmentPacksDir = resolve(root, "../agent-inc/game/environments");
+const environmentManifestPath = resolve(root, "../agent-inc/game/world-content-manifest.json");
+async function readEnvironmentPackSources(): Promise<EnvironmentPackSource[]> {
+  const names = (await readdir(environmentPacksDir)).filter(name => name.endsWith(".json")).sort();
+  return Promise.all(names.map(async fileName => ({ fileName, content: await readFile(join(environmentPacksDir, fileName), "utf8") })));
+}
 const server = createServer(async (request, response) => {
   try {
     if (request.headers.host !== `127.0.0.1:${port}`) return json(response, 403, { error: "Use the printed loopback URL." });
@@ -112,6 +193,51 @@ const server = createServer(async (request, response) => {
       const cookies = request.headers.cookie?.split(";").map(item => item.trim()) ?? [];
       if (!cookies.includes(`deskbound=${token}`)) return json(response, 403, { error: "Open the app at the printed URL first." });
       if (request.method === "POST" && request.headers.origin !== origin) return json(response, 403, { error: "Invalid request origin." });
+      if (url.pathname === "/api/environment-packs" && request.method === "GET") {
+        const sources = await readEnvironmentPackSources();
+        const manifest = await readFile(environmentManifestPath, "utf8");
+        const catalog = inspectEnvironmentPackManifest(manifest, sources);
+        const id = url.searchParams.get("id");
+        if (id) {
+          if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id)) return json(response, 400, { error: "Invalid environment ID." });
+          const environment = catalog.definitions.find(item => item.id === id);
+          return environment ? json(response, 200, { environment }) : json(response, 404, { error: "Environment pack not found." });
+        }
+        return json(response, 200, { environments: catalog.definitions, issues: catalog.issues,
+          defaultEnvironmentId: catalog.defaultEnvironmentId ?? LIVE_OFFICE_ENVIRONMENT.id });
+      }
+      if (url.pathname === "/api/environment-packs" && request.method === "POST") {
+        const body = await payload(request, 300_000);
+        const environment = body.environment as WorldEnvironmentDefinition | undefined;
+        if (!environment || typeof environment !== "object") throw new Error("Choose a valid room to add as an environment pack.");
+        validateEnvironmentDefinition(environment);
+        validateEnvironmentAssetReferences(environment, ENVIRONMENT_ASSET_REGISTRY);
+        const navigationIssue = environmentNavigationIssues(environment)[0];
+        if (navigationIssue) throw new Error(`${navigationIssue.path}: ${navigationIssue.message}`);
+        if (!/^happymachines\.custom-[a-z0-9-]{8,64}$/.test(environment.id)) {
+          throw new Error("New environment pack IDs must use the happymachines.custom- prefix and a unique suffix.");
+        }
+        const fileName = `${environment.id}.json`;
+        const sources = await readEnvironmentPackSources();
+        if (sources.some(source => source.fileName === fileName)) return json(response, 409, { error: "An environment with this ID already exists." });
+        const serialized = JSON.stringify(environment, null, 2);
+        // Run the same pack/manifest checks used by the build before making the
+        // durable source file visible to the runtime catalog.
+        loadEnvironmentPacks([{ fileName, content: serialized }], [LIVE_OFFICE_ENVIRONMENT.id]);
+        const manifest = await readFile(environmentManifestPath, "utf8");
+        const inspection = inspectEnvironmentPackManifest(manifest, [...sources, { fileName, content: serialized }]);
+        const addedIssue = inspection.issues.find(issue => issue.fileName === fileName);
+        if (addedIssue) throw new Error(`${addedIssue.path ? `${addedIssue.path}: ` : ""}${addedIssue.message}`);
+        const destination = join(environmentPacksDir, fileName);
+        const temporary = join(environmentPacksDir, `.${fileName}.${randomBytes(8).toString("hex")}.tmp`);
+        try {
+          await writeFile(temporary, serialized, { flag: "wx", mode: 0o600 });
+          await link(temporary, destination); // exclusive: never replace an existing authored room
+        } finally {
+          await unlink(temporary).catch(() => undefined);
+        }
+        return json(response, 201, { environment, fileName });
+      }
       if (url.pathname === "/api/events" && request.method === "GET") {
         response.writeHead(200, {
           "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform",
@@ -125,6 +251,19 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (url.pathname === "/api/state" && request.method === "GET") return json(response, 200, room.state);
+      if (url.pathname === "/api/team-concurrency" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.value !== "number" || !Number.isInteger(body.value)) {
+          throw new Error("Choose a team task limit from 1 to 8.");
+        }
+        await room.setTeamConcurrency(body.value as number);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/provider-reconnect-preset" && request.method === "POST") {
+        const body = await payload(request);
+        await room.setProviderReconnectPreset(body.value);
+        return json(response, 200, room.state);
+      }
       if (url.pathname === "/api/task-events" && request.method === "GET") {
         const taskId = url.searchParams.get("taskId");
         const after = Number(url.searchParams.get("after") ?? 0);
@@ -149,9 +288,23 @@ const server = createServer(async (request, response) => {
         if (!agent.repository?.worktree || agent.repository.scope !== "edit") {
           return json(response, 200, { available: false, reason: "Assign this agent an approved edit worktree to review code changes here." });
         }
+        await validateOwnedResearchWorktree(resolve(root, "../.local/worktrees"), agent.id, agent.repository);
         const repositoryName = agent.repository.remote?.fullName?.toLowerCase();
         const candidates = repositoryName ? (room.state.worktrees ?? []).filter(tree => tree.agentId === agent.id &&
           tree.repository.toLowerCase() === repositoryName) : [];
+        if (repositoryName) {
+          for (const meeting of room.state.meetings ?? []) {
+            const integration = meeting.integrationWorktree;
+            if (!integration || integration.repository.toLowerCase() !== repositoryName ||
+              !meeting.owners.some(owner => owner.agentId === agent.id)) continue;
+            try {
+              await validateMeetingIntegrationWorktree(resolve(root, "../.local/worktrees"), meeting.id,
+                agent.repository, integration);
+              candidates.push({ agentId: agent.id, repository: integration.repository,
+                path: integration.path, branch: integration.branch });
+            } catch { /* A stale meeting worktree stays out of the branch picker. */ }
+          }
+        }
         const branches = await listWorktreeBranches(agent.repository, candidates);
         if (!branches.length) return json(response, 200, { available: false,
           reason: "No agent-created branches are available yet. They’ll appear here when the agent starts work.", branches: [] });
@@ -163,40 +316,168 @@ const server = createServer(async (request, response) => {
           reason: "No agent-created branches are available yet. They’ll appear here when the agent starts work.", branches: [] });
         const diff = await readWorktreeDiff({ ...agent.repository,
           worktree: { path: selected.path, branch: selected.branch } }, selected.branch);
-        const pullRequestUrl = agent.repository.remote && diff.branch ?
-          await repositories.pullRequestUrl(agent.repository.remote.fullName, diff.branch) : undefined;
+        const savedMeetingPullRequest = (room.state.meetings ?? []).find(meeting => {
+          const integration = meeting.integrationWorktree;
+          if (!integration) return false;
+          return integration.repository.toLowerCase() === repositoryName &&
+            integration.branch === selected.branch && integration.pullRequestUrl;
+        })?.integrationWorktree?.pullRequestUrl;
+        const pullRequestUrl = savedMeetingPullRequest ?? (agent.repository.remote
+          ? await pullRequestUrlQuick(agent.repository.remote.fullName, selected.branch) : undefined);
         return json(response, 200, { available: true, ...diff,
-          branches: branches.map(item => ({ branch: item.branch, label: item.label ?? item.branch, current: item.current === true })),
+          branches: branches.map(item => ({ branch: item.branch, label: item.label ?? item.branch, current: item.current === true,
+            ...(item.recoveryCandidate ? { recoveryCandidate: true } : {}) })),
           ...(pullRequestUrl ? { pullRequestUrl } : {}) });
       }
       if (url.pathname === "/api/task-diff" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.taskId !== "string" || body.taskId.length > 100) throw new Error("Choose a task to review.");
+        if (body.branch !== undefined && (typeof body.branch !== "string" || body.branch.length > 250)) {
+          throw new Error("Choose a valid branch to review.");
+        }
         const task = room.state.tasks?.find(item => item.id === body.taskId);
         if (!task) return json(response, 404, { error: "Task not found." });
         const agent = room.state.agents.find(item => item.id === task.agentId);
-        if (!agent || !agent.repository?.worktree || agent.repository.scope !== "edit") {
+        if (!agent || !task.repository || !task.branch) {
           return json(response, 200, { available: false, reason: "This task has no approved edit worktree." });
         }
-        const repositoryName = agent.repository.remote?.fullName?.toLowerCase();
-        if (!repositoryName || !task.repository || task.repository.toLowerCase() !== repositoryName || !task.branch) {
-          return json(response, 200, { available: false, reason: "The task branch is not ready to review." });
-        }
+        const grant = await room.taskReviewGrant(task.id, body.branch);
+        if (!grant?.worktree) return json(response, 200, { available: false,
+          reason: "This branch is no longer available with the agent’s current Edit access." });
+        const repositoryName = task.repository.toLowerCase();
         const candidates = (room.state.worktrees ?? []).filter(tree => tree.agentId === agent.id &&
           tree.repository.toLowerCase() === repositoryName);
-        const branches = await listWorktreeBranches(agent.repository, candidates);
-        const selected = branches.find(item => item.branch === task.branch);
+        const branches = await listWorktreeBranches(grant, candidates);
+        const selected = branches.find(item => item.branch === grant.worktree!.branch);
         if (!selected) return json(response, 404, { error: "The task branch is no longer available." });
-        const diff = await readWorktreeDiff({ ...agent.repository,
-          worktree: { path: selected.path, branch: selected.branch } }, selected.branch);
-        await room.recordTaskDiffSnapshot(task.id, { repository: task.repository, branch: diff.branch,
-          updatedAt: Date.now(), truncated: diff.truncated,
-          files: diff.files.map(file => ({ path: file.path, status: file.status, additions: file.additions, deletions: file.deletions })) });
-        const pullRequestUrl = agent.repository.remote ?
-          await repositories.pullRequestUrl(agent.repository.remote.fullName, diff.branch) : undefined;
+        const selectedGrant = { ...grant, worktree: { path: selected.path, branch: selected.branch } };
+        const diff = await readWorktreeDiff(selectedGrant, selected.branch);
+        if (!await room.taskReviewGrant(task.id, selected.branch)) {
+          return json(response, 403, { error: "Edit access changed while loading this branch." });
+        }
+        const snapshot = { repository: task.repository, branch: diff.branch,
+          updatedAt: Date.now(), truncated: diff.truncated, fileListTruncated: diff.fileListTruncated,
+          contentFingerprint: diff.contentFingerprint,
+          files: diff.files.map(file => ({ path: file.path, status: file.status, additions: file.additions, deletions: file.deletions })) };
+        await room.recordTaskDiffSnapshot(task.id, snapshot);
+        const pullRequestUrl = selectedGrant.remote
+          ? await pullRequestUrlQuick(selectedGrant.remote.fullName, selected.branch) : undefined;
+        if (pullRequestUrl && await room.taskReviewGrant(task.id, selected.branch)) {
+          await room.recordTaskDiffSnapshot(task.id, { ...snapshot, pullRequestUrl });
+        }
         return json(response, 200, { available: true, ...diff,
-          branches: branches.map(item => ({ branch: item.branch, label: item.branch, current: item.current === true })),
-          taskId: task.id, ...(pullRequestUrl ? { pullRequestUrl } : {}) });
+          branches: branches.map(item => ({ branch: item.branch, label: item.branch, current: item.current === true,
+            ...(item.recoveryCandidate ? { recoveryCandidate: true } : {}) })),
+          taskId: task.id, ...((pullRequestUrl ?? task.diffSnapshot?.pullRequestUrl)
+            ? { pullRequestUrl: pullRequestUrl ?? task.diffSnapshot?.pullRequestUrl } : {}) });
+      }
+      if (url.pathname === "/api/task-checks" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.taskId !== "string" || body.taskId.length > 100) throw new Error("Choose a task to verify.");
+        if (body.action !== "list" && body.action !== "run" && body.action !== "stop") {
+          throw new Error("Choose whether to list, run, or stop a project check.");
+        }
+        if (body.action === "stop") {
+          await taskChecks.stop(body.taskId);
+          return json(response, 200, { stopped: true });
+        }
+        const task = room.state.tasks?.find(item => item.id === body.taskId);
+        if (!task) return json(response, 404, { error: "Task not found." });
+        const grant = await room.taskReviewGrant(task.id, task.branch);
+        if (!grant?.worktree) return json(response, 403, { error: "This task no longer has an approved Edit branch to verify." });
+        if (body.action === "list") return json(response, 200, { taskId: task.id, branch: grant.worktree.branch,
+          checks: await taskChecks.available(grant.worktree.path), executionPolicy: await taskChecks.executionPolicy() });
+        if (typeof body.name !== "string" || body.name.length > 80) throw new Error("Choose a supported project check.");
+        const availableChecks = await taskChecks.available(grant.worktree.path);
+        if (!availableChecks.some(check => check.name === body.name)) throw new Error("Choose a check defined by this project's package scripts.");
+        const beforeCheck = await readWorktreeDiff(grant, grant.worktree.branch);
+        let result;
+        try {
+          result = await taskChecks.run(task.id, grant.worktree.path, body.name,
+            () => room.recordHarnessTaskCheckStarted(task.id, body.name as string, beforeCheck.contentFingerprint));
+        } catch (error) {
+          await room.recordHarnessTaskVerification(task.id, "blocked",
+            `${body.name} · blocked · could not finish: ${error instanceof Error ? error.message : String(error)}`,
+            beforeCheck.contentFingerprint).catch(() => undefined);
+          throw error;
+        }
+        if (!await room.taskReviewGrant(task.id, grant.worktree.branch)) {
+          await room.recordHarnessTaskVerification(task.id, "blocked",
+            `${body.name} · blocked · Edit access changed while the check was running`, beforeCheck.contentFingerprint).catch(() => undefined);
+          return json(response, 403, { error: "Edit access changed while the check was running. Its result was not saved." });
+        }
+        const afterCheck = await readWorktreeDiff(grant, grant.worktree.branch);
+        const changedDuringCheck = beforeCheck.contentFingerprint !== afterCheck.contentFingerprint;
+        const finalResult = changedDuringCheck ? { ...result, result: "blocked" as const,
+          summary: `${result.name} · blocked · code changed while the check was running; rerun it on the latest code` } : result;
+        const latestSnapshot = { repository: task.repository!, branch: afterCheck.branch, updatedAt: Date.now(),
+          truncated: afterCheck.truncated, fileListTruncated: afterCheck.fileListTruncated,
+          contentFingerprint: afterCheck.contentFingerprint,
+          files: afterCheck.files.map(file => ({ path: file.path, status: file.status, additions: file.additions, deletions: file.deletions })) };
+        await room.recordTaskDiffSnapshot(task.id, latestSnapshot);
+        await room.recordHarnessTaskVerification(task.id, finalResult.result, finalResult.summary,
+          beforeCheck.contentFingerprint, finalResult.output);
+        return json(response, 200, finalResult);
+      }
+      if (url.pathname === "/api/task-preview" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.taskId !== "string" || body.taskId.length > 100) throw new Error("Choose a task to preview.");
+        if (body.branch !== undefined && (typeof body.branch !== "string" || body.branch.length > 250)) {
+          throw new Error("Choose a valid agent branch to preview.");
+        }
+        if (body.action !== "start" && body.action !== "stop" && body.action !== "status") {
+          throw new Error("Choose whether to start, stop, or check the preview.");
+        }
+        if (body.action === "stop") {
+          await taskPreviews.stop(body.taskId, body.branch);
+          return json(response, 200, { stopped: true });
+        }
+        const task = room.state.tasks?.find(item => item.id === body.taskId);
+        if (!task) return json(response, 404, { error: "Task not found." });
+        const grant = await room.taskReviewGrant(task.id, body.branch);
+        if (!grant?.worktree) {
+          // A status request is also a policy boundary: an already-running preview
+          // must not survive after its task loses Edit access.
+          await taskPreviews.stop(task.id, body.branch);
+          return json(response, 403, { error: "This branch no longer has Edit access for its agent." });
+        }
+        if (body.action === "status") return json(response, 200, taskPreviews.status(task.id, grant.worktree.branch));
+        const result = await taskPreviews.start(task.id, grant.worktree.branch, grant.worktree.path);
+        // Recheck policy after launch in case repository access changed during startup.
+        if (!await room.taskReviewGrant(task.id, grant.worktree.branch)) {
+          await taskPreviews.stop(task.id, grant.worktree.branch);
+          return json(response, 403, { error: "Edit access changed while the preview was starting." });
+        }
+        return json(response, 200, { running: true, ...result });
+      }
+      if (url.pathname === "/api/task-review" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.taskId !== "string" || body.taskId.length > 100) throw new Error("Choose a task to review.");
+        if (body.decision !== "accepted" && body.decision !== "changes-requested") throw new Error("Choose an accepted result or request changes.");
+        if (!Array.isArray(body.criteria) || body.criteria.length > 8 ||
+          body.criteria.some(status => status !== "met" && status !== "needs-work" && status !== "not-checked")) {
+          throw new Error("Review each saved completion check before saving.");
+        }
+        if (typeof body.note !== "string" || body.note.length > 2000) throw new Error("Review notes must be 2,000 characters or fewer.");
+        if (typeof body.requestId !== "string") throw new Error("Invalid task review request ID.");
+        await room.reviewTask(body.taskId, body.decision, body.criteria, body.note, body.requestId);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/task-revision" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.taskId !== "string" || body.taskId.length > 100 || typeof body.requestId !== "string") {
+          throw new Error("Choose a reviewed task and a valid revision request ID.");
+        }
+        await room.startTaskRevision(body.taskId, body.requestId);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/delegation-proposal-dismiss" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.taskId !== "string" || typeof body.proposalId !== "string") {
+          throw new Error("Choose a team suggestion to dismiss.");
+        }
+        await room.dismissDelegationProposal(body.taskId, body.proposalId);
+        return json(response, 200, room.state);
       }
       if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
       if (url.pathname === "/api/connections/chatgpt/start" && request.method === "POST") {
@@ -232,6 +513,7 @@ const server = createServer(async (request, response) => {
       if (url.pathname === "/api/create" && request.method === "POST") {
         const body = await payload(request);
         if (!Number.isInteger(body.deskIndex)) throw new Error("Choose an empty desk.");
+        if (body.requestId !== undefined && typeof body.requestId !== "string") throw new Error("Invalid agent creation request ID.");
         let profile: NewAgentProfile | undefined;
         if (body.profile !== undefined) {
           if (!body.profile || typeof body.profile !== "object" || Array.isArray(body.profile)) throw new Error("Invalid agent profile.");
@@ -249,7 +531,7 @@ const server = createServer(async (request, response) => {
           profile = { name: candidate.name as string | undefined, workingStyle: candidate.workingStyle as string | undefined,
             instructions: candidate.instructions as string | undefined, project };
         }
-        await room.create(body.deskIndex as number, profile);
+        await room.create(body.deskIndex as number, profile, body.requestId as string | undefined);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/send" && request.method === "POST") {
@@ -257,7 +539,31 @@ const server = createServer(async (request, response) => {
         if (typeof body.prompt !== "string" || typeof body.agentId !== "string") throw new Error("Choose an agent and a text prompt.");
         if (body.requestId !== undefined && typeof body.requestId !== "string") throw new Error("Invalid send request ID.");
         if (body.retryOfTaskId !== undefined && typeof body.retryOfTaskId !== "string") throw new Error("Invalid previous task ID.");
-        await room.send(body.agentId, body.prompt, undefined, body.requestId as string | undefined, body.retryOfTaskId as string | undefined);
+        if (body.freshWorktree !== undefined && typeof body.freshWorktree !== "boolean") throw new Error("Invalid worktree recovery option.");
+        await room.send(body.agentId, body.prompt, undefined, body.requestId as string | undefined,
+          body.retryOfTaskId as string | undefined, undefined, undefined, body.freshWorktree as boolean | undefined);
+        return json(response, 200, room.state);
+      }
+      if ((url.pathname === "/api/queue-prompt" || url.pathname === "/api/queue-startup-prompt") && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.prompt !== "string" || typeof body.agentId !== "string" || typeof body.requestId !== "string") {
+          throw new Error("Choose an agent and a text prompt.");
+        }
+        await room.queuePrompt(body.agentId, body.prompt, body.requestId);
+        return json(response, 200, room.state);
+      }
+      if ((url.pathname === "/api/cancel-queued-prompts" || url.pathname === "/api/cancel-startup-prompts") && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.agentId !== "string") throw new Error("Choose an agent.");
+        await room.cancelQueuedPrompts(body.agentId);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/cancel-queued-prompt" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.agentId !== "string" || typeof body.requestId !== "string") {
+          throw new Error("Choose a queued message.");
+        }
+        await room.cancelQueuedPrompt(body.agentId, body.requestId);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/meeting-create" && request.method === "POST") {
@@ -267,10 +573,11 @@ const server = createServer(async (request, response) => {
       }
       if (url.pathname === "/api/meeting-advance" && request.method === "POST") {
         const body = await payload(request);
-        if (typeof body.meetingId !== "string" || body.handoffText !== undefined && typeof body.handoffText !== "string") {
+        if (typeof body.meetingId !== "string" || body.handoffText !== undefined && typeof body.handoffText !== "string" ||
+          typeof body.requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.requestId)) {
           throw new Error("Choose a meeting and an optional approved excerpt.");
         }
-        await room.advanceMeeting(body.meetingId, body.handoffText as string | undefined);
+        await room.advanceMeeting(body.meetingId, body.handoffText as string | undefined, body.requestId);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/meeting-cancel" && request.method === "POST") {
@@ -279,12 +586,68 @@ const server = createServer(async (request, response) => {
         await room.cancelMeeting(body.meetingId);
         return json(response, 200, room.state);
       }
+      if (url.pathname === "/api/meeting-draft-plan" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string") throw new Error("Choose a completed team conversation.");
+        const tasks = await room.draftMeetingPlan(body.meetingId);
+        return json(response, 200, { tasks });
+      }
+      if (url.pathname === "/api/meeting-draft-save" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string" || typeof body.revision !== "number" ||
+          typeof body.summary !== "string" || !Array.isArray(body.owners)) {
+          throw new Error("Provide a handoff draft and revision.");
+        }
+        await room.saveMeetingDraft(body.meetingId, body.revision, body.summary,
+          body.owners as { agentId: string; task: string; dependsOn?: string[] }[]);
+        return json(response, 200, room.state);
+      }
       if (url.pathname === "/api/meeting-finish" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.meetingId !== "string" || typeof body.summary !== "string" ||
           !Array.isArray(body.owners)) throw new Error("Provide a meeting decision and owners.");
-        await room.finishMeeting(body.meetingId, body.summary, body.owners as { agentId: string; task: string }[]);
+        await room.finishMeeting(body.meetingId, body.summary,
+          body.owners as { agentId: string; task: string; dependsOn?: string[] }[]);
         return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/meeting-start-followups" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string") throw new Error("Choose a completed handoff.");
+        await room.startMeetingFollowUps(body.meetingId);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/meeting-followup-cancel" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string" || typeof body.agentId !== "string") {
+          throw new Error("Choose a queued follow-up to cancel.");
+        }
+        await room.cancelQueuedMeetingFollowUp(body.meetingId, body.agentId);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/meeting-followup-reassign" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string" || typeof body.fromAgentId !== "string" ||
+          typeof body.toAgentId !== "string") {
+          throw new Error("Choose a queued or cancelled task and a teammate to reassign it to.");
+        }
+        await room.reassignQueuedMeetingFollowUp(body.meetingId, body.fromAgentId, body.toAgentId);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/meeting-integration-preview" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string") throw new Error("Choose a completed handoff.");
+        const { mergedTree: _mergedTree, ...preview } = await room.previewMeetingIntegration(body.meetingId);
+        return json(response, 200, preview);
+      }
+      if (url.pathname === "/api/meeting-integration-create" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string") throw new Error("Choose a completed handoff.");
+        return json(response, 200, { integrationWorktree: await room.createMeetingIntegration(body.meetingId), room: room.state });
+      }
+      if (url.pathname === "/api/meeting-integration-publish" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string") throw new Error("Choose a completed handoff.");
+        return json(response, 200, { integrationWorktree: await room.publishMeetingIntegration(body.meetingId), room: room.state });
       }
       if (url.pathname === "/api/decision" && request.method === "POST") {
         const body = await payload(request);
@@ -298,7 +661,7 @@ const server = createServer(async (request, response) => {
           if (typeof body.agentId !== "string") throw new Error("Choose an agent to reconnect.");
           await room.retryAgent(body.agentId);
         } else {
-          await room.connect();
+          await room.connect(true);
         }
         return json(response, 200, room.state);
       }
@@ -389,11 +752,16 @@ const server = createServer(async (request, response) => {
         const body = await payload(request);
         if (typeof body.personaId !== "string" || typeof body.name !== "string" ||
           typeof body.artId !== "number" || typeof body.workingStyle !== "string" ||
+          body.appearanceId !== undefined && typeof body.appearanceId !== "string" ||
+          body.characterDefinitionId !== undefined && typeof body.characterDefinitionId !== "string" ||
           !Array.isArray(body.specialties) || !body.specialties.every(item => typeof item === "string") ||
           typeof body.title !== "string" || typeof body.rank !== "string" ||
           typeof body.instructions !== "string") throw new Error("Invalid persona profile.");
         await room.editPersona(body.personaId, {
-          name: body.name, artId: body.artId, instructions: body.instructions, workingStyle: body.workingStyle,
+          name: body.name, artId: body.artId,
+          ...(typeof body.appearanceId === "string" ? { appearanceId: body.appearanceId } : {}),
+          ...(typeof body.characterDefinitionId === "string" ? { characterDefinitionId: body.characterDefinitionId } : {}),
+          instructions: body.instructions, workingStyle: body.workingStyle,
           specialties: body.specialties as string[], title: body.title, rank: body.rank
         });
         return json(response, 200, room.state);
@@ -426,6 +794,7 @@ const server = createServer(async (request, response) => {
         const body = await payload(request);
         if (typeof body.agentId !== "string" || !(body.path === null || typeof body.path === "string")) throw new Error("Choose an agent and an absolute repository path, or null to revoke.");
         await room.setRepository(body.agentId, body.path);
+        if (body.path === null) { await stopTaskPreviews({ agentId: body.agentId }); await stopTaskChecks({ agentId: body.agentId }); }
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/project-lookup" && request.method === "POST") {
@@ -441,6 +810,29 @@ const server = createServer(async (request, response) => {
         await room.addProject(body.repository as Parameters<typeof room.addProject>[0], body.sharedRead, body.sharedWrite ?? false);
         return json(response, 200, room.state);
       }
+      if (url.pathname === "/api/project-memory" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.fullName !== "string" || typeof body.text !== "string" || typeof body.provenance !== "string") {
+          throw new Error("Choose a project and provide a note with its source.");
+        }
+        await room.addProjectMemory(body.fullName, body.text, body.provenance);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/project-memory-update" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.fullName !== "string" || typeof body.memoryId !== "string" ||
+          typeof body.text !== "string" || typeof body.provenance !== "string") {
+          throw new Error("Choose a project note and provide text with its source.");
+        }
+        await room.updateProjectMemory(body.fullName, body.memoryId, body.text, body.provenance);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/project-memory-remove" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.fullName !== "string" || typeof body.memoryId !== "string") throw new Error("Choose a project note.");
+        await room.removeProjectMemory(body.fullName, body.memoryId);
+        return json(response, 200, room.state);
+      }
       if (url.pathname === "/api/project-share" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.fullName !== "string" || typeof body.sharedRead !== "boolean") throw new Error("Select a project and sharing policy.");
@@ -451,6 +843,7 @@ const server = createServer(async (request, response) => {
         const body = await payload(request);
         if (typeof body.fullName !== "string" || typeof body.sharedWrite !== "boolean") throw new Error("Select a project and write eligibility.");
         await room.setProjectWrite(body.fullName, body.sharedWrite);
+        if (!body.sharedWrite) { await stopTaskPreviews({ repository: body.fullName }); await stopTaskChecks({ repository: body.fullName }); }
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/project-access" && request.method === "POST") {
@@ -459,6 +852,7 @@ const server = createServer(async (request, response) => {
           throw new Error("Select a project and Read access, Edit access or No access.");
         }
         await room.setProjectAccess(body.fullName, body.access as "none" | "read" | "edit");
+        if (body.access !== "edit") { await stopTaskPreviews({ repository: body.fullName }); await stopTaskChecks({ repository: body.fullName }); }
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/project-worktree" && request.method === "POST") {
@@ -467,11 +861,21 @@ const server = createServer(async (request, response) => {
         await room.prepareProjectWorktree(body.agentId, body.fullName);
         return json(response, 200, room.state);
       }
+      if (url.pathname === "/api/recovered-worktree-link" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.agentId !== "string" || typeof body.taskId !== "string" ||
+          typeof body.repository !== "string" || typeof body.branch !== "string") {
+          throw new Error("Choose an interrupted task and recovered branch.");
+        }
+        await room.linkRecoveredWorktree(body.agentId, body.taskId, body.repository, body.branch);
+        return json(response, 200, room.state);
+      }
       if (url.pathname === "/api/persona-project" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.personaId !== "string" || typeof body.fullName !== "string" ||
           !["read", "write", "remove", "exclude", "inherit"].includes(String(body.choice))) throw new Error("Select a persona and project policy.");
         await room.setPersonaProject(body.personaId, body.fullName, body.choice as "read" | "write" | "remove" | "exclude" | "inherit");
+        if (body.choice !== "write") { await stopIneligibleTaskPreviews({ repository: body.fullName }); await stopIneligibleTaskChecks({ repository: body.fullName }); }
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/access-request" && request.method === "POST") {
@@ -494,12 +898,14 @@ const server = createServer(async (request, response) => {
           !(body.fresh === undefined || typeof body.fresh === "boolean")) throw new Error("Invalid repository decision.");
         await room.decideAccess(body.agentId, body.id, body.choice as "deny" | "task" | "session" | "persona" | "office" | "edit",
           body.repository, body.fresh === true);
+        if (body.choice !== "edit") { await stopTaskPreviews({ agentId: body.agentId }); await stopTaskChecks({ agentId: body.agentId }); }
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/access-revoke" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.agentId !== "string") throw new Error("Choose an agent.");
         await room.revokeRepository(body.agentId);
+        await stopTaskPreviews({ agentId: body.agentId }); await stopTaskChecks({ agentId: body.agentId });
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/usage" && request.method === "POST") {
@@ -533,17 +939,66 @@ const server = createServer(async (request, response) => {
     const message = safeProviderError(error, process.env,
       room.state.modelProfiles?.flatMap(profile => profile.credentialEnv ? [profile.credentialEnv] : []) ?? []);
     console.error("Request failed:", message);
-    json(response, error instanceof SyntaxError ? 400 : 422, { error: message });
+    const stateConflict = error instanceof StoreConflictError;
+    json(response, stateConflict ? 409 : error instanceof SyntaxError ? 400 : 422, { error: message });
+    if (stateConflict) {
+      // This process has stale in-memory state. Stop it after returning the
+      // conflict so it cannot keep accepting actions that will never persist.
+      process.exitCode = 1;
+      void shutdown();
+    }
   }
 });
-server.listen(port, "127.0.0.1", () => console.log(`HappyMachines SDK office: ${origin}\nTool workspace: ${workspace}`));
-void room.connect().catch(error => console.error("SDK connection:", error));
-let shuttingDown = false;
-async function shutdown(): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  server.close();
-  try { await room.close(); } catch (error) { console.error("Shutdown:", error); process.exitCode = 1; }
+let shutdownOperation: Promise<void> | undefined;
+function shutdown(): Promise<void> {
+  // All shutdown callers share one cleanup operation. A failure stopping a
+  // preview must not skip room recovery or leave the state-owner lock behind.
+  shutdownOperation ??= closeServerResources();
+  return shutdownOperation;
 }
+
+async function closeServerResources(): Promise<void> {
+  if (server.listening) server.close();
+  try {
+    await taskChecks.stopAll();
+  } catch (error) {
+    console.error("Could not stop every project check cleanly:", error);
+    process.exitCode = 1;
+  }
+  try {
+    await taskPreviews.close();
+  } catch (error) {
+    console.error("Could not stop every branch preview cleanly:", error);
+    process.exitCode = 1;
+  }
+  try {
+    await room.close();
+  } catch (error) {
+    console.error("Shutdown:", error);
+    process.exitCode = 1;
+  } finally {
+    try {
+      await releaseStateOwnership();
+    } catch (error) {
+      console.error("Could not release room state ownership:", error);
+      process.exitCode = 1;
+    }
+  }
+}
+server.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EADDRINUSE") {
+    console.error(`HappyMachines could not start at ${origin}: that port is already in use. The existing app may already be running; keep using it or choose another port with --port.`);
+  } else if (error.code === "EPERM" || error.code === "EACCES") {
+    console.error(`HappyMachines could not bind to ${origin}: local network access was denied. Allow this app to listen on localhost, then start it again.`);
+  } else {
+    console.error(`HappyMachines could not start its local server at ${origin}: ${error.message}`);
+  }
+  process.exitCode = 1;
+  void shutdown();
+});
+server.listen(port, "127.0.0.1", () => {
+  console.log(`HappyMachines SDK office: ${origin}\nTool workspace: ${workspace}\nRuntime: Node.js ${process.versions.node} (${process.execPath})`);
+  void room.connect().catch(error => console.error("SDK connection:", error));
+});
 process.on("SIGINT", () => { void shutdown(); });
 process.on("SIGTERM", () => { void shutdown(); });

@@ -4,23 +4,30 @@
 
 ## Desks and conversations
 
-There are **16 desks**. Click **+** over an empty one or the header's
-**+ Add agent**, then name the agent and enter a working style or instructions
-in **NEW HIRE → Configure this agent**. Choose **Save & start chat**.
-Closing setup keeps the agent for later. Click its sprite or open
-**Manage agents → Agents** to chat; plain floor clicks don't hire anyone.
-Agents work at their desks and visit the lounge after two uninterrupted idle
-minutes. Their chat, portrait, and assignment are independent of other agents.
+There are **16 desks**. Use **+ Add agent** in the HUD to open agent setup,
+enter a name and optional working instructions, then choose **Save & start
+chat**. A new agent takes an open desk automatically. Closing setup keeps the
+agent for later. Click the agent's sprite or choose it in **Manage agents →
+Agents** to open its conversation.
 
-The header's **+ Add agent** opens a 16-desk chooser; **+** above an empty
-desk hires there directly. In **Manage agents → Agents**, open an agent's
-**⋮ → Move desk…** (or use **Agent settings → Move desk…**) to choose an empty desk or preview and confirm a swap with
-the named occupant. A home desk stays assigned through chat, idle breaks,
-and reloads; moving or swapping doesn't stop either SDK session or task.
-Arrange nearby desks for a visual grouping (it does not grant shared access).
-Archiving frees the seat. On restore, choose an empty desk: the former desk is
-marked if available, and an occupied former desk is never silently replaced
-or reassigned. A full office must free a seat first.
+The scene is also the desk control. Hover a desk to see its number and current
+occupant; click the desk label to open its assignment popover. Choosing an
+agent moves them there, swapping with the current occupant when needed. Click
+the computer to open that agent's conversation with the code view. Moving a
+desk assignment doesn't replace the agent's conversation. Agents visit the
+lounge after two uninterrupted idle minutes and return when work resumes.
+Archiving frees the desk; restoring an agent places them at an open desk.
+
+Inside the computer, **Code** shows the selected task branch, changed files,
+and any pull request. **Terminal** is a read-only history of shell commands
+and output already recorded for that task; it does not start commands. In
+**Preview**, choose **Start preview** to run that branch's `dev` script and
+view its app in the computer. The branch needs Edit access, a `package.json`
+with a `dev` script, and installed dependencies. Preview runs only after you
+start it, stops when you switch agent or branch, and is limited to two active
+previews at a time. If you refresh the page while staying on the same branch,
+opening Preview reconnects to its running server instead of starting a second
+copy.
 
 **Edit agent** updates its persona for the *next* assignment, not the current
 conversation. **New assignment** makes a fresh SDK session while retaining
@@ -32,26 +39,21 @@ and pending turns must finish before archive or fire.
 
 ## Read a project, then maybe edit it
 
-An agent may request a GitHub repository in chat, or you can select
-**Find a GitHub repository…** in its chat menu. Inspect the verified
-**owner/repo** and select **Read this task**, **Read this session**,
-**Read for persona**, or **Read for office**. Deny clones nothing.
-Ambiguous matches need your selection; **Wrong repo?** corrects the hint.
-Only verified GitHub repositories, not arbitrary local paths, are accepted.
-An approved snapshot is a shallow clone of the remote default branch; it
-doesn't contain unpushed local changes. The read tool only exposes bounded,
-tracked text files, though those files can still contain sensitive data.
+Add a verified GitHub repository in an agent's settings, then choose **Read
+access** or **Edit access** on that repository's row. You can also set a shared
+project policy in the overview. Only verified GitHub repositories are accepted;
+the chooser asks you to pick the exact owner and repository when a name is
+ambiguous.
 
-To set access ahead of time, use **Manage agents → Overview → Global project
-access → Assign projects globally** and **Share read with all agents**.
-Global **Eligible for task worktrees** is separate and off by default.
-For one agent, use **Agent settings → More options → Assign projects**.
-Policies can be revoked or an agent excluded from office sharing.
-An edit request still needs your **Review Edit worktree for this task** and
-**Edit worktree** approval in chat. The branch is named
-`agentcorp/<agent-id>/<uuid>` for historical compatibility and lives in an
-ignored worktree under `.local/worktrees/`. You must inspect, merge, and
-clean up edits yourself. A worktree is **not a sandbox**.
+**Read access** allows bounded research of tracked text files. **Edit access**
+allows the agent to read and change code. HappyMachines creates and manages a
+separate task branch and worktree when code work starts, and routine supported
+tools run without individual approval prompts. The code view shows the branch
+and its changes. You remain responsible for reviewing and publishing the work.
+A worktree separates changes from your checkout; it is **not an operating
+system sandbox**, and an approved shell command may access files or services
+available to your computer account. Removing Edit access prevents new work from
+using that grant.
 [Full grant and cache semantics](technical-reference.md#install-and-run).
 
 ## Meetings, careers, and the Store
@@ -72,3 +74,8 @@ verification. Promotions at 40/100/200 XP are cosmetic, not permissions.
 **Manage agents → Overview → Open Store** offers decor purchased with earned
 credits. SDK usage is shown separately and is **not money or credits**.
 [Reward rules and usage details](technical-reference.md#install-and-run).
+## Visual workbench
+
+Open `/workbench` to inspect the shared sprite library and preview registered room environments. The room layout view can place and rotate desks, adjust furniture artwork and dimensions, add simple composed fixtures, move room props, and tune workstation activity cues: halo and placard placement, screen glow reach, work and recovery colors, and the safe words that map real tool labels to activity cues. Changes update an isolated preview and can be downloaded as a validated draft; they never change the live office until a draft is deliberately adopted into the environment source. Reset cue positions and colors to the shared defaults at any time. The `/design` route remains the focused sprite showcase, with a link to the room workbench.
+
+To see the available starting rooms, run `npm run world:new -- --list-templates`. To preview a room before creating it, add `--dry-run`; this validates the content and proposed stable ID without writing a file. To start a new room pack, run `npm run world:new -- --name "Cozy Cabin"`. This creates a validated JSON copy of the office room, assigns it the stable ID `happymachines.cozy-cabin`, and makes it available to the workbench and environment picker automatically. Choose another existing room with `--template happymachines.night-studio` when you want its layout and palette as a starting point. To install a room draft exported from `/workbench`, use `npm run world:new -- --name "Cozy Cabin" --from ~/Downloads/happymachines.custom-room.json`; this gives the draft a permanent room ID and validates its assets before it is added to the environment folder. The command publishes the finished file atomically and refuses to overwrite an existing room, including if two creation commands race. It never changes the default room or the office scene. Run `npm run world:validate` before sharing a new pack.

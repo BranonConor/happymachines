@@ -84,6 +84,8 @@ Current sprites are not at one density. Measured from the manifest: walk frames 
 
 Decision: use a 48px Pixel Lab canvas for new characters. This is close to the existing idle-front (43×47); check props against it visually in the design workbench before approval. Do not mix a new character size into the scene without checking it next to desk and chair sprites.
 
+**Pixel Lab sizing caveat:** in `mode: "standard"`, `size` describes the character, not its PNG canvas. Pixel Lab pads the result by about 40% for animation room: requesting `size: 48` produces an approximately 68×68 sheet. For a 48×48 canvas, request a character size around 34 and confirm the returned PNG dimensions before staging it. Keep the original export unchanged; any crop, padding, or frame packing must be a deterministic script with the source and output dimensions recorded. Never assume the requested size is the exported canvas size.
+
 Recorded decision: 48px character canvas, confirmed by the user on 2026-11-23. This sets the new-character canvas, not permission to generate assets or change existing approved sprites.
 
 ## Workflow

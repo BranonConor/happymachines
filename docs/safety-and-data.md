@@ -6,28 +6,50 @@
 
 HappyMachines runs for **one local user** at `127.0.0.1`, with same-origin
 write and browser-cookie checks. Don't expose it through a proxy or treat it
-as a hosted multi-user service. Default manual mode asks you to **Allow once**
-or **Deny** built-in tool requests individually. A read grant enables bounded
-repository research for that repo; it is not approval for built-in shell or
-write tools. Permission requests expire or are denied when the last browser
-leaves. Keep the browser open while making decisions.
+as a hosted multi-user service. Repository access has two clear choices:
+**Read access** allows bounded research of a verified repository; **Edit
+access** allows reading and changing code in the agent's managed branch. Once
+Edit is granted, routine supported work tools are approved automatically in
+that branch. There is no separate worktree-approval or autonomy switch.
 
-GitHub repo grants require a verified identity. A separate Git worktree
-isolates Git changes from your main checkout, **not OS access**. Built-in tools,
-especially shell commands, can reach outside it using the host account's
-files, credentials, and network. Choose repositories you trust and inspect
-requests before allowing them.
+Publishing is limited to the active agent's verified Edit worktree. HappyMachines
+checks that the branch and GitHub remote still match the grant before it
+automatically approves a push or pull request command. Pull request commands
+cannot name a different repository, source branch, or base branch. This check
+does not make the worktree itself a sandbox; the local GitHub CLI still uses
+the computer user's existing `gh` login.
 
-**Allow autonomous local work for this task** appears only after explicit
-edit-worktree approval. It starts **off**. With your consent the server
-autoapproves matching built-in `bash`, `apply_patch`, `view`, `rg`, and `glob`
-requests for that agent, assignment, SDK session, and worktree. It does not
-check shell commands for safety: a shell has **full host-account reach**.
-Other, unknown, or mismatched requests still need review. Turn it off during
-the turn if needed (already-running commands cannot be undone). Consent ends
-on worktree change, revocation, stop, archive, fire, new assignment, last
-browser disconnect, or restart; it is **not persisted**. Neither Git
-worktrees nor this consent enable a verified OS sandbox.
+HappyMachines only accepts verified GitHub repositories. A separate Git
+worktree keeps changes away from your checkout. Repository sessions also ask
+Copilot and Claude's native runtimes to sandbox their command tools: the
+approved repository is read-only, while an Edit task's worktree and its shared
+Git metadata are writable. Copilot sessions fail to start if their runtime is
+too old to enforce the sandbox; Claude commands fail closed if the sandbox
+cannot start. HappyMachines' own tool permission checks remain active as a
+second layer. The Codex app-server applies its own workspace access rules.
+
+These boundaries differ by provider and are not a complete machine-wide
+isolation guarantee. Copilot's sandbox also grants access to developer
+toolchains and caches needed to run local build tools. The providers may use
+different sandbox backends and expose different tools; actions outside the
+assigned repository workflow can still be blocked or require a decision. Give
+Edit access only to repositories and agents you trust, and don't paste secrets
+into chat.
+
+The computer's **Preview** app can start a project's `dev` script only after a
+person clicks Start preview and the server revalidates the task's current Edit
+grant and registered branch. The development server binds to loopback and is
+embedded in a restricted frame. Preview processes receive a small allowlisted
+environment and a temporary empty home/config directory rather than the
+HappyMachines server's provider credentials. The frame allows app scripts and
+forms but blocks popups, downloads, and referrer sharing with the preview.
+Preview processes still run as the local computer user and can access local
+files or network services, so this is not an operating system sandbox. Removing
+Edit access stops affected previews, as do
+switching agents or branches and server shutdown. Stopping a preview waits for
+its process to exit (forcing it only after a short graceful-stop window) before
+removing its temporary configuration directory, so a late shutdown cannot leave
+the project process running against deleted settings.
 
 ## Data and privacy
 
@@ -64,18 +86,69 @@ stores history under your Copilot home. These locations are not automatically
 deleted by archive, fire, or revoke. Back them up together before moving
 installations or changing workspace paths; don't commit them.
 
-The schema is **version 6**. Provider accounts live separately from room state
+The current room-state schema is **version 35**. Stable work items preserve a user goal across retries; each attempt keeps its own trace and result. Personas store stable appearance and character-definition IDs so saved coworkers keep their identity if the catalog order changes. Existing saved agent and task traces are re-sanitized during migration; new trace text is redacted before it is persisted. Task history stores the latest useful checkpoint
+from observed workspace, tool, verification, or diff events. The conversation
+shows that checkpoint so an interrupted task can be retried with its last known
+progress in view. Provider accounts live separately from room state
 in `.local/connections.json`; include it only in encrypted local backups and do
-not commit it. A migration from unversioned state or v2–v5
-keeps a non-overwritten versioned backup alongside the state file
-(`.v1.bak` through `.v5.bak`). Unknown versions and invalid ledgers are
+not commit it. A migration from an older supported state keeps a
+non-overwritten versioned backup alongside the state file. Unknown versions and invalid ledgers are
 refused. To roll back: stop the server, copy newer state somewhere safe,
 restore the matching backup to the state path, and run the older release.
-Later edits cannot be backported automatically. Never run two servers on
-the same state file. Resume with the **same workspace**; an interrupted turn
-is marked, and a failed SDK resume keeps its transcript visible rather than
-silently replacing it. New assignments intentionally start fresh without
-inheriting task/session/edit grants.
+Later edits cannot be backported automatically. If another HappyMachines
+process or an external tool changes the state file while this server is open,
+the server refuses to overwrite that newer state, stops serving requests, and
+must be restarted from the saved file. A room-owner lock prevents a second
+server from opening the same state, and saves use a short exclusive lock so
+two writers cannot both compare and replace the file at once. Stale locks from
+crashed servers are cleared automatically. Resume with the **same workspace**; an interrupted turn
+stays in task history and can be retried after the agent reconnects. A failed
+SDK resume keeps its transcript visible rather than silently replacing it.
+New assignments intentionally start fresh without inheriting task/session/edit
+grants.
+
+Graceful shutdown attempts preview cleanup, task recovery, provider disconnect,
+and room-lock release as separate steps. If a preview process cannot stop cleanly,
+that error is reported and the room still records interrupted work and releases
+its ownership lock, so the next launch is not stranded behind an avoidable lock.
+
+On startup, HappyMachines checks saved edit workspaces before resuming an agent:
+the folder must still be in that agent's app-managed worktree area and still
+belong to the approved repository. If either check fails, the agent stays
+disconnected with an error and the files are left in place for inspection; the
+app does not silently reuse, move, or delete them.
+
+Meeting follow-up tasks stay as an editable draft until you finish the handoff.
+Finishing it is the explicit approval: ready tasks then start automatically,
+subject to the team concurrency limit, dependencies, repository access, and
+file-overlap scheduler. Busy or disconnected agents remain queued until they
+are ready. Older saved follow-ups migrate as unapproved and do not start just
+because an older room was opened; they can be started from the handoff record.
 
 For exact limits, migration behavior, and provenance, see the
 [technical reference](technical-reference.md#safety-and-recovery).
+
+## Running a project check
+
+The code workspace can run a small allowlist of scripts declared in the task
+branch's `package.json` (for example, `check`, `typecheck`, `lint`, `test`, or
+`build`). Starting one is an explicit user action. The harness records the
+result as a **HappyMachines check**, separately from an **agent-reported
+check**, and shows bounded, redacted output for inspection. A check is limited
+to two minutes and can be stopped. The runner starts the package manager with a
+clean temporary home and without provider credentials from the server
+environment. On macOS, a restricted process profile lets the check read the
+task worktree and system toolchain, write only inside that worktree and its
+temporary home, and blocks network access. If that restriction cannot be
+enabled, the check is disabled rather than run with broader access. This covers
+checks started from the code panel; it does **not** sandbox provider-driven
+agent tools beyond their provider-native command sandbox, previews, or other
+project processes, which still follow their provider permission rules. The
+restriction may prevent checks that need network
+access or files outside the worktree. A check receives no extra GitHub grant or
+repository capability from HappyMachines. It is linked to a digest of the
+branch diff at the moment it starts. The harness refreshes the diff after the
+command finishes; if the code changed while it ran, the result is marked blocked
+and asks you to rerun it. A later code edit also marks the saved result as out
+of date, even if the changed file list and line counts stayed the same. Only
+the digest is saved, not a copy of the source code.

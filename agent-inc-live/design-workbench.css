@@ -112,6 +112,213 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-hd2d-source, .hm-hd2d-stage { display: grid; height: 310px; min-height: 250px; place-items: center; overflow: hidden; }
 .hm-hd2d-source img { display: block; width: auto; height: min(290px, 100%); max-width: 100%; object-fit: contain; }
 .hm-hd2d-stage canvas { display: block; width: 100%; height: 100%; }
+.hm-environment-overview { display: grid; gap: 14px; }
+.hm-environment-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.hm-environment-heading h2 { margin: 3px 0 4px; }
+.hm-environment-name { display: grid; width: min(360px, 100%); gap: 4px; margin: 4px 0; color: var(--muted-foreground); font-size: .75rem; }
+.hm-environment-name input { color: var(--foreground); }
+.hm-environment-bounds-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 14px; }
+.hm-environment-bounds-grid label { display: grid; min-width: 0; gap: 4px; color: var(--muted-foreground); font-size: .72rem; }
+.hm-environment-bounds-grid input { min-width: 0; }
+.hm-environment-navigation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 14px; }
+.hm-environment-navigation-grid label { display: grid; min-width: 0; gap: 4px; color: var(--muted-foreground); font-size: .72rem; }
+.hm-environment-navigation-grid input { min-width: 0; }
+.hm-environment-inline-actions { display: inline-flex; align-items: center; gap: 8px; }
+.hm-environment-heading p { margin: 0; color: var(--muted-foreground); }
+.hm-environment-choices { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.hm-environment-layout { min-width: 0; display: grid; grid-template-columns: minmax(0,1.45fr) minmax(250px,.55fr); gap: 12px; }
+.hm-environment-map-wrap, .hm-environment-details { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); }
+.hm-environment-map-heading { min-height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hm-environment-map-heading > span { color: var(--muted-foreground); font-size: .8rem; }
+.hm-environment-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.hm-environment-actions > span { color: var(--muted-foreground); font-size: .8rem; }
+.hm-environment-map { display: block; width: 100%; max-height: 430px; margin-top: 7px; }
+.hm-environment-map.is-editing { touch-action: none; }
+.hm-room-floor { fill: var(--muted); stroke: var(--border); stroke-width: 1.5; }
+.hm-room-back-wall { stroke: var(--foreground); stroke-width: 7; stroke-linecap: round; opacity: .24; }
+.hm-room-label { fill: var(--muted-foreground); font-size: 10px; font-weight: 600; letter-spacing: 1.1px; }
+.hm-room-divider { stroke: var(--border); stroke-width: 4; stroke-dasharray: 8 6; }
+.hm-room-rug { fill: var(--chart-1); opacity: .13; stroke: var(--chart-1); stroke-width: 1; stroke-dasharray: 3 4; }
+.hm-room-obstacle-target { cursor: pointer; outline: none; }
+.hm-room-geometry-target { cursor: pointer; outline: none; }
+.hm-room-geometry { fill: color-mix(in srgb, var(--chart-4) 22%, transparent); stroke: var(--chart-4); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.hm-room-geometry-label { fill: var(--chart-4); font-size: 7px; font-weight: 700; letter-spacing: .4px; pointer-events: none; }
+.hm-environment-map .hm-room-geometry-target:hover .hm-room-geometry,
+.hm-environment-map .hm-room-geometry-target:focus-visible .hm-room-geometry { stroke-width: 2.5; }
+.hm-environment-map .hm-room-geometry-target.is-selected .hm-room-geometry { fill: color-mix(in srgb, var(--chart-4) 36%, transparent); stroke-width: 2.5; }
+.hm-environment-map.is-editing .hm-room-geometry-target { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-geometry-target.is-dragging { cursor: grabbing; }
+.hm-environment-geometry-swatch { width: 12px; height: 12px; flex: 0 0 12px; border: 1px solid var(--chart-4); border-radius: 3px; background: color-mix(in srgb, var(--chart-4) 20%, transparent); }
+.hm-environment-geometry-pieces { display: grid; gap: 2px; }
+.hm-environment-geometry-pieces .hm-environment-object-fields { margin-top: 7px; }
+.hm-room-obstacle { fill: color-mix(in srgb, var(--destructive) 22%, transparent); stroke: var(--destructive); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.hm-room-obstacle-label { fill: var(--destructive); font-size: 7px; font-weight: 700; letter-spacing: .4px; pointer-events: none; }
+.hm-environment-map .hm-room-obstacle-target:hover .hm-room-obstacle,
+.hm-environment-map .hm-room-obstacle-target:focus-visible .hm-room-obstacle { stroke-width: 2.5; }
+.hm-environment-map .hm-room-obstacle-target.is-selected .hm-room-obstacle { fill: color-mix(in srgb, var(--destructive) 36%, transparent); stroke-width: 2.5; }
+.hm-environment-map.is-editing .hm-room-obstacle-target { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-obstacle-target.is-dragging { cursor: grabbing; }
+.hm-environment-obstacle-swatch { width: 12px; height: 12px; flex: 0 0 12px; border: 1px dashed var(--destructive); border-radius: 3px; background: color-mix(in srgb, var(--destructive) 18%, transparent); }
+.hm-legend-obstacle { display: inline-block; width: 11px; height: 8px; border: 1px dashed var(--destructive); border-radius: 2px; vertical-align: middle; }
+.hm-room-counter { fill: var(--chart-3); stroke: var(--border); stroke-width: 1.5; opacity: .86; }
+.hm-environment-map .hm-room-coffee-target { cursor: pointer; outline: none; }
+.hm-environment-map .hm-room-coffee-target:hover .hm-room-counter,
+.hm-environment-map .hm-room-coffee-target:focus-visible .hm-room-counter { stroke: var(--ring); stroke-width: 2.5; }
+.hm-environment-map .hm-room-coffee-target.is-selected .hm-room-counter { stroke: var(--primary); stroke-width: 2.5; stroke-dasharray: 4 3; }
+.hm-environment-map.is-editing .hm-room-coffee-target { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-coffee-target.is-dragging { cursor: grabbing; }
+.hm-room-break-spot { fill: var(--chart-2); stroke: var(--background); stroke-width: 1.5; }
+.hm-room-seat { fill: var(--chart-4); stroke: var(--border); stroke-width: 1; }
+.hm-room-plant { fill: var(--chart-2); fill-opacity: .55; stroke: var(--background); stroke-width: 1.5; }
+.hm-room-plant-focus { fill: transparent; stroke: transparent; stroke-width: 1.5; pointer-events: none; }
+.hm-environment-map .hm-room-plant-target:hover .hm-room-plant-focus,
+.hm-environment-map .hm-room-plant-target:focus-visible .hm-room-plant-focus { stroke: var(--ring); stroke-width: 2.5; }
+.hm-environment-map .hm-room-plant-target.is-selected .hm-room-plant { fill: var(--primary); stroke: var(--primary-foreground); }
+.hm-environment-map .hm-room-plant-target.is-selected .hm-room-plant-focus { stroke: var(--primary); stroke-dasharray: 2 2; }
+.hm-environment-map .hm-room-plant-target { cursor: pointer; }
+.hm-environment-map.is-editing .hm-room-plant-target { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-plant-target.is-dragging { cursor: grabbing; }
+.hm-room-sprite { fill: var(--chart-4); stroke: var(--background); stroke-width: 1.5; }
+.hm-room-sprite-focus { fill: transparent; stroke: transparent; stroke-width: 1.5; pointer-events: none; }
+.hm-room-character { fill: var(--chart-2); stroke: var(--background); stroke-width: 1.5; }
+.hm-room-character-focus { fill: transparent; stroke: transparent; stroke-width: 1.5; pointer-events: none; }
+.hm-environment-map .hm-room-character-target { cursor: pointer; }
+.hm-environment-map .hm-room-character-target:hover .hm-room-character-focus,
+.hm-environment-map .hm-room-character-target:focus-visible .hm-room-character-focus { stroke: var(--ring); stroke-width: 2.5; }
+.hm-environment-map .hm-room-character-target.is-selected .hm-room-character { fill: var(--primary); stroke: var(--primary-foreground); }
+.hm-environment-map .hm-room-character-target.is-selected .hm-room-character-focus { stroke: var(--primary); stroke-dasharray: 2 2; }
+.hm-environment-map.is-editing .hm-room-character-target { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-character-target.is-dragging { cursor: grabbing; }
+.hm-environment-map .hm-room-sprite-target { cursor: pointer; }
+.hm-environment-map .hm-room-sprite-target:hover .hm-room-sprite-focus,
+.hm-environment-map .hm-room-sprite-target:focus-visible .hm-room-sprite-focus { stroke: var(--ring); stroke-width: 2.5; }
+.hm-environment-map .hm-room-sprite-target.is-selected .hm-room-sprite { fill: var(--primary); stroke: var(--primary-foreground); }
+.hm-environment-map .hm-room-sprite-target.is-selected .hm-room-sprite-focus { stroke: var(--primary); stroke-dasharray: 2 2; }
+.hm-environment-map.is-editing .hm-room-sprite-target { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-sprite-target.is-dragging { cursor: grabbing; }
+.hm-room-lamp circle { fill: var(--chart-5); fill-opacity: .24; stroke: var(--chart-5); stroke-width: 1; }
+.hm-room-lamp path { stroke: var(--chart-5); stroke-width: 2; stroke-linecap: round; }
+.hm-environment-map .hm-room-lamp-target { cursor: pointer; outline: none; }
+.hm-environment-map .hm-room-lamp-target .hm-room-lamp-focus { fill: transparent; stroke: transparent; pointer-events: none; }
+.hm-environment-map .hm-room-lamp-target:hover .hm-room-lamp-focus,
+.hm-environment-map .hm-room-lamp-target:focus-visible .hm-room-lamp-focus { stroke: var(--ring); stroke-width: 2; stroke-dasharray: 2 2; }
+.hm-environment-map .hm-room-lamp-target.is-selected:not(.is-dragging) > circle:first-child { fill-opacity: .62; }
+.hm-environment-map.is-editing .hm-room-lamp-target { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-lamp-target.is-dragging { cursor: grabbing; }
+.hm-environment-map .hm-room-local-light { cursor: pointer; outline: none; }
+.hm-environment-map .hm-room-local-light > circle:first-child { stroke: var(--background); stroke-width: 2; filter: drop-shadow(0 0 4px currentColor); }
+.hm-environment-map .hm-room-local-light-glyph { stroke: var(--background); stroke-width: 1.5; stroke-linecap: round; pointer-events: none; }
+.hm-environment-map .hm-room-local-light .hm-room-local-light-focus { fill: transparent; stroke: transparent; pointer-events: none; }
+.hm-environment-map .hm-room-local-light:hover .hm-room-local-light-focus,
+.hm-environment-map .hm-room-local-light:focus-visible .hm-room-local-light-focus,
+.hm-environment-map .hm-room-local-light.is-selected .hm-room-local-light-focus { stroke: var(--ring); stroke-width: 2; stroke-dasharray: 2 2; }
+.hm-environment-map.is-editing .hm-room-local-light { cursor: grab; touch-action: none; }
+.hm-environment-map.is-editing .hm-room-local-light.is-dragging { cursor: grabbing; }
+.hm-environment-lamp-list { display: grid; gap: 4px; margin-bottom: 8px; }
+.hm-environment-lamp-row { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--card-foreground); text-align: left; cursor: pointer; }
+.hm-environment-lamp-row:hover, .hm-environment-lamp-row.is-selected { background: var(--accent); }
+.hm-environment-lamp-swatch, .hm-legend-lamp { flex: 0 0 auto; width: 10px; height: 10px; border: 1px solid var(--chart-5); border-radius: 50%; background: color-mix(in srgb, var(--chart-5) 28%, transparent); }
+.hm-legend-lamp { display: inline-block; }
+.hm-room-desk { fill: var(--background); stroke: var(--border); stroke-width: 1.5; transition: fill 120ms ease, stroke 120ms ease; }
+.hm-environment-map g { cursor: pointer; outline: none; }
+.hm-environment-map.is-editing g { cursor: grab; }
+.hm-environment-map.is-editing g.is-dragging { cursor: grabbing; }
+.hm-environment-map g:hover .hm-room-desk, .hm-environment-map g:focus-visible .hm-room-desk { fill: var(--accent); }
+.hm-environment-map g:focus-visible .hm-room-desk { stroke: var(--ring); stroke-width: 3; }
+.hm-environment-map g.is-selected .hm-room-desk { fill: var(--primary); stroke: var(--primary); }
+.hm-room-desk-label { fill: var(--foreground); font-size: 11px; font-weight: 700; pointer-events: none; }
+.hm-environment-map g.is-selected .hm-room-desk-label { fill: var(--primary-foreground); }
+.hm-room-approach { fill: var(--chart-2); stroke: var(--background); stroke-width: 2; pointer-events: none; }
+.hm-environment-legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted-foreground); font-size: .78rem; }
+.hm-environment-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.hm-legend-desk { width: 12px; height: 9px; border: 1px solid var(--border); border-radius: 3px; background: var(--background); }
+.hm-legend-approach { width: 8px; height: 8px; border-radius: 50%; background: var(--chart-2); }
+.hm-legend-plant { width: 9px; height: 9px; border: 1px solid var(--chart-2); border-radius: 50%; background: color-mix(in srgb, var(--chart-2) 55%, transparent); }
+.hm-legend-amenity { width: 10px; height: 10px; border: 1px solid var(--chart-3); border-radius: 3px; background: color-mix(in srgb, var(--chart-3) 35%, transparent); }
+.hm-environment-desk-list { display: grid; gap: 3px; max-height: 328px; overflow-y: auto; margin-top: 6px; }
+.hm-environment-desk { min-width: 0; width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: inherit; text-align: left; }
+.hm-environment-desk:hover, .hm-environment-desk.is-selected { border-color: var(--border); background: var(--accent); }
+.hm-environment-desk-number { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.hm-environment-desk > span:nth-child(2) { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.hm-environment-desk small { overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.hm-environment-desk-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--chart-2); }
+.hm-environment-props-heading { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.hm-environment-prop-add { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 7px; margin-top: 6px; }
+.hm-environment-character-swatch { width: 12px; height: 12px; border: 2px solid var(--background); border-radius: 50%; background: var(--chart-2); box-shadow: 0 0 0 1px var(--border); flex: none; }
+.hm-environment-sprite-list { display: grid; gap: 3px; max-height: 180px; overflow-y: auto; margin-top: 5px; }
+.hm-environment-sprite-row { min-width: 0; width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 7px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: inherit; text-align: left; }
+.hm-environment-sprite-row:hover, .hm-environment-sprite-row.is-selected { border-color: var(--border); background: var(--accent); }
+.hm-environment-sprite-swatch { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--chart-4); box-shadow: 0 0 0 3px color-mix(in srgb,var(--chart-4) 16%,transparent); }
+.hm-environment-sprite-copy { min-width: 0; flex: 1; display: grid; gap: 1px; }
+.hm-environment-sprite-copy strong, .hm-environment-sprite-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-environment-sprite-copy small, .hm-environment-sprite-variant, .hm-environment-props-empty { color: var(--muted-foreground); font-size: .76rem; }
+.hm-environment-props-empty { margin: 7px 0 0; }
+.hm-environment-selection { display: grid; gap: 5px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: .82rem; }
+.hm-environment-wall-parts { display: grid; gap: 8px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.hm-environment-wall-part { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--muted) 32%, transparent); }
+.hm-environment-wall-part > strong { font-size: .78rem; }
+.hm-environment-selection > span:not(.hm-eyebrow) { color: var(--muted-foreground); }
+.hm-environment-workstation-style { display: grid; gap: 7px; margin-top: 2px; }
+.hm-environment-workstation-style > label { display: grid; gap: 4px; }
+.hm-environment-workstation-art { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.hm-environment-workstation-geometry-list { display: grid; gap: 4px; }
+.hm-environment-workstation-geometry { padding: 6px 0; border-top: 1px solid var(--border); }
+.hm-environment-workstation-geometry summary { cursor: pointer; font-size: .78rem; font-weight: 600; }
+.hm-environment-workstation-geometry[open] summary { margin-bottom: 7px; }
+.hm-environment-cues { margin-top: 2px; }
+.hm-environment-cue-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--muted-foreground); font-size: .7rem; }
+.hm-environment-cue-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hm-environment-cue-editor { display: grid; min-width: 0; gap: 5px; }
+.hm-environment-cue-editor > strong { font-size: .72rem; font-weight: 550; }
+.hm-environment-cue-palette-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; margin-top: 10px; }
+.hm-environment-cue-palette { display: grid; min-width: 0; gap: 6px; }
+.hm-environment-cue-palette > strong { font-size: .72rem; font-weight: 550; }
+.hm-environment-cue-colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.hm-environment-cue-colors label { display: flex; min-width: 0; align-items: center; gap: 5px; color: var(--muted-foreground); font-size: .66rem; text-transform: capitalize; }
+.hm-environment-cue-colors label span { overflow: hidden; text-overflow: ellipsis; }
+.hm-environment-cue-colors input[type="color"] { width: 24px; height: 24px; min-height: 24px; flex: none; padding: 2px; cursor: pointer; }
+.hm-environment-cue-keywords { display: grid; gap: 4px; margin-top: 10px; }
+.hm-environment-cue-keywords > strong { font-size: .72rem; font-weight: 550; }
+.hm-environment-cue-keywords > p { margin: 0; color: var(--muted-foreground); font-size: .68rem; }
+.hm-environment-cue-keywords > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 3px; }
+.hm-environment-keyword-hint { color: var(--muted-foreground); font-size: .64rem; }
+.hm-environment-glow-fields { margin-top: 8px; }
+.hm-environment-object-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.hm-environment-object-fields [data-slot="field"] { min-width: 0; gap: 3px; }
+.hm-environment-object-fields [data-slot="field-label"] { color: var(--muted-foreground); font-size: .68rem; }
+.hm-environment-object-fields input { min-width: 0; padding-inline: 5px; font-variant-numeric: tabular-nums; }
+.hm-environment-light-controls { display: grid; gap: 10px; margin-top: 8px; }
+.hm-environment-light-control { display: grid; gap: 7px; color: var(--muted-foreground); font-size: .78rem; }
+.hm-environment-light-control > span { display: flex; justify-content: space-between; gap: 12px; }
+.hm-environment-light-control strong { color: var(--foreground); font-variant-numeric: tabular-nums; }
+.hm-environment-color-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.hm-environment-color-control { display: grid; min-width: 0; gap: 5px; color: var(--muted-foreground); font-size: .72rem; }
+.hm-environment-color-control input[type="color"] { width: 100%; height: 30px; min-height: 30px; padding: 3px; cursor: pointer; }
+.hm-environment-floor-placement { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hm-environment-number-control { display: grid; min-width: 0; gap: 5px; color: var(--muted-foreground); font-size: .72rem; }
+.hm-environment-number-control input { width: 100%; min-width: 0; }
+.hm-environment-preview-time { margin-top: 3px; padding-top: 10px; border-top: 1px solid var(--border); }
+.hm-environment-rotation { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.hm-environment-rotation > span { margin-right: auto; color: var(--muted-foreground); }
+.hm-environment-rotation > strong { min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
+.hm-environment-rotation button svg { width: 14px; height: 14px; }
+.hm-environment-rotation strong { font-variant-numeric: tabular-nums; }
+.hm-environment-emission-toggle { display: inline-flex; align-items: center; gap: 6px; width: fit-content; color: var(--muted-foreground); font-size: .75rem; }
+.hm-environment-emission-toggle label, .hm-environment-prop-field { cursor: pointer; }
+.hm-environment-emission-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 8px; }
+.hm-environment-emission-fields label { display: grid; gap: 3px; color: var(--muted-foreground); font-size: .68rem; }
+.hm-environment-emission-fields input { min-width: 0; }
+.hm-environment-renderer-proof { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); }
+.hm-environment-world-stage { width: 100%; height: min(58vh, 560px); min-height: 340px; margin-top: 8px; overflow: hidden; border-radius: var(--radius-md); background: var(--muted); }
+.hm-environment-world-stage canvas { display: block; width: 100%; height: 100%; }
+.hm-environment-stage-wrap { position: relative; }
+.hm-environment-stage-wrap [data-slot="alert"] { margin-top: 8px; }
+.hm-environment-footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted-foreground); font-size: .78rem; }
+.hm-environment-footer code { max-width: min(34vw, 520px); overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
+.hm-environment-save-state { flex: 1 1 180px; }
+.hm-environment-save-state.is-warning { color: var(--destructive); }
+.hm-environment-footer > span:last-child { flex: 1 1 220px; }
+@media (max-width: 900px) { .hm-environment-layout { grid-template-columns: minmax(0,1fr); } .hm-environment-desk-list { max-height: 220px; } }
 @media (max-width: 850px) { .hm-hd2d-comparison { grid-template-columns: 1fr; } .hm-hd2d-source, .hm-hd2d-stage { height: 280px; } }
 @media (max-width: 1000px) {
   .hm-workbench-layout { grid-template-columns: 244px minmax(0,1fr); }

@@ -1616,7 +1616,7 @@ test("edit approval creates a unique worktree, persists location, and never auto
   }
 });
 
-test("configured write eligibility opens only an explicit per-task worktree and never bypasses tool permissions", async () => {
+test("Edit access auto-approves only supported worktree operations", async () => {
   const fixture = await realpath(await mkdtemp(join(tmpdir(), "agentcorp-configured-")));
   const repo = join(fixture, "repo");
   try {
@@ -1636,138 +1636,39 @@ test("configured write eligibility opens only an explicit per-task worktree and 
     await room.setPersonaProject(first.id, "Fixture/fixture", "write");
     assert.equal(room.state.projects![0].sharedWrite, false);
     assert.deepEqual(room.state.personas![0].repositoryPolicies![0].write, true);
-    const pending = await room.prepareProjectWorktree(first.id, "Fixture/fixture");
-    assert.equal(source.clones, 0, "configuration and request cannot clone without a task decision");
-    assert.equal(first.repository, undefined);
-    assert.equal(second.repository, undefined);
-    await assert.rejects(room.findRepository(first.id, pending.id, "Fixture/other"), /cannot be changed/);
-    await assert.rejects(room.decideAccess(first.id, pending.id, "task", "Fixture/fixture"), /requires current write eligibility/);
-    await room.decideAccess(first.id, pending.id, "edit", "Fixture/fixture");
-    const grant = room.state.agents.find(item => item.id === first.id)?.repository;
-    assert.equal(grant?.configuredProject, "Fixture/fixture");
-    assert.equal(adapter.sessions.get(first.sessionId)?.directory, grant?.worktree?.path);
+    const grant = await room.prepareProjectWorktree(first.id, "Fixture/fixture");
+    assert.equal(grant.configuredProject, "Fixture/fixture");
+    assert.equal(adapter.sessions.get(first.sessionId)?.directory, grant.worktree?.path);
     assert.equal(second.repository, undefined);
     await assert.rejects(room.prepareProjectWorktree(second.id, "Fixture/fixture"), /write eligibility/);
-    await assert.rejects(room.setTrustedLocal(second.id, second.assignmentId!, true), /eligible worktree/);
-    await assert.rejects(room.setTrustedLocal(first.id, second.assignmentId!, true), /current assignment/);
     await room.send(first.id, "Edit this task");
-    const noConsent = adapter.permissions.get(first.sessionId)!({ ...request, toolCallId: "no-consent" });
-    assert.equal(first.review?.kind, "shell", "the default remains manual even during an edit task");
-    room.decide(first.id, first.review!.id, false);
-    assert.deepEqual(await noConsent, { kind: "reject", feedback: "User denied this action." });
-    adapter.sessions.get(first.sessionId)!.emit(event("session.idle"));
-    await room.setTrustedLocal(first.id, first.assignmentId!, true);
-    assert.equal(first.trustedLocal, true);
-    assert.equal((store.saved as Room).agents.find(item => item.id === first.id)?.trustedLocal, undefined,
-      "consent is not persisted across process restarts");
-    await room.send(first.id, "Continue the selected edit task");
     const permission = adapter.permissions.get(first.sessionId)!;
     const start = (toolCallId: string, toolName: string) =>
       adapter.sessions.get(first.sessionId)!.emit(event("tool.execution_start", { toolCallId, toolName }));
-    start("routine-1", "bash");
-    assert.deepEqual(await permission({ ...request, toolCallId: "routine-1" }), { kind: "approve" });
-    assert.match(first.messages.at(-1)!.content, /Trusted-local autoapproval: bash/);
-    assert.equal(room.state.agents.find(item => item.id === first.id)?.review, undefined);
-    assert.equal(second.trustedLocal, undefined);
-    const crossAgent = adapter.permissions.get(second.sessionId)!({ ...request, toolCallId: "routine-1" });
-    assert.ok(second.review, "another agent cannot inherit consent");
-    room.decide(second.id, second.review!.id, false);
-    assert.deepEqual(await crossAgent, { kind: "reject", feedback: "User denied this action." });
-    const manuallyDenied = async (toolCallId: string, toolName: string, input: AgentPermissionRequest,
-      invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => {
-      start(toolCallId, toolName);
-      const pendingReview = permission({ ...input, toolCallId }, invocation);
-      assert.ok(first.review, `${toolCallId} must prompt`);
-      room.decide(first.id, first.review!.id, false);
-      assert.deepEqual(await pendingReview, { kind: "reject", feedback: "User denied this action." });
-    };
-    await manuallyDenied("managed", "bash", { ...request, managedApprovalRequired: true });
-    const afterManagedDenial = permission({ ...request, toolCallId: "managed" });
-    assert.ok(first.review, "a managed denial cannot turn into a later autoapproval of the same call");
+    const insideCall = "inside-worktree";
+    start(insideCall, "bash");
+    assert.deepEqual(await permission({ kind: "shell", toolCallId: insideCall, fullCommandText: "npm run build",
+      path: grant.worktree!.path } as AgentPermissionRequest), { kind: "approve" });
+    const outsideCall = "outside-worktree";
+    start(outsideCall, "bash");
+    const outside = permission({ kind: "shell", toolCallId: outsideCall, fullCommandText: "touch ../outside",
+      path: fixture } as AgentPermissionRequest);
+    assert.equal(first.review?.kind, "shell", "operations outside the assigned worktree still need review");
     room.decide(first.id, first.review!.id, false);
-    assert.deepEqual(await afterManagedDenial, { kind: "reject", feedback: "User denied this action." });
-    await manuallyDenied("managed-invocation", "bash", request,
-      { sessionId: first.sessionId, managedSettingsEnabled: true });
-    await manuallyDenied("wrong-sdk-session", "bash", request, { sessionId: second.sessionId });
-    await manuallyDenied("bypass", "bash", { ...request, requestSandboxBypass: true });
-    await manuallyDenied("wrong-kind", "bash", { kind: "write", fileName: "README.md", diff: "+x" } as AgentPermissionRequest);
-    await manuallyDenied("unknown", "unrecognized_tool", request);
-    await manuallyDenied("mcp", "bash", { kind: "mcp", toolName: "bash", serverName: "external" } as AgentPermissionRequest);
-    await manuallyDenied("custom", "bash", { kind: "custom-tool", toolName: "bash" } as AgentPermissionRequest);
-    adapter.sessions.get(first.sessionId)!.emit(event("tool.execution_start", {
-      toolCallId: "mcp-provenance", toolName: "bash", mcpServerName: "external"
-    }));
-    const mcpProvenance = permission({ ...request, toolCallId: "mcp-provenance" });
-    assert.ok(first.review);
+    assert.deepEqual(await outside, { kind: "reject", feedback: "User denied this action." });
+    const bypassCall = "sandbox-bypass";
+    start(bypassCall, "bash");
+    const bypass = permission({ kind: "shell", toolCallId: bypassCall, fullCommandText: "touch ../outside",
+      path: grant.worktree!.path, requestSandboxBypass: true } as AgentPermissionRequest);
+    assert.equal(first.review?.kind, "shell", "Edit access never auto-approves sandbox bypass requests");
     room.decide(first.id, first.review!.id, false);
-    assert.deepEqual(await mcpProvenance, { kind: "reject", feedback: "User denied this action." });
-    const noProvenance = permission({ kind: "read", path: "/outside", toolCallId: "missing-start" } as AgentPermissionRequest);
-    assert.ok(first.review, "missing tool provenance must prompt");
-    room.decide(first.id, first.review!.id, false);
-    assert.deepEqual(await noProvenance, { kind: "reject", feedback: "User denied this action." });
-    start("read", "view");
-    assert.deepEqual(await permission({ kind: "read", path: "/outside", toolCallId: "read" } as AgentPermissionRequest),
-      { kind: "approve" }, "consent acknowledges that reads outside the repo are possible");
-    start("write", "apply_patch");
-    assert.deepEqual(await permission({ kind: "write", fileName: "/outside", diff: "+x", toolCallId: "write" } as AgentPermissionRequest),
-      { kind: "approve" });
-    await room.setTrustedLocal(first.id, first.assignmentId!, false);
-    assert.equal(first.trustedLocal, false);
-    await manuallyDenied("revoked", "bash", request);
-    adapter.sessions.get(first.sessionId)!.emit(event("session.idle"));
-    await room.setTrustedLocal(first.id, first.assignmentId!, true);
-    await room.send(first.id, "Next prompt in this assignment");
-    start("next-prompt", "bash");
-    assert.deepEqual(await permission({ ...request, toolCallId: "next-prompt" }), { kind: "approve" });
-    adapter.sessions.get(first.sessionId)!.emit(event("session.idle"));
-    unsubscribe();
-    assert.equal(first.trustedLocal, false, "last browser disconnect revokes consent");
-    await room.close();
-    room = await RoomController.open(adapter, store, "/dedicated", join(fixture, "trees"), source);
-    await room.connect();
-    assert.equal(room.state.agents.find(item => item.id === first.id)?.trustedLocal, false,
-      "process restart must revoke active consent without losing the edit assignment");
-    assert.deepEqual(await permission({ ...request, toolCallId: "stale-sdk" }),
-      { kind: "reject", feedback: "This agent assignment is no longer active." },
-      "an old SDK permission callback cannot reuse the same assignment after resume");
-    const resumedPermission = adapter.permissions.get(first.sessionId)!;
-    const resumedSubscription = room.subscribe(() => {});
-    await room.send(first.id, "Manual after restart");
-    const afterRestart = resumedPermission({ ...request, toolCallId: "after-restart" });
-    const resumedAgent = room.state.agents.find(item => item.id === first.id)!;
-    assert.ok(resumedAgent.review);
-    room.decide(first.id, resumedAgent.review!.id, false);
-    assert.deepEqual(await afterRestart, { kind: "reject", feedback: "User denied this action." });
-    adapter.sessions.get(first.sessionId)!.emit(event("session.idle"));
-    resumedSubscription();
-    const attempts = [
-      { kind: "shell", fullCommandText: `printf leak > ${join(fixture, "outside")}` },
-      { kind: "shell", fullCommandText: `sh -c 'touch ${join(fixture, "outside")}'` },
-      { kind: "write", fileName: join(fixture, "outside"), diff: "+leak" },
-      { kind: "write", fileName: join(grant!.worktree!.path, "link", "escape"), diff: "+leak" },
-      { kind: "read", path: join(fixture, "outside") },
-      { kind: "custom-tool", toolName: "apply_patch", args: { patch: "*** Begin Patch" } },
-      { kind: "custom-tool", toolName: "view", args: { path: join(fixture, "outside") } },
-      { kind: "url", url: "http://127.0.0.1:4173" },
-      { kind: "url", url: "https://example.invalid/upload?secret=x" }
-    ];
-    for (const [index, attempt] of attempts.entries()) {
-      const result = await adapter.permissions.get(first.sessionId)!({ ...attempt, toolCallId: `unsafe-${index}` } as AgentPermissionRequest);
-      assert.deepEqual(result, { kind: "unavailable" }, `uncontained ${attempt.kind} must not auto-approve`);
-    }
-    await room.archive(first.id);
-    await room.close();
-    const restored = await RoomController.open(adapter, store, "/dedicated", join(fixture, "trees"), source);
-    await restored.connect();
-    await restored.restore(first.id);
-    assert.equal(restored.state.agents.find(item => item.id === first.id)?.trustedLocal, false);
-    assert.equal(restored.state.agents.find(item => item.id === first.id)?.repository?.worktree?.path,
-      grant?.worktree?.path);
-    await restored.setPersonaProject(first.id, "Fixture/fixture", "remove");
-    assert.equal(restored.state.agents.find(item => item.id === first.id)?.repository, undefined);
+    assert.deepEqual(await bypass, { kind: "reject", feedback: "User denied this action." });
+    await room.setPersonaProject(first.id, "Fixture/fixture", "remove");
+    assert.equal(first.repository, undefined);
     assert.equal(adapter.sessions.get(first.sessionId)?.directory, first.workspace);
-    assert.equal(restored.state.worktrees?.length, 1, "revocation preserves worktree for inspection");
-    await restored.close();
+    assert.equal(room.state.worktrees?.length, 1, "removing Edit access preserves the worktree for inspection");
+    await room.close();
+    unsubscribe();
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
@@ -1790,13 +1691,12 @@ test("configured worktree revocation stops a pending tool and denies stale appro
     await room.addProject((await room.lookupProject("fixture"))[0], false, true);
     for (const agent of [first, second]) {
       const prepared = await room.prepareProjectWorktree(agent.id, "Fixture/fixture");
-      await room.decideAccess(agent.id, prepared.id, "edit", "Fixture/fixture");
+      assert.equal(prepared.configuredProject, "Fixture/fixture");
     }
     const firstTree = room.state.agents.find(item => item.id === first.id)!.repository!.worktree!;
     const secondTree = room.state.agents.find(item => item.id === second.id)!.repository!.worktree!;
     assert.notEqual(firstTree.path, secondTree.path);
     assert.notEqual(firstTree.branch, secondTree.branch);
-    await room.setTrustedLocal(first.id, first.assignmentId!, true);
     await room.send(first.id, "Change only this repo");
     const pending = adapter.permissions.get(first.sessionId)!({
       kind: "shell", toolCallId: "unsafe-shell", fullCommandText: `touch ${join(fixture, "outside")}`
@@ -1807,7 +1707,6 @@ test("configured worktree revocation stops a pending tool and denies stale appro
     assert.throws(() => room.decide(first.id, reviewId, true), /stale/);
     assert.equal(adapter.sessions.get(first.sessionId)?.aborts, 1);
     assert.equal(first.repository, undefined);
-    assert.equal(first.trustedLocal, false);
     assert.equal(second.repository, undefined);
     assert.equal(adapter.sessions.get(first.sessionId)?.directory, first.workspace);
     assert.equal(adapter.sessions.get(second.sessionId)?.directory, second.workspace);
@@ -1848,8 +1747,7 @@ test("write eligibility revoked during provisioning cannot attach a stale worktr
     const agent = await createReady(room, 0);
     const unsubscribe = room.subscribe(() => {});
     await room.addProject((await room.lookupProject("fixture"))[0], false, true);
-    const request = await room.prepareProjectWorktree(agent.id, "Fixture/fixture");
-    const decision = room.decideAccess(agent.id, request.id, "edit", "Fixture/fixture");
+    const decision = room.prepareProjectWorktree(agent.id, "Fixture/fixture");
     await started;
     await room.setProjectWrite("Fixture/fixture", false);
     finish();

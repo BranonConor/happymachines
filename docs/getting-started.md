@@ -4,9 +4,29 @@
 
 ## Prerequisites
 
-Install Git, npm, Node.js **22.12+ or 20.19+**, and use a WebGL-capable browser
+Install Git, npm, Node.js **22.23.1**, and use a WebGL-capable browser
 on the same computer as the server. HappyMachines is local-only and binds to
 `127.0.0.1`; provider credentials are stored locally.
+The repository pins Node.js **22.23.1** in `.nvmrc`, `.node-version`,
+`.tool-versions`, and Volta config; Volta also pins npm **10.9.8**. If you use
+nvm, run `nvm install && nvm use`. The app's npm commands select this exact
+installed version even when a different Node is first on your `PATH`, and pass
+it to child processes. They can find installations managed by nvm, asdf, mise,
+Volta, fnm, or nodenv. If npm itself was launched with a different Node/npm,
+the app commands automatically restart through the pinned toolchain. Volta
+users get the same version from the project config. Dependency installation
+rejects mismatched Node versions so install scripts cannot silently run under
+another runtime; run `nvm install && nvm use` before `npm install`. Use
+`npm run node:check` to see the selected Node and npm executables. The wrapper
+cannot change the version shown by `node --version` in the parent shell; use
+`nvm use` for direct shell commands outside HappyMachines' npm scripts.
+If startup looks unhealthy, `npm run doctor` checks the pinned toolchain,
+installed build tools, generated sprite and character catalogs, free disk space,
+and the size of retained agent worktrees. To also check whether the app answers
+over HTTP, run `npm run doctor -- --check-app`; add `--port 4173` when it runs on
+another port. The HTTP check is opt-in because some managed shells cannot access
+localhost even when the app is running. The doctor reports issues without
+changing your workspace or agent state; it never removes branches or files.
 
 For the default **Copilot account** profile, install Copilot CLI using the
 [Copilot SDK setup guide](https://github.com/github/copilot-sdk/blob/main/docs/getting-started.md)
@@ -24,19 +44,25 @@ and authenticated merged-PR verification, sign in separately with `gh auth login
 git clone https://github.com/BranonConor/happymachines.git
 cd happymachines
 npm install
-npm run dev -- --workspace ./sandbox
+npm run dev
 ```
 
-Open the printed loopback URL, normally `http://127.0.0.1:4173`. The selected
-workspace must be a **new empty scratch folder** or one this app previously
-marked; never choose your home directory, a current work checkout, or your
-Copilot home. The example `sandbox/` and the app's `.local/` state are
-gitignored. For a different path inside the repo, exclude it locally from Git.
+Open the printed loopback URL, normally `http://127.0.0.1:4174`. The app makes
+a dedicated default workspace and state under `.local/`. To use a separate
+workspace, pass `--workspace ./sandbox`; it must be a **new empty scratch
+folder** or one this app previously marked. Never choose your home directory,
+a current work checkout, or your Copilot home. The example `sandbox/` and the
+app's `.local/` state are gitignored.
 
 `npm run dev` builds the UI and starts the server (restart after UI edits).
-`npm start -- --workspace ./sandbox` serves an already-built UI.
-Use `--port 4173` to change the port or `--state .local/other-state.json`
-for an isolated state file. Don't run two servers on the same state path.
+`npm start` serves an already-built UI. Use `--port 4173` to change the port or
+`--state .local/other-state.json` for an isolated state file. Don't run two
+servers on the same state path.
+Team follow-ups run up to three ready tasks at once by default; tune that with
+`--max-team-tasks 1` through `--max-team-tasks 8`. Task-attempt history keeps
+the latest 500 attempts by default; use `--max-task-history 50` through
+`--max-task-history 5000` to change the retention limit. Active attempts are
+never removed to satisfy that limit.
 
 ## Choose a model
 

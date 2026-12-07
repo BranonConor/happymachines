@@ -443,13 +443,13 @@ export function stationNoticeArt(status: "queued" | "assigned" | "working" | "co
 }
 
 export type LiveNoticeActivity =
-  "idle" | "thinking" | "terminal" | "checks" | "research" | "editing" | "delegating" | "working" | "blocked";
+  "idle" | "thinking" | "terminal" | "checks" | "research" | "editing" | "delegating" | "working" | "complete" | "review" | "blocked";
 
 export function liveNoticeArt(activity: LiveNoticeActivity): THREE.CanvasTexture {
   const accents: Record<LiveNoticeActivity, string> = {
     idle: "#a6c9be",
     thinking: "#deb77f", terminal: "#8bbde0", checks: "#79bc9d", research: "#a6c993",
-    editing: "#e4a182", delegating: "#b6a0d4", working: "#79c8ba", blocked: "#d9858b",
+    editing: "#e4a182", delegating: "#b6a0d4", working: "#79c8ba", complete: "#63c792", review: "#9b8bd1", blocked: "#d9858b",
   };
   return texture(48, 48, (ctx) => {
     const accent = accents[activity];
@@ -503,6 +503,24 @@ export function liveNoticeArt(activity: LiveNoticeActivity): THREE.CanvasTexture
         ctx.lineTo(22, 30);
         ctx.lineTo(30, 22);
         ctx.stroke();
+        break;
+      case "complete":
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#2e9a65";
+        ctx.beginPath();
+        ctx.moveTo(14, 25);
+        ctx.lineTo(21, 32);
+        ctx.lineTo(35, 16);
+        ctx.stroke();
+        break;
+      case "review":
+        ctx.beginPath();
+        ctx.arc(21, 21, 8, 0, Math.PI * 2);
+        ctx.moveTo(27, 27);
+        ctx.lineTo(35, 35);
+        ctx.stroke();
+        pixel(ctx, outline, 18, 20, 6, 2);
+        pixel(ctx, outline, 20, 17, 2, 8);
         break;
       case "research":
         ctx.beginPath();
