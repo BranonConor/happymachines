@@ -262,11 +262,11 @@ function block(
 
 function cutout(
   parent: THREE.Object3D, map: THREE.Texture, x: number, y: number, z: number,
-  width: number, height: number, castsShadow = false,
+  width: number, height: number, castsShadow = false, normalMap: THREE.Texture | null = createSpriteNormalMap(map),
 ) {
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(width, height),
-    createNormalizedSpriteMaterial(map),
+    createNormalizedSpriteMaterial(map, { normalMap }),
   );
   mesh.position.set(x, y, z);
   mesh.rotation.y = cutoutYaw;
@@ -599,13 +599,13 @@ function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt,
   const group = new THREE.Group();
   const character = liveCoworkerCharacter;
   const backing = cutout(group, frames.idle.away, 0.035, character.render.y + 0.01, -0.065,
-    character.render.width + 0.04, character.render.height + 0.03);
+    character.render.width + 0.04, character.render.height + 0.03, false, normalMap);
   (backing.material as THREE.MeshStandardMaterial).color.setHex(0x766577);
   (backing.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
   backing.castShadow = false;
   backing.receiveShadow = false;
   const figure = cutout(group, frames.idle.away, 0, character.render.y, character.render.z,
-    character.render.width, character.render.height, true);
+    character.render.width, character.render.height, true, normalMap);
   setNormalizedSpriteFrame(figure.material as THREE.MeshStandardMaterial, frames.idle.away, normalMap);
   setNormalizedSpriteFrame(backing.material as THREE.MeshStandardMaterial, frames.idle.away, normalMap);
   backing.rotation.y = 0;
@@ -719,6 +719,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const artTextures: THREE.Texture[] = [];
   const trackedTextures = new Set<THREE.Texture>();
   const spriteNormalMaps = new WeakMap<THREE.Texture, THREE.Texture | null>();
+  const ownedNormalMaps = new Set<THREE.Texture>();
   const catalogSpriteLoads = new Map<string, ReturnType<typeof loadApprovedSpriteTexture>>();
   const ambientCharacterMotions: { figure: THREE.Mesh; baseY: number; baseRotation: number;
     motion: EnvironmentIdleMotion }[] = [];
@@ -735,11 +736,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const normalMapForSprite = (texture: THREE.Texture): THREE.Texture | null => {
     if (spriteNormalMaps.has(texture)) return spriteNormalMaps.get(texture) ?? null;
     const normalMap = createSpriteNormalMap(texture);
-    if (normalMap) track(normalMap);
+    if (normalMap) ownedNormalMaps.add(normalMap);
     spriteNormalMaps.set(texture, normalMap);
     return normalMap;
   };
   const setSpriteFrame = (material: THREE.MeshStandardMaterial, texture: THREE.Texture) => {
+    if (material.normalMap) ownedNormalMaps.add(material.normalMap);
     setNormalizedSpriteFrame(material, texture, normalMapForSprite(texture));
   };
   const loadCatalogSprite = (id: string) => {
@@ -1290,8 +1292,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         }
         track(texture);
         const material = counterSprite.material as THREE.MeshStandardMaterial;
-        material.map = texture;
-        material.needsUpdate = true;
+        setSpriteFrame(material, texture);
       }).catch((error: unknown) => console.warn(`Could not load game-scene coffee counter ${gameCoffeeCounter.assetId}:`, error));
     }
     if (isLive && coffeeDefinition) {
@@ -1567,8 +1568,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         }
         track(texture);
         const material = consoleSprite.material as THREE.MeshStandardMaterial;
-        material.map = texture;
-        material.needsUpdate = true;
+        setSpriteFrame(material, texture);
       }).catch((error: unknown) => console.warn(`Could not load context-station console ${contextStation.console.assetId}:`, error));
     }
     contact(contextRoom, contextStation.console.contact.position.x, contextStation.console.contact.position.z,
@@ -2891,7 +2891,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
             object.material.map = null;
           }
           const materials = Array.isArray(object.material) ? object.material : [object.material];
-          materials.forEach((item) => item.dispose());
+          materials.forEach((item) => {
+            if (item instanceof THREE.MeshStandardMaterial && item.normalMap) ownedNormalMaps.add(item.normalMap);
+            item.dispose();
+          });
         }
         if (object instanceof THREE.Sprite) {
           object.material.map?.dispose();
@@ -2905,6 +2908,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       beamTexture.dispose();
       poolTexture.dispose();
       shadowTexture.dispose();
+      ownedNormalMaps.forEach((normalMap) => normalMap.dispose());
       agentMeshes.forEach((agent) => agent.authoredArt?.dispose());
       artTextures.forEach((art) => art.dispose());
       renderer.dispose();
