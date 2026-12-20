@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CharacterPose, Facing } from "./sprite-art";
-import type { AnimationClip } from "./animation";
+import { animationFrameAt, type AnimationClip } from "./animation";
 import { loadSpriteSheet, validateSpriteSheetGrid, type SpriteSheetFrames, type SpriteSheetGrid } from "./sprite-sheet";
 import { SPRITE_CATALOG } from "./sprite-catalog.generated";
 
@@ -51,6 +51,30 @@ export type AuthoredCharacterArt = {
   walking: Record<Facing, AnimationClip<THREE.CanvasTexture>>;
   dispose: () => void;
 };
+
+/** Minimal renderer-neutral frame shape used to choose the current authored pose. */
+export type CharacterArtworkFrames<TFrame> = {
+  idle: Record<Facing, TFrame>;
+  poses: Partial<Record<CharacterPose, Record<Facing, TFrame>>>;
+  idleClips: Partial<Record<Facing, AnimationClip<TFrame>>>;
+  poseClips: Partial<Record<CharacterPose, Partial<Record<Facing, AnimationClip<TFrame>>>>>;
+  walking: Record<Facing, AnimationClip<TFrame>>;
+};
+
+/** Resolve the authored frame for one harness state, keeping all timing presentational. */
+export function authoredCharacterFrameAt<TFrame>(art: CharacterArtworkFrames<TFrame>,
+  motionState: "idle" | "moving" | "thinking" | "working" | "blocked", pose: CharacterPose,
+  facing: Facing, elapsedSeconds: number, phaseOffset: number, reducedMotion: boolean): TFrame {
+  const walking = motionState === "moving" ? art.walking[facing] : undefined;
+  if (walking?.frames.length) return animationFrameAt(walking, elapsedSeconds, phaseOffset, reducedMotion);
+  const poseClip = art.poseClips[pose]?.[facing];
+  if (poseClip?.frames.length) return animationFrameAt(poseClip, elapsedSeconds, phaseOffset, reducedMotion);
+  const idleClip = motionState === "idle" ? art.idleClips[facing] : undefined;
+  if (idleClip?.frames.length) return animationFrameAt(idleClip, elapsedSeconds, phaseOffset, reducedMotion);
+  const authoredPose = art.poses[pose]?.[facing];
+  if (authoredPose !== undefined) return authoredPose;
+  return art.idle[facing];
+}
 
 function safeAssetPath(path: string): boolean {
   return path.startsWith("/assets/hd2d/") && !path.includes("..") && !path.includes("\\");

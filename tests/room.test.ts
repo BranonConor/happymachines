@@ -2168,7 +2168,8 @@ test("a manager keeps a bundled ordered plan with one teammate when the team is 
     assert.equal(meeting.owners.length, 1);
     assert.equal(meeting.owners[0]?.agentId, teammate.id);
     assert.equal(meeting.owners[0]?.status, "running");
-    const bundledPrompt = adapter.sessions.get(teammate.sessionId)?.sent[0] ?? "";
+    const session = adapter.sessions.get(teammate.sessionId)!;
+    const bundledPrompt = session.sent[0] ?? "";
     const stepOne = bundledPrompt.indexOf("Collect onboarding findings.");
     const stepTwo = bundledPrompt.indexOf("Review the findings for gaps.");
     const stepThree = bundledPrompt.indexOf("Draft the recommendation.");
@@ -2177,6 +2178,16 @@ test("a manager keeps a bundled ordered plan with one teammate when the team is 
     assert.equal(adapter.sessions.get(otherTeammate.sessionId)?.sent.length, 0,
       "the second eligible teammate must not start an out-of-order part of the bundle");
     assert.equal(source.delegationProposals?.[0]?.waitingReason, undefined);
+
+    session.emit({ ...event("assistant.message", { content: "I completed the findings, checked them for gaps, and drafted the recommendation." }),
+      taskId: meeting.owners[0]!.taskId });
+    session.emit({ ...event("session.idle"), taskId: meeting.owners[0]!.taskId });
+    const isManagerUpdate = (prompt: string) => prompt.startsWith(TEAM_RECAP_PROMPT) || prompt.startsWith(TEAM_FOLLOWUP_PROMPT);
+    for (let attempt = 0; attempt < 150 && !adapter.sessions.get(manager.sessionId)!.sent.some(isManagerUpdate); attempt++) await delay(10);
+    const recap = adapter.sessions.get(manager.sessionId)!.sent.find(isManagerUpdate);
+    assert.ok(recap, "completed ordered work should return to the manager for its standup");
+    assert.match(recap, /completed the findings, checked them for gaps, and drafted the recommendation/i);
+    assert.match(recap, /"status":"completed"/);
   } finally {
     await room.close();
   }

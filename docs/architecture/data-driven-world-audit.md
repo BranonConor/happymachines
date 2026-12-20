@@ -12,6 +12,8 @@ The first vertical slice is in place and has grown into a content pipeline. The 
 
 **Lighting increment:** window-sourced sun and moon beams now use a small room-authored recipe for their source width, floor width, vertical offsets, and floor-pool size. The shared renderer still calculates their projection and follows the existing light cycle; the workbench can preview and tune the two visible widths. Older packs receive dimensions matching the former fixed renderer values, so adding the schema does not change existing rooms.
 
+**Character motion increment:** completion celebration bounce speed and height now live in each character definition and can be tuned in the sprite showcase alongside thinking, working, and blocked motion. Older character packs inherit the established celebration values, reduced-motion behavior is unchanged, and invalid values are rejected by the shared character validator.
+
 This is an audit and implementation proposal, not a recommendation to replace the current scene, harness, or renderer.
 
 ## First implementation slice
@@ -195,6 +197,7 @@ This supports new environments made from existing recipes without changes to the
 - **Improved:** character contracts keep the legacy 32×40 procedural sheet, while imported sprite sheets may declare another frame size. The declared character frame must match both idle and walking grids, so new art can use the agreed 48×48 canvas without changing existing characters or adding size-specific renderer branches.
 - **Improved:** character definitions can set a separate `idle.classicBobAmplitude` for the standalone scene. The old `0.085` motion is normalized for older packs and recorded explicitly for the coworker, so the renderer no longer hardcodes the classic-scene idle amplitude.
 - **Improved:** character packs also own seated bob and sway strength and idle sway cadence. Older packs receive the former renderer values automatically, while authored characters can tune how they settle at a desk without changing renderer code.
+- **Verified:** work-state pose selection and directional authored pose clips now share one frame resolver in the scene; focused checks cover action animation, facing, reduced motion, and static-pose fallback. Character packs can animate supported work poses without provider or environment-specific renderer logic.
 
 - Add higher-level character, object, workstation, and environment definitions alongside the existing asset registry.
 - Move only current office placements and prop selection into a data definition, preserving the same positions and deterministic variations.

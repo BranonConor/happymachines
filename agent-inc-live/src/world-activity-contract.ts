@@ -29,6 +29,8 @@ export type WorldActivityIntent = {
   presence: "away" | "waiting" | "thinking" | "working" | "blocked";
   /** Existing authored workstation placard state, or null when no placard is needed. */
   workstationNotice: WorldWorkstationNotice | null;
+  /** A short presentation-only cue for the character renderer. */
+  characterCue?: "celebrating";
   /** A distinct color treatment over the existing blocked placard; no new art. */
   recoveryCue: WorldRecoveryCue | null;
   /** Wall-clock expiry for a short-lived placard. No new harness event is required. */

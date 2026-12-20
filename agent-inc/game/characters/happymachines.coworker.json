@@ -20,7 +20,8 @@
       "activityMotion": {
         "thinking": { "bobAmplitude": 0.018, "swayAmplitude": 0.012, "speed": 1.15, "tiltAmplitude": 0.006 },
         "working": { "bobAmplitude": 0.01, "swayAmplitude": 0.006, "speed": 1.55, "tiltAmplitude": 0.002 },
-        "blocked": { "bobAmplitude": 0, "swayAmplitude": 0.008, "speed": 0.72, "tiltAmplitude": 0.022 }
+        "blocked": { "bobAmplitude": 0, "swayAmplitude": 0.008, "speed": 0.72, "tiltAmplitude": 0.022 },
+        "celebrating": { "bobAmplitude": 0.09, "speed": 6.5 }
       },
       "idle": { "bobAmplitude": 0.04, "classicBobAmplitude": 0.085, "seatedBobAmplitude": 0.01, "swayAmplitude": 0.014, "seatedSwayAmplitude": 0.007, "speed": 1.6, "swaySpeed": 1.05 }
     }

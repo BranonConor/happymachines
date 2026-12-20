@@ -11,20 +11,29 @@ export type CharacterActivityMotion = Record<"thinking" | "working" | "blocked",
   swayAmplitude: number;
   speed: number;
   tiltAmplitude: number;
-}>;
+}> & { celebrating?: { bobAmplitude: number; speed: number } };
+
+export type CharacterCelebrationMotion = { bobAmplitude: number; speed: number };
 
 /** Compatibility value used when older character packs omit classic-scene idle motion. */
 export const DEFAULT_CLASSIC_BOB_AMPLITUDE = 0.085;
 export const DEFAULT_SEATED_BOB_AMPLITUDE = 0.01;
 export const DEFAULT_SEATED_SWAY_AMPLITUDE = 0.007;
 export const DEFAULT_IDLE_SWAY_SPEED = 1.05;
+export const DEFAULT_CHARACTER_CELEBRATION_MOTION: CharacterCelebrationMotion = { bobAmplitude: 0.09, speed: 6.5 };
 
 /** Version-1 character packs without authored activity motion keep their old still-work appearance. */
 export const DEFAULT_CHARACTER_ACTIVITY_MOTION: CharacterActivityMotion = {
   thinking: { bobAmplitude: 0, swayAmplitude: 0, speed: 0, tiltAmplitude: 0 },
   working: { bobAmplitude: 0, swayAmplitude: 0, speed: 0, tiltAmplitude: 0 },
   blocked: { bobAmplitude: 0, swayAmplitude: 0, speed: 0, tiltAmplitude: 0 },
+  celebrating: DEFAULT_CHARACTER_CELEBRATION_MOTION,
 };
+
+/** Keep celebration timing and strength in character data, with the former renderer values as fallback. */
+export function characterCelebrationMotionFor(character: CharacterDefinition): CharacterCelebrationMotion {
+  return character.activityMotion?.celebrating ?? DEFAULT_CHARACTER_CELEBRATION_MOTION;
+}
 
 /** Data contract for the existing live-office character sheet and cutout. */
 export type CharacterDefinition = {
@@ -161,7 +170,11 @@ export function validateCharacterDefinition(character: CharacterDefinition): voi
         typeof motion.speed === "number" && Number.isFinite(motion.speed) && motion.speed >= 0 && motion.speed <= 8 &&
         typeof motion.tiltAmplitude === "number" && Number.isFinite(motion.tiltAmplitude) &&
         motion.tiltAmplitude >= 0 && motion.tiltAmplitude <= 0.08;
-    })) &&
+    }) && (activityMotion.celebrating === undefined || record(activityMotion.celebrating) &&
+      typeof activityMotion.celebrating.bobAmplitude === "number" && Number.isFinite(activityMotion.celebrating.bobAmplitude) &&
+      activityMotion.celebrating.bobAmplitude >= 0 && activityMotion.celebrating.bobAmplitude <= 0.2 &&
+      typeof activityMotion.celebrating.speed === "number" && Number.isFinite(activityMotion.celebrating.speed) &&
+      activityMotion.celebrating.speed >= 0 && activityMotion.celebrating.speed <= 8)) &&
     record(idleMotion) && typeof idleMotion.bobAmplitude === "number" && Number.isFinite(idleMotion.bobAmplitude) &&
       idleMotion.bobAmplitude >= 0 && idleMotion.bobAmplitude <= 0.2 &&
       (idleMotion.classicBobAmplitude === undefined || typeof idleMotion.classicBobAmplitude === "number" &&
