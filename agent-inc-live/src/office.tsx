@@ -459,7 +459,7 @@ function DelegationTeamSettings({ manager, coworkers, onSave }: {
   return <section className="panel-section flex flex-col gap-3" aria-label="Delegation team">
     <div>
       <h4>Delegation team</h4>
-      <p>Delegation runs automatically; work waits when a teammate is busy, still setting up, or lacks project access.</p>
+      <p>Delegation runs automatically; work waits when a teammate is busy, still setting up, or lacks project access. Adding a teammate here never grants repository access.</p>
     </div>
     <SelectField<"office" | "team"> label="Who can receive assignments" value={scope}
       onValueChange={setScope} disabled={saving} options={[
