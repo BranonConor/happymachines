@@ -234,6 +234,11 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
           assert.ok(prompt.includes(`Worker's final summary: ${researcherSummary}`));
           assert.ok(!prompt.includes(partialResearch));
           streamModelReply(response, model, { content: reviewerSummary });
+        } else if (prompt.startsWith(TEAM_FOLLOWUP_PROMPT)) {
+          turns.push("followup");
+          assert.ok(prompt.includes(researcherSummary));
+          assert.ok(prompt.includes(reviewerSummary));
+          streamModelReply(response, model, { content: recapSummary });
         } else if (prompt.startsWith(TEAM_RECAP_PROMPT)) {
           turns.push("recap");
           const evidence = prompt.match(/<HappyMachinesTeamOutcomes>\n[^\n]+\n([^\n]+)\n<\/HappyMachinesTeamOutcomes>/);
@@ -361,13 +366,12 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
       const reviewTask = restarted.state.tasks?.find(task => task.id === savedReviewOwner.taskId);
       assert.ok(reviewTask?.contextSources?.some(source => source.label === "Completed prerequisites"));
 
-      const recapId = randomUUID();
-      await restarted.queuePrompt(manager.id, TEAM_RECAP_PROMPT, recapId);
-      const recap = await waitFor(() => restarted.state.tasks?.find(task => task.requestId === recapId && task.status === "completed"),
-        "the manager's recap to complete in its resumed session");
-      assert.equal(recap.finalSummary, recapSummary);
-      assert.ok(recap.contextSources?.some(source => source.label === "Team outcomes"));
-      assert.deepEqual(turns, ["manager proposed", "manager continued", "researcher", "researcher retry", "reviewer", "recap"]);
+      const followup = await waitFor(() => restarted.state.tasks?.find(task => task.agentId === manager.id &&
+        task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "completed"),
+      "the manager's autonomous team update to complete after the teammate retry");
+      assert.equal(followup.finalSummary, recapSummary);
+      assert.ok(followup.contextSources?.some(source => source.label === "Team outcomes"));
+      assert.deepEqual(turns, ["manager proposed", "manager continued", "researcher", "researcher retry", "reviewer", "followup"]);
       assert.equal(restarted.state.meetings?.length, 1);
     } finally {
       try {
