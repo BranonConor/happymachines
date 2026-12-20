@@ -438,7 +438,8 @@ function saveQueuedPrompts(queued: readonly QueuedPrompt[]): void {
 
 function DelegationTeamSettings({ manager, coworkers, onSave }: {
   manager: AgentPersona;
-  coworkers: { id: string; name: string; availability: string }[];
+  coworkers: { id: string; name: string; role?: string; specialties?: string[]; availability: string;
+    projectAccess?: string; projectAccessDetail?: string }[];
   onSave: (memberIds: string[] | null) => Promise<boolean>;
 }) {
   const [scope, setScope] = useState<"office" | "team">(manager.teamMemberIds === undefined ? "office" : "team");
@@ -467,16 +468,28 @@ function DelegationTeamSettings({ manager, coworkers, onSave }: {
       ]} />
     {scope === "team" && <fieldset className="flex flex-col gap-2" disabled={saving}>
       <legend className="mb-2 text-sm font-medium">Teammates</legend>
+      <p className="text-xs text-muted-foreground">Role, availability, and project access are shown for each person. Access is checked again for every assignment.</p>
       {coworkers.some(coworker => coworker.availability === "Former teammate") &&
         <p className="text-muted-foreground">Former teammates stay selected until you remove them here.</p>}
       {coworkers.length === 0 && <p>No coworkers yet. Add an agent to build this team.</p>}
       {coworkers.map(coworker => {
         const checked = memberIds.includes(coworker.id);
-        return <label key={coworker.id} className="flex items-center gap-2 text-sm">
+        return <label key={coworker.id} className="flex min-w-0 items-center gap-2 text-sm">
           <Checkbox checked={checked} disabled={saving || !checked && memberIds.length >= MAX_AGENTS - 1}
             onCheckedChange={next => setMemberIds(ids => next ? [...ids, coworker.id] : ids.filter(id => id !== coworker.id))} />
-          <span className="min-w-0 truncate">{coworker.name}</span>
-          <small className="ml-auto shrink-0 text-muted-foreground">{coworker.availability}</small>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{coworker.name}</span>
+            {(coworker.role || coworker.specialties?.length) && <small className="block truncate text-muted-foreground">
+              {[coworker.role, ...(coworker.specialties ?? [])].filter(Boolean).join(" · ")}
+            </small>}
+          </span>
+          <span className="ml-auto flex shrink-0 flex-col items-end">
+            <small className="text-muted-foreground">{coworker.availability}</small>
+            <small className="text-muted-foreground" title={coworker.projectAccessDetail ?? "No verified project access"}
+              aria-label={`Project access: ${(coworker.projectAccessDetail ?? "No verified project access").replaceAll("\n", ", ")}`}>
+              {coworker.projectAccess ?? "No repo access"}
+            </small>
+          </span>
         </label>;
       })}
       {memberIds.length === 0 && <p className="text-muted-foreground">With no teammates selected, new automatic assignments pause.</p>}
@@ -5539,9 +5552,23 @@ function LiveOffice() {
                       coworkers={delegationTeamOptions(selectedPersona.teamMemberIds,
                         (sdkRoom?.agents ?? []).filter(coworker => coworker.id !== selectedAgent.id &&
                         (!coworker.archived || selectedPersona.teamMemberIds?.includes(coworker.id)))
-                        .map(coworker => ({ id: coworker.id, name: agentName(sdkRoom, coworker),
-                          availability: coworker.archived ? "Former teammate" :
-                            delegationAvailability(coworker, personaFor(sdkRoom, coworker)) })),
+                        .map(coworker => {
+                          const persona = personaFor(sdkRoom, coworker);
+                          const projects = effectiveProjectAccess(sdkRoom?.projects ?? [], persona?.repositoryPolicies,
+                            coworker.repository);
+                          const editProjects = projects.filter(project => project.write)
+                            .map(project => project.project.repository.fullName);
+                          const readProjects = projects.filter(project => project.read && !project.write)
+                            .map(project => project.project.repository.fullName);
+                          const projectAccess = [editProjects.length && `Edit ${editProjects.length}`,
+                            readProjects.length && `Read ${readProjects.length}`].filter(Boolean).join(" · ") || "No repo access";
+                          return { id: coworker.id, name: agentName(sdkRoom, coworker),
+                            role: persona?.profile.title ?? "", specialties: persona?.profile.specialties ?? [],
+                            availability: coworker.archived ? "Former teammate" :
+                              delegationAvailability(coworker, persona), projectAccess,
+                            projectAccessDetail: [...editProjects.map(name => `Edit · ${name}`),
+                              ...readProjects.map(name => `Read · ${name}`)].join("\n") || "No verified project access" };
+                        }),
                         sdkRoom?.personas ?? [])}
                       onSave={memberIds => act("persona-delegation-team", { personaId: selectedPersona.id, memberIds })} />}
                     <Disclosure.Root className="agent-settings-more panel-section">
