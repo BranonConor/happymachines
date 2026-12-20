@@ -233,6 +233,7 @@ This supports new environments made from existing recipes without changes to the
 
 ### Phase 4 — authoring and validation improvements
 
+- **Improved:** the Room layout workbench can add, remove, select, and move the classic scene's AI Core from the room plan, with keyboard nudging and editable label, scale, and glow color. Edits update the same validated room draft and renderer preview as other fixtures; no renderer-specific room branch is added.
 - **Implemented:** the shared sprite-catalog build step now decodes each approved RGBA PNG and checks declared visible-pixel counts, visible bounds, and binary/opaque alpha rules against the actual pixels. This catches stale extraction metadata and antialiased fringe before an asset can enter the shared catalog; the recorded file digest still protects reviewed art from silent edits.
 - **Improved:** sprite-sheet assets now declare their frame grid in the catalog manifest. Catalog generation checks that the grid exactly covers the PNG and that every animation cell contains visible pixels, so a missing or mispacked frame is caught before preview or integration.
 - **Improved:** a renderer error during an authored environment preview now stops and disposes that preview loop, then reports the problem in the workbench. A malformed draft or graphics hiccup no longer leaves a repeatedly failing animation loop behind.
