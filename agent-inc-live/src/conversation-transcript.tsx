@@ -159,15 +159,20 @@ export const ConversationTranscript = memo(function ConversationTranscript({
   const thinkingWithoutMessage = showThinking &&
     !conversationMessages.some(message => message.pending && message.role === "assistant") &&
     !visibleTrace;
+  const taskMessageAnchors = new Set<string>();
 
   return <>
     {messageRuns.map((run, runIndex) => <MessageScrollerItem className="conversation-scroller-item" key={run.messages[0].id}
       messageId={run.messages[0].id} scrollAnchor={run.role === "user"}>
       <MessageGroup className="conversation-message-group">
       {run.messages.map((message, index) => {
+        const isTaskAnchor = !!message.taskId && !taskMessageAnchors.has(message.taskId);
+        if (isTaskAnchor) taskMessageAnchors.add(message.taskId!);
         const continuesSpeaker = index > 0 || run.role === "assistant" && messageRuns[runIndex - 1]?.role === "assistant";
         const startsAssistantRun = run.role === "assistant" && !continuesSpeaker;
         return <ShadcnMessage align={run.role === "user" ? "end" : "start"}
+          id={isTaskAnchor ? `task-message-${message.taskId}` : undefined}
+          tabIndex={isTaskAnchor ? -1 : undefined}
           className={`conversation-message ${message.role}${continuesSpeaker ? " message-continuation" : ""} gap-2`} key={message.id}>
           {!continuesSpeaker && <div className={`conversation-message-author${message.role === "user" ? " is-user" : ""}`}>
             {startsAssistantRun && <MessageAvatar className={`message-avatar rounded-none bg-transparent${message.pending ? " message-avatar-entering" : ""}`}>

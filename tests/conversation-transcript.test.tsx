@@ -66,7 +66,27 @@ test("a user-stopped turn is shown as task progress, not an Office message", () 
 
   assert.equal(html.match(/Turn stopped by user\./g)?.length, 1);
   assert.match(html, /aria-label="Task progress: Update the project"/);
+  assert.match(html, /id="task-progress-stopped-task"/);
   assert.doesNotMatch(html, /Office|message-bubble system/);
+});
+
+test("a short task reply keeps a conversation target when it has no trace row", () => {
+  const task: AgentTask = {
+    id: "short-task", agentId: "agent", assignmentId: "assignment", userMessageId: "request",
+    goal: "Say hello", status: "completed", startedAt: 1, updatedAt: 2, completedAt: 2,
+    traceIds: [], trace: [],
+  };
+  const html = renderToStaticMarkup(<MessageScrollerProvider><MessageScroller>
+    <ConversationTranscript sessionId="session" messages={[
+      { id: "request", role: "user", content: "Say hello" },
+      { id: "reply", taskId: task.id, role: "assistant", content: "Hello!" },
+    ]} name="Agent" artId={0} tasks={[task]} showThinking={false} setActionError={() => {}}
+      onRetryTask={async () => false} onReviewTask={() => {}} onRunAutomatedReview={async () => false}
+      onSaveTaskReview={async () => false} onStartTaskRevision={async () => false} />
+  </MessageScroller></MessageScrollerProvider>);
+
+  assert.match(html, /id="task-message-short-task"/);
+  assert.doesNotMatch(html, /task-progress-short-task/);
 });
 
 test("manager handoff is visible in chat as automatic and names the delegated work", t => {

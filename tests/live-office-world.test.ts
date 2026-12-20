@@ -980,6 +980,7 @@ test("team update points managers to a teammate's fresh-workspace recovery", () 
       taskId: task.id, status: "interrupted" }],
   };
   const update = teamUpdatesByManager({ tasks: [task], meetings: [meeting] }).get("manager")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.taskId, task.id, "the row retains the exact delegated run for conversation navigation");
   assert.equal(update?.recoveryTaskId, task.id);
   assert.equal(update?.retry, undefined, "A damaged workspace must not offer an ordinary retry.");
 });
