@@ -141,11 +141,14 @@ test("every authored environment pack runs through the shared world simulation",
   assert.deepEqual([...new Set(environments.map(environment => environment.loungeRecipeId).filter(Boolean))].sort(), [
     "happymachines.six-seat-studio-lounge", "happymachines.twelve-seat-lounge",
   ]);
+  assert.deepEqual(environments.filter(environment => environment.wallSconceRecipeId)
+    .map(environment => environment.wallSconceRecipeId), Array(5).fill("happymachines.classic-wall-sconce"));
 
   for (const environment of environments) {
     assert.equal(environment.workstation.id, environment.workstationRecipeId,
       `${environment.name} should resolve its shared workstation recipe`);
     assert.ok(environment.floorLampRecipeId, `${environment.name} should resolve its shared floor lamp`);
+    assert.ok(environment.wall.sconce, `${environment.name} should resolve its wall light`);
     if (environment.loungeRecipeId) {
       assert.ok(environment.lounge?.seatGroups.length, `${environment.name} should resolve its shared lounge layout`);
     }
@@ -173,6 +176,9 @@ test("environment loader rejects an unknown shared workstation recipe", () => {
   assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
     lounge: undefined, loungeRecipeId: "happymachines.missing-lounge",
   }), /Unknown shared lounge recipe 'happymachines\.missing-lounge'/);
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    wall: { ...LIVE_OFFICE_ENVIRONMENT.wall, sconce: undefined }, wallSconceRecipeId: "happymachines.missing-wall-sconce",
+  }), /Unknown shared wall-sconce recipe 'happymachines\.missing-wall-sconce'/);
 });
 
 test("the HappyMachines Office includes the approved manager handoff board as authored room content", async () => {

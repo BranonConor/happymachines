@@ -441,6 +441,8 @@ export type WorldEnvironmentDefinition = {
   /** Shared namespaced recipe used when the room does not inline legacy workstation content. */
   workstationRecipeId?: string;
   workstation: WorkstationDefinition;
+  /** Shared wall-mounted light recipe; the room still owns its placement and theme palette. */
+  wallSconceRecipeId?: string;
   /** Additional workstation recipes used by desks with a different workstationId. */
   workstations?: readonly WorkstationDefinition[];
   plants: readonly PlantPlacementDefinition[];
@@ -714,9 +716,11 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
   if (!content || typeof content !== "object" || Array.isArray(content)) {
     throw new TypeError("Environment content must be a JSON object.");
   }
-  const raw = content as Omit<WorldEnvironmentDefinition, "coffee" | "gameScene" | "lounge" | "workstation" | "floorLamp"> & {
+  const raw = content as Omit<WorldEnvironmentDefinition, "coffee" | "gameScene" | "lounge" | "workstation" | "floorLamp" | "wall"> & {
+    wall: Omit<WorldEnvironmentDefinition["wall"], "sconce"> & { sconce?: WallSconceDefinition };
     workstation?: WorkstationDefinition;
     workstationRecipeId?: string;
+    wallSconceRecipeId?: string;
     floorLamp?: FloorLampStructureDefinition;
     floorLampRecipeId?: string;
     loungeRecipeId?: string;
@@ -772,6 +776,24 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     invalidEnvironmentContent("floorLampRecipeId", raw.floorLampRecipeId
       ? `Unknown shared floor-lamp recipe '${raw.floorLampRecipeId}'.`
       : "Room needs a floor-lamp definition or shared recipe ID.");
+  }
+  const wallSconceRecipes = worldObjectCatalog.wallSconces as unknown as {
+    id: string; definition: WallSconceDefinition;
+  }[];
+  const wallSconceMatches = typeof raw.wallSconceRecipeId === "string"
+    ? wallSconceRecipes.filter(recipe => recipe.id === raw.wallSconceRecipeId)
+    : [];
+  if (raw.wallSconceRecipeId && raw.wall.sconce && !wallSconceMatches.length) {
+    invalidEnvironmentContent("wallSconceRecipeId", `Unknown shared wall-sconce recipe '${raw.wallSconceRecipeId}'.`);
+  }
+  if (wallSconceMatches.length > 1) {
+    invalidEnvironmentContent("wallSconceRecipeId", `Shared wall-sconce recipe '${raw.wallSconceRecipeId}' is duplicated.`);
+  }
+  const authoredWallSconce = raw.wall.sconce ?? wallSconceMatches[0]?.definition;
+  if (!authoredWallSconce) {
+    invalidEnvironmentContent("wallSconceRecipeId", raw.wallSconceRecipeId
+      ? `Unknown shared wall-sconce recipe '${raw.wallSconceRecipeId}'.`
+      : "Room needs a wall-sconce definition or shared recipe ID.");
   }
   type LoungeContentInput = NonNullable<WorldEnvironmentDefinition["lounge"]> | {
     seatGroups?: readonly { id: string; seats: readonly EnvironmentPoint[] }[];
@@ -850,6 +872,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     desks: desksWithSlots,
     workstation: authoredWorkstation,
     workstationRecipeId: raw.workstationRecipeId,
+    wallSconceRecipeId: raw.wallSconceRecipeId,
     floorLamp: authoredFloorLamp,
     floorLampRecipeId: raw.floorLampRecipeId,
     loungeRecipeId: raw.loungeRecipeId,
@@ -907,7 +930,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
       materials: (raw.contextStation.materials ?? DEFAULT_CONTEXT_STATION.materials).map((material, index) => ({
         ...DEFAULT_CONTEXT_STATION.materials[index % DEFAULT_CONTEXT_STATION.materials.length], ...material,
       })) } : DEFAULT_CONTEXT_STATION,
-    wall: { ...raw.wall,
+    wall: { ...raw.wall, sconce: authoredWallSconce,
       structuralBlocks: resolveWallStructuralBlocks(raw.wall.structuralBlocks, geometryRecipes),
       window: { ...raw.wall.window, exterior: raw.wall.window.exterior ?? DEFAULT_WINDOW_EXTERIOR,
         sunlight: { ...DEFAULT_WINDOW_SUNLIGHT, ...(raw.wall.window.sunlight ?? {}),
@@ -926,7 +949,8 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     } } : {}),
     } : raw.sign,
   } : { ...raw,
-    wall: raw.wall ? { ...raw.wall, structuralBlocks: resolveWallStructuralBlocks(raw.wall.structuralBlocks, geometryRecipes) } : raw.wall,
+    wall: raw.wall ? { ...raw.wall, sconce: authoredWallSconce,
+      structuralBlocks: resolveWallStructuralBlocks(raw.wall.structuralBlocks, geometryRecipes) } : raw.wall,
     surfaces: { ...raw.surfaces,
       loungeRug: { ...DEFAULT_LOUNGE_RUG_PALETTE, ...(raw.surfaces?.loungeRug ?? {}) } },
     floor: { ...raw.floor, planeY: raw.floor?.planeY ?? DEFAULT_FLOOR_PLANE_Y,
@@ -937,6 +961,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     characterPlacements: raw.characterPlacements ?? [],
     workstation: authoredWorkstation,
     workstationRecipeId: raw.workstationRecipeId,
+    wallSconceRecipeId: raw.wallSconceRecipeId,
     floorLamp: authoredFloorLamp,
     floorLampRecipeId: raw.floorLampRecipeId,
     loungeRecipeId: raw.loungeRecipeId,

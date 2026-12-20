@@ -697,47 +697,6 @@
       ],
       "color": 5398892
     },
-    "sconce": {
-      "wash": {
-        "size": [
-          2.35,
-          2.5
-        ],
-        "position": [
-          1.73,
-          0.112
-        ]
-      },
-      "mount": {
-        "y": 2.22,
-        "zOffset": 0.3,
-        "size": [
-          0.31,
-          0.15,
-          0.2
-        ],
-        "color": 7230304
-      },
-      "bulb": {
-        "y": 2.13,
-        "zOffset": 0.42,
-        "size": [
-          0.15,
-          0.12,
-          0.14
-        ],
-        "color": 16766368,
-        "emissive": 16762250,
-        "intensity": 0.5
-      },
-      "light": {
-        "y": 2.08,
-        "zOffset": 0.38,
-        "color": 16758651,
-        "distance": 5.2,
-        "decay": 2
-      }
-    },
     "sections": [
       {
         "id": "lower-wall",
@@ -1810,5 +1769,6 @@
   "navigation": {
     "characterClearance": 0.18,
     "waypointInset": 0.015
-  }
+  },
+  "wallSconceRecipeId": "happymachines.classic-wall-sconce"
 }
