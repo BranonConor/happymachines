@@ -2,6 +2,14 @@
 
 Mode: built-in image_gen for both generative edits; no CLI/API fallback.
 
+## Seated typing pose exploration — rejected
+
+Use case: a clear work pose for the copper-cardigan teammate review character. No generated result from this exploration is approved or scene-eligible.
+
+Tool: PixelLab. Source character `3bf84602-469c-4b76-8ac8-066f7ddf3df2`; attempted `sit-type` group `5e6525a5-5749-413b-af2f-47c756e44005` with `pixminimax`, 4 generated frames per direction. South job `08905d67-73d6-459e-8471-8ac8-066f7ddf3df2`, east `abd280a4-f210-4684-a5a0-1660cc0dfa05`, north `956b9336-2873-417a-acb8-139db9401027`; three generations. All frame strips kept the character standing, so the whole animation group was deleted from PixelLab after visual inspection.
+
+A second attempt used `create_character_state`, `state_name=seated-typing`, `use_color_palette_from_reference=true`, source `3bf84602-469c-4b76-8ac8-066f7ddf3df2`, and state id `9da6c897-72ab-4b8b-a837-402ec987d728` (job `62dd0914-c064-4727-993f-df9251d1b8e4`, 10 generations). Exact edit: “Same coworker identity, hair, face, copper cardigan, shirt, pants, colors, outline and proportions. Create a clear seated typing pose: hips resting on a simple office chair seat, thighs horizontal, knees bent, feet down, torso upright, both forearms reaching forward toward an implied desk keyboard. Hands visible in front of body. No desk, keyboard, monitor, floor, or background; keep transparent background. Show the same unmistakable pose consistently from every direction. Keep exact pixel-art style and character scale.” The exported eight-direction sheet still reads as standing at normal scale and is rejected. Local raw export is in `.local/art-staging/9da6c897-72ab-4b8b-a837-402ec987d728/`; sheet PNG SHA-256 `1f539529032fb083d9fc51b961a418df179a45101d9571a1e8cf4cf50b3ac75f`, ZIP SHA-256 `65d72359d044da014d5534fb295a62d6b9a7d2e11461508435b3f74f90c8bde2`.
+
 ## Team review tray — review candidate
 
 Use case: a physical summary of team work for the manager's desk. The tray shows completed cards and one waiting card. Review only; it is not referenced by a room and is not scene-eligible.
