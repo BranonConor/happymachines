@@ -24,6 +24,8 @@ type EnvironmentCamera = {
   /** Bounds the live-room directional shadow camera without changing its projection math. */
   shadowExtent: number;
   interaction: EnvironmentCameraInteraction;
+  /** Optional, pixel-safe focus treatment used while following a coworker in the live room. */
+  backgroundFocus?: { range: number; falloff: number; maxBlurPixels: number };
 };
 /** Presentation-only settings for the classic game scene. */
 export type EnvironmentGameScene = {
@@ -1854,7 +1856,11 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       environment.camera.target.some((coordinate) => !finite(coordinate)) ||
       !finite(environment.camera.fieldOfView) || environment.camera.fieldOfView <= 0 || environment.camera.fieldOfView >= 180 ||
       !finite(environment.camera.shadowExtent) || environment.camera.shadowExtent <= 0 || environment.camera.shadowExtent > 1000 ||
-      !validCameraInteraction(environment.camera.interaction)) {
+      !validCameraInteraction(environment.camera.interaction) ||
+      (environment.camera.backgroundFocus !== undefined && (!finite(environment.camera.backgroundFocus.range) ||
+        environment.camera.backgroundFocus.range < 0 || !finite(environment.camera.backgroundFocus.falloff) ||
+        environment.camera.backgroundFocus.falloff <= 0 || !finite(environment.camera.backgroundFocus.maxBlurPixels) ||
+        environment.camera.backgroundFocus.maxBlurPixels <= 0 || environment.camera.backgroundFocus.maxBlurPixels > 2))) {
     invalidEnvironmentContent("camera", `Environment ${environment.id} has an invalid camera definition.`);
   }
   const gameScene = environment.gameScene;

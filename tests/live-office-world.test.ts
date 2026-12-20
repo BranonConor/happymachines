@@ -204,6 +204,14 @@ test("classic scene title sign can be deliberately omitted from a room pack", ()
   assert.doesNotThrow(() => validateEnvironmentDefinition(environment));
 });
 
+test("optional scene focus settings are bounded and stay off classic rendering by default", () => {
+  assert.ok(LIVE_OFFICE_ENVIRONMENT.camera.backgroundFocus);
+  assert.equal(LIVE_OFFICE_ENVIRONMENT.gameScene.camera.backgroundFocus, undefined);
+  const invalid = structuredClone(LIVE_OFFICE_ENVIRONMENT);
+  invalid.camera.backgroundFocus = { range: 2, falloff: 3, maxBlurPixels: 3 };
+  assert.throws(() => validateEnvironmentDefinition(invalid), /invalid camera definition/);
+});
+
 test("world object catalog validation checks unused recipes and duplicate IDs", async () => {
   const source = await readFile(new URL("../agent-inc/game/objects/catalog.json", import.meta.url), "utf8");
   const catalog = JSON.parse(source) as Record<string, unknown>;

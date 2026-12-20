@@ -16,6 +16,7 @@ import {
 import type { AgentArt, CharacterAppearanceRef, Facing, LiveNoticeActivity } from "./sprite-art";
 import type { AuthoredCharacterArt } from "./authored-character-art";
 import { authoredCharacterFrameAt, loadAuthoredCharacterArt } from "./authored-character-art";
+import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
@@ -776,6 +777,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
+  const depthFocus = isLive && environment.camera.backgroundFocus
+    ? new SceneDepthFocus(renderer, environment.camera.backgroundFocus) : null;
   renderer.domElement.className = "world-canvas";
   renderer.domElement.setAttribute("aria-label", `Perspective view of ${environment.name}`);
   renderer.domElement.setAttribute("role", "img");
@@ -2162,6 +2165,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let selectedAgent: number | null = null;
   let focusIndex: number | null = null;
   let focusCameraPanned = false;
+  let focusBlend = 0;
   let focusedZoom = cameraInteraction.zoom.focused;
   type CameraView = { panX: number; panZ: number; zoom: number };
   let viewBeforeFocus: CameraView | null = null;
@@ -2869,7 +2873,22 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         appliedCameraX = panX;
         appliedCameraZ = panZ;
       }
-      if (!contextLost) renderer.render(scene, camera);
+      const focusedAgent = focusIndex === null ? undefined : simulation.agents[focusIndex];
+      const focusActive = !!depthFocus && focusIndex !== null && isSlotActive(focusIndex) &&
+        !focusCameraPanned && focusedAgent !== undefined && focusedAgent.x < 50;
+      focusBlend = THREE.MathUtils.lerp(focusBlend, focusActive ? 1 : 0,
+        reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 6));
+      if (!contextLost) {
+        if (depthFocus && focusedAgent && focusBlend > 0.005) {
+          const placement = stationPlacements.find((item) => item.slot === focusIndex);
+          const focusPoint = new THREE.Vector3(focusedAgent.x, 0.9, focusedAgent.z);
+          if (placement) {
+            focusPoint.x = (focusPoint.x + placement.position.x) / 2;
+            focusPoint.z = (focusPoint.z + placement.position.z) / 2;
+          }
+          depthFocus.render(scene, camera, focusPoint, focusBlend);
+        } else renderer.render(scene, camera);
+      }
     },
     dispose() {
       observer.disconnect();
@@ -2909,6 +2928,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       poolTexture.dispose();
       shadowTexture.dispose();
       ownedNormalMaps.forEach((normalMap) => normalMap.dispose());
+      depthFocus?.dispose();
       agentMeshes.forEach((agent) => agent.authoredArt?.dispose());
       artTextures.forEach((art) => art.dispose());
       renderer.dispose();
