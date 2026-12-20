@@ -12,7 +12,7 @@ The desired outcome is a world in which adding a new character, room, piece of f
 
 ### Shared workstation recipes checkpoint (2026-12-20)
 
-Ten authored room files used to inline one of three workstation recipes and one identical floor-lamp recipe. These now live in `agent-inc/game/objects/catalog.json`; each room references the shared recipe by a namespaced ID, and desk placements use the same semantic workstation ID. Lamp positions stay in the room pack. `loadEnvironmentDefinition` resolves each shared recipe before running the existing environment and asset validators. Legacy room packs with inline objects remain supported. The room simulation check passes for all ten authored packs, unknown recipe IDs are rejected, and typecheck passes. Sofa and other room prop recipes remain future work.
+Ten authored room files used to inline one of three workstation recipes and one identical floor-lamp recipe. These now live in `agent-inc/game/objects/catalog.json`; each room references the shared recipe by a namespaced ID, and desk/lamp positions stay room-specific. Two lounge layouts repeated across seven rooms now use the same catalog and resolver. Three one-off lounge layouts remain inline to avoid needless indirection. `loadEnvironmentDefinition` resolves shared recipes before running the existing environment and asset validators; legacy room packs with inline objects remain supported. Sofa and other room prop recipes remain future work.
 
 ### Implementation progress
 

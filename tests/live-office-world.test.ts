@@ -138,11 +138,17 @@ test("every authored environment pack runs through the shared world simulation",
     "happymachines.cabin-workstation", "happymachines.observatory-workstation", "happymachines.standard-workstation",
   ]);
   assert.deepEqual([...new Set(environments.map(environment => environment.floorLampRecipeId))], ["happymachines.floor-lamp"]);
+  assert.deepEqual([...new Set(environments.map(environment => environment.loungeRecipeId).filter(Boolean))].sort(), [
+    "happymachines.six-seat-studio-lounge", "happymachines.twelve-seat-lounge",
+  ]);
 
   for (const environment of environments) {
     assert.equal(environment.workstation.id, environment.workstationRecipeId,
       `${environment.name} should resolve its shared workstation recipe`);
     assert.ok(environment.floorLampRecipeId, `${environment.name} should resolve its shared floor lamp`);
+    if (environment.loungeRecipeId) {
+      assert.ok(environment.lounge?.seatGroups.length, `${environment.name} should resolve its shared lounge layout`);
+    }
     const slot = environment.desks[0]?.slot;
     assert.notEqual(slot, undefined, `${environment.name} needs at least one desk`);
     const scene = createLiveWorldScene(environment, 0.5);
@@ -164,6 +170,9 @@ test("environment loader rejects an unknown shared workstation recipe", () => {
   assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
     floorLamp: undefined, floorLampRecipeId: "happymachines.missing-floor-lamp",
   }), /Unknown shared floor-lamp recipe 'happymachines\.missing-floor-lamp'/);
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    lounge: undefined, loungeRecipeId: "happymachines.missing-lounge",
+  }), /Unknown shared lounge recipe 'happymachines\.missing-lounge'/);
 });
 
 test("the HappyMachines Office includes the approved manager handoff board as authored room content", async () => {

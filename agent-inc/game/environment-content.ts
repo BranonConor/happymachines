@@ -485,6 +485,8 @@ export type WorldEnvironmentDefinition = {
   };
   /** Optional rest area. Seat groups are presentation zones; idle agents simply stay at work when omitted. */
   lounge?: { seatGroups: readonly { id: string; seats: readonly EnvironmentPoint[] }[]; sofas: readonly LoungeSofaDefinition[] };
+  /** Shared namespaced layout for reusable lounge furniture and seating zones. */
+  loungeRecipeId?: string;
   upgrades?: EnvironmentDecorativeUpgrades;
 };
 
@@ -717,6 +719,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     workstationRecipeId?: string;
     floorLamp?: FloorLampStructureDefinition;
     floorLampRecipeId?: string;
+    loungeRecipeId?: string;
     /** Legacy packs grouped seats implicitly into two wings. */
     lounge?: { seatGroups?: readonly { id: string; seats: readonly EnvironmentPoint[] }[];
       seatsPerWing?: number; seats?: readonly EnvironmentPoint[]; sofas: readonly LoungeSofaDefinition[] };
@@ -770,6 +773,26 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
       ? `Unknown shared floor-lamp recipe '${raw.floorLampRecipeId}'.`
       : "Room needs a floor-lamp definition or shared recipe ID.");
   }
+  type LoungeContentInput = NonNullable<WorldEnvironmentDefinition["lounge"]> | {
+    seatGroups?: readonly { id: string; seats: readonly EnvironmentPoint[] }[];
+    seatsPerWing?: number; seats?: readonly EnvironmentPoint[]; sofas: readonly LoungeSofaDefinition[];
+  };
+  const loungeRecipes = worldObjectCatalog.lounges as unknown as {
+    id: string; definition: LoungeContentInput;
+  }[];
+  const loungeMatches = typeof raw.loungeRecipeId === "string"
+    ? loungeRecipes.filter(recipe => recipe.id === raw.loungeRecipeId)
+    : [];
+  if (raw.loungeRecipeId && raw.lounge && !loungeMatches.length) {
+    invalidEnvironmentContent("loungeRecipeId", `Unknown shared lounge recipe '${raw.loungeRecipeId}'.`);
+  }
+  if (loungeMatches.length > 1) {
+    invalidEnvironmentContent("loungeRecipeId", `Shared lounge recipe '${raw.loungeRecipeId}' is duplicated.`);
+  }
+  const authoredLounge = raw.lounge ?? loungeMatches[0]?.definition;
+  if (raw.loungeRecipeId && !authoredLounge) {
+    invalidEnvironmentContent("loungeRecipeId", `Unknown shared lounge recipe '${raw.loungeRecipeId}'.`);
+  }
   const geometryRecipes = raw.geometryRecipes ?? [];
   const resolveGeometry = (value: unknown, path: string) => resolveGeometryPlacements(value, geometryRecipes, path);
   const normalizeCoffee = (): WorldEnvironmentDefinition["coffee"] => raw.coffee == null ? undefined : ({
@@ -803,16 +826,18 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     ? raw.loungeRugs.map(rug => ({ ...rug, surfaceY: rug.surfaceY ?? DEFAULT_LOUNGE_RUG_SURFACE_Y }))
     : raw.loungeRugs;
   const normalizeLounge = (): WorldEnvironmentDefinition["lounge"] => {
-    if (!raw.lounge) return undefined;
-    if (raw.lounge.seatGroups) return raw.lounge as NonNullable<WorldEnvironmentDefinition["lounge"]>;
-    const seats = raw.lounge.seats ?? [];
-    const legacyGroupSize = raw.lounge.seatsPerWing ?? Math.ceil(seats.length / 2);
+    if (!authoredLounge) return undefined;
+    if (authoredLounge.seatGroups) return authoredLounge as NonNullable<WorldEnvironmentDefinition["lounge"]>;
+    const legacyLounge = authoredLounge as { seatsPerWing?: number; seats?: readonly EnvironmentPoint[];
+      sofas: readonly LoungeSofaDefinition[] };
+    const seats = legacyLounge.seats ?? [];
+    const legacyGroupSize = legacyLounge.seatsPerWing ?? Math.ceil(seats.length / 2);
     return {
       seatGroups: [
         { id: "left", seats: seats.slice(0, legacyGroupSize) },
         { id: "right", seats: seats.slice(legacyGroupSize) },
       ].filter(group => group.seats.length),
-      sofas: raw.lounge.sofas,
+      sofas: legacyLounge.sofas,
     };
   };
   const definition = raw.wall?.window ? {
@@ -827,6 +852,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     workstationRecipeId: raw.workstationRecipeId,
     floorLamp: authoredFloorLamp,
     floorLampRecipeId: raw.floorLampRecipeId,
+    loungeRecipeId: raw.loungeRecipeId,
     lounge: normalizeLounge(),
     loungeRugs: loungeRugsWithSurface,
     spritePlacements: raw.spritePlacements ?? [],
@@ -913,6 +939,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     workstationRecipeId: raw.workstationRecipeId,
     floorLamp: authoredFloorLamp,
     floorLampRecipeId: raw.floorLampRecipeId,
+    loungeRecipeId: raw.loungeRecipeId,
     lounge: normalizeLounge(), loungeRugs: loungeRugsWithSurface,
     desks: desksWithSlots, navigationObstacles: raw.navigationObstacles ?? [],
     navigation: { ...DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, ...(raw.navigation ?? {}) },
