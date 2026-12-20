@@ -229,7 +229,10 @@ function ownerOutcome(owner: Meeting["owners"][number], owners: Meeting["owners"
       const summary = task?.finalSummary ?? owner.outcome?.finalSummary;
       const state = !review && hasChanges ? "review" : "finished";
       const advisory = state === "review" ? currentAutomatedReview(task) : undefined;
-      return { evidenceTask: task, state, result: summary, reviewAdvisory: advisory?.summary,
+      // Keep `detail` compatible for existing saved consumers. The UI reads
+      // the explicit result/review fields and avoids rendering this alias twice.
+      return { evidenceTask: task, state, detail: advisory?.summary ?? summary,
+        result: summary, reviewAdvisory: advisory?.summary,
         ...(state === "finished" ? { resultAt: task?.completedAt ?? owner.outcome?.completedAt,
           resultId: task?.id ?? owner.taskId } : {}),
         ...(!review && hasChanges && task ? { actionableReviewTask: task } : {}) };
