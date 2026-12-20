@@ -1,5 +1,23 @@
 # Prompt set
 
+## Team result badge — review candidate
+
+Use case: possible small world cue for a completed teammate result. Review only; not connected to the live scene and not eligible for room placement.
+
+Tool: `pxl` code-as-art DSL, source commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`. Authored 2026-12-20 in `art-src/team-result-pop.px.js`. Built to `.local/art-staging/team-result-pop/`, linted clean (0 findings), then losslessly expanded from indexed PNG to 16×20 RGBA. Palette sampled from the approved `team-handoff-board`. The candidate is staged through `scripts/create-sprite-candidate.mjs`; its manifest entry records the SHA-256. No Pixel Lab generation credits were used.
+
+Exact prompt: A small, crisp pixel-art document badge for an agent team result. Draw a pale paper slip with a warm wood clip, two short progress lines, and one green completion check. Use only colors sampled from the approved HappyMachines team handoff board. Transparent background, tinted charcoal outline, chunky readable pixels. No words, no cast shadow, no glow, no baked lighting, no texture filler. Keep the silhouette readable at 1x.
+
+## Team work status badges — review candidates
+
+Use case: possible small world cues for active and blocked teammate tasks. Review only; not connected to the live scene and not eligible for room placement.
+
+Tool: `pxl` code-as-art DSL, source commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`. Authored 2026-12-20 in `art-src/team-status-pops.px.js`. Both sprites are 16×20 RGBA with binary alpha, built to `.local/art-staging/team-status-pops/`, then losslessly expanded from indexed PNG. PXL lint: 0 findings in 2 assets. Palette sampled from the approved `team-handoff-board`. Both candidates are staged through `scripts/create-sprite-candidate.mjs`; their manifest entries record SHA-256. No Pixel Lab generation credits were used.
+
+Exact progress prompt: A small pixel-art status badge for an agent working on a team task. Draw a pale paper slip with a warm wood clip and a simple copper clock face with dark hands. Use only colors sampled from the approved HappyMachines team handoff board. Transparent background, tinted charcoal outline, chunky readable pixels. No words, cast shadow, glow, baked lighting, or texture filler.
+
+Exact attention prompt: A small pixel-art status badge for a teammate blocked or needing attention. Draw a pale paper slip with a warm wood clip and a compact copper warning triangle containing a dark exclamation mark with one small rust-red accent pixel. Use only colors sampled from the approved HappyMachines team handoff board. Transparent background, tinted charcoal outline, chunky readable pixels. No words, cast shadow, glow, baked lighting, or texture filler.
+
 Mode: built-in image_gen for both generative edits; no CLI/API fallback.
 
 ## Seated typing pose exploration — rejected

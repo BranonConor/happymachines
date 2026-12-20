@@ -5304,6 +5304,69 @@
         "prompt": "Exactly one complete standing humanoid person in this single 48×48 pixel-art image. One figure only, centered, full body, upright, feet at bottom-center, head above torso. No second figure, no duplicate, no lineup, no turnaround chart, no collage. The character is a friendly thoughtful office teammate with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, small muted gold collar pin, charcoal trousers, and dark shoes. Compact GBA-era chibi proportions, large readable head, simple limbs, crisp chunky pixel clusters, selective dark outline tinted from the fills, cozy restrained colors. Transparent background, no cast shadow, no lighting halo, no floor, no text, no props. PixelLab will create each view separately; each view must show only that one person facing its named direction.",
         "createdAt": "2026-12-20T19:26:31.304Z"
       }
+    },
+    {
+      "id": "team-result-pop",
+      "file": "candidates/vfx/team-result-pop.png",
+      "category": "vfx",
+      "width": 16,
+      "height": 20,
+      "rgba": true,
+      "kind": "sprite",
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+      "source": "pxl",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "53ca5725a10b9151692fb2c3a3a4f736a737b11cddf02c974dcdaa42bc6d7bfa",
+      "provenance": {
+        "tool": "pxl",
+        "parameters": "16x20 RGBA, binary alpha; palette sampled from approved team-handoff-board; source commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; no resampling",
+        "prompt": "A small, crisp pixel-art document badge for an agent team result. Draw a pale paper slip with a warm wood clip, two short progress lines, and one green completion check. Use only colors sampled from the approved HappyMachines team handoff board. Transparent background, tinted charcoal outline, chunky readable pixels. No words, no cast shadow, no glow, no baked lighting, no texture filler. Keep the silhouette readable at 1x.",
+        "createdAt": "2026-12-20T21:16:59.632Z"
+      }
+    },
+    {
+      "id": "team-progress-pop",
+      "file": "candidates/vfx/team-progress-pop.png",
+      "category": "vfx",
+      "width": 16,
+      "height": 20,
+      "rgba": true,
+      "kind": "sprite",
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+      "source": "pxl",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "4a49ddacd91becb366e94a359995e6d401ab59779fdbbb63f4198b3b8f536cf5",
+      "provenance": {
+        "tool": "pxl",
+        "parameters": "16x20 RGBA, binary alpha; palette sampled from approved team-handoff-board; source commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; no resampling",
+        "prompt": "A small pixel-art status badge for an agent working on a team task. Draw a pale paper slip with a warm wood clip and a simple copper clock face with dark hands. Use only colors sampled from the approved HappyMachines team handoff board. Transparent background, tinted charcoal outline, chunky readable pixels. No words, cast shadow, glow, baked lighting, or texture filler.",
+        "createdAt": "2026-12-20T21:18:58.077Z"
+      }
+    },
+    {
+      "id": "team-attention-pop",
+      "file": "candidates/vfx/team-attention-pop.png",
+      "category": "vfx",
+      "width": 16,
+      "height": 20,
+      "rgba": true,
+      "kind": "sprite",
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+      "source": "pxl",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "a977a0c81777727a4b5be2b88ee9f8e1c9a1569d02dc049121a8b338e5adc4c4",
+      "provenance": {
+        "tool": "pxl",
+        "parameters": "16x20 RGBA, binary alpha; palette sampled from approved team-handoff-board; source commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; no resampling",
+        "prompt": "A small pixel-art status badge for a teammate blocked or needing attention. Draw a pale paper slip with a warm wood clip and a compact copper warning triangle containing a dark exclamation mark with one small rust-red accent pixel. Use only colors sampled from the approved HappyMachines team handoff board. Transparent background, tinted charcoal outline, chunky readable pixels. No words, cast shadow, glow, baked lighting, or texture filler.",
+        "createdAt": "2026-12-20T21:19:05.439Z"
+      }
     }
   ],
   "qa": {
