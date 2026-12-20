@@ -4579,7 +4579,8 @@ test("the combined review shows both saved branches and requires current team ac
     for (const file of ["guide.md", "index.md"]) await writeFile(join(root, file), "Original wording.\n");
     git(root, "add", "guide.md", "index.md");
     commit(root, "Initial project");
-    const room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    const store = new MemoryStore();
+    const room = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
     office = room;
     const [project] = await room.lookupProject("Fixture/combined");
     await room.addProject(project, true, true);
@@ -4618,6 +4619,10 @@ test("the combined review shows both saved branches and requires current team ac
     assert.ok(room.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree,
       "Prepare the combined review branch automatically after all code changes are approved.");
     const firstIntegration = room.state.meetings!.find(item => item.id === meeting.id)!.integrationWorktree!;
+    commit(firstIntegration.path, "Publish the first combined review");
+    firstIntegration.commit = git(firstIntegration.path, "rev-parse", "HEAD").toString().trim();
+    firstIntegration.pullRequestUrl = `https://github.com/${project.fullName}/pull/11`;
+    firstIntegration.publishedAt = Date.now();
     const writerTask = room.state.tasks!.find(item => item.id === meeting.owners.find(owner => owner.agentId === writer.id)?.taskId)!;
     const writerPath = worktreePaths.get("guide.md")!;
     await writeFile(join(writerPath, "guide.md"), "Approved update for guide.md.\nFollow-up detail.\n");
@@ -4634,7 +4639,13 @@ test("the combined review shows both saved branches and requires current team ac
     }
     const refreshedIntegration = room.state.meetings!.find(item => item.id === meeting.id)!.integrationWorktree!;
     assert.notEqual(refreshedIntegration.branch, firstIntegration.branch,
-      "A newly approved source commit should prepare a fresh combined branch.");
+      "A newly approved source commit should prepare a fresh combined branch even after the older version was published.");
+    assert.equal(refreshedIntegration.pullRequestUrl, undefined,
+      "A revised combined branch must not claim that the older pull request contains the new version.");
+    assert.deepEqual(room.state.meetings!.find(item => item.id === meeting.id)?.integrationHistory?.map(item => ({
+      branch: item.branch, commit: item.commit, pullRequestUrl: item.pullRequestUrl,
+    })), [{ branch: firstIntegration.branch, commit: firstIntegration.commit, pullRequestUrl: firstIntegration.pullRequestUrl }],
+    "Keep the earlier published branch and pull request available after preparing the revision.");
     assert.equal(await readFile(join(firstIntegration.path, "guide.md"), "utf8"), "Approved update for guide.md.\n",
       "Keep the previous local review branch intact.");
     savedBranches[0] = { branch: writerTask.branch!, commit: updatedDiff.headCommit };
@@ -4697,6 +4708,14 @@ test("the combined review shows both saved branches and requires current team ac
       return pullRequest;
     }), /Edit access changed/);
     await assert.rejects(room.getMeetingIntegrationDiff(meeting.id), /needs current Edit access/);
+    await room.close();
+    office = undefined;
+    const restored = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    assert.deepEqual(restored.state.meetings!.find(item => item.id === meeting.id)?.integrationHistory?.map(item => ({
+      branch: item.branch, pullRequestUrl: item.pullRequestUrl,
+    })), [{ branch: firstIntegration.branch, pullRequestUrl: firstIntegration.pullRequestUrl }],
+    "Retain the earlier published delivery through restart.");
+    await restored.close();
   } finally {
     await office?.close();
     await rm(root, { recursive: true, force: true });

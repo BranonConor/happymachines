@@ -3774,6 +3774,10 @@ function LiveOffice() {
         .meeting-panel .meeting-integration-evidence li span { min-width: 0; }
         .meeting-panel .meeting-integration-worktree { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); }
         .meeting-panel .meeting-integration-worktree code { overflow-wrap: anywhere; }
+        .meeting-panel .meeting-integration-history { margin-top: 4px; }
+        .meeting-panel .meeting-integration-history ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 18px; }
+        .meeting-panel .meeting-integration-history li { display: grid; gap: 2px; min-width: 0; }
+        .meeting-panel .meeting-integration-history code { overflow-wrap: anywhere; }
         .meeting-panel .meeting-integration-files { display: grid; gap: 4px; margin: 6px 0; padding-left: 18px; }
         .meeting-panel .meeting-integration-patch { max-height: 360px; overflow: auto; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
         .meeting-panel .meeting-owner-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -4949,9 +4953,10 @@ function LiveOffice() {
                       <small>Checks the completed changes together without changing any agent's work.</small>
                       {currentMeeting.integrationWorktree && <div className="meeting-integration-worktree" role="status">
                         <strong>{currentMeeting.integrationWorktree.pullRequestUrl ? "Team work published" :
-                          meetingPreview?.savedBranchStatus === "outdated" ? "Team review branch is outdated" : "Team review branch"}</strong>
+                          currentMeeting.integrationHistory?.some(item => item.pullRequestUrl) ? "Revised team review branch" :
+                            meetingPreview?.savedBranchStatus === "outdated" ? "Team review branch is outdated" : "Team review branch"}</strong>
                         <code>{currentMeeting.integrationWorktree.branch}</code>
-                        {meetingPreview?.savedBranchStatus === "outdated" && !currentMeeting.integrationWorktree.pullRequestUrl &&
+                        {meetingPreview?.savedBranchStatus === "outdated" &&
                           <small>Review the latest team changes, then build a fresh review branch. The earlier branch remains in the repository.</small>}
                         {currentMeeting.integrationWorktree.pullRequestUrl
                           ? <a href={currentMeeting.integrationWorktree.pullRequestUrl} target="_blank" rel="noreferrer">Open team pull request</a>
@@ -4960,12 +4965,23 @@ function LiveOffice() {
                               !!meetingPreview && (!meetingPreview.integrationReady || meetingPreview.savedBranchStatus !== "current")}
                             onClick={() => void publishMeetingPullRequest()}>
                             {meetingIntegrationPublishBusy ? "Publishing reviewed team result…" :
-                              meetingPublishError ? "Retry publishing" : "Publish team pull request"}
+                              meetingPublishError ? "Retry publishing" :
+                                currentMeeting.integrationHistory?.some(item => item.pullRequestUrl)
+                                  ? "Publish revised team pull request" : "Publish team pull request"}
                           </Button>}
                         <Button type="button" size="sm" variant="outline"
                           onClick={() => openCombinedChanges(currentMeeting, handoffRoute ?? { meetingId: currentMeeting.id })}>
                           {singleBranchReview ? "Open team changes" : "Open combined changes"}
                         </Button>
+                        {!!currentMeeting.integrationHistory?.length && <details className="meeting-integration-history">
+                          <summary>Earlier team deliveries ({currentMeeting.integrationHistory.length})</summary>
+                          <ul>{[...currentMeeting.integrationHistory].reverse().map(item => <li key={item.branch}>
+                            <code>{item.branch}</code>
+                            {item.pullRequestUrl
+                              ? <a href={item.pullRequestUrl} target="_blank" rel="noreferrer">Open earlier pull request</a>
+                              : <small>Local review branch · not published</small>}
+                          </li>)}</ul>
+                        </details>}
                       </div>}
                       {meetingPublishError && <Alert variant="destructive">
                         <AlertTitle>Couldn’t publish team changes</AlertTitle>
@@ -5010,11 +5026,12 @@ function LiveOffice() {
                           {meetingPreview.detail && <small>{meetingPreview.detail}</small>}
                           {!!meetingPreview.conflicts.length && <small>Conflicting files · {meetingPreview.conflicts.join(", ")}</small>}
                           {meetingPreview.status === "clean" && <>
-                            {meetingPreview.integrationReady && !currentMeeting.integrationWorktree?.pullRequestUrl &&
+                            {meetingPreview.integrationReady &&
                               (!currentMeeting.integrationWorktree || meetingPreview.savedBranchStatus === "outdated") && <Button type="button" size="sm"
                               disabled={meetingIntegrationBusy || meetingIntegrationPublishBusy} onClick={() => void createMeetingReviewBranch()}>
                               {meetingIntegrationBusy ? "Preparing review branch…" : currentMeeting.integrationWorktree
-                                ? "Rebuild review branch" : "Create review branch"}
+                                ? currentMeeting.integrationWorktree.pullRequestUrl ? "Prepare revised review branch" : "Rebuild review branch"
+                                : "Create review branch"}
                             </Button>}
                             {!!meetingPreview.files?.length && <ul className="meeting-integration-files">
                               {meetingPreview.files.map(file => <li key={file.path}><code>{file.path}</code>

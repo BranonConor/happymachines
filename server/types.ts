@@ -186,6 +186,9 @@ export type Assignment = {
   retention?: "keep" | "delete-sdk";
   followUps?: { meetingId: string; task: string }[];
 };
+export type MeetingIntegrationWorktree = { repository: string; path: string; branch: string; baseCommit: string; mergedTree?: string;
+  branchCommits: { branch: string; commit: string }[]; createdAt: number; commit?: string;
+  pullRequestUrl?: string; publishedAt?: number };
 export type Meeting = {
   id: string; kind: "meeting" | "review";
   status: "open" | "running" | "completed" | "cancelled" | "interrupted";
@@ -230,9 +233,9 @@ export type Meeting = {
         additions: number; deletions: number }[]; truncated?: boolean; fileListTruncated?: boolean } } }[];
   createdAt: number; updatedAt: number; error?: string;
   /** App-managed combined review branch; worker branches remain untouched. */
-  integrationWorktree?: { repository: string; path: string; branch: string; baseCommit: string; mergedTree?: string;
-    branchCommits: { branch: string; commit: string }[]; createdAt: number; commit?: string;
-    pullRequestUrl?: string; publishedAt?: number };
+  integrationWorktree?: MeetingIntegrationWorktree;
+  /** Earlier local branches and PRs kept when a newly accepted revision makes another delivery current. */
+  integrationHistory?: MeetingIntegrationWorktree[];
   /** A failed automatic preparation stays visible and is retried only when approved source commits change. */
   integrationPreparation?: { branchCommits: { branch: string; commit: string }[]; error: string; updatedAt: number };
 };
