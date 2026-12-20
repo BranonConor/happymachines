@@ -1991,7 +1991,9 @@ function LiveOffice() {
     [sdkRoom?.agents, sdkRoom?.meetings, sdkRoom?.personas, sdkRoom?.projects, sdkRoom?.tasks, sdkRoom?.workItems, teamResultsSeen],
   );
   const selectedTeamStatus = selectedAgent ? teamCoordinationByAgent.get(selectedAgent.id) : undefined;
-  const overviewTeamManagers = prioritizeTeamManagerUpdates(activeAgents, teamCoordinationByAgent);
+  const prioritizedTeamManagers = prioritizeTeamManagerUpdates(activeAgents, teamCoordinationByAgent, activeAgents.length);
+  const overviewTeamManagers = prioritizedTeamManagers.slice(0, 3);
+  const overflowTeamManagers = prioritizedTeamManagers.slice(3);
   const markTeamResultsSeen = (managerId: string, newestResult: number | undefined) => {
     const seen = teamResultsSeenRef.current;
     const ids = managerId === selectedAgent?.id ? selectedTeamStatus?.newestUnseenResultIds : undefined;
@@ -3319,6 +3321,21 @@ function LiveOffice() {
                       </Button>}
                     </div>;
                   })}
+                  {overflowTeamManagers.length > 0 && <details className="min-w-0">
+                    <summary className="cursor-pointer rounded-md px-2 py-1 text-sm text-muted-foreground hover:text-foreground">
+                      More teams · {overflowTeamManagers.length}
+                    </summary>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {overflowTeamManagers.map(({ agent, status }) => <Button key={agent.id} type="button" size="sm"
+                        variant={status.tone === "attention" ? "destructive" : "outline"}
+                        title={status.detail}
+                        aria-label={`Open ${agentName(sdkRoom, agent)} team update: ${status.detail}`}
+                        onClick={() => selectActor(agent.sessionId, { openTeamUpdate: true })}>
+                        <span className="max-w-36 truncate">{agentName(sdkRoom, agent)}</span>
+                        <span className="max-w-32 truncate text-muted-foreground">{status.shortLabel}</span>
+                      </Button>)}
+                    </div>
+                  </details>}
                 </div>}
               </section>}
               {recoveryItems.length > 0 && <div className="activity-row overview-recovery-section">
