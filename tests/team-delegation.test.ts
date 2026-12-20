@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasAvailableTeamDelegate, teamAllowsDelegationTo } from "../shared/team-delegation.js";
+import { delegationTeamOptions, hasAvailableTeamDelegate, teamAllowsDelegationTo } from "../shared/team-delegation.js";
 
 test("automatic delegation availability matches the configured manager roster", () => {
   const available = ["manager", "researcher", "writer"];
@@ -20,4 +20,13 @@ test("the server and chat hint share the same roster eligibility rule", () => {
   assert.equal(teamAllowsDelegationTo(undefined, "researcher"), true);
   assert.equal(teamAllowsDelegationTo(["writer"], "researcher"), false);
   assert.equal(teamAllowsDelegationTo(["writer"], "writer"), true);
+});
+
+test("saved team settings keep removed selected teammates visible for cleanup", () => {
+  assert.deepEqual(delegationTeamOptions(["writer", "removed"],
+    [{ id: "writer", name: "Writer", availability: "Idle" }],
+    [{ id: "removed", name: "Former teammate" }, { id: "other", name: "Unselected former teammate" }]), [
+    { id: "writer", name: "Writer", availability: "Idle" },
+    { id: "removed", name: "Former teammate", availability: "Former teammate" },
+  ]);
 });
