@@ -4389,6 +4389,12 @@ function LiveOffice() {
                       return <li key={update.id} className="flex min-w-0 flex-col gap-1.5">
                         {!!index && <Separator />}
                         <p className="line-clamp-2 font-medium break-words" title={update.goal}>{update.goal}</p>
+                        {update.orchestrationRootWorkItemId && (update.canStopOrchestration || update.orchestrationStopped) &&
+                          <Button type="button" size="xs" variant="outline" className="self-start"
+                            disabled={!connected || update.orchestrationStopped}
+                            onClick={() => void act("/api/team-stop", { workItemId: update.orchestrationRootWorkItemId })}>
+                            {update.orchestrationStopped ? "Team request stopped" : "Stop team request"}
+                          </Button>}
                         {update.teammates?.length ? <ul className="divide-y rounded-lg border">
                           {update.teammates.map(teammate => {
                             const owner = sdkRoom?.agents.find(agent => agent.id === teammate.agentId);

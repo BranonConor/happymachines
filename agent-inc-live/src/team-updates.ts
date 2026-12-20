@@ -41,6 +41,9 @@ const stateLabel: Record<TeamState, string> = {
 type TeamUpdate = {
   id: string;
   meetingId?: string;
+  orchestrationRootWorkItemId?: string;
+  orchestrationStopped?: boolean;
+  canStopOrchestration?: boolean;
   updatedAt: number;
   goal: string;
   detail?: string;
@@ -267,7 +270,7 @@ export type TeamUpdateRoom = {
   projects?: readonly Pick<ProjectPolicy, "repository" | "sharedWrite">[];
   tasks?: readonly AgentTask[];
   meetings?: readonly Meeting[];
-  workItems?: readonly Pick<AgentWorkItem, "id" | "activeRunId" | "runIds" | "delegationProposals" | "orchestrationRootWorkItemId">[];
+  workItems?: readonly Pick<AgentWorkItem, "id" | "activeRunId" | "runIds" | "delegationProposals" | "orchestrationRootWorkItemId" | "orchestrationCancelledAt">[];
 };
 
 export type TeamManagerUpdateStatus = {
@@ -389,6 +392,11 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
   };
 
   for (const meeting of meetings) {
+    const sourceTask = tasksById.get(meeting.sourceTaskId!);
+    const sourceItem = sourceTask ? items.get(sourceTask.workItemId ?? sourceTask.runGroupId ?? sourceTask.id) : undefined;
+    const orchestrationRootWorkItemId = sourceItem?.orchestrationRootWorkItemId ??
+      (meeting.automaticDelegation ? sourceItem?.id : undefined);
+    const rootItem = orchestrationRootWorkItemId ? items.get(orchestrationRootWorkItemId) : undefined;
     const managerId = meeting.sourceAgentId ?? tasksById.get(meeting.sourceTaskId!)?.agentId;
     if (!managerId || !meeting.owners.length) continue;
     const teammates = meeting.owners.map<TeamOwnerUpdate>(owner => {
@@ -480,7 +488,11 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
     }
     const state = states.find(state => counts[state])!;
     const newResults = teammates.filter(teammate => teammate.newResultAt !== undefined);
-    add(managerId, { id: meeting.id, meetingId: meeting.id, updatedAt: meeting.updatedAt, goal: meeting.agenda,
+    add(managerId, { id: meeting.id, meetingId: meeting.id, orchestrationRootWorkItemId,
+      orchestrationStopped: !!rootItem?.orchestrationCancelledAt,
+      canStopOrchestration: !!orchestrationRootWorkItemId && !rootItem?.orchestrationCancelledAt &&
+        !!(counts.working || counts.queued),
+      updatedAt: meeting.updatedAt, goal: meeting.agenda,
       state, counts, teammates, newResults: teammates.reduce((total, teammate) => total + (teammate.newResultCount ?? 0), 0),
       newestUnseenResultIds: [...new Set(teammates.filter(teammate => teammate.newResultAt ===
         (newResults.length ? Math.max(...newResults.map(result => result.newResultAt!)) : undefined))

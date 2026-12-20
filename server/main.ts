@@ -1021,6 +1021,12 @@ const server = createServer(async (request, response) => {
         await room.stop(body.agentId, "user", body.requestId as string | undefined);
         return json(response, 200, room.state);
       }
+      if (url.pathname === "/api/team-stop" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.workItemId !== "string") throw new Error("Choose a team request to stop.");
+        await room.stopOrchestration(body.workItemId);
+        return json(response, 200, room.state);
+      }
       return json(response, 404, { error: "Unknown API route." });
     }
     if (request.method !== "GET" || url.pathname.includes("..")) return json(response, 404, { error: "Not found." });

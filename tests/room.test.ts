@@ -1675,6 +1675,41 @@ test("automatic delegation persists a handoff to the full fifteen-teammate team"
   }
 });
 
+test("stopping a manager request cancels active and queued team work durably", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammates = [await createReady(room, 1), await createReady(room, 2), await createReady(room, 3), await createReady(room, 4)];
+    await room.setDelegationTeam(manager.id, teammates.map(agent => agent.id));
+    await room.send(manager.id, "Prepare independent project notes.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Split the research into small pieces.",
+      tasks: teammates.map((_, index) => ({ brief: `Prepare project note ${index + 1}.` })) });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    for (let attempt = 0; attempt < 100 && handoff.owners.filter(owner => owner.status === "running").length < 3; attempt++) await delay(10);
+    const rootWorkItemId = source.workItemId ?? source.runGroupId!;
+    await room.stopOrchestration(rootWorkItemId);
+    assert.ok(room.state.workItems!.find(item => item.id === rootWorkItemId)?.orchestrationCancelledAt);
+    const teamUpdate = teamUpdatesByManager(room.state).get(manager.id)?.updates.find(update => update.meetingId === handoff.id);
+    assert.equal(teamUpdate?.orchestrationRootWorkItemId, rootWorkItemId);
+    assert.equal(teamUpdate?.orchestrationStopped, true);
+    assert.equal(teamUpdate?.canStopOrchestration, false);
+    assert.deepEqual(room.state.meetings!.find(item => item.id === handoff.id)!.owners.map(owner => owner.status),
+      handoff.owners.map(() => "cancelled"));
+    const taskCount = room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length;
+    await assert.rejects(room.startMeetingFollowUps(handoff.id), /team request was stopped/i);
+    await (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps();
+    assert.equal(room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length, taskCount,
+      "the scheduler must not restart cancelled queued work");
+    await room.stopOrchestration(rootWorkItemId);
+  } finally {
+    await room.close();
+  }
+});
+
 test("five approved teammate branches prepare one combined review automatically", { timeout: 180000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-five-editor-team-")));
   const adapter = new MockAdapter();

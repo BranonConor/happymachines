@@ -59,6 +59,8 @@ export type AgentWorkItem = { id: string; agentId: string; assignmentId: string;
   activeRunId?: string; runIds: string[]; delegationProposals?: AgentDelegationProposal[];
   /** Original user work item that bounds an autonomous manager follow-up chain. */
   orchestrationRootWorkItemId?: string;
+  /** Durable user stop for this manager request and every delegated descendant. */
+  orchestrationCancelledAt?: number;
   /** Number of focused manager follow-up handoffs used for this original request. */
   autonomousFollowUpsUsed?: 0 | 1 | 2 | 3 };
 export type AgentDelegationTask = { brief: string; suggestedAgentId?: string;
