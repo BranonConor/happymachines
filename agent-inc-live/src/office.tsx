@@ -4713,7 +4713,13 @@ function LiveOffice() {
                               const ownerLabel = !planned.suggestedAgentId ? "Awaiting assignment" : suggested
                                 ? `Suggested: ${agentName(sdkRoom, suggested)}` : "Suggested coworker unavailable";
                               return <li key={`${update.id}:planned:${plannedIndex}`} className="min-w-0">
-                                <p className="line-clamp-2 text-xs font-medium break-words">{planned.brief}</p>
+                                {planned.brief.length > 140 ? <details className="text-xs">
+                                  <summary className="cursor-pointer">
+                                    <span className="line-clamp-2 font-medium break-words">{planned.brief}</span>
+                                    <span className="text-muted-foreground">Read full brief</span>
+                                  </summary>
+                                  <p className="mt-1 break-words">{planned.brief}</p>
+                                </details> : <p className="text-xs font-medium break-words">{planned.brief}</p>}
                                 <p className="text-[11px] text-muted-foreground">{ownerLabel}</p>
                                 {!!planned.successCriteria?.length && <details className="mt-1 text-[11px]">
                                   <summary className="cursor-pointer text-muted-foreground">
