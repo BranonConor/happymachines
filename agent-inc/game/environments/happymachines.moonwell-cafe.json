@@ -1070,8 +1070,9 @@
       "rotationDegrees": 0,
       "interaction": {
         "affordance": "inspect",
+        "action": "open-team-update",
         "title": "Moonwell community board",
-        "description": "The cafe team's board gathers kind ideas, useful links, and requests for a second pair of eyes.",
+        "description": "The cafe team's board gathers kind ideas, useful links, and requests for a second pair of eyes. Open a manager's live Team update to see what the team is working on.",
         "hitArea": {
           "offset": [
             0,
