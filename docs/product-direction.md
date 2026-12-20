@@ -37,7 +37,7 @@ Keep one durable conversation per agent, with messages grouped by speaker and co
 
 ### Agent computer
 
-Treat this as a workspace window attached to the coworker, not a second app-wide drawer. It should open from the computer affordance, remember a sensible user-selected width, and default to giving the work artifact most of the space. Start with code review; add preview and terminal only when the runtime can provide dependable, task-scoped content. Branch selection should be short and readable, with the active task branch selected by default.
+Treat this as a workspace window attached to the coworker, not a second app-wide drawer. It should open from the computer affordance, remember a sensible user-selected width, and default to giving the work artifact most of the space. Start with code review; add preview and command history only when the runtime can provide dependable, task-scoped content. Branch selection should be short and readable, with the active task branch selected by default.
 
 ### Work orchestration
 

@@ -53,7 +53,7 @@ const statusIcon = {
 } as const;
 
 /** Read-only view of shell calls already observed and saved by the harness. */
-export const RunTerminal = memo(function RunTerminal({ task }: { task: AgentTask | null }) {
+export const RunHistory = memo(function RunHistory({ task }: { task: AgentTask | null }) {
   const commands = (task?.trace ?? []).filter(step => isShellTraceTool(step.toolName));
 
   if (!task) return <Empty className="canvas-run-empty" role="status">
