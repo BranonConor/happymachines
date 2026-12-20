@@ -371,6 +371,11 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
       "the manager's autonomous team update to complete after the teammate retry");
       assert.equal(followup.finalSummary, recapSummary);
       assert.ok(followup.contextSources?.some(source => source.label === "Team outcomes"));
+      const teamUpdate = teamUpdatesByManager(restarted.state).get(manager.id)?.updates.find(item => item.meetingId === meeting.id);
+      assert.deepEqual(teamUpdate?.teammates?.find(teammate => teammate.agentId === researcherId)?.successChecks,
+        [{ criterion: "Name at least two relevant sources.", status: "not-reviewed" }]);
+      assert.deepEqual(teamUpdate?.teammates?.find(teammate => teammate.agentId === reviewerId)?.successChecks,
+        [{ criterion: "Check the recommendation against the sources.", status: "not-reviewed" }]);
       assert.deepEqual(turns, ["manager proposed", "manager continued", "researcher", "researcher retry", "reviewer", "followup"]);
       assert.equal(restarted.state.meetings?.length, 1);
     } finally {
