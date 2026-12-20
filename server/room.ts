@@ -5380,13 +5380,32 @@ export class RoomController {
     mergedTree?: string; savedBranchStatus?: "current" | "outdated"; grant?: RepositoryGrant }> {
     const meeting = this.meeting(id);
     if (meeting.status !== "completed") throw new Error("Finish the team handoff before checking its branches.");
-    const owners = meeting.owners.filter(owner => owner.task.trim());
-    const ownerTasks = owners.map(owner => {
-      const task = owner.taskId ? this.state.tasks?.find(item => item.id === owner.taskId) :
-        [...(this.state.tasks ?? [])].reverse().find(item => item.sourceMeetingId === meeting.id &&
+    const tasksById = new Map((this.state.tasks ?? []).map(task => [task.id, task]));
+    const meetingsById = new Map((this.state.meetings ?? []).map(item => [item.id, item]));
+    const meetingTreeContains = (root: Meeting, candidate: Meeting): boolean => {
+      let current = candidate;
+      const visited = new Set<string>();
+      while (!visited.has(current.id)) {
+        if (current.id === root.id) return true;
+        visited.add(current.id);
+        if (!current.automaticDelegation || !current.sourceTaskId) return false;
+        const sourceTask = tasksById.get(current.sourceTaskId);
+        const parent = sourceTask?.sourceMeetingId ? meetingsById.get(sourceTask.sourceMeetingId) : undefined;
+        if (!parent?.automaticDelegation) return false;
+        current = parent;
+      }
+      return false;
+    };
+    const scopedMeetings = meeting.automaticDelegation
+      ? (this.state.meetings ?? []).filter(candidate => candidate.automaticDelegation && meetingTreeContains(meeting, candidate))
+      : [meeting];
+    const scopedMeetingIds = new Set(scopedMeetings.map(item => item.id));
+    const ownerTasks = scopedMeetings.flatMap(sourceMeeting => sourceMeeting.owners.filter(owner => owner.task.trim()).map(owner => {
+      const task = owner.taskId ? tasksById.get(owner.taskId) :
+        [...(this.state.tasks ?? [])].reverse().find(item => item.sourceMeetingId === sourceMeeting.id &&
           item.agentId === owner.agentId && item.goal === owner.task);
-      return { owner, task, name: this.persona(owner.agentId).name ?? "An agent" };
-    });
+      return { owner, task, sourceMeeting, name: this.persona(owner.agentId).name ?? "An agent" };
+    }));
     const verificationEvidence = ownerTasks.map(({ task, name }) => {
       const safeSummary = (value: string) => this.redact(value).replace(/[\r\n]+/g, " ").slice(0, 500);
       const checks = task?.verifications ?? [];
@@ -5411,6 +5430,9 @@ export class RoomController {
       if (task && owner.repositoryAccess && task.repositoryAccess && owner.repositoryAccess !== task.repositoryAccess) {
         return [`${name}'s saved repository access no longer matches the task. Check the current team work again.`];
       }
+      if (task && !this.managerDelegationsSettled(task)) {
+        return [`${name}'s delegated work is still in progress.`];
+      }
       if (owner.repositoryAccess === "read" || task?.repositoryAccess === "read") {
         if (owner.status !== "completed") return [`${name}'s review task is ${owner.status ?? "queued"}.`];
         const review = task?.humanReview ?? owner.outcome?.review;
@@ -5418,7 +5440,9 @@ export class RoomController {
       }
       if (!task) return [`${name}'s task has not been recorded.`];
       if (task.status !== "completed") return [`${name}'s task is ${task.status}.`];
-      if (!task.repository || !task.branch) return [`${name}'s completed task has no saved branch.`];
+      const delegatesInScope = (task.delegationProposals ?? []).some(proposal => proposal.status === "accepted" &&
+        !!proposal.meetingId && scopedMeetingIds.has(proposal.meetingId));
+      if (!task.repository || !task.branch) return delegatesInScope ? [] : [`${name}'s completed task has no saved branch.`];
       if (task.humanReview?.decision !== "accepted") return [
         task.humanReview?.decision === "changes-requested"
           ? `${name}'s result has requested changes.`
@@ -5454,9 +5478,9 @@ export class RoomController {
       blockers: [...blockers, "A saved, approved branch worktree is unavailable."], ...evidence };
     try {
       const preview = await previewBranchSetIntegration(branchGrants);
-      const changedOwner = tasks.find(({ owner, task }) => {
+      const changedOwner = tasks.find(({ owner, task, sourceMeeting }) => {
         const agent = this.state.agents.find(candidate => candidate.id === owner.agentId);
-        return !meeting.owners.includes(owner) || !!owner.taskId && owner.taskId !== task.id ||
+        return !sourceMeeting?.owners.includes(owner) || !!owner.taskId && owner.taskId !== task.id ||
           !agent || agent.archived || !this.canWrite(agent, repository);
       });
       if (changedOwner) {
@@ -5487,9 +5511,8 @@ export class RoomController {
         const commit = commitsByBranch.get(task.branch!);
         return commit ? [[task.id, commit] as const] : [];
       }));
-      const tasksById = new Map(this.state.tasks?.map(task => [task.id, task]));
-      const earlierPrerequisiteReviews = ownerTasks.flatMap(({ owner, name }) =>
-        usedEarlierPrerequisiteCode(meeting, owner, tasksById, currentCommits) ? [name] : []);
+      const earlierPrerequisiteReviews = ownerTasks.flatMap(({ owner, name, sourceMeeting }) =>
+        usedEarlierPrerequisiteCode(sourceMeeting, owner, tasksById, currentCommits) ? [name] : []);
       return { repository, branches, ...preview,
         ...(preview.status === "uncommitted"
           ? { detail: "Commit all branches first. The preview does not include uncommitted files." } : {}),
@@ -6284,10 +6307,15 @@ export class RoomController {
    * Publishing still waits for current human approval of every code branch. */
   private async prepareReadyMeetingIntegrations(): Promise<void> {
     if (this.shuttingDown) return;
+    const tasksById = new Map((this.state.tasks ?? []).map(task => [task.id, task]));
+    const meetingsById = new Map((this.state.meetings ?? []).map(meeting => [meeting.id, meeting]));
     for (const meeting of this.state.meetings ?? []) {
       if (this.meetingOrchestrationStopped(meeting)) continue;
       if (meeting.status !== "completed" || !meeting.owners.length ||
         this.meetingIntegrationCreates.has(meeting.id) || this.meetingIntegrationPublishes.has(meeting.id)) continue;
+      const sourceTask = meeting.sourceTaskId ? tasksById.get(meeting.sourceTaskId) : undefined;
+      const parentMeeting = sourceTask?.sourceMeetingId ? meetingsById.get(sourceTask.sourceMeetingId) : undefined;
+      if (meeting.automaticDelegation && parentMeeting?.automaticDelegation) continue;
       const preview = await this.resolveMeetingIntegration(meeting.id).catch(() => undefined);
       if (this.shuttingDown) return;
       if (!preview || !(meeting.automaticDelegation ? preview.preparable : preview.integrationReady)) continue;

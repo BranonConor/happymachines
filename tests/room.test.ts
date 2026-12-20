@@ -1812,6 +1812,135 @@ test("a failed team stop stays visible and can be retried after the agent reconn
   }
 });
 
+test("a manager-led review combines its direct and nested teammate changes once", { timeout: 180000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-nested-team-review-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  const git = (directory: string, ...args: string[]) => execFileSync("git", ["-C", directory, ...args], { encoding: "utf8" }).trim();
+  const commit = (directory: string, subject: string) => git(directory, "-c", "user.name=Fixture", "-c",
+    "user.email=fixture@example.test", "commit", "-qm", subject);
+  try {
+    git(root, "init", "-q", "-b", "main");
+    await writeFile(join(root, "README.md"), "Start here.\n");
+    git(root, "add", "README.md");
+    commit(root, "Initial nested team fixture");
+    const office = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+      join(root, "trees"), new FixtureSource(root));
+    room = office;
+    const [project] = await office.lookupProject("Fixture/nested-team");
+    git(root, "remote", "add", "origin", canonicalGitHubUrl(project.fullName));
+    const lead = await createReady(office, 0);
+    const manager = await createReady(office, 1);
+    const worker = await createReady(office, 2);
+    await office.addProject(project, true, true);
+    for (const agent of [lead, manager, worker]) await office.setPersonaProject(agent.id, project.fullName, "write");
+    await office.setTeamConcurrency(2);
+    await office.setDelegationTeam(lead.id, [manager.id]);
+    await office.setDelegationTeam(manager.id, [worker.id]);
+
+    await office.send(lead.id, `Coordinate a small two-file update in ${project.fullName}.`);
+    const leadTask = office.state.tasks!.find(task => task.agentId === lead.id && task.status === "running")!;
+    await office.proposeTeamWork(lead.id, { rationale: "Delegate through the team's manager.", tasks: [
+      { brief: "Add the manager's project note.", repositoryAccess: "edit" },
+    ] });
+    adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: leadTask.id });
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    for (let attempt = 0; attempt < 200 && !managerSession.sent.length; attempt++) await delay(10);
+    const leadMeeting = office.state.meetings!.find(item => item.sourceTaskId === leadTask.id)!;
+    const managerTask = office.state.tasks!.find(task => task.id === leadMeeting.owners[0]?.taskId)!;
+    for (let attempt = 0; attempt < 300 && !managerTask.branch; attempt++) await delay(10);
+    assert.ok(managerTask.branch, "the direct manager task needs its own review branch");
+
+    await office.proposeTeamWork(manager.id, { rationale: "Delegate the second file to a specialist.", tasks: [
+      { brief: "Add the specialist's project note.", repositoryAccess: "edit" },
+    ] });
+    const managerGrant = await office.taskReviewGrant(managerTask.id, managerTask.branch);
+    assert.ok(managerGrant?.worktree);
+    await mkdir(join(managerGrant.worktree.path, "docs"), { recursive: true });
+    await writeFile(join(managerGrant.worktree.path, "docs/manager-note.md"), "Manager note.\n");
+    git(managerGrant.worktree.path, "add", "docs/manager-note.md");
+    commit(managerGrant.worktree.path, "Add manager note");
+    managerSession.emit({ ...event("assistant.message", { content: "Added the manager's project note." }), taskId: managerTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    const workerSession = adapter.sessions.get(worker.sessionId)!;
+    for (let attempt = 0; attempt < 300 && !workerSession.sent.length; attempt++) await delay(10);
+    const nestedMeeting = office.state.meetings!.find(item => item.sourceTaskId === managerTask.id)!;
+    const workerTask = office.state.tasks!.find(task => task.id === nestedMeeting.owners[0]?.taskId)!;
+    for (let attempt = 0; attempt < 300 && !workerTask.branch; attempt++) await delay(10);
+    assert.ok(workerTask.branch, "the nested teammate needs an independent review branch");
+
+    const workerGrant = await office.taskReviewGrant(workerTask.id, workerTask.branch);
+    assert.ok(workerGrant?.worktree);
+    await mkdir(join(workerGrant.worktree.path, "docs"), { recursive: true });
+    await writeFile(join(workerGrant.worktree.path, "docs/worker-note.md"), "Worker note.\n");
+    git(workerGrant.worktree.path, "add", "docs/worker-note.md");
+    commit(workerGrant.worktree.path, "Add worker note");
+    for (let attempt = 0; attempt < 300 && leadMeeting.status !== "completed"; attempt++) await delay(10);
+    assert.equal(leadMeeting.status, "completed");
+    assert.equal(nestedMeeting.owners[0]?.status, "running");
+    assert.equal(leadMeeting.integrationWorktree, undefined,
+      "the root must wait for the downstream manager task to finish before preparing delivery");
+
+    workerSession.emit({ ...event("assistant.message", { content: "Added the worker's project note." }), taskId: workerTask.id });
+    workerSession.emit({ ...event("session.idle"), taskId: workerTask.id });
+    for (let attempt = 0; attempt < 500 && !office.state.meetings!.find(item => item.id === leadMeeting.id)?.integrationWorktree;
+      attempt++) await delay(10);
+    const integration = office.state.meetings!.find(item => item.id === leadMeeting.id)?.integrationWorktree;
+    assert.ok(integration, "the lead should get one combined review after nested work finishes");
+    assert.equal(integration.branchCommits.length, 2);
+    assert.deepEqual((await readdir(join(integration.path, "docs"))).sort(), ["manager-note.md", "worker-note.md"]);
+    assert.equal(nestedMeeting.integrationWorktree, undefined,
+      "a nested manager must not prepare a second competing team delivery");
+    assert.equal((await office.previewMeetingIntegration(leadMeeting.id)).integrationReady, false,
+      "the root delivery remains gated until every included branch is accepted");
+    await assert.rejects(office.publishMeetingIntegration(leadMeeting.id), /no longer ready to publish/);
+    for (const task of [managerTask, workerTask]) {
+      const grant = await office.taskReviewGrant(task.id, task.branch);
+      assert.ok(grant);
+      const diff = await readWorktreeDiff(grant, task.branch!);
+      await office.reviewTask(task.id, "accepted", task.reviewCriteria?.map(() => "met" as const) ?? [],
+        "The exact committed note is present.", randomUUID(), diff);
+    }
+    const approved = await office.previewMeetingIntegration(leadMeeting.id);
+    assert.equal(approved.integrationReady, true, "both exact reviewed commits unlock the one team result");
+
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await writeFile(join(bin, "git"), `#!/bin/sh
+if [ "$1" = "-C" ] && [ "$3" = "push" ]; then exit 0; fi
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+    await writeFile(join(bin, "gh"), `#!/bin/sh
+case "$2" in
+  list)
+    if [ -f "$(dirname "$0")/created" ]; then
+      head=$("${realGit}" -C "$PWD" rev-parse HEAD) || exit 1
+      printf '[{"url":"https://github.com/${project.fullName}/pull/42","headRefOid":"%s","isCrossRepository":false}]' "$head"
+    else
+      printf '[]'
+    fi
+    ;;
+  create) touch "$(dirname "$0")/created" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const previousPath = process.env.PATH;
+    process.env.PATH = `${bin}:${previousPath ?? ""}`;
+    try {
+      const published = await office.publishMeetingIntegration(leadMeeting.id);
+      assert.equal(published?.pullRequestUrl, `https://github.com/${project.fullName}/pull/42`);
+      assert.deepEqual((await readdir(join(published!.path, "docs"))).sort(), ["manager-note.md", "worker-note.md"]);
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+    }
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("five teammate branches prepare early and publish only the exact accepted combined review", { timeout: 180000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-five-editor-team-")));
   const adapter = new MockAdapter();
