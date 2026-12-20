@@ -1815,6 +1815,7 @@ test("a failed team stop stays visible and can be retried after the agent reconn
 test("a manager-led review combines its direct and nested teammate changes once", { timeout: 180000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-nested-team-review-")));
   const adapter = new MockAdapter();
+  const store = new MemoryStore();
   let room: RoomController | undefined;
   const git = (directory: string, ...args: string[]) => execFileSync("git", ["-C", directory, ...args], { encoding: "utf8" }).trim();
   const commit = (directory: string, subject: string) => git(directory, "-c", "user.name=Fixture", "-c",
@@ -1824,7 +1825,7 @@ test("a manager-led review combines its direct and nested teammate changes once"
     await writeFile(join(root, "README.md"), "Start here.\n");
     git(root, "add", "README.md");
     commit(root, "Initial nested team fixture");
-    const office = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+    let office = await RoomController.open(adapter, store, join(root, "workspace"),
       join(root, "trees"), new FixtureSource(root));
     room = office;
     const [project] = await office.lookupProject("Fixture/nested-team");
@@ -1931,6 +1932,18 @@ esac
       const published = await office.publishMeetingIntegration(leadMeeting.id);
       assert.equal(published?.pullRequestUrl, `https://github.com/${project.fullName}/pull/42`);
       assert.deepEqual((await readdir(join(published!.path, "docs"))).sort(), ["manager-note.md", "worker-note.md"]);
+      await office.close();
+      office = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+      room = office;
+      const restoredMeeting = office.state.meetings!.find(item => item.id === leadMeeting.id)!;
+      assert.equal(restoredMeeting.integrationWorktree?.pullRequestUrl, published?.pullRequestUrl,
+        "restart should preserve the verified combined PR link");
+      await rm(join(bin, "created"), { force: true });
+      const resumedPublish = await office.publishMeetingIntegration(leadMeeting.id);
+      assert.equal(resumedPublish?.pullRequestUrl, published?.pullRequestUrl,
+        "after restart, retry should return the saved PR without creating a second one");
+      await assert.rejects(readFile(join(bin, "created")), { code: "ENOENT" },
+        "the GitHub CLI should not be called when the saved delivery already has a verified PR");
     } finally {
       if (previousPath === undefined) delete process.env.PATH;
       else process.env.PATH = previousPath;
