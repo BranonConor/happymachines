@@ -153,11 +153,12 @@ validate_world() {
     import("./agent-inc/game/character-content.ts"),
     import("node:fs/promises")
   ]).then(async ([content, assets, packs, characters, fs]) => {
-    const { LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentDefinition, WORKSTATION_ROTATION_FIXTURE, validateEnvironmentAssetReferences } = content;
+    const { LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentDefinition, validateWorldObjectCatalog, WORKSTATION_ROTATION_FIXTURE, validateEnvironmentAssetReferences } = content;
     const { loadEnvironmentPackManifest } = packs;
     const { ENVIRONMENT_ASSET_REGISTRY } = assets;
     const { COWORKER_APPEARANCE_PACK, COWORKER_DEFINITION_PACK, CHARACTER_APPEARANCE_PACKS, CHARACTER_DEFINITION_PACKS } = characters;
     validateEnvironmentDefinition(LIVE_OFFICE_ENVIRONMENT);
+    validateWorldObjectCatalog();
     validateEnvironmentDefinition(WORKSTATION_ROTATION_FIXTURE);
     validateEnvironmentAssetReferences(LIVE_OFFICE_ENVIRONMENT, ENVIRONMENT_ASSET_REGISTRY);
     validateEnvironmentAssetReferences(WORKSTATION_ROTATION_FIXTURE, ENVIRONMENT_ASSET_REGISTRY);

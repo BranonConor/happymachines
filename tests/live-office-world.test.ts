@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
-  workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
+  validateWorldObjectCatalog, workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
@@ -134,8 +134,33 @@ test("every authored environment pack runs through the shared world simulation",
   })));
   const environments = loadEnvironmentPacks(sources);
   assert.equal(environments.length, fileNames.length);
+  assert.deepEqual([...new Set(environments.map(environment => environment.workstationRecipeId))].sort(), [
+    "happymachines.cabin-workstation", "happymachines.observatory-workstation", "happymachines.standard-workstation",
+  ]);
+  assert.deepEqual([...new Set(environments.map(environment => environment.floorLampRecipeId))], ["happymachines.floor-lamp"]);
+  assert.deepEqual([...new Set(environments.map(environment => environment.loungeRecipeId).filter(Boolean))].sort(), [
+    "happymachines.six-seat-studio-lounge", "happymachines.twelve-seat-lounge",
+  ]);
+  assert.deepEqual(environments.filter(environment => environment.wallSconceRecipeId)
+    .map(environment => environment.wallSconceRecipeId), Array(5).fill("happymachines.classic-wall-sconce"));
+  assert.deepEqual([...new Set(environments.map(environment => environment.wallTrimRecipeId).filter(Boolean))].sort(), [
+    "happymachines.mist-wall-trim", "happymachines.pine-wall-trim", "happymachines.warm-wall-trim",
+  ]);
+  assert.deepEqual([...new Set(environments.map(environment => environment.floorRecipeId).filter(Boolean))].sort(), [
+    "happymachines.moonwell-tile-floor", "happymachines.wood-plank-floor",
+  ]);
 
   for (const environment of environments) {
+    assert.equal(environment.workstation.id, environment.workstationRecipeId,
+      `${environment.name} should resolve its shared workstation recipe`);
+    assert.ok(environment.floorLampRecipeId, `${environment.name} should resolve its shared floor lamp`);
+    assert.ok(environment.wall.sconce, `${environment.name} should resolve its wall light`);
+    assert.ok(environment.wall.trim.length, `${environment.name} should resolve its wall trim`);
+    assert.ok(environment.floorRecipeId, `${environment.name} should resolve its shared floor material`);
+    assert.equal(environment.floor.textureSize.length, 2, `${environment.name} should retain floor texture dimensions`);
+    if (environment.loungeRecipeId) {
+      assert.ok(environment.lounge?.seatGroups.length, `${environment.name} should resolve its shared lounge layout`);
+    }
     const slot = environment.desks[0]?.slot;
     assert.notEqual(slot, undefined, `${environment.name} needs at least one desk`);
     const scene = createLiveWorldScene(environment, 0.5);
@@ -148,6 +173,46 @@ test("every authored environment pack runs through the shared world simulation",
     assert.equal(placements.find(item => item.slot === slot)?.actor?.name, "worker");
     assert.equal(activity.get(slot!)?.presence, "working");
   }
+});
+
+test("environment loader rejects an unknown shared workstation recipe", () => {
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    workstation: undefined, workstationRecipeId: "happymachines.missing-workstation",
+  }), /Unknown shared workstation recipe 'happymachines\.missing-workstation'/);
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    floorLamp: undefined, floorLampRecipeId: "happymachines.missing-floor-lamp",
+  }), /Unknown shared floor-lamp recipe 'happymachines\.missing-floor-lamp'/);
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    lounge: undefined, loungeRecipeId: "happymachines.missing-lounge",
+  }), /Unknown shared lounge recipe 'happymachines\.missing-lounge'/);
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    wall: { ...LIVE_OFFICE_ENVIRONMENT.wall, sconce: undefined }, wallSconceRecipeId: "happymachines.missing-wall-sconce",
+  }), /Unknown shared wall-sconce recipe 'happymachines\.missing-wall-sconce'/);
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    wall: { ...LIVE_OFFICE_ENVIRONMENT.wall, trim: undefined }, wallTrimRecipeId: "happymachines.missing-wall-trim",
+  }), /Unknown shared wall-trim recipe 'happymachines\.missing-wall-trim'/);
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    floor: undefined, floorRecipeId: "happymachines.missing-floor",
+  }), /Unknown shared floor recipe 'happymachines\.missing-floor'/);
+});
+
+test("world object catalog validation checks unused recipes and duplicate IDs", async () => {
+  const source = await readFile(new URL("../agent-inc/game/objects/catalog.json", import.meta.url), "utf8");
+  const catalog = JSON.parse(source) as Record<string, unknown>;
+  assert.doesNotThrow(() => validateWorldObjectCatalog(catalog));
+
+  const duplicate = structuredClone(catalog) as typeof catalog;
+  const workstations = duplicate.workstations as Array<Record<string, unknown>>;
+  workstations.push(structuredClone(workstations[0]!));
+  assert.throws(() => validateWorldObjectCatalog(duplicate), /Duplicate workstations recipe ID/);
+
+  const malformedUnused = structuredClone(catalog) as typeof catalog;
+  const floors = malformedUnused.floors as Array<Record<string, unknown>>;
+  floors.push({ id: "happymachines.unused-broken-floor", definition: { textureSize: [0, 1] } });
+  assert.throws(() => validateWorldObjectCatalog(malformedUnused), error =>
+    error instanceof Error && "path" in error && String(error.path).startsWith("floors[happymachines.unused-broken-floor]"));
+
+  assert.throws(() => validateWorldObjectCatalog({ ...catalog, version: 2 }), /version must be 1/);
 });
 
 test("the HappyMachines Office includes the approved manager handoff board as authored room content", async () => {

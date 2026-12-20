@@ -10,6 +10,10 @@ The central thesis: **Stardew makes scripted characters appear alive; HappyMachi
 
 The desired outcome is a world in which adding a new character, room, piece of furniture, or visual activity is primarily content authoring, not renderer development or agent-harness modification.
 
+### Shared workstation recipes checkpoint (2026-12-20)
+
+Ten authored room files used to inline one of three workstation recipes and one identical floor-lamp recipe. These now live in `agent-inc/game/objects/catalog.json`; desk and lamp positions stay room-specific. Two lounge layouts repeated across seven rooms, one wall-sconce recipe repeated across five rooms, three wall-trim profiles repeated across all ten rooms, and two floor materials now use the same catalog and resolver. Three one-off lounge layouts and room-specific sconce palettes remain inline. `loadEnvironmentDefinition` resolves shared recipes before running the existing environment and asset validators; legacy room packs with inline objects remain supported. Other room prop recipes remain future work.
+
 ### Implementation progress
 
 This document began as a proposal; implementation is now an incremental evolution of the existing engine. The current live-room bridge is split across `agent-inc-live/src/world-projection.ts` (saved room actors to workstation rows), `agent-inc-live/src/world-activity.ts` (observed task state to visual intent), and `agent-inc-live/src/live-world-simulation.ts` (positions, routes, presence, and frame movement). `agent-inc-live/src/office.tsx` owns the harness UI and coordinates those layers. The simulation has no provider or task-execution authority: if a visual destination is missing, it keeps the character at its last safe position rather than interrupting the harness. Existing environment definitions and pack validation remain the content source; this pass does not introduce a second renderer or replace the game scene.
