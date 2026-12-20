@@ -2749,6 +2749,109 @@ test("a manager automatically recaps finished team work exactly once", async () 
   }
 });
 
+test("one finished manager request is recapped while another request's teammate is still working", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const firstTeammate = await createReady(room, 1);
+    const secondTeammate = await createReady(room, 2);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const firstSession = adapter.sessions.get(firstTeammate.sessionId)!;
+    const secondSession = adapter.sessions.get(secondTeammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [firstTeammate.id, secondTeammate.id]);
+
+    await room.send(manager.id, "Prepare the alpha onboarding guide.");
+    const alpha = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Gather alpha guide details.",
+      tasks: [{ brief: "Collect alpha setup notes.", suggestedAgentId: firstTeammate.id }] });
+    room.state.workItems!.find(item => item.id === (alpha.workItemId ?? alpha.runGroupId))!.autonomousFollowUpsUsed = 3;
+    managerSession.emit({ ...event("session.idle"), taskId: alpha.id });
+    for (let attempt = 0; attempt < 100 && !firstSession.sent.length; attempt++) await delay(10);
+
+    await room.send(manager.id, "Prepare the beta onboarding guide.");
+    const beta = room.state.tasks!.find(task => task.agentId === manager.id && task.goal ===
+      "Prepare the beta onboarding guide." && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Gather beta guide details.",
+      tasks: [{ brief: "Collect beta setup notes.", suggestedAgentId: secondTeammate.id }] });
+    room.state.workItems!.find(item => item.id === (beta.workItemId ?? beta.runGroupId))!.autonomousFollowUpsUsed = 3;
+    managerSession.emit({ ...event("session.idle"), taskId: beta.id });
+    for (let attempt = 0; attempt < 100 && !secondSession.sent.length; attempt++) await delay(10);
+
+    const alphaHandoff = room.state.meetings!.find(item => item.sourceTaskId === alpha.id)!;
+    const alphaWorker = room.state.tasks!.find(task => task.id === alphaHandoff.owners[0]?.taskId)!;
+    assert.equal(alphaWorker.status, "running");
+    const betaWorker = room.state.tasks!.find(task => task.id ===
+      room.state.meetings!.find(item => item.sourceTaskId === beta.id)?.owners[0]?.taskId)!;
+    assert.equal(betaWorker.status, "running");
+
+    await room.setDelegationTeam(manager.id, [secondTeammate.id]);
+    await room.send(manager.id, "Prepare the gamma onboarding guide.");
+    const gamma = room.state.tasks!.find(task => task.agentId === manager.id && task.goal ===
+      "Prepare the gamma onboarding guide." && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Wait for a teammate for gamma.",
+      tasks: [{ brief: "Collect gamma setup notes.", suggestedAgentId: secondTeammate.id }] });
+    room.state.workItems!.find(item => item.id === (gamma.workItemId ?? gamma.runGroupId))!.autonomousFollowUpsUsed = 3;
+    await room.setDelegationTeam(manager.id, []);
+    managerSession.emit({ ...event("session.idle"), taskId: gamma.id });
+    const gammaProposal = gamma.delegationProposals![0]!;
+    for (let attempt = 0; attempt < 100 && !gammaProposal.waitingReason; attempt++) await delay(10);
+    assert.equal(gammaProposal.status, "pending");
+
+    firstSession.emit({ ...event("assistant.message", { content: "Alpha setup notes are complete." }), taskId: alphaWorker.id });
+    firstSession.emit({ ...event("session.idle"), taskId: alphaWorker.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const firstRecapPrompt = managerSession.sent.find(prompt => prompt.startsWith(TEAM_RECAP_PROMPT));
+    assert.ok(firstRecapPrompt, "alpha should be reported without waiting for beta");
+    assert.match(firstRecapPrompt, /Alpha setup notes are complete/);
+    assert.equal(alpha.teamRecapRequestId, room.state.tasks!.find(task => task.goal === TEAM_RECAP_PROMPT)?.requestId);
+    assert.equal(beta.teamRecapRequestId, undefined, "beta retains its own pending report");
+    assert.equal(betaWorker.status, "running");
+    assert.equal(gammaProposal.status, "pending", "an unavailable team on a separate root does not block alpha");
+
+    const alphaRecap = room.state.tasks!.find(task => task.requestId === alpha.teamRecapRequestId)!;
+    managerSession.emit({ ...event("assistant.message", { content: "Alpha is ready with clear setup steps." }), taskId: alphaRecap.id });
+    managerSession.emit({ ...event("session.idle"), taskId: alphaRecap.id });
+    for (let attempt = 0; attempt < 100 && room.state.agents.find(item => item.id === manager.id)?.phase !== "idle"; attempt++) {
+      await delay(10);
+    }
+    secondSession.emit({ ...event("assistant.message", { content: "Beta setup notes are complete." }), taskId: betaWorker.id });
+    secondSession.emit({ ...event("session.idle"), taskId: betaWorker.id });
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length < 2; attempt++) {
+      await delay(10);
+    }
+    const recapPrompts = managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT));
+    assert.equal(recapPrompts.length, 2, "beta gets a separate recap after its own worker finishes");
+    assert.match(recapPrompts[1]!, /Beta setup notes are complete/);
+    assert.doesNotMatch(recapPrompts[1]!, /Alpha setup notes are complete/);
+    assert.ok(beta.teamRecapRequestId);
+    assert.notEqual(beta.teamRecapRequestId, alpha.teamRecapRequestId);
+
+    const betaRecap = room.state.tasks!.find(task => task.requestId === beta.teamRecapRequestId)!;
+    managerSession.emit({ ...event("assistant.message", { content: "Beta is ready with clear setup steps." }), taskId: betaRecap.id });
+    managerSession.emit({ ...event("session.idle"), taskId: betaRecap.id });
+    for (let attempt = 0; attempt < 100 && room.state.agents.find(item => item.id === manager.id)?.phase !== "idle"; attempt++) {
+      await delay(10);
+    }
+    await room.setDelegationTeam(manager.id, [secondTeammate.id]);
+    for (let attempt = 0; attempt < 100 && gammaProposal.status === "pending"; attempt++) await delay(10);
+    assert.equal(gammaProposal.status, "accepted");
+    const gammaHandoff = room.state.meetings!.find(item => item.sourceTaskId === gamma.id)!;
+    const gammaWorker = room.state.tasks!.find(task => task.id === gammaHandoff.owners[0]?.taskId)!;
+    secondSession.emit({ ...event("assistant.message", { content: "Gamma setup notes are complete." }), taskId: gammaWorker.id });
+    secondSession.emit({ ...event("session.idle"), taskId: gammaWorker.id });
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length < 3;
+      attempt++) await delay(10);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 3);
+    assert.ok(gamma.teamRecapRequestId);
+    assert.notEqual(gamma.teamRecapRequestId, beta.teamRecapRequestId);
+  } finally {
+    await room.close();
+  }
+});
+
 test("a user message queued during an automatic team recap gets its own reply", async () => {
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");

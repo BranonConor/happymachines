@@ -6492,13 +6492,39 @@ export class RoomController {
         return decision?.goal === TEAM_FOLLOWUP_PROMPT && decision.delegationProposals?.some(proposal =>
           proposal.status === "accepted" && !!proposal.meetingId);
       };
-      const unrecappedSourceTasks = sourceTasks.filter(task => !task.teamRecapRequestId || !recapFor(task) ||
+      const candidateSourceTasks = sourceTasks.filter(task => !task.teamRecapRequestId || !recapFor(task) ||
         canRetryInterruptedRecovery(task) || canRetryFailedRecap(task) || needsPostFollowupRecap(task));
-      if (!unrecappedSourceTasks.length || unrecappedSourceTasks.some(task => !this.managerDelegationsSettled(task) ||
-        needsPostFollowupRecap(task) && !this.managerDelegationsSettled(recapFor(task)!))) continue;
+      if (!candidateSourceTasks.length) continue;
+      const rootForTask = (task: AgentTask): string => {
+        const item = this.state.workItems?.find(candidate => candidate.id === (task.workItemId ?? task.runGroupId));
+        return item?.orchestrationRootWorkItemId ?? item?.id ?? task.workItemId ?? task.runGroupId ?? `task:${task.id}`;
+      };
       const parentTasks = (this.state.tasks ?? []).filter(task => task.agentId === agent.id &&
         task.assignmentId === agent.assignmentId && task.status === "completed");
-      if (parentTasks.some(task => task.delegationProposals?.some(proposal => proposal.status === "pending"))) continue;
+      const sourceGroups = new Map<string, AgentTask[]>();
+      for (const task of candidateSourceTasks) {
+        const rootId = rootForTask(task);
+        const group = sourceGroups.get(rootId) ?? [];
+        group.push(task);
+        sourceGroups.set(rootId, group);
+      }
+      const readyGroups = [...sourceGroups].filter(([rootId, tasks]) =>
+        !parentTasks.some(task => rootForTask(task) === rootId &&
+          task.delegationProposals?.some(proposal => proposal.status === "pending")) &&
+        tasks.every(task => this.managerDelegationsSettled(task) &&
+          (!needsPostFollowupRecap(task) || this.managerDelegationsSettled(recapFor(task)!))));
+      if (!readyGroups.length) continue;
+      // A ready request must not wait behind an unrelated root that still has
+      // active teammates or an unassigned proposal. Keep recovery/retry work
+      // ahead of fresh recaps, then preserve the saved task order within each
+      // priority class.
+      readyGroups.sort(([, left], [, right]) => {
+        const priority = (tasks: AgentTask[]) => tasks.some(task => canRetryInterruptedRecovery(task) ||
+          !task.teamRecoverySourceTaskId && (task.teamRecoveryAttempts ?? 0) < 2 && this.hasFailedDelegatedWork(task)) ? 0 :
+          tasks.some(canRetryFailedRecap) ? 1 : 2;
+        return priority(left) - priority(right);
+      });
+      const unrecappedSourceTasks = readyGroups[0]![1];
       const recoverySource = unrecappedSourceTasks.find(task => !task.teamRecoverySourceTaskId &&
         (task.teamRecoveryAttempts ?? 0) < 2 && this.hasFailedDelegatedWork(task));
       const retryingRecapSource = !recoverySource ? unrecappedSourceTasks.find(canRetryFailedRecap) : undefined;
