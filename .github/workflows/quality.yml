@@ -42,10 +42,10 @@ jobs:
           HM_REQUIRE_SANDBOX_NETWORK_PREFLIGHT: "1"
         run: npm test -- tests/sandbox-runtime.test.ts
 
-  validate:
-    name: Validate app and world content
+  linux-sandbox:
+    name: Verify Linux task sandbox boundaries
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -97,6 +97,29 @@ jobs:
             echo
             echo "Doctor step outcome: ${{ steps.sandbox-readiness.outcome }}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  validate:
+    name: Validate app and world content
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use pinned npm
+        run: npm install --global npm@10.9.8
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check runtime versions
+        run: npm run node:check
 
       - name: Validate authored world content
         run: npm run world:validate
