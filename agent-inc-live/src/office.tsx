@@ -2330,6 +2330,8 @@ function LiveOffice() {
     codeSourceTask?.id, codeSourceTask?.repository, codeSourceTask?.branch, activeCodeTask?.id, activeCodeTask?.diffSnapshot?.updatedAt,
     codeCanvasAvailable, selectedDiffBranch, combinedReviewMeetingId]);
   const combinedHandoff = sdkRoom?.meetings?.find(meeting => meeting.id === combinedReviewMeetingId);
+  const combinedReturnManager = returnManager ?? sdkRoom?.agents.find(agent =>
+    agent.id === (handoffRoute?.managerId ?? combinedHandoff?.sourceAgentId) && !agent.archived);
   const combinedResult = combinedHandoff?.integrationWorktree;
   const combinedReviewBranch = combinedResult?.branch;
   const combinedPullRequestUrl = combinedResult?.pullRequestUrl;
@@ -4236,6 +4238,12 @@ function LiveOffice() {
                 {diffSnapshot?.pullRequestUrl && <Button size="sm" className="canvas-pull-request-link"
                   render={<a href={diffSnapshot.pullRequestUrl} target="_blank" rel="noreferrer" />}>
                   {combinedReviewMeetingId ? "Team pull request" : "Pull request"} <ArrowUpRightIcon aria-hidden="true" />
+                </Button>}
+                {combinedReviewMeetingId && combinedReturnManager && <Button type="button" size="sm" variant="outline"
+                  className="canvas-team-update-link"
+                  aria-label={`Back to ${agentName(sdkRoom, combinedReturnManager)}'s Team update`}
+                  onClick={() => selectActor(combinedReturnManager.sessionId, { openTeamUpdate: true })}>
+                  <ArrowLeftIcon aria-hidden="true" /> Team update
                 </Button>}
                 {!combinedReviewMeetingId && <div className="canvas-branch-picker">
                   <Select value={selectedDiffBranch || diffSnapshot?.branch || "__no_agent_branches__"}
