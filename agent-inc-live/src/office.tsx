@@ -73,8 +73,8 @@ const TaskHumanReview = lazy(() => import("./task-human-review")
   .then(module => ({ default: module.TaskHumanReview })));
 const CodeDiffWorkspace = lazy(() => import("./code-diff-workspace")
   .then(module => ({ default: module.CodeDiffWorkspace })));
-const RunTerminal = lazy(() => import("./run-terminal")
-  .then(module => ({ default: module.RunTerminal })));
+const RunHistory = lazy(() => import("./run-history")
+  .then(module => ({ default: module.RunHistory })));
 // Markdown parsing is only needed once visible conversation or meeting text
 // contains formatted content. Keep its parser and GFM plugin out of startup.
 const MarkdownRenderer = lazy(() => import("./markdown")
@@ -527,7 +527,7 @@ function LiveOffice() {
   const [combinedReviewMeetingId, setCombinedReviewMeetingId] = useState<string | null>(null);
   const [taskReviewId, setTaskReviewId] = useState<string | null>(null);
   const [canvasLayoutOpen, setCanvasLayoutOpen] = useState(false);
-  const [computerApp, setComputerApp] = useState<"code" | "terminal" | "preview">("code");
+  const [computerApp, setComputerApp] = useState<"code" | "history" | "preview">("code");
   const [taskPreview, setTaskPreview] = useState<{ taskId: string; branch: string; url: string } | null>(null);
   const [taskPreviewLoading, setTaskPreviewLoading] = useState(false);
   const [taskPreviewError, setTaskPreviewError] = useState("");
@@ -4145,10 +4145,10 @@ function LiveOffice() {
               <MonitorIcon className="canvas-heading-code-icon" aria-hidden="true" />
               <span title={combinedHandoff?.agenda}>{combinedReviewMeetingId ? "Team changes" : "Computer"}</span>
               {combinedReviewMeetingId ? <Badge variant="secondary" className="computer-app-indicator">Saved result</Badge> :
-                <Badge variant="secondary" className="computer-app-indicator" aria-label={`Open app: ${computerApp === "code" ? "Code" : computerApp === "terminal" ? "Terminal" : "Preview"}`}>
-                {computerApp === "code" ? <CodeXmlIcon aria-hidden="true" /> : computerApp === "terminal" ?
+                <Badge variant="secondary" className="computer-app-indicator" aria-label={`Open app: ${computerApp === "code" ? "Code" : computerApp === "history" ? "Run history" : "Preview"}`}>
+                {computerApp === "code" ? <CodeXmlIcon aria-hidden="true" /> : computerApp === "history" ?
                   <TerminalIcon aria-hidden="true" /> : <MonitorIcon aria-hidden="true" />}
-                {computerApp === "code" ? "Code" : computerApp === "terminal" ? "Terminal" : "Preview"}
+                {computerApp === "code" ? "Code" : computerApp === "history" ? "Run history" : "Preview"}
               </Badge>}
               <div className="agent-canvas-heading-actions">
                 {computerApp === "code" && reviewableCodeTask && <Button ref={taskReviewTrigger} type="button" size="sm" variant="outline"
@@ -4247,8 +4247,8 @@ function LiveOffice() {
                 </div>}
               </div>
             </div>
-            {computerApp === "terminal" ? <Suspense fallback={<div className="canvas-diff-loading" role="status">Loading run activity…</div>}>
-              <RunTerminal task={activeCodeTask ?? null} />
+            {computerApp === "history" ? <Suspense fallback={<div className="canvas-diff-loading" role="status">Loading run history…</div>}>
+              <RunHistory task={activeCodeTask ?? null} />
             </Suspense> : computerApp === "preview" ? <section className="computer-preview" aria-label="Branch preview">
               {taskPreview && activeCodeTask?.id === taskPreview.taskId &&
                 (selectedDiffBranch || diffSnapshot?.branch) === taskPreview.branch ? <>
@@ -5950,14 +5950,14 @@ function LiveOffice() {
               <CodeXmlIcon aria-hidden="true" /><span className="sr-only">Code changes</span>
             </Button>
             <Button type="button" className="canvas-tabber-button" size="icon-sm" variant="outline"
-              aria-label="Terminal panel" aria-pressed={computerApp === "terminal"} title="Terminal"
+              aria-label="Run history panel" aria-pressed={computerApp === "history"} title="Run history"
               onPointerDown={() => { preserveFocusUntil.current = Date.now() + 500; }}
               onClick={() => {
-                if (canvasOpen && computerApp === "terminal") { toggleCanvas(); return; }
-                setComputerApp("terminal");
+                if (canvasOpen && computerApp === "history") { toggleCanvas(); return; }
+                setComputerApp("history");
                 if (!canvasOpen) toggleCanvas();
               }}>
-              <TerminalIcon aria-hidden="true" /><span className="sr-only">Terminal</span>
+              <TerminalIcon aria-hidden="true" /><span className="sr-only">Run history</span>
             </Button>
             <Button type="button" className="canvas-tabber-button" size="icon-sm" variant="outline"
               aria-label="Preview panel" aria-pressed={computerApp === "preview"} title="Preview"
