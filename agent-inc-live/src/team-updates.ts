@@ -66,6 +66,10 @@ export type TeamOwnerUpdate = {
   state: TeamState;
   ownerState?: TeamState;
   detail?: string;
+  /** Saved teammate response, separate from progress and review status. */
+  result?: string;
+  /** Current automated review note; omitted when it no longer matches the code. */
+  reviewAdvisory?: string;
   reviewTask?: { taskId: string; repository: string; branch: string };
   revisionTask?: { taskId: string; repository: string; branch: string };
   recoveryTaskId?: string;
@@ -91,6 +95,8 @@ export type NestedTeamWork = {
   verification?: TeamVerificationUpdate;
   state: TeamState;
   detail?: string;
+  result?: string;
+  reviewAdvisory?: string;
   resultAt?: number;
   resultId?: string;
   newResult?: boolean;
@@ -148,7 +154,7 @@ function currentAutomatedReview(task: AgentTask | undefined): AgentTask["automat
 
 function ownerOutcome(owner: Meeting["owners"][number], owners: Meeting["owners"], task?: AgentTask,
   tasksByRequestId?: ReadonlyMap<string, AgentTask>, archivedAgentIds?: ReadonlySet<string>,
-  currentAssignmentIds?: ReadonlyMap<string, string>, editAccess?: ReadonlyMap<string, boolean>): Pick<TeamOwnerUpdate, "state" | "detail"> & {
+  currentAssignmentIds?: ReadonlyMap<string, string>, editAccess?: ReadonlyMap<string, boolean>): Pick<TeamOwnerUpdate, "state" | "detail" | "result" | "reviewAdvisory"> & {
     actionableReviewTask?: AgentTask;
     evidenceTask: AgentTask | undefined;
     resultAt?: number;
@@ -223,7 +229,10 @@ function ownerOutcome(owner: Meeting["owners"][number], owners: Meeting["owners"
       const summary = task?.finalSummary ?? owner.outcome?.finalSummary;
       const state = !review && hasChanges ? "review" : "finished";
       const advisory = state === "review" ? currentAutomatedReview(task) : undefined;
+      // Keep `detail` compatible for existing saved consumers. The UI reads
+      // the explicit result/review fields and avoids rendering this alias twice.
       return { evidenceTask: task, state, detail: advisory?.summary ?? summary,
+        result: summary, reviewAdvisory: advisory?.summary,
         ...(state === "finished" ? { resultAt: task?.completedAt ?? owner.outcome?.completedAt,
           resultId: task?.id ?? owner.taskId } : {}),
         ...(!review && hasChanges && task ? { actionableReviewTask: task } : {}) };
@@ -365,6 +374,7 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
           verification: latestTeamVerification(outcome.evidenceTask),
           state: pendingProposal ? "queued" : outcome.state,
           detail: pendingProposal?.waitingReason ?? outcome.detail,
+          result: outcome.result, reviewAdvisory: outcome.reviewAdvisory,
           resultAt, resultId, newResult,
           reviewTask: reviewTarget, retry: teamOwnerRetry(owner, childTask) });
         if (nested?.work.length) work.push(...nested.work);
@@ -420,16 +430,16 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
         : incompleteNested.length
           ? `Delegated work: ${nestedSummary}.`
           : nested?.details.join(" · ");
-      let outcome: Pick<TeamOwnerUpdate, "state" | "detail"> = baseOutcome;
+      let outcome: Pick<TeamOwnerUpdate, "state" | "detail" | "result" | "reviewAdvisory"> = baseOutcome;
       if (baseOutcome.state === "attention" || baseOutcome.state === "review") {
-        outcome = { state: baseOutcome.state === "review" && nestedState === "attention" ? "attention" : baseOutcome.state,
+        outcome = { ...baseOutcome, state: baseOutcome.state === "review" && nestedState === "attention" ? "attention" : baseOutcome.state,
           detail: [baseOutcome.detail, nestedDetail].filter(Boolean).join(" · ") || undefined };
       } else if (pendingProposal) {
-        outcome = { state: baseOutcome.state === "working" ? "working" : "queued",
+        outcome = { ...baseOutcome, state: baseOutcome.state === "working" ? "working" : "queued",
           detail: [baseOutcome.detail, pendingProposal.waitingReason ?? "Waiting for the teammate's team to start."]
             .filter(Boolean).join(" · ") };
       } else if (incompleteNested.length) {
-        outcome = { state: baseOutcome.state === "working" ? "working" : nestedState,
+        outcome = { ...baseOutcome, state: baseOutcome.state === "working" ? "working" : nestedState,
           detail: [baseOutcome.detail, baseOutcome.state === "stopped" ? "This teammate's turn was stopped." : undefined,
             `Delegated work: ${nestedSummary}.`].filter(Boolean).join(" · ") };
       } else if (nested?.states.length) {
@@ -451,7 +461,7 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
       const receipt = seenThrough?.get(managerId);
       const seenAt = typeof receipt === "number" ? receipt : receipt?.at ?? 0;
       const candidates = [
-        ...(baseOutcome.state === "finished" && baseOutcome.detail && baseOutcome.resultAt !== undefined
+        ...(baseOutcome.state === "finished" && baseOutcome.result && baseOutcome.resultAt !== undefined
           ? [{ at: baseOutcome.resultAt, id: baseOutcome.resultId ?? task?.id ?? `${meeting.id}:${owner.agentId}:${owner.task}` }] : []),
         ...(nested?.work.filter(item => item.state === "finished" && item.resultAt !== undefined)
           .map(item => ({ at: item.resultAt!, id: item.resultId ?? item.taskId ?? `${item.meetingId}:${item.agentId}:${item.brief}` })) ?? []),
@@ -464,7 +474,8 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
         .filter(result => result.at === newResultAt).map(result => result.id))];
       const reassignment = meeting.reassignments?.slice().reverse().find(change =>
         change.toAgentId === owner.agentId && change.task === owner.task);
-      const visibleOutcome = { state: outcome.state, detail: outcome.detail };
+      const visibleOutcome = { state: outcome.state, detail: outcome.detail,
+        result: outcome.result, reviewAdvisory: outcome.reviewAdvisory };
       return { agentId: owner.agentId, brief: owner.task, successCriteria: owner.reviewCriteria,
       successChecks: successChecksFor(owner.reviewCriteria, baseOutcome.evidenceTask,
           baseOutcome.evidenceTask === task ? owner.outcome?.review : undefined),

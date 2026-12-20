@@ -4514,7 +4514,12 @@ function LiveOffice() {
                                 </Badge>
                               </div>
                               <p className="line-clamp-2 text-xs break-words" title={teammate.brief}>{teammate.brief}</p>
-                              {teammate.detail && <p className="line-clamp-3 text-xs break-words text-muted-foreground" title={teammate.detail}>{teammate.detail}</p>}
+                              {teammate.result && <p className="line-clamp-2 text-xs break-words text-muted-foreground" title={teammate.result}>Result: {teammate.result}</p>}
+                              {teammate.reviewAdvisory && <p className="line-clamp-2 text-xs break-words text-muted-foreground" title={teammate.reviewAdvisory}>Review note: {teammate.reviewAdvisory}</p>}
+                              {teammate.detail && teammate.detail !== teammate.result && teammate.detail !== teammate.reviewAdvisory &&
+                                <p className="line-clamp-2 text-xs break-words text-muted-foreground" title={teammate.detail}>
+                                {teammate.state === "working" ? "Progress: " : teammate.state === "queued" ? "Waiting: " : "Status: "}{teammate.detail}
+                              </p>}
                               {teammate.verification && <Badge className="self-start" variant={currentCheckIssue ? "destructive" :
                                 !teammate.verification.current ? "secondary" : teammate.verification.result === "passed" ? "default" : "secondary"}>
                                 {!teammate.verification.current ? "Needs a fresh check" :
@@ -4531,7 +4536,10 @@ function LiveOffice() {
                                   </summary>
                                   <div className="mt-1 grid gap-1.5 text-muted-foreground">
                                     {teammate.brief && <p className="break-words text-foreground">Task: {teammate.brief}</p>}
-                                    {teammate.detail && <p className="break-words">Result: {teammate.detail}</p>}
+                                    {teammate.result && <p className="break-words text-foreground">Result: {teammate.result}</p>}
+                                    {teammate.reviewAdvisory && <p className="break-words">Review note: {teammate.reviewAdvisory}</p>}
+                                    {teammate.detail && teammate.detail !== teammate.result && teammate.detail !== teammate.reviewAdvisory &&
+                                      <p className="break-words">{teammate.state === "working" ? "Progress" : teammate.state === "queued" ? "Waiting" : "Status"}: {teammate.detail}</p>}
                                     {teammate.verification && <p className={currentCheckIssue ? "text-destructive" : undefined}>
                                       {teammate.verification.source} check · {teammate.verification.result} · {teammate.verification.current ? "current code" : "stale"}
                                       {teammate.verification.summary ? ` · ${teammate.verification.summary}` : ""}
@@ -4578,7 +4586,12 @@ function LiveOffice() {
                                           </Badge>
                                         </div>
                                         <p className="text-xs break-words">{work.brief}</p>
-                                        {work.detail && <p className="text-xs break-words text-muted-foreground">{work.detail}</p>}
+                                        {work.result && <p className="text-xs break-words text-muted-foreground">Result: {work.result}</p>}
+                                        {work.reviewAdvisory && <p className="text-xs break-words text-muted-foreground">Review note: {work.reviewAdvisory}</p>}
+                                        {work.detail && work.detail !== work.result && work.detail !== work.reviewAdvisory &&
+                                          <p className="text-xs break-words text-muted-foreground">
+                                          {work.state === "working" ? "Progress: " : work.state === "queued" ? "Waiting: " : "Status: "}{work.detail}
+                                        </p>}
                                         {work.verification && <p className={`text-xs break-words ${nestedCheckIssue
                                           ? "text-destructive" : "text-muted-foreground"}`}>
                                           {work.verification.source} check · {work.verification.result} · {work.verification.current ? "current code" : "stale"}
