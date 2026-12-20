@@ -1846,6 +1846,11 @@ test("five approved teammate branches prepare one combined review automatically"
     assert.deepEqual((await readdir(join(integration.path, "docs"))).sort(),
       ["result-1.md", "result-2.md", "result-3.md", "result-4.md", "result-5.md"]);
     integration.pullRequestUrl = `https://github.com/${project.fullName}/pull/41`;
+    const earlierPullRequestUrl = `https://github.com/${project.fullName}/pull/40`;
+    const earlierBranch = `agentcorp/integration/${meeting.id}-earlier`;
+    meeting.integrationHistory = [{ ...integration, branch: earlierBranch,
+      path: join(root, "trees", "integrations", meeting.id, `${meeting.id}-earlier`),
+      pullRequestUrl: earlierPullRequestUrl, publishedAt: Date.now() - 1 }];
     for (let index = 0; index < 2; index++) {
       const laterHandoff = structuredClone(meeting);
       laterHandoff.id = randomUUID();
@@ -1874,6 +1879,10 @@ test("five approved teammate branches prepare one combined review automatically"
     assert.ok(deliveryContext, "manager delivery lookup should include exact saved branch membership");
     assert.ok(deliveryContext.includes(integration.pullRequestUrl),
       "a newer handoff without a saved PR should not hide an older team's open PR");
+    assert.ok(deliveryContext.includes(earlierPullRequestUrl),
+      "the manager should be able to find an earlier PR after a revised team branch exists");
+    assert.match(deliveryContext, /previousPullRequests/,
+      "earlier PRs should be clearly labeled as prior deliveries in the manager context");
     for (const owner of meeting.owners) {
       const task = office.state.tasks!.find(item => item.id === owner.taskId)!;
       const included = integration.branchCommits.find(item => item.branch === task.branch);
