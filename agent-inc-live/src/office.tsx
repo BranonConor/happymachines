@@ -4589,7 +4589,13 @@ function LiveOffice() {
                             </li>;
                           })}
                         </ul> : <>
-                          {update.detail && <p className="line-clamp-3 break-words text-muted-foreground">{update.detail}</p>}
+                          {update.detail && <>
+                            <p className="line-clamp-3 break-words text-muted-foreground">{update.detail}</p>
+                            {update.detail.length > 120 && <details className="text-xs">
+                              <summary className="cursor-pointer text-muted-foreground">Read full update</summary>
+                              <p className="mt-1 break-words text-muted-foreground">{update.detail}</p>
+                            </details>}
+                          </>}
                           {!!update.plannedTasks?.length && <ul aria-label="Planned team work" className="grid gap-2 rounded-md border bg-muted/20 p-2">
                             {update.plannedTasks.map((planned, plannedIndex) => {
                               const suggested = planned.suggestedAgentId
