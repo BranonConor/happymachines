@@ -12,6 +12,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "61b8c0bc59c302f47a2075886b62901e238340b0d8b8148c6d64bc0b2353fdf0"
   },
   {
@@ -25,6 +28,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "df1e6f4685b3455b8cc2afbeac240b1d119335f0103962aad63a4a11f1d1c902"
   },
   {
@@ -38,6 +44,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "290db6594db9fa6e2022cfb2f24103ff61ee09263f5c5c82bc8c2bb158ec1a57"
   },
   {
@@ -51,6 +60,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "a202e41b47f3bdb6c87967d68ae4553a14a42d9f35570b5f837f5b3ad996df37"
   },
   {
@@ -64,6 +76,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "6a7025c40bf992dcb07978963c637528fdcced6d6a7aaf1fd816fb6997da92d1"
   },
   {
@@ -77,6 +92,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "03af660a25a75093c8ea0c6814d430f4252e7315e2c756b15175bc299a0d460b"
   },
   {
@@ -90,6 +108,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "a989fdb4f9d0b9a5ba041a2c06d94e5c5d22d4c4ccb50bc06bf37390c0e4ca33"
   },
   {
@@ -103,6 +124,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "fcf021a43bfa2d5f2211c4fddf6877779aab34bd07121f49468565fb0475a483"
   },
   {
@@ -116,6 +140,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "f8e0b3f95f61a84d66041aee60ac5056828f8fd49fcbb63dfb81b06fdb96f436"
   },
   {
@@ -129,6 +156,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "3748dc5424a91de5f99be2b1459baba30498702d7ea50b4c731f9d301cddcc23"
   },
   {
@@ -142,6 +172,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "af6d69323cfdbd193d3bba6f2dbc6ff2aefe9fe08cb4dafe7c4e47a79719a373"
   },
   {
@@ -155,6 +188,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "1592e85ec16ba0bdc4b49d4b7b313c56b61916dfe07adbb347a048d9ae025126"
   },
   {
@@ -168,6 +204,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "1c70897377ff052ae5baebfe8276aa39deb690889c297895ad6a493c80dc61b2"
   },
   {
@@ -181,6 +220,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "2ac384ff98a549eccc6b050cb2b7c309c5b96d1ace4b7276d4fd1f9fe1e6a9fc"
   },
   {
@@ -194,6 +236,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "68b7ac6cbcc4088e8310873598c4333cae8a0743c54967dea527d0c4477e35db"
   },
   {
@@ -207,6 +252,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "b90b2380ebc8dce39bd3c90e1007c4bc7bd4c36d67dcf68c06484feae040f840"
   },
   {
@@ -220,6 +268,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "e9792a246baee47bed33b6bd1c4757c0ba28c06df0aa9c99b0b6b6cd3b111566"
   },
   {
@@ -233,6 +284,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "4a1e131a51edf10b64c86703a16b203ff3b0d52179a4fbc0f943583669655c54"
   },
   {
@@ -246,6 +300,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "a89b6fca926327ead8881cafa802a18ece1d4f23b541cabf39b85366514801b8"
   },
   {
@@ -259,6 +316,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "acc2994e85d1c5614f8986d184805b68803faf532a499f43bec7e09cd45d3f98"
   },
   {
@@ -272,6 +332,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "194f7f5bb38ec46998cd69ab0c7c7099d6ee4fa4f0ef7d2270acb77ee729ca73"
   },
   {
@@ -285,6 +348,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "23cc578be5f9b6c38cfa2ddf2fccedc20c83abed903153786269610e5f3af97a"
   },
   {
@@ -298,6 +364,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "62ba3d0a530f5cd925299a82c50e1bf5a4f06debca296612653a31544f1657de"
   },
   {
@@ -311,6 +380,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "504ecc6ab49e53ba4f9b327f1d691d86c3fba86e86138b3d47fe1119aa71746b"
   },
   {
@@ -324,6 +396,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "characters",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask with dark/blue hair protection; component cleanup; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "a26a2f018eb2f412878387f3905a1b5262c2e89f52baa87e4e60988d642c57fe"
   },
   {
@@ -337,6 +412,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "1d9f93167f5c224f2a5606ebe85f8404d04db6f63341d6cc31fb0c005ff4347c"
   },
   {
@@ -350,6 +428,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "books",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "76310ca87e1ca19f596d3678e2da8301b16bd1b15af8205c2d7f10eebe8692c3"
   },
   {
@@ -363,6 +444,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "books",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "52f14324bd47a81f77baf81ae433e1dec0afb89c4634bcc9a6abc6e7f857f6bf"
   },
   {
@@ -376,6 +460,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "557eede6b06ba5048437af1e0cc26d63ff7c29a8aec276ee0ac7eac862c5952e"
   },
   {
@@ -389,6 +476,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "f03575228d467c71b9108ee8caff09670bd089f178091e25c8db2e62a3d8779d"
   },
   {
@@ -402,6 +492,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "a24b20b377d1e4ad56b390272bb84004654880e26ab833b80a6d4b9641e8406a"
   },
   {
@@ -415,6 +508,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "5456b8a0d968339a09ed6b28759fa98bc767439b9421c588f556be17287f2981"
   },
   {
@@ -428,6 +524,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "books",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "d6173eaee2cc0df182811f309247304407e0e9c59b9fa6ca0821d47da204bcc1"
   },
   {
@@ -441,6 +540,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "books",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "37ab5bafd44a56d0bc033e0573da392c82543705724f98446dd0717ec4260cc1"
   },
   {
@@ -454,6 +556,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "books",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "5ede02a2318b571622079ed4cc7865551c78b90dd244656fd75f15e9ab9f8dc3"
   },
   {
@@ -467,6 +572,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "books",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "692c335ae86ce3fcff6bc496cea66fc94ec8ed1ca304b1742518e237abd98fc0"
   },
   {
@@ -480,6 +588,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "books",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "29cff48f2fb6e3de8cc63feaffb0b15e0141e65b4c30d0b59093314bc39056d5"
   },
   {
@@ -493,6 +604,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "373ee4cdf19271bbb3c766b947675c63c8b4b65ae8d860d4462996d00f0fecab"
   },
   {
@@ -506,6 +620,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "40c7091d43144200fe0fac98feebba58bc5fea9fdb933b6b39805a4dd5c1427b"
   },
   {
@@ -519,6 +636,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; explicit neighboring window/art exclusion",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "8d1f53f0a4a0f51db7399bc2776ac74eb7945097fb050d3a9096023de9ccbaf9"
   },
   {
@@ -532,6 +652,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "fed33eab8d5d62e2b5e7be4021c7eedf933045528bcbc93bf013514f849a327a"
   },
   {
@@ -545,6 +668,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "46e7127ec05d26e7c68bf5db2c4897c2bf349007367eb4fd5a10cac46bd05cd8"
   },
   {
@@ -558,6 +684,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "e11fdef9a764a79df87031415aeb8b6e1e0c7155631d095abb20f450379b2562"
   },
   {
@@ -571,6 +700,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "340a20ca0947aef371edbd4c38ece7b254942d5d9bf1769050e59e3158d5e349"
   },
   {
@@ -584,6 +716,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "f021799576e19b4abc0d660e2b0d2da1a79b4a9e321adbe7fd80e5b12206ed7e"
   },
   {
@@ -597,6 +732,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "9c908ecc698b0d70fc9c2eb85f82277daac6aba37cb8b638c7dd8b18338c5555"
   },
   {
@@ -610,6 +748,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "a5c5f35038a45513e703bad4088f52e29d511659a08fde84d81bf3d0f8d19d89"
   },
   {
@@ -623,6 +764,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "7c453068725b31e11a0294b309b609687255f3537691516c58112fc31c36bbc7"
   },
   {
@@ -636,6 +780,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "3ef68a6772b9c89b6658bca6e7fad252450bcb3ad9a08e62687560872cb213f8"
   },
   {
@@ -649,6 +796,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "7055483784b2696b8bdeeb54859cef1cfeeaa08f1168894b3846593f80c43ebe"
   },
   {
@@ -662,6 +812,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "33d70f17a8341a08f486a1d198998a24a85ff9997ff838679963644023bd4fb8"
   },
   {
@@ -675,6 +828,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "architecture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "444879554b4e105e7e341118ebd9accd259f5f02dcfbdcaefdff46e45a1cb883"
   },
   {
@@ -688,6 +844,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "architecture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "dca27b963c1f46b9f5e9ac70491e7444e0ed9d4cff829ca8ce24398f464deb8d"
   },
   {
@@ -701,6 +860,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "composites",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "554c4244b0c7eb2abe5f997ae8b921d246f6e3cae779e6986337ad96ca1195ab"
   },
   {
@@ -714,6 +876,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "c1e7dbf264b60c99c6162052f5928cff19d2a7fbd9689f7d253d59b461098719"
   },
   {
@@ -727,6 +892,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "13ae565108279fe6645c7c5ec14425f1e83770f85de0a17b11df6c09c1f74c40"
   },
   {
@@ -740,6 +908,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "9cabb88e1d1b4950075f77fc05a33472851daae6ebb69aa2e2bb0c6170038a21"
   },
   {
@@ -753,6 +924,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "e88f2ad94c88be063036f2226574729c036b572b2000f079d87b203faff231c1"
   },
   {
@@ -766,6 +940,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "ef19a6d6582900f4402663f96a9527d704ba3e9a2122e39d6130cadc53be4865"
   },
   {
@@ -779,6 +956,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "c1545556601cdb3ad39d4105e67a42a57b8e2414d00253fd58c132563d149595"
   },
   {
@@ -792,6 +972,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "bc09329bd0da9bec5c12575b5519ae56c64914034fd5b10fa738e946a600e6a6"
   },
   {
@@ -805,6 +988,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "c1c6fa1009ad78091bb5195ffed52db93145d8142b97d788e74e927e92cc94c0"
   },
   {
@@ -818,6 +1004,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "e0d75b7cc362022b987d2efa6deec9345e7777e6952bf69d3f5c10f7e703653b"
   },
   {
@@ -831,6 +1020,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "f638aa8b91eb4e244e9499ce8922761eeb28df595030a5854a85026fc927c33c"
   },
   {
@@ -844,6 +1036,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "5ebf7dffae412781a5f493caa52550ca680265d8db31c3dda245b5bed5889540"
   },
   {
@@ -857,6 +1052,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "lighting",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "806e0383c414b191256d350c1787e859467c091eb3bdfb7881a978d15ddcd708"
   },
   {
@@ -870,6 +1068,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "lighting",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "a08b139cdcbfa41e001706a717c2c39aa94301c2ac8e4f37894a4bfb836ca689"
   },
   {
@@ -883,6 +1084,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; inspect edges and tune anchor in scene",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; dark near-neutral background color mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "top-left origin; proposed ground-contact point under pot, to be visually tuned",
     "sha256": "e6b999ab25049d570cc39848f45f4c7756fa1edf414d49e6cdc028384d8b0e59"
   },
   {
@@ -896,6 +1100,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "106fb2261b24f3de10d0a44572f2637952e431c77df46b5c3e07cf4b9bfa9e01"
   },
   {
@@ -909,6 +1116,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "4af54e30a91f22c51f10211e9d2e9ba120641bc225e74815a96741d5ab621cbe"
   },
   {
@@ -922,6 +1132,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "714e16432717f31598db04fb44af104230427e332284f43537e7dc136208d4e6"
   },
   {
@@ -935,6 +1148,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "review candidate; dark fringe and source soft pixels remain",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Direct crop; near-neutral background mask; remove alpha islands <=2 pixels; retained RGB unchanged from neutral master",
+    "anchorConvention": "Top-left origin, provisional center of silhouette below planter; tune in scene",
     "sha256": "7e1c43cc56127f8c0dd0c4f2a9fc96b80a71697adc73bf2ed30b57e4622d1322"
   },
   {
@@ -948,6 +1164,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "decor",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "f7f260a35edea94820ffc827be0e63786ea8feea17d34c592e74fc48f8f01c6b"
   },
   {
@@ -961,6 +1180,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "decor",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "d488a16d23a98e1370972f97281ad629a7afcacb771e2fde0fa5ad697c64732e"
   },
   {
@@ -974,6 +1196,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "branding",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "2fc739dce31d20aef0f57e4773075638f9acb393636ffac045a24fd0523fc7b7"
   },
   {
@@ -987,6 +1212,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "c5064eab526d8de473d64935a80a445466241de898d23d1f8be02962f7725e05"
   },
   {
@@ -996,6 +1224,8 @@ export const SPRITE_CATALOG = [
     "height": 48,
     "category": "characters",
     "status": "review candidate; alternate appearance; not assigned to live characters",
+    "source": "PixelLab character eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad, group 315c1e87-5f52-47ca-94a1-302e86c0f0ad, east rotation",
+    "method": "Original PNG copied without modification",
     "sha256": "96dbeec2be6d7d3f202e6c58202ae9ddb1523ea130456065bbfcfb6be53f0d8c"
   },
   {
@@ -1005,6 +1235,8 @@ export const SPRITE_CATALOG = [
     "height": 48,
     "category": "characters",
     "status": "review candidate; alternate appearance; not assigned to live characters",
+    "source": "PixelLab character eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad, group 315c1e87-5f52-47ca-94a1-302e86c0f0ad, north rotation",
+    "method": "Original PNG copied without modification",
     "sha256": "01cd380912dc23a2b4ecb2765777fa46650954b06cd637f9e3c3664e89abde87"
   },
   {
@@ -1014,6 +1246,8 @@ export const SPRITE_CATALOG = [
     "height": 48,
     "category": "characters",
     "status": "review candidate; alternate appearance; not assigned to live characters",
+    "source": "PixelLab character eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad, group 315c1e87-5f52-47ca-94a1-302e86c0f0ad, south rotation",
+    "method": "Original PNG copied without modification",
     "sha256": "9b01ac545992814185a0cae68c663459c8deb61b19e4bf928745f958f62f4066"
   },
   {
@@ -1023,6 +1257,8 @@ export const SPRITE_CATALOG = [
     "height": 48,
     "category": "characters",
     "status": "review candidate; alternate appearance; not assigned to live characters",
+    "source": "PixelLab character eb2a672e-19f6-42c4-aec5-f0ba86c0f0ad, group 315c1e87-5f52-47ca-94a1-302e86c0f0ad, west rotation",
+    "method": "Original PNG copied without modification",
     "sha256": "33c3a063927992760d84e3fe62ff45477387a7d4838368ed6d783795e0c0ed63"
   },
   {
@@ -1032,6 +1268,8 @@ export const SPRITE_CATALOG = [
     "height": 68,
     "category": "characters",
     "status": "review candidate; not assigned to live characters",
+    "source": "PixelLab character 0f8688ec-b8d6-436c-833e-a2cdc6b89289; PixelLab workbench joined eight directional idle views",
+    "method": "Lossless horizontal join of eight 68x68 frames; no resampling or pixel edits",
     "sha256": "6d86de71a9f43fb8bab056a595d4cfcc1064134267408b70327ba636cf49d81d",
     "kind": "spritesheet",
     "frameGrid": {
@@ -1048,6 +1286,8 @@ export const SPRITE_CATALOG = [
     "height": 272,
     "category": "characters",
     "status": "review candidate; not assigned to live characters",
+    "source": "PixelLab character 0f8688ec-b8d6-436c-833e-a2cdc6b89289; PixelLab workbench joined 24 animation frames",
+    "method": "Lossless join of six 68x68 frames in each of four direction rows; west mirrored from east; no resampling or pixel edits",
     "sha256": "cddb25114979980e5e09597515987dd4e2404dcee70f8552a00927804a1664e5",
     "kind": "spritesheet",
     "frameGrid": {
@@ -1068,6 +1308,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "proposed workstation monitor; active on scene desks",
+    "source": "user-supplied modern_sleek_computer_monitor.zip",
+    "method": "Original 48 × 48 PixelLab PNG copied without modification",
+    "anchorConvention": "bottom-center of the monitor stand; measured from the transparent PNG",
     "sceneEligible": true,
     "sha256": "73a7bbe6e6ba9c58d368eda369e5cc21e451be6565febdf3c60fd805441b8611"
   },
@@ -1082,6 +1325,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "500598149eabe8df1868aea2f366e2165f042763b19403a5230114271bfe9dbf"
   },
   {
@@ -1095,6 +1341,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "a8c93fc5e4cc91f5e9797c14978db37b59b1495af56e583fb72a83a6c4dc977a"
   },
   {
@@ -1108,6 +1357,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "7a95a83103fb0124640f927cf864687251758ed4b7e91aaeba744e38d28165c9"
   },
   {
@@ -1121,6 +1373,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "15ac7071c00497cbd7417ed09e41c135f249d9e41cc348eb98e5fd390a1267c1"
   },
   {
@@ -1134,6 +1389,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "b5c770b684c5439619117496ff841759956dd985a62b506bc761a9ae7e45c622"
   },
   {
@@ -1147,6 +1405,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "5c987fb03c43abb3be0b308e3674230e4c243e75ef7e4ab3bf01b4cf0dde0ece"
   },
   {
@@ -1160,6 +1421,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "676ddee4143893d2759c33f0ddd087a8e0abd11be03f2a174b55dc699fa7d17f"
   },
   {
@@ -1173,6 +1437,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "computers",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "deebeec3dbf6d2533f27a81ef5d92e39a490918108ff4d10443be71e7916b465"
   },
   {
@@ -1186,6 +1453,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "dbaa878b2db003667f83bb901e32dd85617dd03230a0d1226bec8b7a4fae8490"
   },
   {
@@ -1199,6 +1469,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "5b4b66ac84d9c9c842cfabe6d556079b4c95fe9e1eced12b482ec4c84ca53d88"
   },
   {
@@ -1212,6 +1485,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "plants",
     "status": "proposed office plant; active in live office scene",
+    "source": "user-supplied PixelLab sprite sheet, bottom-right quadrant, October 18 2026",
+    "method": "Bottom-right 128 × 128 quadrant cropped to alpha bounds with two-pixel transparent padding; original RGBA alpha preserved; integrated as a fixed-view WebGL cutout",
+    "anchorConvention": "bottom-center pot contact point; two transparent pixels retained around the cropped source quadrant",
     "sceneEligible": true,
     "sceneBehavior": "floor-plant",
     "sha256": "d71eb5953f18865c5d9ef1efad9bffb44617957c012e69971032c3b6bc55a8a9"
@@ -1227,6 +1503,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "d79202dfcb763afd11dff38656f5f54611432d41644daf346b752e14c40aeca4"
   },
   {
@@ -1240,6 +1519,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "decor",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "e7d3309ed3f95566a97d0fdaf4b10c697f5c194ad9a4c80ab55cf9e206f3a69a"
   },
   {
@@ -1253,6 +1535,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "composites",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; explicit neighboring window/art exclusion",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "49a979469fea78665ab376d213aad52da8c54633ab194d839bf6c6ee9ef5de9c"
   },
   {
@@ -1266,6 +1551,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "798d9a68c899c1ae24dbfd50b88e653980453ecb1bc12ad6a2448b97cb990351"
   },
   {
@@ -1279,6 +1567,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "shadows",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; dark utility-shadow mask; RGB retained",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "b04ccdec2c7278ea2a421e2aa13d185335166469ee37858098cdd28edaa1e985"
   },
   {
@@ -1292,6 +1583,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "shadows",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; dark utility-shadow mask; RGB retained; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "12419df59e2ab3216f01bb4f33b33f222a400c2aedf31b38a40f4ef66e7e7bc3"
   },
   {
@@ -1305,6 +1599,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "shadows",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; dark utility-shadow mask; RGB retained",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "64a1204e37ac232b8afde13a31f8cde221cdd33fb1ef268bfcf2cb4a2704df4f"
   },
   {
@@ -1318,6 +1615,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "shadows",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; dark utility-shadow mask; RGB retained; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "05eb24a042d28afe9ce7c9843e6fe013b964ee51158042ca7b382a8739b26ea8"
   },
   {
@@ -1331,6 +1631,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "shadows",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; dark utility-shadow mask; RGB retained",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "d8254d5e0c1e693c1dac92035cb36c70e6d28a96ab868436c039cd8db5ffe669"
   },
   {
@@ -1344,6 +1647,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "shadows",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; dark utility-shadow mask; RGB retained; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "4551895e814ca50ecd246805a68707f1bc283e639afa5992eb0399c24da6a92e"
   },
   {
@@ -1357,6 +1663,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "d1bc029214d16563034c7d8152a36867162f4bbdb4760b6e2bc596902ecfe651"
   },
   {
@@ -1370,6 +1679,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "28956d28898e034ed8f7e2e7b2630e76d184aee8dd9d1e02a056524359a4d5f3"
   },
   {
@@ -1383,6 +1695,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "96b0f6f78971a847ab43408edfe44afb3a10d27c40ff7f1e470687a10f777c4b"
   },
   {
@@ -1396,6 +1711,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "furniture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "b83506e9ccd150da52100747d6df2dc8ef301cfc03be54a20b6458e16b2c058a"
   },
   {
@@ -1409,6 +1727,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "1f3b225fd88248107ab5d00ac4d697afe7ccb8d9d291255e7920355fb0a35d55"
   },
   {
@@ -1422,6 +1743,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "cb62576d10c458e2239817a0bac2dc5c834a1a3e7dc60d586737f14bde64a7cf"
   },
   {
@@ -1435,7 +1759,33 @@ export const SPRITE_CATALOG = [
     ],
     "category": "props",
     "status": "review candidate; not used by any room pack",
+    "source": "pxl code-as-art DSL at uilianks/pxl commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e",
+    "method": "Reproducible 29 × 36 sprite authored in art-src/task-folio.px.js, built with pxl, and losslessly expanded to 8-bit RGBA by scripts/pxl-png-to-rgba.mjs; colors sampled from approved office assets",
+    "anchorConvention": "provisional bottom-center of folio silhouette; review-only and not calibrated in scene",
     "sha256": "0b88ade4cddac1a504856a62af81d1afa413eff63ecfc25ab83ee43fac00a0ec"
+  },
+  {
+    "id": "team-handoff-board",
+    "file": "props/team-handoff-board.png",
+    "width": 29,
+    "height": 36,
+    "anchorPixels": [
+      14,
+      31
+    ],
+    "category": "props",
+    "status": "approved for generic room placement",
+    "source": "pxl",
+    "method": "Approved unchanged from the review candidate; original PNG copied by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "Top-left pixel origin; anchor chosen during explicit candidate approval.",
+    "sceneEligible": true,
+    "sha256": "089cc0df94082c0f4882526ff11ae9eda2b9f6821adf066b2c81ac9a9bbfa8b4",
+    "provenance": {
+      "tool": "pxl",
+      "parameters": "29x36 RGBA, binary alpha; palette sampled from approved assets; source commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; no resampling",
+      "prompt": "A compact standing task board for a cozy pixel-art agent office. Show a warm wood frame around a pale sheet, a small top clip, three clear teammate task rows, and a broad stable foot. Use only the existing warm wood, paper, green, and charcoal color ramps; crisp pixel clusters and a tinted outline; transparent background. Keep it legible at desk-accessory scale. No words, cast shadow, glow, baked lighting, noisy texture, or decorative filler.",
+      "createdAt": "2026-12-20T04:26:37.446Z"
+    }
   },
   {
     "id": "terminal-icon",
@@ -1448,6 +1798,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "branding",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "4c4a3660c4c2f6ca162acf8fcc1612a05444c1e727199a85e7eaf4f394d1207f"
   },
   {
@@ -1461,6 +1814,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "architecture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "8b7a796105f04d23bddd594eeda9a9e7f341eb2e96b5e17f7f8ace39f72ad7a7"
   },
   {
@@ -1474,6 +1830,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "lighting",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "abdf6984bb417d0ef6221a632608521c64f9cc4a726c5b2410ff5a7fc56d1607"
   },
   {
@@ -1487,6 +1846,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "lighting",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "8e97fade2113bdec9534427a20f144b5180ceeec46076919d9090ac206f59dcf"
   },
   {
@@ -1500,6 +1862,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "lighting",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "d1396e52b44adec47f0d119c4979a1b4caa5cf0e7b9f042cfa1c6a6e87ae0e44"
   },
   {
@@ -1513,6 +1878,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "architecture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "c25cc4381e8f49afbf19a893ba0d53a293d3ffd3d52ddea3c9cbd113ad47bc06"
   },
   {
@@ -1526,6 +1894,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "architecture",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "958e46bae1edac38db5ceff4904767732d26dbea4201c11a8b2ad01c8cbbb0d1"
   },
   {
@@ -1539,6 +1910,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "0a3db7c8c362c9a045c3dc20bd94021d9687c28f3836471eaed63073d9088448"
   },
   {
@@ -1552,6 +1926,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "131b8bda47657031eb64c79b0c7fc2093e40e79a790b370bbae58c694078babe"
   },
   {
@@ -1565,6 +1942,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "17aaabdb7d46e05021986a0b513f3c761ef6c158baf344a3cadbb08aae0be7e4"
   },
   {
@@ -1578,6 +1958,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "efd7586eb75f4008f09602b3f3217ad35517b266c4825d007416d221e0364911"
   },
   {
@@ -1591,6 +1974,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "d8f52db25bb752f8a179635cf550e3a4dd118664f02c93f4881ce0639c125be2"
   },
   {
@@ -1604,6 +1990,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "fee0c2f0730c1675afad1afbac36949c31d4856269198d5ac3872715efb95ad3"
   },
   {
@@ -1617,6 +2006,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "02de4a176785abdf3957ce3921864e03b751e2703a7501869cb6109a1d17d54f"
   },
   {
@@ -1630,6 +2022,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "surfaces",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled opaque rectangular crop",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "bcc3c7f60faa40306ff0ee813e6e9c2716f6cefe56efbf8b6cad975af9a3e8e6"
   },
   {
@@ -1643,6 +2038,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "composites",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "dfdd7177e57f8328cefb32faab89e5b207cb782e873ca62f3b83e2ec44080528"
   },
   {
@@ -1656,6 +2054,9 @@ export const SPRITE_CATALOG = [
     ],
     "category": "composites",
     "status": "extracted review candidate",
+    "source": "master/environment-sprites-neutral-candidate.png",
+    "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged; disconnected/isolated alpha cleanup applied",
+    "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "77272c4f3474c0e2c2a0438f166f0732e0639b1713c6d6ec2071233c54ebfd4b"
   }
 ] as const;

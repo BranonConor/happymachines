@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { approveSpriteCandidate } from "../scripts/approve-sprite-candidate.mjs";
+import { createSpriteCandidate, createSpriteCandidateBundle } from "../scripts/create-sprite-candidate.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const sourcePng = path.join(root, "public/assets/hd2d/happymachines-assets/plants/floor-plant-01.png");
+
+test("sprite showcase bundle stages a safe review candidate without hand-editing the manifest", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-bundle-"));
+  try {
+    const assets = path.join(directory, "assets");
+    const manifestFile = path.join(assets, "manifest.json");
+    await mkdir(assets, { recursive: true });
+    await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
+    const png = await readFile(sourcePng);
+    const candidate = await createSpriteCandidateBundle({
+      bundle: { version: 1, asset: { id: "fern-floor-import", category: "plants", tool: "pxl",
+        parameters: "canvas=96x135", prompt: "Create a small fern." }, imageBase64: png.toString("base64") },
+      manifestFile, assetDirectory: assets, createdAt: "2026-12-16T12:00:00.000Z",
+    });
+    const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+    assert.equal(candidate.sceneEligible, false);
+    assert.equal("prompt" in candidate.provenance ? candidate.provenance.prompt : undefined, "Create a small fern.");
+    assert.equal(manifest.assets[0].id, "fern-floor-import");
+    assert.deepEqual(await readFile(path.join(assets, candidate.file)), png);
+    const damagedPng = Buffer.from(png);
+    const idatStart = damagedPng.indexOf("IDAT");
+    const idatLength = damagedPng.readUInt32BE(idatStart - 4);
+    damagedPng[idatStart + 4 + idatLength] ^= 1;
+    await assert.rejects(createSpriteCandidateBundle({ bundle: {
+      version: 1, asset: { id: "damaged-fern", category: "plants", tool: "pxl", parameters: "x", prompt: "y" },
+      imageBase64: damagedPng.toString("base64"),
+    }, manifestFile, assetDirectory: assets }), /damaged IDAT chunk/);
+    assert.equal(JSON.parse(await readFile(manifestFile, "utf8")).assets.length, 1,
+      "damaged source must not leave a partial manifest entry");
+    await assert.rejects(createSpriteCandidateBundle({ bundle: {
+      version: 1, asset: { id: "invalid", category: "plants", tool: "pxl", parameters: "x", prompt: "y", assetDirectory: "/tmp/outside" },
+      imageBase64: png.toString("base64"),
+    }, manifestFile, assetDirectory: assets }), /unsupported fields/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("manual sprite imports record origin without fabricated generation provenance", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-manual-sprite-"));
+  try {
+    const assets = path.join(directory, "assets");
+    const manifestFile = path.join(assets, "manifest.json");
+    await mkdir(assets, { recursive: true });
+    await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
+    const png = await readFile(sourcePng);
+    const candidate = await createSpriteCandidateBundle({ bundle: {
+      version: 1, asset: { id: "fern-manual-import", category: "plants", manualSource: "Artist supplied PNG, received 2026-12-16" },
+      imageBase64: png.toString("base64"),
+    }, manifestFile, assetDirectory: assets, createdAt: "2026-12-16T12:00:00.000Z" });
+    assert.equal(candidate.sceneEligible, false);
+    assert.equal(candidate.source, "manual import");
+    assert.deepEqual(candidate.provenance, { type: "manual import", origin: "Artist supplied PNG, received 2026-12-16", importedAt: "2026-12-16T12:00:00.000Z" });
+    assert.equal("prompt" in candidate.provenance, false);
+    assert.equal("jobId" in candidate.provenance, false);
+    await assert.rejects(createSpriteCandidateBundle({ bundle: {
+      version: 1, asset: { id: "missing-origin", category: "plants", manualSource: "  " }, imageBase64: png.toString("base64"),
+    }, manifestFile, assetDirectory: assets }), /where the asset came from/);
+    await assert.rejects(createSpriteCandidateBundle({ bundle: {
+      version: 1, asset: { id: "bad-image", category: "plants", manualSource: "Artist supplied" }, imageBase64: "bm90IGEgcG5n",
+    }, manifestFile, assetDirectory: assets }), /must be a PNG/);
+    assert.equal(JSON.parse(await readFile(manifestFile, "utf8")).assets.length, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("candidate bundle command refreshes the review catalog automatically", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-bundle-cli-"));
+  try {
+    const scripts = path.join(directory, "scripts");
+    const assets = path.join(directory, "public/assets/hd2d/happymachines-assets");
+    const generatedCatalog = path.join(directory, "agent-inc/game/sprite-catalog.generated.ts");
+    const manifestFile = path.join(assets, "manifest.json");
+    const bundleFile = path.join(directory, "fern.review-candidate.json");
+    await Promise.all([mkdir(scripts, { recursive: true }), mkdir(assets, { recursive: true }),
+      mkdir(path.dirname(generatedCatalog), { recursive: true })]);
+    await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
+    await Promise.all([copyFile(path.join(root, "scripts/create-sprite-candidate.mjs"), path.join(scripts, "create-sprite-candidate.mjs")),
+      copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs"))]);
+    const png = await readFile(sourcePng);
+    await writeFile(bundleFile, JSON.stringify({ version: 1, asset: { id: "fern-cli-review", category: "plants",
+      tool: "pxl", parameters: "canvas=96x135", prompt: "Create a small fern." }, imageBase64: png.toString("base64") }));
+    const result = spawnSync(process.execPath, [path.join(scripts, "create-sprite-candidate.mjs"), "--bundle", bundleFile], {
+      cwd: directory, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const catalogSource = await readFile(generatedCatalog, "utf8");
+    const catalogJson = catalogSource.match(/export const SPRITE_CATALOG = ([\s\S]*?) as const;/)?.[1];
+    assert.ok(catalogJson);
+    const catalog = JSON.parse(catalogJson) as Array<Record<string, unknown>>;
+    const candidate = catalog.find(asset => asset.id === "fern-cli-review");
+    assert.ok(candidate);
+    assert.equal(candidate.sceneEligible, undefined);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("explicit sprite approval records a checked anchor and unlocks generic room placement", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-approval-"));
+  try {
+    const assets = path.join(directory, "public/assets/hd2d/happymachines-assets");
+    const manifestFile = path.join(assets, "manifest.json");
+    const scripts = path.join(directory, "scripts");
+    const generatedCatalog = path.join(directory, "agent-inc/game/sprite-catalog.generated.ts");
+    await Promise.all([mkdir(assets, { recursive: true }), mkdir(scripts, { recursive: true }),
+      mkdir(path.dirname(generatedCatalog), { recursive: true })]);
+    await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
+    const candidate = await createSpriteCandidate({ sourcePath: sourcePng, id: "fern-approval-review",
+      category: "plants", tool: "pxl", parameters: "canvas=94x130", prompt: "Review this fern.",
+      manifestFile, assetDirectory: assets });
+    const character = await createSpriteCandidate({ sourcePath: sourcePng, id: "person-approval-review",
+      category: "characters", tool: "pxl", parameters: "canvas=94x130", prompt: "Review this character.",
+      manifestFile, assetDirectory: assets });
+    await assert.rejects(approveSpriteCandidate({ id: candidate.id, anchorPixels: [95, 20], manifestFile,
+      assetDirectory: assets, refreshCatalog: async () => undefined }), /inside the 94×130 image/);
+    await assert.rejects(approveSpriteCandidate({ id: character.id, anchorPixels: [1, 1], manifestFile,
+      assetDirectory: assets, refreshCatalog: async () => undefined }), /dedicated review flow/);
+    await assert.rejects(approveSpriteCandidate({ id: candidate.id, anchorPixels: [47, 129], manifestFile,
+      assetDirectory: assets, refreshCatalog: async () => { throw new Error("simulated catalog failure"); } }), /rolled back/);
+    assert.equal(JSON.parse(await readFile(manifestFile, "utf8")).assets[0].sceneEligible, false,
+      "failed catalog generation must roll approval back");
+    await Promise.all([copyFile(path.join(root, "scripts/approve-sprite-candidate.mjs"), path.join(scripts, "approve-sprite-candidate.mjs")),
+      copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs"))]);
+    const result = spawnSync(process.execPath, [path.join(scripts, "approve-sprite-candidate.mjs"),
+      "--id", candidate.id, "--anchor", "47,129"], { cwd: directory, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const catalogSource = await readFile(generatedCatalog, "utf8");
+    const catalogJson = catalogSource.match(/export const SPRITE_CATALOG = ([\s\S]*?) as const;/)?.[1];
+    assert.ok(catalogJson);
+    const catalog = JSON.parse(catalogJson) as Array<Record<string, unknown>>;
+    const approved = catalog.find(asset => asset.id === candidate.id);
+    assert.equal(approved?.sceneEligible, true);
+    assert.deepEqual(approved?.anchorPixels, [47, 129]);
+    assert.equal(approved?.status, "approved for generic room placement");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("sprite candidate intake records provenance and keeps new art out of production scenes", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-candidate-"));
+  try {
+    const assets = path.join(directory, "public/assets/hd2d/happymachines-assets");
+    const manifestFile = path.join(assets, "manifest.json");
+    await mkdir(assets, { recursive: true });
+    await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
+    const candidate = await createSpriteCandidate({ sourcePath: sourcePng, id: "fern-floor-review",
+      category: "plants", tool: "pxl", parameters: "canvas=96x135; palette=office-green",
+      prompt: "Create a compact fern with a tapered terracotta pot.", createdAt: "2026-12-16T12:00:00.000Z",
+      manifestFile, assetDirectory: assets });
+    const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+    assert.equal(candidate.sceneEligible, false);
+    assert.match(candidate.status, /review candidate/);
+    assert.equal("tool" in candidate.provenance ? candidate.provenance.tool : undefined, "pxl");
+    assert.equal("prompt" in candidate.provenance ? candidate.provenance.prompt : undefined,
+      "Create a compact fern with a tapered terracotta pot.");
+    assert.match(candidate.sha256, /^[a-f0-9]{64}$/);
+    assert.equal(manifest.assets[0].id, candidate.id);
+    assert.equal((await stat(path.join(assets, candidate.file))).size, (await stat(sourcePng)).size);
+
+    const scripts = path.join(directory, "scripts");
+    const generatedCatalog = path.join(directory, "agent-inc/game/sprite-catalog.generated.ts");
+    await Promise.all([mkdir(scripts, { recursive: true }), mkdir(path.dirname(generatedCatalog), { recursive: true })]);
+    await copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs"));
+    const generated = spawnSync(process.execPath, [path.join(scripts, "generate-sprite-catalog.mjs")], { encoding: "utf8" });
+    assert.equal(generated.status, 0, generated.stderr || generated.stdout);
+    const catalogSource = await readFile(generatedCatalog, "utf8");
+    const catalogJson = catalogSource.match(/export const SPRITE_CATALOG = ([\s\S]*?) as const;/)?.[1];
+    assert.ok(catalogJson, "the candidate must be present in the generated review catalog");
+    const catalog = JSON.parse(catalogJson) as Array<Record<string, unknown>>;
+    const reviewedAsset = catalog.find(asset => asset.id === candidate.id);
+    assert.ok(reviewedAsset);
+    assert.equal(reviewedAsset.sceneEligible, undefined, "review candidates must not become room-placeable");
+    assert.deepEqual(reviewedAsset.provenance, candidate.provenance);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("sprite candidate intake refuses duplicate IDs and never overwrites an existing file", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-candidate-"));
+  try {
+    const assets = path.join(directory, "assets");
+    const manifestFile = path.join(assets, "manifest.json");
+    await mkdir(assets, { recursive: true });
+    await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [{ id: "fern-floor-review" }] }));
+    await assert.rejects(createSpriteCandidate({ sourcePath: sourcePng, id: "fern-floor-review",
+      category: "plants", tool: "pxl", parameters: "size=96", prompt: "Same id",
+      manifestFile, assetDirectory: assets }), /already exists/);
+    assert.equal(JSON.parse(await readFile(manifestFile, "utf8")).assets.length, 1);
+    await assert.rejects(stat(path.join(assets, "candidates/plants/fern-floor-review.png")), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("sprite candidate intake leaves another process's manifest lock alone", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-candidate-"));
+  try {
+    const assets = path.join(directory, "assets");
+    const manifestFile = path.join(assets, "manifest.json");
+    await mkdir(assets, { recursive: true });
+    await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
+    const lockFile = `${manifestFile}.candidate.lock`;
+    await writeFile(lockFile, "owned by another process");
+    await assert.rejects(createSpriteCandidate({ sourcePath: sourcePng, id: "fern-floor-review",
+      category: "plants", tool: "pxl", parameters: "size=96", prompt: "Review this sprite",
+      manifestFile, assetDirectory: assets }), { code: "EEXIST" });
+    assert.equal(await readFile(lockFile, "utf8"), "owned by another process");
+    await assert.rejects(stat(path.join(assets, "candidates/plants/fern-floor-review.png")), { code: "ENOENT" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

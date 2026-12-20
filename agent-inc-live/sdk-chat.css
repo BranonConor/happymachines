@@ -89,7 +89,17 @@
 .live-shell .add-agent-button { margin-right: 0; cursor: pointer; }
 .live-shell .add-agent-button:disabled { opacity: .5; cursor: not-allowed; }
 .live-shell .desk-add { position: absolute; z-index: 3; transform: translate(-50%, -50%); cursor: pointer; }
-.live-shell .keyboard-agent-target { position: absolute; z-index: 2; transform: translate(-50%, -50%); pointer-events: none; }
+.live-shell .keyboard-agent-actions { position: absolute; z-index: 2; pointer-events: none; }
+.live-shell .keyboard-agent-actions:focus-within { z-index: 3; }
+.live-shell .keyboard-agent-target { position: absolute; inset: 0 auto auto 0; transform: translate(-50%, -50%); }
+.live-shell .keyboard-team-target {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  white-space: nowrap;
+}
+.live-shell .keyboard-team-target:focus-visible { opacity: 1; pointer-events: auto; }
 @media (max-width: 700px) {
   .live-shell .sidebar.activity-panel.chat-open { width: calc(100vw - 16px); }
   .desk-capacity { display: none; }
@@ -151,10 +161,23 @@
 .conversation-composer .queued-prompts-copy > span { display: block; }
 .conversation-composer .queued-prompts-copy ul { max-height: 156px; overflow-y: auto; overscroll-behavior: contain; margin: 4px 0 0; padding: 0 4px 0 16px; }
 .conversation-composer .queued-prompts-copy li { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; overflow-wrap: anywhere; }
-.conversation-composer .queued-prompts-copy li > span { min-width: 0; }
+.conversation-composer .queued-prompt-text { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.conversation-composer .queued-prompts-copy li > .queued-prompt-text > span { min-width: 0; }
+.conversation-composer .queued-prompt-text > small { color: var(--destructive); font-size: 0.75rem; line-height: 1.35; overflow-wrap: anywhere; }
 .conversation-composer .queued-prompt-remove { flex: none; min-height: 24px; height: 24px; padding-inline: 6px; }
+.conversation-composer .queued-prompt-review { flex: none; min-height: 24px; height: 24px; padding-inline: 7px; }
+.conversation-composer .queued-prompt-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.conversation-composer .queued-prompt-error small { min-width: 0; overflow-wrap: anywhere; }
+.conversation-composer .queued-prompt-retry { flex: none; min-height: 24px; height: 24px; padding-inline: 7px; }
 .conversation-composer .queued-prompts > button { flex: none; }
 .permission-card { flex: none; margin: 0 var(--panel-inline) 10px; padding: 11px; }
+.conversation-setup-failure { flex: none; display: grid; gap: 8px; margin: 0 var(--panel-inline) 10px; padding: 12px; }
+.conversation-setup-failure > button { justify-self: start; }
+.setup-failure-details { min-width: 0; }
+.setup-failure-details [data-slot="collapsible-trigger"] { padding: 0; color: var(--office-secondary); font-size: 12px; }
+.setup-failure-details [data-slot="collapsible-content"] { min-width: 0; }
+.setup-failure-details pre { max-height: 120px; overflow: auto; margin: 6px 0 0; padding: 8px; border: 1px solid var(--office-border); border-radius: 8px;
+  color: var(--office-secondary); font-size: 11px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .permission-card strong, .permission-card > span, .permission-card small { display: block; }
 .permission-card strong { margin-bottom: 5px; }
 .permission-card pre { max-height: 145px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px; user-select: text; }

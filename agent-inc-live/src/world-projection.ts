@@ -1,10 +1,13 @@
 import type { AgentTask, Phase } from "../../server/types";
+import { taskReviewHasLaterCodeChanges } from "../../server/task-review-evidence";
 import { roomActors, type Actor, type RecoveryCause, type Room as OfficeRoom, type Status } from "./room";
+import type { WorldTaskActivitySnapshot } from "./world-activity-contract";
 import { workstationApproachPoint, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 import type { Point } from "../../agent-inc/game/geometry";
+import { hasTeamDeskNotice, teamUpdatesByManager, type TeamDeskNotice, type TeamResultReceipt, type TeamUpdateRoom } from "./team-updates";
 
 /** The small, provider-neutral slice of saved room data needed by the world. */
-export type WorldProjectionRoom = {
+export type WorldProjectionRoom = Omit<TeamUpdateRoom, "agents"> & {
   agents: readonly {
     id: string;
     name?: string;
@@ -21,24 +24,38 @@ export type WorldProjectionRoom = {
     persona?: number;
   }[];
   personas?: readonly { id: string; name: string }[];
-  tasks?: readonly AgentTask[];
-  workItems?: readonly { activeRunId?: string }[];
 };
 
-export type WorldDeskActor = Actor & { idleSince?: number; activeTask?: AgentTask };
-export type WorkstationActorProjection = { workstationId: string; slot: number; actor: WorldDeskActor | null; destination: Point };
+export type WorldDeskActor = Actor & {
+  idleSince?: number;
+  activeTask?: WorldTaskActivitySnapshot;
+  teamTone?: TeamDeskNotice;
+};
+export type WorkstationActorProjection = { workstationRecipeId: string; slot: number; actor: WorldDeskActor | null; destination: Point };
 
 function taskIsLater(candidate: AgentTask, current: AgentTask): boolean {
-  const candidateWorkItem = candidate.workItemId ?? candidate.runGroupId;
-  const currentWorkItem = current.workItemId ?? current.runGroupId;
-  if (candidateWorkItem && candidateWorkItem === currentWorkItem &&
-      (candidate.attempt ?? 0) !== (current.attempt ?? 0)) {
-    return (candidate.attempt ?? 0) > (current.attempt ?? 0);
-  }
-  if (candidate.updatedAt !== current.updatedAt) return candidate.updatedAt > current.updatedAt;
   if (candidate.startedAt !== current.startedAt) return candidate.startedAt > current.startedAt;
-  if ((candidate.attempt ?? 0) !== (current.attempt ?? 0)) return (candidate.attempt ?? 0) > (current.attempt ?? 0);
+  if (candidate.updatedAt !== current.updatedAt) return candidate.updatedAt > current.updatedAt;
   return candidate.id > current.id;
+}
+
+/** Convert the durable harness record to the small scene-facing activity contract. */
+function projectTaskActivity(task: AgentTask | undefined): WorldTaskActivitySnapshot | undefined {
+  if (!task) return undefined;
+  const needsHumanAttention = task.status === "completed" && task.repositoryAccess === "edit" &&
+    (taskReviewHasLaterCodeChanges(task) || !!task.diffSnapshot?.files.length &&
+      (!task.humanReview || task.humanReview.decision === "changes-requested"));
+  return {
+    version: 1,
+    id: task.id,
+    status: task.status,
+    updatedAt: task.updatedAt,
+    completedAt: task.completedAt,
+    needsHumanAttention,
+    events: (task.events ?? []).map(({ id, sequence, type, occurredAt, summary, traceStepId }) =>
+      ({ id, sequence, type, occurredAt, summary: type === "tool.started" ? summary : "", traceStepId })),
+    trace: task.trace.map(({ id, title, toolName, status }) => ({ id, title, toolName, status })),
+  };
 }
 
 function projectPhase(phase: Phase, activity: string): { status: Status; recoveryCause?: RecoveryCause } {
@@ -80,7 +97,8 @@ export function projectOfficeRoom(room: WorldProjectionRoom | null): OfficeRoom 
  * Adapt saved harness state into the legacy office actor feed.
  * This is presentation-only: it never writes task, agent, or workspace state.
  */
-function projectAgentsByLogicalSlot(room: WorldProjectionRoom): Map<number, WorldDeskActor> {
+function projectAgentsByLogicalSlot(room: WorldProjectionRoom,
+  teamResultsSeenThrough?: ReadonlyMap<string, number | TeamResultReceipt>): Map<number, WorldDeskActor> {
   const personasById = new Map((room.personas ?? []).map(persona => [persona.id, persona.name]));
   const names = new Map(room.agents.map(agent => [agent.sessionId,
     personasById.get(agent.personaId ?? "") || agent.name || agent.id]));
@@ -92,18 +110,31 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom): Map<number, Worl
 
   const active = room.agents.filter((agent): agent is typeof agent & { deskIndex: number } =>
     !agent.archived && agent.deskIndex !== null);
-  const activeRunIds = new Set((room.workItems ?? []).flatMap(item => item.activeRunId ? [item.activeRunId] : []));
-  const latestTasks = new Map<string, AgentTask>();
+  const workItems = new Map((room.workItems ?? []).map(item => [item.id, item]));
+  const teamUpdates = teamUpdatesByManager(room, teamResultsSeenThrough);
+  const latestAttempts = new Map<string, AgentTask>();
   for (const task of room.tasks ?? []) {
     if (!Number.isFinite(task.updatedAt)) continue;
+    const group = task.workItemId ?? task.runGroupId ?? task.id;
+    const key = JSON.stringify([task.agentId, task.assignmentId, group]);
+    const current = latestAttempts.get(key);
+    const activeRunId = workItems.get(group)?.activeRunId;
+    const attempt = task.attempt ?? 1;
+    const currentAttempt = current?.attempt ?? 1;
+    if (!current || task.id === activeRunId || (current.id !== activeRunId &&
+      (attempt > currentAttempt || (attempt === currentAttempt && taskIsLater(task, current))))) {
+      latestAttempts.set(key, task);
+    }
+  }
+
+  // Resolve retries within each work item first. A late review or teammate
+  // update on another work item must not replace the agent's current task.
+  const latestTasks = new Map<string, AgentTask>();
+  for (const task of latestAttempts.values()) {
     const key = JSON.stringify([task.agentId, task.assignmentId]);
     const current = latestTasks.get(key);
-    const taskIsActive = activeRunIds.has(task.id) || task.status === "running";
-    const currentIsActive = current ? activeRunIds.has(current.id) || current.status === "running" : false;
-    // WorkItem.activeRunId is authoritative. Status is the compatibility
-    // fallback for older snapshots, then timestamps and attempt numbers make
-    // historical selection deterministic without letting a late diff refresh
-    // from an older attempt roll the scene back to that run.
+    const taskIsActive = task.status === "running";
+    const currentIsActive = current?.status === "running";
     if (!current || (taskIsActive && !currentIsActive) ||
         (taskIsActive === currentIsActive && taskIsLater(task, current))) {
       latestTasks.set(key, task);
@@ -122,13 +153,15 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom): Map<number, Worl
     // the reusable character profile and can differ from that record ID.
     const latestTask = agent.assignmentId ? latestTasks.get(JSON.stringify([agent.id, agent.assignmentId])) : undefined;
     if (!actor) continue;
+    const teamTone = teamUpdates.get(agent.id)?.tone;
     slots.set(agent.deskIndex, {
       ...actor,
       idleSince: agent.phase === "idle" ? agent.idleSince ?? agent.updatedAt : undefined,
       updatedAt: agent.updatedAt,
       // Keep the latest outcome available to the scene adapter so it can
       // reconcile a stale provider phase after completion or cancellation.
-      activeTask: latestTask,
+      activeTask: projectTaskActivity(latestTask),
+      teamTone: hasTeamDeskNotice(teamTone) ? teamTone : undefined,
     });
   }
   return slots;
@@ -141,10 +174,13 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom): Map<number, Worl
 export function projectRoomToWorkstations(
   room: WorldProjectionRoom,
   environment: WorldEnvironmentDefinition,
+  teamResultsSeenThrough?: ReadonlyMap<string, number | TeamResultReceipt>,
 ): WorkstationActorProjection[] {
-  const actors = projectAgentsByLogicalSlot(room);
+  const actors = projectAgentsByLogicalSlot(room, teamResultsSeenThrough);
   return [...environment.desks].sort((left, right) => left.slot - right.slot).map((workstation) => {
     const point = workstationApproachPoint(workstation);
-    return { workstationId: workstation.id, slot: workstation.slot, actor: actors.get(workstation.slot) ?? null, destination: point };
+    // `id` identifies this desk placement; `workstationId` identifies the
+    // content recipe the renderer uses to build its computer and activity UI.
+    return { workstationRecipeId: workstation.workstationId, slot: workstation.slot, actor: actors.get(workstation.slot) ?? null, destination: point };
   });
 }

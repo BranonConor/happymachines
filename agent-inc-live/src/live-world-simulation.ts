@@ -1,0 +1,162 @@
+import { DAY_LENGTH_SECONDS } from "../../agent-inc/game/lighting";
+import { deskPresence } from "../../agent-inc/game/desk-behavior";
+import { assignLoungeSpots, routeThroughEnvironment } from "../../agent-inc/game/live-layout";
+import { workstationDefinitionFor, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
+import type { LiveWorldSceneState, SceneAgent } from "../../agent-inc/game/scene-state";
+import { projectWorldActivity, type WorldActivityIntent } from "./world-activity";
+import type { WorkstationActorProjection } from "./world-projection";
+
+function makeAgent(id: number): SceneAgent {
+  return {
+    id, state: "idle", x: 100, z: 100, target: { x: 100, z: 100 },
+    route: [], workLeft: 0, workTotal: 0, visitedContext: false,
+  };
+}
+
+/** Create presentation state from the selected room. It never owns harness state. */
+export function createLiveWorldScene(environment: WorldEnvironmentDefinition, clockTime = 8 / 24): LiveWorldSceneState {
+  const lastDeskSlot = Math.max(-1, ...environment.desks.map(desk => desk.slot));
+  return {
+    mode: "live",
+    time: ((clockTime - environment.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS,
+    agents: Array.from({ length: lastDeskSlot + 1 }, (_, id) => makeAgent(id)),
+    activeAgentSlots: [],
+    workflowIndicators: true,
+  };
+}
+
+/**
+ * Project saved harness actors into renderable scene actors. This is
+ * presentation-only: unreachable paths or missing visual destinations never
+ * delay or change provider work.
+ */
+export function reconcileLiveWorldScene(
+  scene: LiveWorldSceneState,
+  workstations: WorkstationActorProjection[],
+  occupied: boolean[],
+  environment: WorldEnvironmentDefinition,
+  now = Date.now(),
+): Map<number, WorldActivityIntent | null> {
+  const minimumDesks = environment.defaultDeskCount;
+  const shown = workstations.slice(0, environment.desks.length);
+  const lastDeskSlot = Math.max(-1, ...shown.map(workstation => workstation.slot));
+  while (scene.agents.length <= lastDeskSlot) scene.agents.push(makeAgent(scene.agents.length));
+  scene.agents.length = Math.max(minimumDesks, lastDeskSlot + 1);
+  occupied.length = scene.agents.length;
+  // Saved desk indices are logical slots, so activity is read by the sorted
+  // workstation row while simulation actors remain indexed by their seat ID.
+  scene.activeAgentSlots = shown.filter(({ actor }) => !!actor).map(({ slot }) => slot);
+  const activity = shown.map(({ actor, workstationRecipeId }) => actor ? projectWorldActivity(actor, now, actor.activeTask,
+    workstationDefinitionFor(environment, workstationRecipeId).activityKeywords) : null);
+  const presence = shown.map(({ actor }) => actor ? deskPresence(actor.status, actor.idleSince, now) : null);
+  const loungeSpots = assignLoungeSpots(presence.slice(minimumDesks).map(value => value === "break"), environment);
+  const representedSlots = new Set<number>();
+  shown.forEach(({ slot, actor, destination: deskDestination }, workstationIndex) => {
+    representedSlots.add(slot);
+    const agent = scene.agents[slot]!;
+    if (!actor) {
+      occupied[slot] = false;
+      agent.x = agent.z = 100;
+      agent.target = { x: 100, z: 100 };
+      agent.route = [];
+      agent.taskId = undefined;
+      agent.activity = undefined;
+      agent.state = "idle";
+      agent.deskIdle = false;
+      return;
+    }
+    const projectedPresence = activity[workstationIndex]?.presence;
+    agent.activity = projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked"
+      ? projectedPresence : undefined;
+    const busy = projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
+    const destination = presence[workstationIndex] !== "break" ? deskDestination :
+      workstationIndex < minimumDesks
+        ? environment.coffee?.breakSpots[workstationIndex] ?? deskDestination
+        : loungeSpots[workstationIndex - minimumDesks] ?? deskDestination;
+    if (!destination) {
+      // A room pack may be incomplete at runtime despite passing validation
+      // earlier (for example, after a hot reload). Keep the last safe visual
+      // position and continue projecting the real task state. World placement
+      // must never interrupt provider execution or the harness UI.
+      occupied[slot] = true;
+      agent.route = [];
+      agent.target = { x: agent.x, z: agent.z };
+      agent.deskIdle = presence[workstationIndex] === "waiting";
+      agent.taskId = busy ? slot + 1 : undefined;
+      return;
+    }
+    if (!occupied[slot]) {
+      agent.x = destination.x;
+      agent.z = destination.z;
+    }
+    occupied[slot] = true;
+    agent.deskIdle = presence[workstationIndex] === "waiting";
+    if (agent.target.x !== destination.x || agent.target.z !== destination.z) {
+      // Characters already in motion briefly reserve their current position
+      // and destination. These reservations only affect visual movement.
+      const movingActors = scene.agents.flatMap((other, otherSlot) => {
+        if (otherSlot === slot || other.state !== "walking" && other.state !== "returning" ||
+          Math.abs(other.x) >= environment.room.halfWidth ||
+          other.z <= environment.room.back || other.z >= environment.room.front) return [];
+        const reservations = [{ point: { x: other.x, z: other.z }, radius: 0.18 }];
+        if (Math.abs(other.target.x) < environment.room.halfWidth &&
+            other.target.z > environment.room.back && other.target.z < environment.room.front &&
+            Math.hypot(other.target.x - other.x, other.target.z - other.z) > 0.2) {
+          reservations.push({ point: other.target, radius: 0.18 });
+        }
+        return reservations;
+      });
+      const route = routeThroughEnvironment(agent, destination, environment, movingActors);
+      if (route === null) {
+        // The world is a representation of work, never a prerequisite for it.
+        agent.route = [];
+        agent.target = { x: agent.x, z: agent.z };
+      } else {
+        agent.route = route;
+        agent.target = { ...destination };
+      }
+    } else {
+      agent.target = { ...destination };
+    }
+    agent.taskId = busy ? slot + 1 : undefined;
+  });
+  for (let slot = 0; slot < scene.agents.length; slot++) {
+    if (representedSlots.has(slot)) continue;
+    occupied[slot] = false;
+    const agent = scene.agents[slot]!;
+    agent.x = agent.z = 100;
+    agent.target = { x: 100, z: 100 };
+    agent.route = [];
+    agent.taskId = undefined;
+    agent.activity = undefined;
+    agent.state = "idle";
+    agent.deskIdle = false;
+  }
+  occupied.length = scene.agents.length;
+  return new Map(shown.map(({ slot }, index) => [slot, activity[index] ?? null]));
+}
+
+/** Advance only the visual position of live-office characters. */
+export function moveLiveWorldAgents(scene: LiveWorldSceneState, delta: number): void {
+  for (const id of scene.activeAgentSlots ?? []) {
+    const agent = scene.agents[id];
+    if (!agent) continue;
+    const waypoint = agent.route[0] ?? agent.target;
+    const dx = waypoint.x - agent.x;
+    const dz = waypoint.z - agent.z;
+    const distance = Math.hypot(dx, dz);
+    const busy = agent.taskId !== undefined;
+    if (distance > 0.02) {
+      const step = Math.min(distance, 2.05 * delta);
+      agent.x += dx / distance * step;
+      agent.z += dz / distance * step;
+      agent.state = busy ? "walking" : "returning";
+    } else {
+      agent.x = waypoint.x;
+      agent.z = waypoint.z;
+      if (agent.route.length) agent.route.shift();
+      agent.state = agent.route.length || Math.hypot(agent.target.x - agent.x, agent.target.z - agent.z) > 0.02 ?
+        busy ? "walking" : "returning" : busy ? "working" : "idle";
+    }
+  }
+}

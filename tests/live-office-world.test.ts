@@ -1,0 +1,978 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { test } from "node:test";
+import { LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
+  workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
+import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
+import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
+import { sampleDaylight } from "../agent-inc/game/lighting.js";
+import { createLiveWorldScene, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
+import { advanceTeamResultReceipt, advanceTeamResultsReceipt, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel,
+  teamUpdateCounts, teamUpdatesByManager, type NestedTeamWork, type TeamOwnerUpdate } from "../agent-inc-live/src/team-updates.js";
+import { projectRoomToWorkstations, type WorldProjectionRoom } from "../agent-inc-live/src/world-projection.js";
+import type { AgentTask, AgentWorkItem, Meeting } from "../server/types.js";
+import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT } from "../shared/team-recap.js";
+
+test("agent workstation facing follows the authored quarter-turn", () => {
+  assert.equal(workstationFacing({ rotationDegrees: 0 }), "away");
+  assert.equal(workstationFacing({ rotationDegrees: 90 }), "left");
+  assert.equal(workstationFacing({ rotationDegrees: 180 }), "away");
+  assert.equal(workstationFacing({ rotationDegrees: 270 }), "right");
+  assert.equal(workstationFacing({}), "away");
+});
+
+test("team update badges keep decisions ahead of unread-result cues", () => {
+  assert.equal(teamOwnerBadgeLabel("attention", true), "Needs attention");
+  assert.equal(teamOwnerBadgeLabel("review", true), "Ready for review");
+  assert.equal(teamOwnerBadgeLabel("finished", true), "New result");
+  assert.equal(teamOwnerBadgeLabel("working", false), "Working");
+});
+
+test("room sprite placements accept approved generic art and reject review-only or behavior-bound assets", () => {
+  const placement = (assetId: string) => ({ id: "wall-art", assetId, source: "catalog" as const,
+    position: [0, 1, 1] as const, size: [1, 1] as const });
+  const withSprite = (assetId: string) => ({ ...LIVE_OFFICE_ENVIRONMENT,
+    spritePlacements: [...LIVE_OFFICE_ENVIRONMENT.spritePlacements, placement(assetId)] });
+
+  assert.doesNotThrow(() => validateEnvironmentAssetReferences(
+    withSprite("modern-sleek-monitor-01"), ENVIRONMENT_ASSET_REGISTRY));
+  assert.throws(() => validateEnvironmentAssetReferences(withSprite("pencil-cup"), ENVIRONMENT_ASSET_REGISTRY),
+    /unknown pixel asset catalog:pencil-cup/);
+  assert.throws(() => validateEnvironmentAssetReferences(withSprite("office-monstera-01"), ENVIRONMENT_ASSET_REGISTRY),
+    /requires floor-plant rendering/);
+});
+
+test("team result read receipts move forward only after an explicit acknowledgement", () => {
+  const seen = new Map([["another-manager", 8_000], ["lead", 4_000]]);
+  assert.equal(advanceTeamResultsReceipt(seen, "lead", undefined), undefined);
+  assert.equal(advanceTeamResultsReceipt(seen, "lead", 3_000), undefined);
+  assert.equal(advanceTeamResultsReceipt(seen, "lead", Number.NaN), undefined);
+  assert.deepEqual([...seen], [["another-manager", 8_000], ["lead", 4_000]], "the saved receipt map stays immutable");
+  const advanced = advanceTeamResultsReceipt(seen, "lead", 5_000);
+  assert.deepEqual([...advanced ?? []], [["another-manager", 8_000], ["lead", 5_000]]);
+});
+
+test("team status summaries include running and waiting work, not just attention items", () => {
+  assert.equal(teamUpdateCounts({ attention: 1, review: 2, working: 1, queued: 1, finished: 3, stopped: 1 }),
+    "1 needs attention · 2 ready for review · 1 working · 1 waiting · 3 finished · 1 stopped");
+});
+
+test("overview prioritizes manager attention, then reviews, unread results, and recent activity", () => {
+  const agents = ["quiet", "working", "result-old", "review", "attention", "result-new"].map(id => ({ id }));
+  const status = (tone: "attention" | "review" | "result" | "working" | undefined, newestUnseenResult?: number) => ({
+    updates: [], detail: "Team status", newestUnseenResult, newestUnseenResultIds: [], shortLabel: "status", tone,
+  });
+  const statuses = new Map([
+    ["quiet", status(undefined)], ["working", status("working")], ["result-old", status("result", 2)],
+    ["review", status("review")], ["attention", status("attention")], ["result-new", status("result", 9)],
+  ]);
+
+  assert.deepEqual(prioritizeTeamManagerUpdates(agents, statuses, 4).map(item => item.agent.id),
+    ["attention", "review", "result-new", "result-old"]);
+  assert.deepEqual(prioritizeTeamManagerUpdates(agents, statuses, 0), []);
+});
+
+test("nested results count the whole team and same-time late results stay unread", () => {
+  const leadTask: AgentTask = { id: "lead-task", agentId: "lead", assignmentId: "lead-assignment",
+    userMessageId: "lead-prompt", goal: "Prepare the rollout", status: "completed", startedAt: 1_000,
+    completedAt: 3_000, updatedAt: 3_000, traceIds: [], trace: [] };
+  const managerTask: AgentTask = { id: "manager-task", agentId: "manager", assignmentId: "manager-assignment",
+    sourceMeetingId: "lead-handoff", userMessageId: "manager-prompt", goal: "Coordinate the rollout",
+    status: "completed", startedAt: 2_000, completedAt: 4_000, updatedAt: 4_000,
+    finalSummary: "Work is underway", traceIds: [], trace: [] };
+  const workerTask: AgentTask = { id: "worker-task", agentId: "worker", assignmentId: "worker-assignment",
+    sourceMeetingId: "manager-handoff", userMessageId: "worker-prompt", goal: "Review the guide",
+    status: "completed", startedAt: 3_000, completedAt: 5_000, updatedAt: 5_000,
+    finalSummary: "The guide is ready", traceIds: [], trace: [] };
+  const siblingTask: AgentTask = { ...workerTask, id: "sibling-task", agentId: "sibling",
+    userMessageId: "sibling-prompt", goal: "Check the sample project", status: "running",
+    completedAt: undefined, finalSummary: undefined };
+  const leadHandoff: Meeting = { id: "lead-handoff", kind: "meeting", status: "completed",
+    sourceTaskId: leadTask.id, sourceAgentId: "lead", participantIds: ["lead", "manager"],
+    agenda: "Prepare the rollout", sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0,
+    createdAt: 1_000, updatedAt: 5_000, owners: [
+      { agentId: "manager", task: "Coordinate the rollout", taskId: managerTask.id, status: "completed" },
+    ] };
+  const managerHandoff: Meeting = { id: "manager-handoff", kind: "meeting", status: "completed",
+    sourceTaskId: managerTask.id, sourceAgentId: "manager", participantIds: ["manager", "worker", "sibling"],
+    agenda: "Review the materials", sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0,
+    createdAt: 2_000, updatedAt: 5_000, owners: [
+      { agentId: "worker", task: "Review the guide", taskId: workerTask.id, status: "completed" },
+      { agentId: "sibling", task: "Check the sample project", taskId: siblingTask.id, status: "running" },
+    ] };
+  const snapshot = { tasks: [leadTask, managerTask, workerTask, siblingTask], meetings: [leadHandoff, managerHandoff] };
+  const status = teamUpdatesByManager(snapshot).get("lead");
+  assert.equal(status?.shortLabel, "2 new results");
+  assert.match(status?.detail ?? "", /1 working/);
+  assert.doesNotMatch(status?.detail ?? "", /finished/);
+  assert.deepEqual(status?.newestUnseenResultIds, [workerTask.id]);
+  const initialNestedWork = status?.updates[0]?.teammates?.[0]?.nestedWork;
+  assert.equal(initialNestedWork?.find(work => work.agentId === "worker")?.newResult, true);
+  assert.equal(initialNestedWork?.find(work => work.agentId === "sibling")?.newResult, false);
+
+  const acknowledged = advanceTeamResultReceipt(new Map(), "lead", 5_000, status?.newestUnseenResultIds);
+  assert.ok(acknowledged);
+  const laterSibling: AgentTask = { ...siblingTask, status: "completed", completedAt: 5_000,
+    updatedAt: 5_000, finalSummary: "The sample checks out" };
+  const refreshed = { ...snapshot, tasks: [...snapshot.tasks.filter(task => task.id !== siblingTask.id), laterSibling],
+    meetings: [leadHandoff, { ...managerHandoff, owners: managerHandoff.owners.map(owner => owner.agentId === "sibling"
+      ? { ...owner, status: "completed" as const } : owner) }] };
+  const nextStatus = teamUpdatesByManager(refreshed, acknowledged).get("lead");
+  assert.equal(nextStatus?.shortLabel, "1 new result");
+  assert.deepEqual(nextStatus?.newestUnseenResultIds, [laterSibling.id]);
+  const refreshedNestedWork = nextStatus?.updates[0]?.teammates?.[0]?.nestedWork;
+  assert.equal(refreshedNestedWork?.find(work => work.agentId === "worker")?.newResult, false);
+  assert.equal(refreshedNestedWork?.find(work => work.agentId === "sibling")?.newResult, true);
+});
+
+test("every authored environment pack runs through the shared world simulation", async () => {
+  const directory = new URL("../agent-inc/game/environments/", import.meta.url);
+  const fileNames = (await readdir(directory)).filter(fileName => fileName.endsWith(".json"));
+  const sources = await Promise.all(fileNames.map(async fileName => ({
+    fileName,
+    content: await readFile(new URL(fileName, directory), "utf8"),
+  })));
+  const environments = loadEnvironmentPacks(sources);
+  assert.equal(environments.length, fileNames.length);
+
+  for (const environment of environments) {
+    const slot = environment.desks[0]?.slot;
+    assert.notEqual(slot, undefined, `${environment.name} needs at least one desk`);
+    const scene = createLiveWorldScene(environment, 0.5);
+    const snapshot: WorldProjectionRoom = { agents: [{ id: "worker", sessionId: "session",
+      assignmentId: "assignment", phase: "working", activity: "Working", archived: false,
+      deskIndex: slot, createdAt: 1_000, updatedAt: 2_000 }] };
+    const placements = projectRoomToWorkstations(snapshot, environment);
+    const activity = reconcileLiveWorldScene(scene, placements, [], environment, 3_000);
+    assert.ok(scene.activeAgentSlots.includes(slot!), `${environment.name} should project an active desk`);
+    assert.equal(placements.find(item => item.slot === slot)?.actor?.name, "worker");
+    assert.equal(activity.get(slot!)?.presence, "working");
+  }
+});
+
+test("the HappyMachines Office includes the approved manager handoff board as authored room content", async () => {
+  const directory = new URL("../agent-inc/game/environments/", import.meta.url);
+  const content = await readFile(new URL("happymachines.office.json", directory), "utf8");
+  const [office] = loadEnvironmentPacks([{ fileName: "happymachines.office.json", content }]);
+  const board = office?.spritePlacements.find(placement => placement.id === "office-team-handoff-board");
+  assert.ok(board, "the default office should include the board without renderer-specific wiring");
+  assert.equal(board.assetId, "team-handoff-board");
+  assert.equal(board.source, "catalog");
+  assert.ok(board.interaction?.affordance === "inspect");
+  assert.equal(board.interaction.action, "open-team-update");
+  assert.equal(board.interaction.title, "Team handoffs");
+  assert.match(board.interaction.description, /manager’s live Team update/);
+  const registeredAsset = ENVIRONMENT_ASSET_REGISTRY.find(asset => asset.id === `catalog:${board.assetId}`);
+  assert.ok(registeredAsset && "sceneEligible" in registeredAsset && registeredAsset.sceneEligible);
+});
+
+test("room-authored sprite actions reject unrecognized harness routes", () => {
+  const candidate = structuredClone(LIVE_OFFICE_ENVIRONMENT);
+  const board = candidate.spritePlacements.find(placement => placement.id === "office-team-handoff-board");
+  assert.ok(board?.interaction?.affordance === "inspect");
+  board.interaction.action = "delete-agent" as "open-team-update";
+  assert.throws(() => validateEnvironmentDefinition(candidate), /sprite placements for happymachines\.office live room are invalid/);
+});
+
+test("a new JSON room pack joins the world without renderer-specific wiring", async () => {
+  const sourceUrl = new URL("../agent-inc/game/environments/happymachines.night-studio.json", import.meta.url);
+  const authoredRoom = JSON.parse(await readFile(sourceUrl, "utf8")) as Record<string, unknown>;
+  authoredRoom.id = "happymachines.test-cafe";
+  authoredRoom.name = "Test Cafe";
+  (authoredRoom.surfaces as { wall: number }).wall = 0x475569;
+  (authoredRoom.desks as { position: { x: number } }[])[0]!.position.x = -5.25;
+
+  const loadedPack = loadEnvironmentPackManifest({ version: 1, defaultEnvironmentId: "happymachines.test-cafe" }, [{
+    fileName: "happymachines.test-cafe.json",
+    content: JSON.stringify(authoredRoom),
+  }]);
+  const [environment] = loadedPack.definitions;
+  assert.ok(environment);
+  assert.equal(loadedPack.defaultEnvironmentId, environment.id);
+  assert.equal(environment.surfaces.wall, 0x475569);
+  assert.equal(environment.desks[0]?.position.x, -5.25);
+
+  const desk = environment.desks[0]!;
+  const scene = createLiveWorldScene(environment, 0.5);
+  const placements = projectRoomToWorkstations({ agents: [{ id: "barista", sessionId: "session",
+    assignmentId: "assignment", phase: "working", activity: "Preparing a review", archived: false,
+    deskIndex: desk.slot, createdAt: 1_000, updatedAt: 2_000 }] }, environment);
+  const activity = reconcileLiveWorldScene(scene, placements, [], environment, 3_000);
+
+  assert.equal(environment.name, "Test Cafe");
+  assert.ok(scene.activeAgentSlots.includes(desk.slot));
+  assert.equal(activity.get(desk.slot)?.presence, "working");
+});
+
+test("switching scenes preserves the coworker, task, and clock from the same saved snapshot", async () => {
+  const nightStudioFile = new URL("../agent-inc/game/environments/happymachines.night-studio.json", import.meta.url);
+  const nightStudio = loadEnvironmentDefinition(JSON.parse(await readFile(nightStudioFile, "utf8")));
+  const secondRoom = { ...nightStudio, daylightMotion: { ...nightStudio.daylightMotion, clockOffset: 0.1 } };
+  const task: AgentTask = {
+    id: "work", agentId: "worker", assignmentId: "assignment", userMessageId: "prompt",
+    goal: "Check the room guide", status: "running", startedAt: 2_000, updatedAt: 2_000,
+    traceIds: ["check"], trace: [{ id: "check", title: "Run typecheck", toolName: "command",
+      status: "running", startedAt: 2_000 }],
+  };
+  const snapshot: WorldProjectionRoom = {
+    agents: [{ id: "worker", name: "Avery", sessionId: "session", assignmentId: "assignment", phase: "working",
+      activity: "Checks", archived: false, deskIndex: 2, createdAt: 1_000, updatedAt: 2_000 }],
+    tasks: [task],
+  };
+  const clockTime = 15.5 / 24;
+  for (const environment of [LIVE_OFFICE_ENVIRONMENT, secondRoom]) {
+    const scene = createLiveWorldScene(environment, clockTime);
+    const placements = projectRoomToWorkstations(snapshot, environment);
+    const activity = reconcileLiveWorldScene(scene, placements, [], environment, 3_000);
+    const desk = environment.desks.find(desk => desk.slot === 2)!;
+    assert.deepEqual(scene.activeAgentSlots, [2]);
+    assert.deepEqual({ x: scene.agents[2].x, z: scene.agents[2].z }, workstationApproachPoint(desk));
+    assert.equal(activity.get(2)?.workstationNotice, "checks");
+    assert.equal(placements.find(placement => placement.slot === 2)?.actor?.activeTask?.id, "work");
+    assert.equal(sampleDaylight(scene.time, environment.daylight, environment.daylightMotion).label, "15:30");
+  }
+  assert.equal(task.status, "running");
+});
+
+test("an unreachable visual desk destination keeps the active task projected and the agent at its safe position", () => {
+  const task: AgentTask = {
+    id: "work", agentId: "worker", assignmentId: "assignment", userMessageId: "prompt",
+    goal: "Check the room guide", status: "running", startedAt: 2_000, updatedAt: 2_000,
+    traceIds: [], trace: [],
+  };
+  const snapshot: WorldProjectionRoom = {
+    agents: [{ id: "worker", sessionId: "session", assignmentId: "assignment", phase: "working",
+      activity: "Working", archived: false, deskIndex: 2, createdAt: 1_000, updatedAt: 2_000 }],
+    tasks: [task],
+  };
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const workstations = projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT);
+  const occupied: boolean[] = [];
+  reconcileLiveWorldScene(scene, workstations, occupied, LIVE_OFFICE_ENVIRONMENT, 3_000);
+  const actor = scene.agents[2]!;
+  const safePosition = { x: actor.x, z: actor.z };
+  workstations.find(workstation => workstation.slot === 2)!.destination = { x: 10_000, z: 10_000 };
+
+  const activity = reconcileLiveWorldScene(scene, workstations, occupied, LIVE_OFFICE_ENVIRONMENT, 4_000);
+  assert.deepEqual({ x: actor.x, z: actor.z }, safePosition);
+  assert.equal(actor.taskId, 3);
+  assert.equal(activity.get(2)?.presence, "thinking");
+  assert.equal(task.status, "running");
+});
+
+test("a stale workstation recipe falls back without taking down live agent activity", () => {
+  const snapshot: WorldProjectionRoom = { agents: [{ id: "worker", sessionId: "session",
+    assignmentId: "assignment", phase: "working", activity: "Running checks", archived: false,
+    deskIndex: 0, createdAt: 1_000, updatedAt: 2_000 }] };
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const placements = projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT);
+  placements.find(item => item.slot === 0)!.workstationRecipeId = "missing-after-hot-reload";
+
+  const activity = reconcileLiveWorldScene(scene, placements, [], LIVE_OFFICE_ENVIRONMENT, 3_000);
+
+  assert.equal(scene.agents[0]?.activity, "working");
+  assert.equal(activity.get(0)?.presence, "working");
+  assert.equal(snapshot.agents[0]?.phase, "working", "visual fallback must not mutate harness state");
+});
+
+test("the completion placard expires from the recorded finish time without another room update", () => {
+  const task: AgentTask = {
+    id: "work", agentId: "worker", assignmentId: "assignment", userMessageId: "prompt", goal: "Read the guide",
+    status: "completed", startedAt: 1_000, completedAt: 2_000, updatedAt: 7_000,
+    traceIds: [], trace: [], events: [{ id: "done", type: "task.completed", summary: "Finished", sequence: 1, occurredAt: 2_000 }],
+  };
+  const snapshot: WorldProjectionRoom = {
+    agents: [{ id: "worker", sessionId: "session", assignmentId: "assignment", phase: "idle",
+      activity: "Ready", archived: false, deskIndex: 0, createdAt: 1_000, updatedAt: 2_000, idleSince: 2_000 }],
+    tasks: [task],
+  };
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const placements = projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT);
+  const occupied: boolean[] = [];
+  const completed = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 7_999);
+  assert.equal(completed.get(0)?.workstationNotice, "complete");
+  assert.equal(completed.get(0)?.refreshAt, 8_000);
+  const after = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 8_000);
+  assert.equal(after.get(0)?.workstationNotice, null);
+  assert.equal(after.get(0)?.refreshAt, undefined);
+});
+
+test("late updates to a previous task leave the manager's current work on the desk", () => {
+  const previous: AgentTask = {
+    id: "previous", workItemId: "first-item", agentId: "lead", assignmentId: "assignment", userMessageId: "first-prompt",
+    goal: "Ask the team to read the guides", status: "completed", startedAt: 1_000, updatedAt: 6_000,
+    traceIds: [], trace: [], events: [{ id: "done", type: "task.completed", summary: "Finished", sequence: 1, occurredAt: 2_000 }],
+  };
+  const current: AgentTask = {
+    ...previous, id: "current", workItemId: "second-item", userMessageId: "second-prompt",
+    goal: "Run the project checks", status: "running", startedAt: 3_000, updatedAt: 3_000, events: [],
+    traceIds: ["check"], trace: [{ id: "check", title: "Run typecheck", status: "running", startedAt: 3_000 }],
+  };
+  const snapshot: WorldProjectionRoom = {
+    agents: [{ id: "lead", sessionId: "session", assignmentId: "assignment", phase: "working",
+      activity: "Checks", archived: false, deskIndex: 0, createdAt: 1_000, updatedAt: 3_000 }],
+    tasks: [current, previous],
+    workItems: [
+      { id: "first-item", activeRunId: previous.id, runIds: [previous.id] },
+      { id: "second-item", activeRunId: current.id, runIds: [current.id] },
+    ],
+  };
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const placements = projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT);
+  assert.equal(placements[0]?.actor?.activeTask?.id, current.id);
+  assert.equal(reconcileLiveWorldScene(scene, placements, [], LIVE_OFFICE_ENVIRONMENT, 6_000).get(0)?.workstationNotice, "checks");
+
+  // The provider's new activity can arrive before the task snapshot.
+  const withoutCurrent = projectRoomToWorkstations({ ...snapshot, tasks: [previous] }, LIVE_OFFICE_ENVIRONMENT);
+  assert.equal(reconcileLiveWorldScene(scene, withoutCurrent, [], LIVE_OFFICE_ENVIRONMENT, 6_000).get(0)?.workstationNotice, "checks");
+
+  const settledRetry: AgentTask = {
+    ...current, id: "retry", attempt: 2, status: "cancelled", startedAt: 4_000, updatedAt: 4_000, completedAt: 4_000,
+  };
+  const withStaleAttempt = projectRoomToWorkstations({ ...snapshot, tasks: [settledRetry, current, previous], workItems: [
+    snapshot.workItems![0]!,
+    { id: "second-item", activeRunId: settledRetry.id, runIds: [current.id, settledRetry.id] },
+  ] }, LIVE_OFFICE_ENVIRONMENT);
+  assert.equal(withStaleAttempt[0]?.actor?.activeTask?.id, settledRetry.id);
+});
+
+test("a saved team result lights the leader's desk until viewed, while a blocker takes priority", () => {
+  const meeting: Meeting = { id: "handoff", kind: "meeting", status: "completed", sourceTaskId: "lead-task",
+    sourceAgentId: "lead", participantIds: ["lead", "writer", "reviewer"], agenda: "Compare guides",
+    sharedText: "", summary: "Read the existing guides", turns: [], maxTurns: 1, nextIndex: 0,
+    createdAt: 1_000, updatedAt: 5_000, owners: [
+      { agentId: "writer", task: "Compare guides", status: "completed",
+        outcome: { completedAt: 4_000, finalSummary: "The short guide is most useful for new hires." } },
+      { agentId: "reviewer", task: "Draft recommendations", status: "running" },
+    ] };
+  const snapshot: WorldProjectionRoom = { meetings: [meeting], agents: [
+    { id: "lead", sessionId: "manager-session", phase: "idle", activity: "Ready", archived: false,
+      assignmentId: "lead-assignment", deskIndex: 0, createdAt: 1_000, updatedAt: 3_000, idleSince: 3_000 },
+  ], tasks: [{
+    id: "lead-task", agentId: "lead", assignmentId: "lead-assignment", userMessageId: "prompt",
+    goal: "Compare guides", status: "completed", startedAt: 1_000, completedAt: 3_000, updatedAt: 3_000,
+    traceIds: [], trace: [],
+  }] };
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const occupied: boolean[] = [];
+  const seen = new Map<string, number>();
+  const notice = (now = 9_000) => reconcileLiveWorldScene(scene, projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT, seen),
+    occupied, LIVE_OFFICE_ENVIRONMENT, now).get(0);
+  const teamUpdate = () => teamUpdatesByManager(snapshot, seen).get("lead");
+  assert.equal(teamUpdate()?.shortLabel, "1 new result");
+  assert.equal(teamUpdate()?.updates[0]?.teammates?.[0]?.agentId, "writer");
+  assert.deepEqual(notice(), { presence: "waiting", workstationNotice: "complete", recoveryCue: null });
+
+  meeting.owners[1]!.status = "failed";
+  assert.deepEqual(notice(6_000), { presence: "waiting", workstationNotice: "blocked", recoveryCue: null });
+  assert.equal(teamUpdate()?.newestUnseenResult, 4_000);
+  meeting.owners[1]!.status = "completed";
+  meeting.owners[1]!.outcome = { completedAt: 5_000,
+    review: { decision: "accepted", criteria: [], note: "", updatedAt: 5_000, stale: true } };
+  assert.equal(notice(6_000)?.workstationNotice, "review");
+  delete meeting.owners[1]!.outcome;
+  meeting.owners[1]!.status = "running";
+  seen.set("lead", teamUpdate()!.newestUnseenResult!);
+  assert.deepEqual(notice(), { presence: "waiting", workstationNotice: "delegating", recoveryCue: null });
+  assert.equal(teamUpdate()?.shortLabel, "1 working");
+
+  meeting.updatedAt = 6_000;
+  assert.equal(notice()?.workstationNotice, "delegating", "A metadata refresh must not make a viewed result new again.");
+  meeting.owners[1]!.status = "queued";
+  assert.equal(notice()?.workstationNotice, "delegating");
+  assert.equal(teamUpdate()?.shortLabel, "1 waiting");
+  meeting.owners[1]!.status = "completed";
+  meeting.owners[1]!.outcome = { completedAt: 5_500, finalSummary: "Adopt the short guide." };
+  assert.equal(teamUpdate()?.newestUnseenResult, 5_500);
+  assert.equal(notice()?.workstationNotice, "complete");
+  seen.set("lead", 5_500);
+  assert.equal(notice()?.workstationNotice, null);
+});
+
+test("queued team work always says whether it awaits a prerequisite or a start", () => {
+  const meeting: Meeting = {
+    id: "queued-handoff", kind: "meeting", status: "completed", sourceTaskId: "lead-task", sourceAgentId: "lead",
+    participantIds: ["lead", "researcher", "writer", "reviewer"], agenda: "Prepare a project update",
+    sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000, updatedAt: 2_000,
+    owners: [
+      { agentId: "researcher", task: "Find evidence", status: "running" },
+      { agentId: "writer", task: "Draft the update", status: "queued", dependsOn: ["researcher"] },
+      { agentId: "reviewer", task: "Review the update", status: "queued" },
+    ],
+  };
+  const teammates = teamUpdatesByManager({ meetings: [meeting] }).get("lead")?.updates[0]?.teammates;
+  assert.equal(teammates?.find(teammate => teammate.agentId === "writer")?.detail,
+    "Waiting for prerequisite teammate work to finish.");
+  assert.equal(teammates?.find(teammate => teammate.agentId === "reviewer")?.detail,
+    "Waiting for this teammate to start the task.");
+});
+
+test("team updates pair delegated success checks with saved human review", () => {
+  const meeting: Meeting = {
+    id: "reviewed-handoff", kind: "meeting", status: "completed", sourceTaskId: "lead-task", sourceAgentId: "lead",
+    participantIds: ["lead", "researcher"], agenda: "Prepare a project update", sharedText: "", summary: "",
+    turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000, updatedAt: 2_000,
+    owners: [{ agentId: "researcher", task: "Find evidence", status: "completed",
+      reviewCriteria: ["Cite two sources.", "Explain the recommendation."],
+      outcome: { completedAt: 2_000, repository: null, review: {
+        decision: "changes-requested", criteria: ["met", "needs-work"], note: "Clarify the reasoning.", updatedAt: 2_000,
+      } } }],
+  };
+  const update = teamUpdatesByManager({ meetings: [meeting] }).get("lead")?.updates[0]?.teammates?.[0];
+  assert.deepEqual(update?.successChecks, [
+    { criterion: "Cite two sources.", status: "met" },
+    { criterion: "Explain the recommendation.", status: "needs-work" },
+  ]);
+});
+
+test("current failed teammate checks need attention, while stale failures stay labeled stale", () => {
+  const fingerprint = "a".repeat(64);
+  const leadTask: AgentTask = { id: "lead-task", agentId: "lead", assignmentId: "lead-assignment",
+    userMessageId: "lead-prompt", goal: "Ship the update", status: "completed", startedAt: 1_000,
+    completedAt: 2_000, updatedAt: 2_000, traceIds: [], trace: [] };
+  const workerTask: AgentTask = { id: "worker-task", agentId: "worker", assignmentId: "worker-assignment",
+    sourceMeetingId: "team-handoff", userMessageId: "worker-prompt", goal: "Update the docs", status: "completed",
+    startedAt: 1_200, completedAt: 2_500, updatedAt: 2_500, traceIds: [], trace: [], repositoryAccess: "edit",
+    repository: "example/project", branch: "agent/docs", diffSnapshot: { repository: "example/project",
+      branch: "agent/docs", updatedAt: 2_400, truncated: false, contentFingerprint: fingerprint,
+      files: [{ path: "README.md", status: "modified", additions: 2, deletions: 1 }] },
+    verifications: [{ id: "check-1", sequence: 1, occurredAt: 2_300, result: "failed",
+      summary: "npm run test failed", source: "harness", codeFingerprint: fingerprint }] };
+  const meeting: Meeting = { id: "team-handoff", kind: "meeting", status: "completed", sourceTaskId: leadTask.id,
+    sourceAgentId: "lead", participantIds: ["lead", "worker"], agenda: "Ship the update", sharedText: "", summary: "",
+    turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000, updatedAt: 2_500,
+    owners: [{ agentId: "worker", assignmentId: workerTask.assignmentId, task: workerTask.goal,
+      taskId: workerTask.id, status: "completed", reviewCriteria: ["Tests pass."] }] };
+
+  const current = teamUpdatesByManager({ tasks: [leadTask, workerTask], meetings: [meeting] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(current?.state, "attention");
+  assert.deepEqual(current?.verification, { source: "HappyMachines", result: "failed", current: true,
+    summary: "npm run test failed" });
+  assert.equal(current?.reviewTask?.taskId, workerTask.id, "the manager can still open the diff to inspect the failure");
+
+  const staleTask: AgentTask = { ...workerTask, diffSnapshot: { ...workerTask.diffSnapshot!,
+    contentFingerprint: "b".repeat(64) } };
+  const stale = teamUpdatesByManager({ tasks: [leadTask, staleTask], meetings: [meeting] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(stale?.state, "review", "a failed check on older code must not be treated as a current failure");
+  assert.equal(stale?.verification?.current, false);
+  assert.equal(stale?.reviewTask?.taskId, workerTask.id);
+});
+
+test("direct and nested team updates follow the current revision evidence and exact review route", () => {
+  const fingerprint = "c".repeat(64);
+  const leadTask: AgentTask = { id: "lead-task", agentId: "lead", assignmentId: "lead-assignment",
+    userMessageId: "lead-prompt", goal: "Ship the update", status: "completed", startedAt: 1_000,
+    completedAt: 4_000, updatedAt: 4_000, traceIds: [], trace: [] };
+  const managerTask: AgentTask = { id: "manager-task", agentId: "manager", assignmentId: "manager-assignment",
+    sourceMeetingId: "lead-handoff", userMessageId: "manager-prompt", goal: "Coordinate the docs", status: "completed",
+    startedAt: 1_200, completedAt: 3_000, updatedAt: 3_000, traceIds: [], trace: [] };
+  const workerTask: AgentTask = { id: "worker-task", agentId: "worker", assignmentId: "worker-assignment",
+    sourceMeetingId: "manager-handoff", userMessageId: "worker-prompt", goal: "Update the setup guide", status: "completed",
+    startedAt: 2_000, completedAt: 3_500, updatedAt: 3_500, traceIds: [], trace: [], repositoryAccess: "edit",
+    repository: "example/project", branch: "agent/setup-guide", diffSnapshot: { repository: "example/project",
+      branch: "agent/setup-guide", updatedAt: 3_400, truncated: false, contentFingerprint: fingerprint,
+      files: [{ path: "README.md", status: "modified", additions: 2, deletions: 1 }] },
+    verifications: [{ id: "nested-check", sequence: 1, occurredAt: 3_300, result: "failed",
+      summary: "npm run test failed", source: "harness", codeFingerprint: fingerprint }] };
+  const handoff = (id: string, sourceTaskId: string, sourceAgentId: string, owners: Meeting["owners"]): Meeting => ({
+    id, kind: "meeting", status: "completed", sourceTaskId, sourceAgentId,
+    participantIds: [sourceAgentId, ...owners.map(owner => owner.agentId)], agenda: "Ship the update",
+    sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000,
+    updatedAt: 4_000, owners,
+  });
+  const topLevel = handoff("lead-handoff", leadTask.id, "lead", [{ agentId: "manager",
+    assignmentId: managerTask.assignmentId, task: managerTask.goal, taskId: managerTask.id, status: "completed" }]);
+  const nested = handoff("manager-handoff", managerTask.id, "manager", [{ agentId: "worker",
+    assignmentId: workerTask.assignmentId, task: workerTask.goal, taskId: workerTask.id, status: "completed" }]);
+
+  const update = teamUpdatesByManager({ tasks: [leadTask, managerTask, workerTask], meetings: [topLevel, nested] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.state, "attention");
+  assert.equal(update?.nestedWork?.[0]?.state, "attention");
+  assert.deepEqual(update?.nestedWork?.[0]?.verification, { source: "HappyMachines", result: "failed", current: true,
+    summary: "npm run test failed" });
+  assert.deepEqual(update?.nestedWork?.[0]?.reviewTask, { taskId: workerTask.id,
+    repository: "example/project", branch: "agent/setup-guide" });
+
+  const original: AgentTask = { ...workerTask, humanReview: { decision: "changes-requested",
+    criteria: ["needs-work" as const], note: "Fix the check.", updatedAt: 3_600, revisionRequestId: "revision-request" } };
+  nested.owners[0]!.reviewCriteria = ["Tests pass."];
+  nested.owners[0]!.outcome = { completedAt: 3_500, repository: original.repository!, review: original.humanReview! };
+  const revisionFingerprint = "d".repeat(64);
+  const revision: AgentTask = { ...workerTask, id: "worker-revision", requestId: "revision-request",
+    retryOfTaskId: original.id, humanReview: undefined, startedAt: 3_700, completedAt: 4_500, updatedAt: 4_500,
+    diffSnapshot: { ...workerTask.diffSnapshot!, contentFingerprint: revisionFingerprint, updatedAt: 4_400 },
+    verifications: [{ id: "revision-check", sequence: 1, occurredAt: 4_300, result: "passed",
+      summary: "Revision checks pass", source: "harness", codeFingerprint: revisionFingerprint }] };
+  const assertRows = (attempt: AgentTask | undefined, check: (row: NestedTeamWork | TeamOwnerUpdate) => void,
+    archived = false, editRevoked = false) => {
+    const updates = teamUpdatesByManager({ agents: [{ id: "worker", archived,
+      assignmentId: "worker-assignment", personaId: "worker-persona" }],
+      personas: [{ id: "worker-persona", name: "Worker", repositoryPolicies: editRevoked
+        ? [{ fullName: "example/project", read: true, write: false, excluded: false }] : [] }],
+      projects: [{ repository: { fullName: "example/project", url: "https://github.com/example/project",
+        defaultBranch: "main", privacy: "public", sizeKiB: 1 }, sharedWrite: true }],
+      tasks: [leadTask, managerTask, original, ...(attempt ? [attempt] : [])],
+      meetings: [topLevel, nested] });
+    const nestedRow = updates.get("lead")?.updates[0]?.teammates?.[0]?.nestedWork?.[0];
+    const directRow = updates.get("manager")?.updates[0]?.teammates?.[0];
+    assert.ok(nestedRow);
+    assert.ok(directRow);
+    check(nestedRow);
+    check(directRow);
+  };
+  assertRows(undefined, row => {
+    assert.equal(row.state, "queued");
+    assert.equal(row.verification, undefined);
+    assert.equal(row.successChecks?.[0]?.status, "not-reviewed");
+  });
+  assertRows(undefined, row => {
+    assert.equal(row.state, "attention");
+    assert.match(row.detail ?? "", /teammate is archived/i);
+  }, true);
+  assertRows(undefined, row => {
+    assert.equal(row.state, "attention");
+    assert.match(row.detail ?? "", /no longer has Edit access to example\/project/i);
+  }, false, true);
+  assertRows({ ...revision, status: "running", verifications: [], completedAt: undefined }, row => {
+    assert.equal(row.state, "working");
+    assert.equal(row.verification, undefined);
+    assert.equal(row.successChecks?.[0]?.status, "not-reviewed");
+  });
+  assertRows(revision, row => {
+    assert.equal(row.state, "review");
+    assert.deepEqual(row.verification, { source: "HappyMachines", result: "passed", current: true,
+      summary: "Revision checks pass" });
+    assert.equal(row.reviewTask?.taskId, revision.id);
+    assert.equal(row.successChecks?.[0]?.status, "not-reviewed");
+  });
+  assertRows({ ...revision, humanReview: { decision: "accepted", criteria: ["met"], note: "", updatedAt: 4_600,
+    contentFingerprint: revisionFingerprint } }, row => {
+    assert.equal(row.state, "finished");
+    assert.equal(row.verification?.result, "passed");
+    assert.equal(row.successChecks?.[0]?.status, "met");
+  });
+  assertRows({ ...revision, agentId: "unrelated" }, row => {
+    assert.equal(row.state, "attention");
+    assert.equal(row.verification, undefined);
+    assert.equal(row.successChecks?.[0]?.status, "not-reviewed");
+    assert.equal(row.reviewTask, undefined);
+  });
+
+});
+
+test("team updates follow a long revision chain to the active teammate attempt", () => {
+  const root: AgentTask = { id: "manager-task", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "manager-prompt", goal: "Update the guide", status: "completed", startedAt: 1,
+    completedAt: 2, updatedAt: 2, traceIds: [], trace: [] };
+  const revisions: AgentTask[] = Array.from({ length: 10 }, (_, index) => ({
+    id: `revision-task-${index}`, ...(index ? { requestId: `revision-request-${index}`,
+      retryOfTaskId: `revision-task-${index - 1}` } : {}),
+    agentId: "worker", assignmentId: "worker-assignment", sourceMeetingId: "handoff",
+    userMessageId: `worker-prompt-${index}`, goal: "Update the guide", status: index === 9 ? "running" : "completed",
+    startedAt: 10 + index, updatedAt: 20 + index, ...(index < 9 ? { completedAt: 20 + index,
+      humanReview: { decision: "changes-requested", criteria: ["needs-work" as const], note: "Continue.",
+        updatedAt: 20 + index, revisionRequestId: `revision-request-${index + 1}` } } : {}),
+    traceIds: [], trace: [], repositoryAccess: "edit", repository: "example/project", branch: `agent/revision-${index}`,
+  } as AgentTask));
+  const handoff: Meeting = { id: "handoff", kind: "meeting", status: "completed", sourceTaskId: root.id,
+    sourceAgentId: root.agentId, participantIds: ["manager", "worker"], agenda: root.goal, sharedText: "",
+    summary: "", turns: [], maxTurns: 1, nextIndex: 0, createdAt: 2, updatedAt: 3,
+    owners: [{ agentId: "worker", assignmentId: "worker-assignment", task: "Update the guide",
+      taskId: revisions[0]!.id, status: "completed" }] };
+
+  const update = teamUpdatesByManager({ tasks: [root, ...revisions], meetings: [handoff] })
+    .get("manager")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.state, "working");
+  assert.deepEqual(update?.revisionTask, { taskId: "revision-task-9", repository: "example/project",
+    branch: "agent/revision-9" });
+});
+
+test("team updates stop safely when saved revision links form a cycle", () => {
+  const manager: AgentTask = { id: "manager-task", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "manager-prompt", goal: "Update the guide", status: "completed", startedAt: 1,
+    completedAt: 2, updatedAt: 2, traceIds: [], trace: [] };
+  const review = (revisionRequestId: string) => ({ decision: "changes-requested" as const,
+    criteria: ["needs-work" as const], note: "Continue.", updatedAt: 20, revisionRequestId });
+  const first: AgentTask = { id: "revision-first", requestId: "revision-first-request",
+    retryOfTaskId: "revision-second", agentId: "worker", assignmentId: "worker-assignment",
+    sourceMeetingId: "handoff", userMessageId: "worker-first-prompt", goal: "Update the guide",
+    status: "completed", startedAt: 10, updatedAt: 20, completedAt: 20, humanReview: review("revision-second-request"),
+    traceIds: [], trace: [], repositoryAccess: "edit", repository: "example/project", branch: "agent/first" };
+  const second: AgentTask = { ...first, id: "revision-second", requestId: "revision-second-request",
+    retryOfTaskId: "revision-first", userMessageId: "worker-second-prompt", humanReview: review("revision-first-request"),
+    branch: "agent/second" };
+  const handoff: Meeting = { id: "handoff", kind: "meeting", status: "completed", sourceTaskId: manager.id,
+    sourceAgentId: manager.agentId, participantIds: ["manager", "worker"], agenda: manager.goal, sharedText: "",
+    summary: "", turns: [], maxTurns: 1, nextIndex: 0, createdAt: 2, updatedAt: 3,
+    owners: [{ agentId: "worker", assignmentId: "worker-assignment", task: "Update the guide",
+      taskId: first.id, status: "completed" }] };
+
+  const update = teamUpdatesByManager({ tasks: [manager, first, second], meetings: [handoff] })
+    .get("manager")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.state, "attention");
+  assert.equal(update?.revisionTask, undefined);
+});
+
+test("a manager team update includes a teammate's current published step", () => {
+  const leadTask: AgentTask = {
+    id: "lead-task", agentId: "lead", assignmentId: "lead-assignment", userMessageId: "lead-prompt",
+    goal: "Prepare a project update", status: "completed", startedAt: 1_000, completedAt: 2_000, updatedAt: 2_000,
+    traceIds: [], trace: [],
+  };
+  const workerTask: AgentTask = {
+    id: "worker-task", agentId: "writer", assignmentId: "writer-assignment", userMessageId: "writer-prompt",
+    goal: "Refresh the setup guide", status: "running", startedAt: 2_000, updatedAt: 3_000, traceIds: [], trace: [],
+    publishedPlan: { updatedAt: 3_000, steps: [
+      { id: "1", title: "Review the current guide", status: "completed" },
+      { id: "2", title: "Clarify setup steps", status: "running" },
+      { id: "3", title: "Check the result", status: "queued" },
+    ] },
+  };
+  const meeting: Meeting = {
+    id: "team-handoff", kind: "meeting", status: "completed", sourceTaskId: leadTask.id, sourceAgentId: "lead",
+    participantIds: ["lead", "writer"], agenda: "Prepare a project update", sharedText: "", summary: "",
+    turns: [], maxTurns: 1, nextIndex: 0, createdAt: 2_000, updatedAt: 3_000,
+    owners: [{ agentId: "writer", assignmentId: "writer-assignment", task: workerTask.goal,
+      taskId: workerTask.id, status: "running" }],
+  };
+
+  const update = teamUpdatesByManager({ tasks: [leadTask, workerTask], meetings: [meeting] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.state, "working");
+  assert.equal(update?.detail, "Current step: Clarify setup steps");
+});
+
+test("team updates keep completed recovery visible without clearing the original failure", () => {
+  const source: AgentTask = { id: "source", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "source-prompt", goal: "Coordinate onboarding", status: "completed", startedAt: 1_000,
+    completedAt: 2_000, updatedAt: 2_000, traceIds: [], trace: [] };
+  const recovery: AgentTask = { id: "recovery", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "recovery-prompt", goal: TEAM_RECOVERY_PROMPT, teamRecoverySourceTaskId: source.id,
+    status: "completed", startedAt: 3_000, completedAt: 4_000, updatedAt: 4_000,
+    finalSummary: "Setup prerequisites confirmed.", traceIds: [], trace: [] };
+  const handoff: Meeting = { id: "original-handoff", kind: "meeting", status: "completed",
+    sourceTaskId: source.id, sourceAgentId: "manager", participantIds: ["manager", "writer"],
+    agenda: "Coordinate onboarding", sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0,
+    createdAt: 2_000, updatedAt: 4_000, owners: [{ agentId: "writer", assignmentId: "writer-assignment",
+      task: "Check the onboarding notes", status: "failed", error: "The notes check stopped halfway." }] };
+  const recoveryHandoff: Meeting = { ...handoff, id: "recovery-handoff", sourceTaskId: recovery.id,
+    agenda: "Recovery follow-up", updatedAt: 5_000, owners: [{ agentId: "writer", assignmentId: "writer-assignment",
+      task: "Confirm setup prerequisites", status: "completed" }] };
+
+  const status = teamUpdatesByManager({ tasks: [source, recovery], meetings: [handoff, recoveryHandoff] }).get("manager");
+  const recoveryUpdate = status?.updates.find(update => update.meetingId === recoveryHandoff.id);
+  assert.equal(recoveryUpdate?.teammates?.[0]?.state, "finished");
+  assert.equal(recoveryUpdate?.teammates?.[0]?.brief, "Confirm setup prerequisites");
+  assert.equal(status?.updates.some(update => update.id === `recovery:${recovery.id}`), false,
+    "the saved follow-up handoff should represent recovery without a duplicate status row");
+  assert.equal(status?.updates.find(update => update.meetingId === handoff.id)?.teammates?.[0]?.state, "attention");
+  assert.equal(status?.tone, "attention", "the completed recovery must not hide the unresolved original failure");
+});
+
+test("team updates surface a recovery decision that saved no safe follow-up", () => {
+  const source: AgentTask = { id: "source", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "source-prompt", goal: "Coordinate onboarding", status: "completed", startedAt: 1_000,
+    completedAt: 2_000, updatedAt: 2_000, traceIds: [], trace: [] };
+  const recovery: AgentTask = { id: "recovery", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "recovery-prompt", goal: TEAM_RECOVERY_PROMPT, teamRecoverySourceTaskId: source.id,
+    status: "completed", startedAt: 3_000, completedAt: 4_000, updatedAt: 4_000,
+    finalSummary: "The repository token is unavailable, so no safe follow-up can run.", traceIds: [], trace: [] };
+  const status = teamUpdatesByManager({ tasks: [source, recovery] }).get("manager");
+  const recoveryUpdate = status?.updates.find(update => update.id === `recovery:${recovery.id}`);
+  assert.equal(recoveryUpdate?.state, "attention");
+  assert.equal(recoveryUpdate?.detail, recovery.finalSummary);
+});
+
+test("team updates surface a failed recap while keeping saved team work available", () => {
+  const source: AgentTask = { id: "source", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "source-prompt", goal: "Coordinate onboarding", status: "completed", startedAt: 1_000,
+    completedAt: 2_000, updatedAt: 2_000, teamRecapRequestId: "recap-request", teamRecapAttempts: 1,
+    delegationProposals: [{ id: "proposal", rationale: "Gather a teammate's view.", status: "accepted",
+      createdAt: 1_500, updatedAt: 1_600, meetingId: "handoff", tasks: [{ brief: "Collect setup steps." }] }],
+    traceIds: [], trace: [] };
+  const recap: AgentTask = { id: "recap", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "recap-prompt", requestId: "recap-request", goal: TEAM_RECAP_PROMPT, status: "failed",
+    startedAt: 3_000, completedAt: 4_000, updatedAt: 4_000,
+    error: "Provider ended before the recap was ready.", traceIds: [], trace: [] };
+  const status = teamUpdatesByManager({ tasks: [source, recap] }).get("manager");
+  const update = status?.updates.find(item => item.id === `recap:${recap.id}`);
+  assert.equal(update?.goal, "Team recap needs attention");
+  assert.equal(update?.state, "attention");
+  assert.match(update?.detail ?? "", /team results are still saved/i);
+});
+
+test("team updates show a running or failed autonomous follow-up decision", () => {
+  const source: AgentTask = { id: "source", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "source-prompt", goal: "Coordinate onboarding", status: "completed", startedAt: 1_000,
+    completedAt: 2_000, updatedAt: 2_000, teamRecapRequestId: "decision-request",
+    delegationProposals: [{ id: "proposal", rationale: "Draft the onboarding guide.", status: "accepted",
+      createdAt: 1_500, updatedAt: 1_600, meetingId: "handoff", tasks: [{ brief: "Draft the guide." }] }],
+    traceIds: [], trace: [] };
+  const root: AgentWorkItem = { id: "root-item", agentId: source.agentId, assignmentId: source.assignmentId,
+    goal: source.goal, status: "completed", createdAt: 1_000, updatedAt: 2_000, runIds: [source.id] };
+  const decision: AgentTask = { id: "decision", agentId: "manager", assignmentId: "manager-assignment",
+    userMessageId: "decision-prompt", requestId: "decision-request", goal: TEAM_FOLLOWUP_PROMPT,
+    status: "running", startedAt: 3_000, updatedAt: 3_000, workItemId: "decision-item", traceIds: [], trace: [] };
+  const decisionItem: AgentWorkItem = { id: "decision-item", agentId: decision.agentId,
+    assignmentId: decision.assignmentId, goal: TEAM_FOLLOWUP_PROMPT, status: "running", createdAt: 3_000,
+    updatedAt: 3_000, runIds: [decision.id], orchestrationRootWorkItemId: root.id };
+  const running = teamUpdatesByManager({ tasks: [source, decision], workItems: [root, decisionItem] })
+    .get("manager")?.updates.find(update => update.id === `followup:${decision.id}`);
+  assert.equal(running?.state, "working");
+
+  decision.status = "failed";
+  decision.error = "Provider ended before the manager finished.";
+  const failed = teamUpdatesByManager({ tasks: [source, decision], workItems: [root, decisionItem] })
+    .get("manager")?.updates.find(update => update.id === `followup:${decision.id}`);
+  assert.equal(failed?.goal, "Follow-up decision");
+  assert.equal(failed?.state, "attention");
+  assert.match(failed?.detail ?? "", /team results are still saved/i);
+});
+
+test("the manager desk shows its own task first, then returns to the team's signal", () => {
+  const managerTask: AgentTask = {
+    id: "manager-task", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "manager-prompt",
+    goal: "Edit the team plan", status: "running", startedAt: 2_000, updatedAt: 3_000, traceIds: [], trace: [],
+  };
+  const teammateTask: AgentTask = {
+    id: "teammate-task", agentId: "writer", assignmentId: "writer-assignment", userMessageId: "writer-prompt",
+    goal: "Update the project guide", status: "running", startedAt: 2_500, updatedAt: 3_000, traceIds: [], trace: [],
+  };
+  const meeting: Meeting = {
+    id: "manager-handoff", kind: "meeting", status: "completed", sourceTaskId: managerTask.id,
+    sourceAgentId: "manager", participantIds: ["manager", "writer"], agenda: managerTask.goal,
+    sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0,
+    createdAt: 2_000, updatedAt: 3_000, owners: [{ agentId: "writer", assignmentId: "writer-assignment",
+      task: teammateTask.goal, taskId: teammateTask.id, status: "running" }],
+  };
+  const manager: WorldProjectionRoom["agents"][number] = {
+    id: "manager", sessionId: "manager-session", assignmentId: "manager-assignment",
+    phase: "working", activity: "Editing", archived: false, deskIndex: 2, createdAt: 1_000, updatedAt: 3_000,
+  };
+  const snapshot: WorldProjectionRoom = { agents: [manager], tasks: [managerTask, teammateTask], meetings: [meeting] };
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const notice = (now: number) => reconcileLiveWorldScene(scene,
+    projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT), [], LIVE_OFFICE_ENVIRONMENT, now).get(2);
+
+  assert.equal(notice(3_500)?.workstationNotice, "thinking",
+    "the manager's own active turn takes priority over the team cue between tool calls");
+  managerTask.status = "completed";
+  managerTask.completedAt = 4_000;
+  managerTask.updatedAt = 4_000;
+  manager.phase = "idle";
+  manager.activity = "Ready";
+  manager.updatedAt = 4_000;
+  manager.idleSince = 4_000;
+  assert.equal(notice(11_000)?.workstationNotice, "delegating",
+    "once the manager is idle, ongoing teammate work is visible at their desk again");
+});
+
+test("an actively working manager stays working while delegated work waits", () => {
+  const leadTask: AgentTask = {
+    id: "lead-task", agentId: "lead", assignmentId: "lead-assignment", userMessageId: "lead-prompt",
+    goal: "Coordinate the project", status: "completed", startedAt: 1_000, completedAt: 2_000, updatedAt: 2_000,
+    traceIds: [], trace: [],
+  };
+  const managerTask: AgentTask = {
+    id: "manager-task", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "manager-prompt",
+    goal: "Gather research", status: "running", startedAt: 2_000, updatedAt: 3_000, traceIds: [], trace: [],
+    publishedPlan: { updatedAt: 3_000, steps: [{ id: "1", title: "Synthesize findings", status: "running" }] },
+  };
+  const handoff = (id: string, sourceTaskId: string, sourceAgentId: string, owners: Meeting["owners"]): Meeting => ({
+    id, kind: "meeting", status: "completed", sourceTaskId, sourceAgentId,
+    participantIds: [sourceAgentId, ...owners.map(owner => owner.agentId)], agenda: "Coordinate the project",
+    sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0,
+    createdAt: 1_000, updatedAt: 3_000, owners,
+  });
+  const topLevel = handoff("lead-handoff", leadTask.id, "lead", [{
+    agentId: "manager", assignmentId: "manager-assignment", task: managerTask.goal, taskId: managerTask.id,
+    status: "running",
+  }]);
+  const nested = handoff("manager-handoff", managerTask.id, "manager", [{
+    agentId: "researcher", assignmentId: "researcher-assignment", task: "Find recent evidence", status: "queued",
+  }]);
+
+  const update = teamUpdatesByManager({ tasks: [leadTask, managerTask], meetings: [topLevel, nested] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.state, "working");
+  assert.match(update?.detail ?? "", /Current step: Synthesize findings/);
+  assert.match(update?.detail ?? "", /Delegated work: 1 waiting/);
+
+  managerTask.delegationProposals = [{ id: "proposal", rationale: "Get a second opinion.",
+    tasks: [{ brief: "Review the evidence." }], status: "pending", waitingReason: "Will start after this turn ends.",
+    createdAt: 2_500, updatedAt: 2_500 }];
+  const pendingUpdate = teamUpdatesByManager({ tasks: [leadTask, managerTask], meetings: [topLevel, nested] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(pendingUpdate?.state, "working");
+  assert.match(pendingUpdate?.detail ?? "", /Current step: Synthesize findings/);
+  assert.match(pendingUpdate?.detail ?? "", /Will start after this turn ends/);
+});
+
+test("pending manager plans show their planned tasks without claiming assignments have started", () => {
+  const task: AgentTask = {
+    id: "manager-plan", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "prompt",
+    goal: "Prepare a launch plan", status: "running", startedAt: 1_000, updatedAt: 2_000,
+    traceIds: [], trace: [], delegationProposals: [{ id: "proposal", rationale: "Split the work.", status: "pending",
+      tasks: [
+        { brief: "Check the release notes.", suggestedAgentId: "writer", repositoryAccess: "read",
+          successCriteria: ["Confirm dates and links.", "List missing release notes."] },
+        { brief: "Review the launch checklist." },
+      ], createdAt: 1_500, updatedAt: 1_500 }],
+  };
+
+  const update = teamUpdatesByManager({ tasks: [task] }).get("manager")?.updates[0];
+  assert.equal(update?.state, "queued");
+  assert.equal(update?.counts.queued, 2);
+  assert.match(update?.detail ?? "", /assigned when this turn finishes/);
+  assert.deepEqual(update?.plannedTasks, [
+    { brief: "Check the release notes.", suggestedAgentId: "writer",
+      successCriteria: ["Confirm dates and links.", "List missing release notes."] },
+    { brief: "Review the launch checklist." },
+  ]);
+  assert.equal(update?.teammates, undefined, "proposed work must not appear as an active teammate handoff");
+  assert.equal(update?.meetingId, undefined, "a pending plan must not imply a handoff exists already");
+});
+
+test("team update points managers to a teammate's fresh-workspace recovery", () => {
+  const task: AgentTask = {
+    id: "broken-attempt", agentId: "writer", assignmentId: "writer-assignment", userMessageId: "prompt",
+    goal: "Update the guide", status: "interrupted", startedAt: 1_000, updatedAt: 2_000,
+    recoveryAction: "fresh-worktree", traceIds: [], trace: [],
+  };
+  const meeting: Meeting = {
+    id: "handoff-recovery", kind: "meeting", status: "completed", sourceTaskId: "manager-task",
+    sourceAgentId: "manager", participantIds: ["manager", "writer"], agenda: "Update the guide",
+    sharedText: "", summary: "Update the guide", turns: [], maxTurns: 1, nextIndex: 0,
+    createdAt: 1_000, updatedAt: 2_000,
+    owners: [{ agentId: "writer", assignmentId: "writer-assignment", task: task.goal,
+      taskId: task.id, status: "interrupted" }],
+  };
+  const update = teamUpdatesByManager({ tasks: [task], meetings: [meeting] }).get("manager")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.recoveryTaskId, task.id);
+  assert.equal(update?.retry, undefined, "A damaged workspace must not offer an ordinary retry.");
+});
+
+test("a manager's saved handoff stays visible when its provider turn fails", () => {
+  const task: AgentTask = {
+    id: "manager-attempt", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "prompt",
+    goal: "Prepare a project update", status: "failed", startedAt: 1_000, completedAt: 2_000, updatedAt: 2_000,
+    error: "Provider connection dropped.", traceIds: [], trace: [],
+    delegationProposals: [{ id: "saved-plan", sourceTaskId: "manager-attempt", rationale: "Split research and drafting.",
+      tasks: [{ brief: "Draft the project update." }], status: "pending", createdAt: 1_500, updatedAt: 1_500 }],
+  };
+
+  const update = teamUpdatesByManager({ tasks: [task] }).get("manager")?.updates[0];
+  assert.equal(update?.state, "attention");
+  assert.match(update?.detail ?? "", /saved team plan is being continued/i);
+  assert.equal(update?.counts.attention, 1);
+});
+
+test("a manager's failure stays visible while delegated teammates continue working", () => {
+  const leadTask: AgentTask = {
+    id: "lead-task", agentId: "lead", assignmentId: "lead-assignment", userMessageId: "lead-prompt",
+    goal: "Prepare a project update", status: "completed", startedAt: 1_000, completedAt: 2_000, updatedAt: 2_000,
+    traceIds: [], trace: [],
+  };
+  const managerTask: AgentTask = {
+    id: "manager-task", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "manager-prompt",
+    goal: "Gather research", status: "failed", startedAt: 2_000, completedAt: 3_000, updatedAt: 3_000,
+    error: "The research manager could not complete its task.", traceIds: [], trace: [],
+  };
+  const handoff = (id: string, sourceTaskId: string, sourceAgentId: string, owners: Meeting["owners"]): Meeting => ({
+    id, kind: "meeting", status: "completed", sourceTaskId, sourceAgentId,
+    participantIds: [sourceAgentId, ...owners.map(owner => owner.agentId)], agenda: "Prepare a project update",
+    sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000,
+    updatedAt: 3_000, owners,
+  });
+  const topLevel = handoff("lead-handoff", leadTask.id, "lead", [{
+    agentId: "manager", assignmentId: "manager-assignment", task: "Gather research", taskId: managerTask.id,
+    status: "failed", error: managerTask.error,
+  }]);
+  const nested = handoff("manager-handoff", managerTask.id, "manager", [{
+    agentId: "researcher", assignmentId: "researcher-assignment", task: "Find recent evidence", status: "running",
+  }]);
+
+  const update = teamUpdatesByManager({ tasks: [leadTask, managerTask], meetings: [topLevel, nested] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.state, "attention");
+  assert.match(update?.detail ?? "", /research manager could not complete/);
+  assert.match(update?.detail ?? "", /Delegated work: 1 working/);
+});
+
+test("a stopped manager stays visibly stopped while delegated teammates continue working", () => {
+  const leadTask: AgentTask = {
+    id: "lead-task", agentId: "lead", assignmentId: "lead-assignment", userMessageId: "lead-prompt",
+    goal: "Prepare a project update", status: "completed", startedAt: 1_000, completedAt: 2_000, updatedAt: 2_000,
+    traceIds: [], trace: [],
+  };
+  const managerTask: AgentTask = {
+    id: "manager-task", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "manager-prompt",
+    goal: "Gather research", status: "cancelled", startedAt: 2_000, completedAt: 3_000, updatedAt: 3_000,
+    traceIds: [], trace: [],
+  };
+  const handoff = (id: string, sourceTaskId: string, sourceAgentId: string, owners: Meeting["owners"]): Meeting => ({
+    id, kind: "meeting", status: "completed", sourceTaskId, sourceAgentId,
+    participantIds: [sourceAgentId, ...owners.map(owner => owner.agentId)], agenda: "Prepare a project update",
+    sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000,
+    updatedAt: 3_000, owners,
+  });
+  const topLevel = handoff("lead-handoff", leadTask.id, "lead", [{
+    agentId: "manager", assignmentId: "manager-assignment", task: "Gather research", taskId: managerTask.id,
+    status: "cancelled",
+  }]);
+  const nested = handoff("manager-handoff", managerTask.id, "manager", [{
+    agentId: "researcher", assignmentId: "researcher-assignment", task: "Find recent evidence", status: "running",
+  }]);
+
+  const update = teamUpdatesByManager({ tasks: [leadTask, managerTask], meetings: [topLevel, nested] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.state, "working", "the team is still active even though the manager turn stopped");
+  assert.match(update?.detail ?? "", /teammate's turn was stopped/i);
+  assert.match(update?.detail ?? "", /Delegated work: 1 working/);
+});
+
+test("a manager's review link stays visible while delegated teammates continue working", () => {
+  const leadTask: AgentTask = {
+    id: "lead-task", agentId: "lead", assignmentId: "lead-assignment", userMessageId: "lead-prompt",
+    goal: "Coordinate the project", status: "completed", startedAt: 1_000, completedAt: 4_000, updatedAt: 4_000,
+    traceIds: [], trace: [],
+  };
+  const managerTask: AgentTask = {
+    id: "manager-task", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "manager-prompt",
+    goal: "Implement the project update", status: "completed", startedAt: 2_000, completedAt: 3_000, updatedAt: 3_000,
+    repository: "owner/repo", branch: "manager-update", repositoryAccess: "edit",
+    diffSnapshot: { repository: "owner/repo", branch: "manager-update", updatedAt: 3_000, truncated: false,
+      files: [{ path: "README.md", status: "modified", additions: 1, deletions: 0 }] },
+    traceIds: [], trace: [],
+  };
+  const handoff = (id: string, sourceTaskId: string, sourceAgentId: string, owners: Meeting["owners"]): Meeting => ({
+    id, kind: "meeting", status: "completed", sourceTaskId, sourceAgentId,
+    participantIds: [sourceAgentId, ...owners.map(owner => owner.agentId)], agenda: "Coordinate the project",
+    sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000,
+    updatedAt: 4_000, owners,
+  });
+  const topLevel = handoff("lead-handoff", leadTask.id, "lead", [{
+    agentId: "manager", assignmentId: "manager-assignment", task: managerTask.goal, taskId: managerTask.id,
+    status: "completed",
+  }]);
+  const nested = handoff("manager-handoff", managerTask.id, "manager", [{
+    agentId: "researcher", assignmentId: "researcher-assignment", task: "Find supporting research", status: "running",
+  }]);
+
+  const update = teamUpdatesByManager({ tasks: [leadTask, managerTask], meetings: [topLevel, nested] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(update?.state, "review");
+  assert.deepEqual(update?.reviewTask, { taskId: managerTask.id, repository: "owner/repo", branch: "manager-update" });
+  assert.match(update?.detail ?? "", /Delegated work: 1 working/);
+
+  nested.owners[0]!.status = "failed";
+  nested.owners[0]!.error = "The researcher could not finish.";
+  const blockedUpdate = teamUpdatesByManager({ tasks: [leadTask, managerTask], meetings: [topLevel, nested] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  assert.equal(blockedUpdate?.state, "attention");
+  assert.deepEqual(blockedUpdate?.reviewTask, { taskId: managerTask.id, repository: "owner/repo", branch: "manager-update" });
+  assert.match(blockedUpdate?.detail ?? "", /Delegated work: 1 need attention/);
+});

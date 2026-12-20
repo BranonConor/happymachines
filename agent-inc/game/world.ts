@@ -19,7 +19,7 @@ import type { Point } from "./geometry";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateEnvironmentWallProfile, workstationApproachPoint,
-  workstationDefinitionFor, workstationObject, workstationRotationRadians,
+  workstationDefinitionFor, workstationFacing, workstationObject, workstationRotationRadians,
   type EnvironmentCharacterPlacement, type EnvironmentGeometryPlacement, type EnvironmentIdleMotion, type EnvironmentSurfacePalette, type FloorSurfaceRecipe, type SpriteInteractionDefinition, type WorkstationActivityPalette, type WorkstationAffordance, type WorkstationDefinition, type WorkstationObjectDefinition,
   type WorkstationTargetKind, type WorldEnvironmentDefinition,
 } from "./environment-content";
@@ -312,7 +312,7 @@ function monitorWorkingScreenArt(index: number, ink: readonly [number, number]):
   return texture;
 }
 
-function createSignMascot(animation: NonNullable<WorldEnvironmentDefinition["sign"]["animation"]>): {
+function createSignMascot(animation: NonNullable<NonNullable<WorldEnvironmentDefinition["sign"]>["animation"]>): {
   texture: THREE.CanvasTexture; animate: (time: number, reducedMotion: boolean) => void;
 } {
   const canvas = document.createElement("canvas");
@@ -636,6 +636,7 @@ export type World = {
 export type WorldInteraction = {
   onAgentHover: (index: number | null, clientX: number, clientY: number) => void;
   onAgentSelect: (index: number) => void;
+  onWorkstationNoticeSelect?: (slot: number) => void;
   onDeskHover?: (index: number | null, kind: WorkstationTargetKind, affordance: WorkstationAffordance,
     clientX: number, clientY: number, placementId: string | null, deskId: string | null,
     workstationId: string | null) => void;
@@ -700,6 +701,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const defaultDeskCount = environment.defaultDeskCount;
   const stableDeskPlacements = [...environment.desks].sort((left, right) => left.slot - right.slot);
   const stationPlacements = isLive ? stableDeskPlacements : stableDeskPlacements.slice(0, defaultDeskCount);
+  const stationFacingBySlot = new Map(stationPlacements.map(placement => [placement.slot, workstationFacing(placement)]));
   // Workstation contents are authored relative to their own origin; each parent
   // group applies the placement translation and facing exactly once.
   const stationPositions = stationPlacements.map(() => ({ x: 0, z: 0 }));
@@ -999,68 +1001,69 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let neonHalo: THREE.Mesh | null = null;
   let neonLight: THREE.PointLight | null = null;
   let signMascot: ReturnType<typeof createSignMascot> | null = null;
-  if (isLive || gameScene.titleSign) {
+  const environmentSign = environment.sign;
+  if (environmentSign && (isLive || gameScene.titleSign)) {
   lampHaloMap = isLive ? track(screenHaloTexture()) : null;
   if (isLive) {
-    for (const piece of environment.sign.frame) {
+    for (const piece of environmentSign.frame) {
       block(scene,
-        environment.sign.position[0] + piece.offset[0],
-        environment.sign.position[1] + piece.offset[1],
-        room.back + environment.sign.position[2] + piece.offset[2],
+        environmentSign.position[0] + piece.offset[0],
+        environmentSign.position[1] + piece.offset[1],
+        room.back + environmentSign.position[2] + piece.offset[2],
         piece.size[0], piece.size[1], piece.size[2], piece.color);
     }
   }
   neonHalo = lampHaloMap ? new THREE.Mesh(
-    new THREE.PlaneGeometry(...environment.sign.halo.size),
+    new THREE.PlaneGeometry(...environmentSign.halo.size),
     new THREE.MeshBasicMaterial({
-      map: lampHaloMap, color: environment.sign.halo.color, transparent: true, opacity: environment.sign.halo.opacity,
+      map: lampHaloMap, color: environmentSign.halo.color, transparent: true, opacity: environmentSign.halo.opacity,
       depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
     }),
   ) : null;
   if (neonHalo) {
     neonHalo.position.set(
-      environment.sign.position[0] + environment.sign.halo.offset[0],
-      environment.sign.position[1] + environment.sign.halo.offset[1],
-      room.back + environment.sign.position[2] + environment.sign.halo.offset[2],
+      environmentSign.position[0] + environmentSign.halo.offset[0],
+      environmentSign.position[1] + environmentSign.halo.offset[1],
+      room.back + environmentSign.position[2] + environmentSign.halo.offset[2],
     );
     scene.add(neonHalo);
   }
   neonLight = isLive ? new THREE.PointLight(
-    environment.sign.light.color, 0, environment.sign.light.distance, environment.sign.light.decay,
+    environmentSign.light.color, 0, environmentSign.light.distance, environmentSign.light.decay,
   ) : null;
   if (neonLight) {
     neonLight.position.set(
-      environment.sign.position[0] + environment.sign.light.offset[0],
-      environment.sign.position[1] + environment.sign.light.offset[1],
-      room.back + environment.sign.position[2] + environment.sign.light.offset[2],
+      environmentSign.position[0] + environmentSign.light.offset[0],
+      environmentSign.position[1] + environmentSign.light.offset[1],
+      room.back + environmentSign.position[2] + environmentSign.light.offset[2],
     );
     scene.add(neonLight);
   }
-  signMascot = environment.sign.animation?.kind === "happymachines-mascot"
-    ? createSignMascot(environment.sign.animation) : null;
-  const titleMap = signMascot?.texture ?? (environment.sign.source === "catalog" ? null :
-    track(createPixelAsset(environment.sign.assetId as PixelAssetId, environment.sign.variant ?? 0)));
+  signMascot = environmentSign.animation?.kind === "happymachines-mascot"
+    ? createSignMascot(environmentSign.animation) : null;
+  const titleMap = signMascot?.texture ?? (environmentSign.source === "catalog" ? null :
+    track(createPixelAsset(environmentSign.assetId as PixelAssetId, environmentSign.variant ?? 0)));
   const titleMaterial = new THREE.MeshBasicMaterial({
     ...(titleMap ? { map: titleMap } : {}),
     color: titleMap ? 0xffffff : 0x777777,
     transparent: true, alphaTest: 0.2, side: THREE.DoubleSide, toneMapped: !isLive,
   });
   const gameTitleSign = environment.gameScene.titleSign ?? {
-    position: environment.sign.position, size: environment.sign.size,
+    position: environmentSign.position, size: environmentSign.size,
   };
   const title = new THREE.Mesh(
-    new THREE.PlaneGeometry(isLive ? environment.sign.size[0] : gameTitleSign.size[0],
-      isLive ? environment.sign.size[1] : gameTitleSign.size[1]),
+    new THREE.PlaneGeometry(isLive ? environmentSign.size[0] : gameTitleSign.size[0],
+      isLive ? environmentSign.size[1] : gameTitleSign.size[1]),
     titleMaterial,
   );
   title.position.set(
-    isLive ? environment.sign.position[0] : gameTitleSign.position[0],
-    isLive ? environment.sign.position[1] : gameTitleSign.position[1],
-    room.back + (isLive ? environment.sign.position[2] : gameTitleSign.position[2]),
+    isLive ? environmentSign.position[0] : gameTitleSign.position[0],
+    isLive ? environmentSign.position[1] : gameTitleSign.position[1],
+    room.back + (isLive ? environmentSign.position[2] : gameTitleSign.position[2]),
   );
   scene.add(title);
-  if (environment.sign.source === "catalog") {
-    void loadCatalogSprite(environment.sign.assetId).then(({ texture }) => {
+  if (environmentSign.source === "catalog") {
+    void loadCatalogSprite(environmentSign.assetId).then(({ texture }) => {
       if (worldDisposed) {
         texture.dispose();
         return;
@@ -1069,7 +1072,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       titleMaterial.map = texture;
       titleMaterial.color.set(0xffffff);
       titleMaterial.needsUpdate = true;
-    }).catch((error: unknown) => console.warn(`Could not load environment sign ${environment.sign.assetId}:`, error));
+    }).catch((error: unknown) => console.warn(`Could not load environment sign ${environmentSign.assetId}:`, error));
   }
   }
   for (const trimPiece of wallProfile.trim) {
@@ -2250,8 +2253,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     });
   });
   const spriteAlphaMasks = new WeakMap<HTMLCanvasElement, Uint8Array>();
+  const noticeSlots = new Map(notices.map((notice, index) => [notice as THREE.Object3D, stationPlacements[index].slot]));
   let pickableSlotsKey = "";
   const pickTarget = (event: PointerEvent): { kind: "agent"; index: number; affordance?: never; placementId?: never } |
+    { kind: "notice"; index: number } |
     ({ kind: WorkstationTargetKind; index: number; placementId: string; deskId: string; workstationId: string;
       affordance: WorkstationAffordance }) |
     { kind: "inspect"; placementId: string; interaction: Extract<SpriteInteractionDefinition, { affordance: "inspect" }> } | null => {
@@ -2274,11 +2279,15 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       }
     }
     const targets = [...pickableFigures, ...interactionTargets];
+    if (interaction?.onWorkstationNoticeSelect) {
+      for (const notice of notices) if (notice.visible) targets.push(notice);
+    }
     for (const hit of raycaster.intersectObjects(targets)) {
       const inspectTarget = inspectTargets.get(hit.object);
       if (inspectTarget) return { kind: "inspect", ...inspectTarget };
       const deskTarget = deskTargets.get(hit.object);
-      const index = deskTarget?.index ?? figureIndices.get(hit.object) ?? -1;
+      const noticeSlot = noticeSlots.get(hit.object);
+      const index = deskTarget?.index ?? noticeSlot ?? figureIndices.get(hit.object) ?? -1;
       if (index < 0) continue;
       if (deskTarget) return { ...deskTarget };
       const map = (hit.object as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>).material.map;
@@ -2294,7 +2303,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         for (let pixel = 0; pixel < alpha.length; pixel += 1) alpha[pixel] = pixels[pixel * 4 + 3];
         spriteAlphaMasks.set(image, alpha);
       }
-      if (alpha[y * image.width + x] > 48) return { kind: "agent", index };
+      if (alpha[y * image.width + x] > 48) return { kind: noticeSlot === undefined ? "agent" : "notice", index };
     }
     return null;
   };
@@ -2309,11 +2318,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     if (interaction && !dragging) {
       const target = pickTarget(event);
       renderer.domElement.style.cursor = target ? "pointer" : "grab";
-      interaction.onAgentHover(target?.kind === "agent" ? target.index : null, event.clientX, event.clientY);
+      interaction.onAgentHover(target?.kind === "agent" || target?.kind === "notice" ? target.index : null, event.clientX, event.clientY);
       interaction.onSpriteHover?.(target?.kind === "inspect" ? target.interaction : null,
         event.clientX, event.clientY, target?.kind === "inspect" ? target.placementId : null);
-      const deskTarget = target && target.kind !== "agent" && target.kind !== "inspect" ? target : null;
-      interaction.onDeskHover?.(target && target.kind !== "agent" && target.kind !== "inspect" ? target.index : null,
+      const deskTarget = target && "deskId" in target ? target : null;
+      interaction.onDeskHover?.(deskTarget?.index ?? null,
         deskTarget?.kind === "chair" ? deskTarget.kind : "computer",
         deskTarget?.affordance ?? computerInteraction.affordance,
         event.clientX, event.clientY,
@@ -2339,6 +2348,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     if (interaction && dragging && pointerTravel <= 5 && event.type === "pointerup") {
       const target = pickTarget(event);
       if (target?.kind === "agent") interaction.onAgentSelect(target.index);
+      else if (target?.kind === "notice") interaction.onWorkstationNoticeSelect?.(target.index);
       else if (target?.kind === "inspect") interaction.onSpriteSelect?.(target.interaction,
         event.clientX, event.clientY, target.placementId);
       else if (target) interaction.onDeskSelect?.(target.index, target.kind, target.affordance,
@@ -2764,10 +2774,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           }
         }
         if (agent.state === "idle") {
-          model.facing = atDesk ? "away" : index < defaultDeskCount ? index < 2 ? "right" : "left" :
+          model.facing = atDesk ? stationFacingBySlot.get(index) ?? "away" : index < defaultDeskCount ? index < 2 ? "right" : "left" :
             (index - defaultDeskCount) % 2 === 0 ? "right" : "left";
         } else if (agent.state === "working") {
-          model.facing = "away";
+          model.facing = stationFacingBySlot.get(index) ?? "away";
         } else {
           const dx = agent.target.x - agent.x;
           const dz = agent.target.z - agent.z;

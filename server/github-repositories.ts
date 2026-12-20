@@ -28,12 +28,28 @@ export type RepositorySnapshot = {
   privacy: "public" | "private";
   fetchedAt: number;
 };
+export type RemoteBranchPublication =
+  | { status: "pushed"; commit: string; checkedAt: number }
+  | { status: "local"; checkedAt: number };
+export type RemotePullRequestStatus = {
+  url: string;
+  state: "open" | "closed" | "merged";
+  draft: boolean;
+  review: "approved" | "changes-requested" | "review-required" | "none";
+  checks: "passing" | "failing" | "pending" | "unknown";
+  headCommit?: string;
+  checkedAt: number;
+};
 export interface RepositorySource {
   lookup(hint: string): Promise<RemoteRepository[]>;
   provision(repository: RemoteRepository, signal?: AbortSignal): Promise<RepositorySnapshot>;
   verify(snapshot: RepositorySnapshot): Promise<void>;
   /** Optional, bounded lookup for a pull request opened from a verified task branch. */
   pullRequestUrl?(fullName: string, branchName: string): Promise<string | undefined>;
+  /** Optional check of whether a task branch is present on its approved GitHub repository. */
+  branchPublication?(fullName: string, branchName: string): Promise<RemoteBranchPublication | undefined>;
+  /** Optional bounded lookup of the real pull request lifecycle for a verified task branch. */
+  pullRequestStatus?(fullName: string, branchName: string): Promise<RemotePullRequestStatus | undefined>;
 }
 
 export function parseRepoHint(hint: string, defaultOwner: string): string {
@@ -92,8 +108,10 @@ function metadata(value: unknown, expected?: string): RemoteRepository {
 }
 
 export class GitHubRepositories implements RepositorySource {
-  private pullRequestCache = new Map<string, { checkedAt: number; url?: string }>();
-  private pullRequestLookups = new Map<string, Promise<string | undefined>>();
+  private pullRequestCache = new Map<string, { checkedAt: number; result?: RemotePullRequestStatus }>();
+  private pullRequestLookups = new Map<string, Promise<RemotePullRequestStatus | undefined>>();
+  private branchPublicationCache = new Map<string, { checkedAt: number; result?: RemoteBranchPublication }>();
+  private branchPublicationLookups = new Map<string, Promise<RemoteBranchPublication | undefined>>();
   constructor(
     private readonly root: string,
     private readonly owner: string,
@@ -175,32 +193,103 @@ export class GitHubRepositories implements RepositorySource {
   }
 
   async pullRequestUrl(fullName: string, branchName: string): Promise<string | undefined> {
+    return (await this.pullRequestStatus(fullName, branchName))?.url;
+  }
+
+  async pullRequestStatus(fullName: string, branchName: string): Promise<RemotePullRequestStatus | undefined> {
     validateRemoteRepository({ fullName, url: canonicalGitHubUrl(fullName), defaultBranch: "main",
       privacy: "public", sizeKiB: 0 });
     if (!branch.test(branchName) || branchName.includes("..") || branchName.includes("//")) return undefined;
     const key = `${fullName.toLowerCase()}:${branchName}`;
     const cached = this.pullRequestCache.get(key);
-    if (cached && Date.now() - cached.checkedAt < 30_000) return cached.url;
+    if (cached && Date.now() - cached.checkedAt < 30_000) return cached.result;
     const inFlight = this.pullRequestLookups.get(key);
     if (inFlight) return inFlight;
-    const lookup = this.lookupPullRequestUrl(fullName, branchName, key);
+    const lookup = this.lookupPullRequestStatus(fullName, branchName, key);
     this.pullRequestLookups.set(key, lookup);
     try { return await lookup; }
     finally { if (this.pullRequestLookups.get(key) === lookup) this.pullRequestLookups.delete(key); }
   }
 
-  private async lookupPullRequestUrl(fullName: string, branchName: string, key: string): Promise<string | undefined> {
-    let url: string | undefined;
+  async branchPublication(fullName: string, branchName: string): Promise<RemoteBranchPublication | undefined> {
+    validateRemoteRepository({ fullName, url: canonicalGitHubUrl(fullName), defaultBranch: "main",
+      privacy: "public", sizeKiB: 0 });
+    if (!branch.test(branchName) || branchName.includes("..") || branchName.includes("//")) return undefined;
+    const key = `${fullName.toLowerCase()}:${branchName}`;
+    const cached = this.branchPublicationCache.get(key);
+    if (cached && Date.now() - cached.checkedAt < 30_000) return cached.result;
+    const inFlight = this.branchPublicationLookups.get(key);
+    if (inFlight) return inFlight;
+    const lookup = this.lookupBranchPublication(fullName, branchName, key);
+    this.branchPublicationLookups.set(key, lookup);
+    try { return await lookup; }
+    finally { if (this.branchPublicationLookups.get(key) === lookup) this.branchPublicationLookups.delete(key); }
+  }
+
+  private async lookupBranchPublication(fullName: string, branchName: string,
+    key: string): Promise<RemoteBranchPublication | undefined> {
+    let result: RemoteBranchPublication | undefined;
+    try {
+      const { stdout } = await this.run("gh", ["api", `repos/${fullName}/branches/${encodeURIComponent(branchName)}`,
+        "--jq", ".commit.sha"], { timeout: 8_000, maxBuffer: 4096 });
+      const commit = stdout.trim();
+      if (/^[a-f0-9]{40}$/i.test(commit)) result = { status: "pushed", commit, checkedAt: Date.now() };
+    } catch (error) {
+      const detail = error && typeof error === "object" ?
+        `${"stderr" in error ? String(error.stderr) : ""}\n${"stdout" in error ? String(error.stdout) : ""}` : "";
+      // A 404 is only authoritative if the authenticated account can still
+      // see the repository. GitHub also uses 404 to conceal private repos.
+      if (/HTTP 404/i.test(detail)) {
+        try {
+          await this.run("gh", ["api", `repos/${fullName}`, "--jq", ".full_name"], { timeout: 8_000, maxBuffer: 4096 });
+          result = { status: "local", checkedAt: Date.now() };
+        } catch { /* Missing access or offline: retain the last confirmed state. */ }
+      }
+    }
+    this.branchPublicationCache.set(key, { checkedAt: Date.now(), result });
+    return result;
+  }
+
+  private async lookupPullRequestStatus(fullName: string, branchName: string, key: string): Promise<RemotePullRequestStatus | undefined> {
+    let result: RemotePullRequestStatus | undefined;
     try {
       const { stdout } = await this.run("gh", ["pr", "view", branchName, "--repo", fullName,
-        "--json", "url", "--jq", ".url"], { timeout: 8000, maxBuffer: 4096 });
-      const candidate = stdout.trim();
-      if (new RegExp(`^https://github\\.com/${fullName.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}/pull/[1-9][0-9]*$`, "i").test(candidate)) {
-        url = candidate;
+        "--json", "url,state,mergedAt,isDraft,reviewDecision,statusCheckRollup,headRefOid"], { timeout: 8000, maxBuffer: 64 * 1024 });
+      const data = JSON.parse(stdout) as Record<string, unknown>;
+      const candidate = typeof data.url === "string" ? data.url.trim() : "";
+      const expectedUrl = new RegExp(`^https://github\\.com/${fullName.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}/pull/[1-9][0-9]*$`, "i");
+      const rawState = data.state;
+      const mergedAt = data.mergedAt;
+      const merged = typeof mergedAt === "string" && Number.isFinite(Date.parse(mergedAt));
+      const state = merged ? "merged" : rawState === "OPEN" ? "open" : rawState === "CLOSED" ? "closed" : undefined;
+      const reviewDecision = data.reviewDecision;
+      const review = reviewDecision === "APPROVED" ? "approved" : reviewDecision === "CHANGES_REQUESTED" ? "changes-requested" :
+        reviewDecision === "REVIEW_REQUIRED" ? "review-required" : reviewDecision === null || reviewDecision === undefined ? "none" : undefined;
+      const rollup = Array.isArray(data.statusCheckRollup) ? data.statusCheckRollup : undefined;
+      let checks: RemotePullRequestStatus["checks"] = "unknown";
+      if (rollup?.length) {
+        const states = rollup.map(value => value && typeof value === "object" ? value as Record<string, unknown> : {});
+        const conclusions = states.map(item => typeof item.conclusion === "string" ? item.conclusion.toUpperCase() : "");
+        const statuses = states.map(item => typeof item.status === "string" ? item.status.toUpperCase() :
+          typeof item.state === "string" ? item.state.toUpperCase() : "");
+        if (conclusions.some(value => ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"].includes(value)) ||
+          statuses.some(value => ["FAILURE", "ERROR"].includes(value))) {
+          checks = "failing";
+        } else if (statuses.some(value => ["QUEUED", "IN_PROGRESS", "REQUESTED", "WAITING", "PENDING", "EXPECTED"].includes(value))) {
+          checks = "pending";
+        } else if (conclusions.length && conclusions.every(value => ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(value)) ||
+          statuses.length && statuses.every(value => ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(value))) {
+          checks = "passing";
+        }
+      }
+      if (expectedUrl.test(candidate) && state && typeof data.isDraft === "boolean" && review &&
+        (data.headRefOid === undefined || typeof data.headRefOid === "string" && /^[a-f0-9]{40}$/i.test(data.headRefOid))) {
+        result = { url: candidate, state, draft: data.isDraft, review, checks,
+          ...(typeof data.headRefOid === "string" ? { headCommit: data.headRefOid } : {}), checkedAt: Date.now() };
       }
     } catch { /* An open PR is optional; unavailable gh auth should not break code review. */ }
-    this.pullRequestCache.set(key, { checkedAt: Date.now(), url });
-    return url;
+    this.pullRequestCache.set(key, { checkedAt: Date.now(), result });
+    return result;
   }
 
   async provision(repository: RemoteRepository, signal?: AbortSignal): Promise<RepositorySnapshot> {

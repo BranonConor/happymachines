@@ -1,7 +1,9 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
-import type { AgentPlanStep, AgentTask, AgentTaskEventType, AgentTraceStep, Message } from "../../server/types";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import type { AgentPlanStep, AgentTask, AgentTaskEventType, AgentTraceStep, Meeting, Message } from "../../server/types";
+import type { ModelProfile } from "../../server/providers";
+import { taskHasReviewableChanges, taskReviewHasLaterCodeChanges, taskVerificationSequence, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
 import { findOverlappingTasks } from "./task-conflicts";
-import { agentPortrait, type CharacterAppearanceRef } from "../../agent-inc/game/sprite-art";
+import { agentPortrait, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
 import { SafeMarkdown } from "./markdown";
 import { AppButton, IconButton } from "./controls";
 import { clearStreamedMessage, getStreamedMessage, subscribeToStreamedMessage } from "./streamed-message-store";
@@ -9,10 +11,33 @@ import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollaps
 import { MessageGroup, Message as ShadcnMessage, MessageAvatar, MessageContent } from "./components/ui/message";
 import { Bubble, BubbleContent } from "./components/ui/bubble";
 import { MessageScrollerItem } from "./components/ui/message-scroller";
-import { ActivityIcon, BookOpenIcon, CheckIcon, CircleAlertIcon, CircleHelpIcon, CircleStopIcon, LoaderCircleIcon, CopyIcon, DownloadIcon, FileDiffIcon, ListChecksIcon, PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, BookOpenIcon, CheckIcon, CircleAlertIcon, CircleHelpIcon, CircleStopIcon, LoaderCircleIcon, CopyIcon, DownloadIcon, FileDiffIcon, ListChecksIcon, UsersIcon } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { Textarea } from "./components/ui/textarea";
+import { TaskHumanReview } from "./task-human-review";
 import { isShellTraceTool, normalizeTraceToolName } from "./trace-tools";
+import { TEAM_FOLLOWUP_PROMPT } from "../../shared/team-recap.js";
+
+const REVIEWER_PROFILE_KEY = "happymachines:reviewer-profile:v1:";
+
+function visibleReplyKey(content: string): string {
+  return content.normalize("NFKC").replace(/[\u00a0\s]+/g, " ").trim();
+}
+
+function readReviewerProfilePreference(agentId: string): string | undefined {
+  try {
+    return localStorage.getItem(`${REVIEWER_PROFILE_KEY}${agentId}`) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveReviewerProfilePreference(agentId: string, profileId: string): void {
+  try {
+    localStorage.setItem(`${REVIEWER_PROFILE_KEY}${agentId}`, profileId);
+  } catch {
+    // Keep the selection usable when browser storage is unavailable.
+  }
+}
 
 type Props = {
   sessionId: string;
@@ -22,11 +47,15 @@ type Props = {
   trace?: readonly AgentTraceStep[];
   tasks?: readonly AgentTask[];
   relatedTasks?: readonly AgentTask[];
+  relatedMeetings?: readonly Meeting[];
   relatedTaskNames?: ReadonlyMap<string, string>;
+  reviewProfiles?: readonly ModelProfile[];
+  reviewAssignments?: readonly { id: string; modelProfileId?: string }[];
   showThinking: boolean;
   setActionError: Dispatch<SetStateAction<string>>;
   onRetryTask: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
-  onReviewTask: (task: AgentTask) => void;
+  onReviewTask: (task: AgentTask, showChecklist?: boolean) => void;
+  onRunAutomatedReview: (taskId: string, reviewerProfileId: string) => Promise<boolean>;
   onSaveTaskReview: (taskId: string, decision: "accepted" | "changes-requested", criteria: ("met" | "needs-work" | "not-checked")[], note: string, requestId: string) => Promise<boolean>;
   onStartTaskRevision: (taskId: string, requestId: string) => Promise<boolean>;
   canPlanTeam?: boolean;
@@ -34,74 +63,109 @@ type Props = {
   plannedTeamTaskIds?: ReadonlySet<string>;
   onPlanTeam?: (request: string, sourceTask?: AgentTask) => void;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
+  onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
-  sessionId, messages, name, artId, trace = [], tasks = [], relatedTasks = tasks, relatedTaskNames, showThinking, setActionError, onRetryTask,
-  onReviewTask, onSaveTaskReview, onStartTaskRevision,
-  canPlanTeam = false, shouldSuggestTeam, plannedTeamTaskIds = new Set<string>(), onPlanTeam, onDismissDelegationProposal,
+  sessionId, messages, name, artId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
+  onReviewTask, onRunAutomatedReview, onSaveTaskReview, onStartTaskRevision,
+  canPlanTeam = false, shouldSuggestTeam, plannedTeamTaskIds = new Set<string>(), onPlanTeam, onDismissDelegationProposal, onOpenTeammate,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
   const streamed = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const [copiedId, setCopiedId] = useState("");
+  const streamSettled = !!streamed && (
+    messages.some(message => message.id === streamed.message.id && !message.pending) ||
+    tasks.some(task => task.id === streamed.message.taskId && task.status !== "running")
+  );
+  useEffect(() => {
+    if (streamed && streamSettled) clearStreamedMessage(sessionId, streamed.message.id);
+  }, [sessionId, streamed, streamSettled]);
+
   const displayedMessages = useMemo(() => {
-    if (!streamed) return messages;
+    if (!streamed || streamSettled) return messages;
     const index = messages.findIndex(message => message.id === streamed.message.id);
     if (index < 0) return [...messages, streamed.message];
     if (!messages[index].pending || messages[index].content.length >= streamed.message.content.length) return messages;
     return messages.map((message, messageIndex) => messageIndex === index ? streamed.message : message);
-  }, [messages, streamed]);
-  const conversationMessages = displayedMessages.filter(message =>
-    !(message.role === "system" && message.content.trim() === "Turn stopped by user.") &&
-    !message.content.startsWith("Trusted-local autonomy enabled") &&
-    !message.content.startsWith("Trusted-local autoapproval:"));
+  }, [messages, streamed, streamSettled]);
+  const conversationMessages: Message[] = [];
+  const repliesByTask = new Map<string, Set<string>>();
+  let legacyReplies = new Set<string>();
+  for (const message of displayedMessages) {
+    if ((message.role === "system" && message.content.trim() === "Turn stopped by user.") ||
+      message.content.startsWith("Trusted-local autonomy enabled") ||
+      message.content.startsWith("Trusted-local autoapproval:")) continue;
+    if (message.role === "user") legacyReplies = new Set<string>();
+    if (message.role === "assistant" && !message.pending) {
+      const replyKey = visibleReplyKey(message.content);
+      if (!replyKey) continue;
+      let replies = legacyReplies;
+      if (message.taskId) {
+        replies = repliesByTask.get(message.taskId) ?? new Set<string>();
+        repliesByTask.set(message.taskId, replies);
+      }
+      if (replies.has(replyKey)) continue;
+      replies.add(replyKey);
+    }
+    conversationMessages.push(message);
+  }
   const latestUserMessageId = [...conversationMessages].reverse().find(message => message.role === "user")?.id;
-  const detailedTrace = trace.filter(step => step.toolName || step.inputSummary || step.outputSummary ||
+  const liveTask = [...tasks].reverse().find(task => task.status === "running");
+  const latestRequestTask = tasks.filter(task => task.userMessageId === latestUserMessageId)
+    .sort((left, right) => (right.attempt ?? 1) - (left.attempt ?? 1) || right.updatedAt - left.updatedAt)[0];
+  const focusedTraceIds = liveTask ? new Set(liveTask.traceIds) :
+    latestRequestTask?.status === "cancelled" ? new Set(latestRequestTask.traceIds) : undefined;
+  const detailedTrace = trace.filter(step =>
+    (!focusedTraceIds || focusedTraceIds.has(step.id)) &&
+    (step.toolName || step.inputSummary || step.outputSummary || step.title.startsWith("Turn stopped")));
+  const recordedTraceIds = new Set(tasks.flatMap(task => task.traceIds));
+  const legacyStoppedTrace = detailedTrace.filter(step =>
+    step.title.startsWith("Turn stopped") && !recordedTraceIds.has(step.id));
+  // A current action takes precedence over an earlier tool failure while the
+  // agent is still working. Saved details retain the outcome of that call.
+  const activeTraceStep = showThinking
+    ? [...detailedTrace].reverse().find(step => step.status === "running")
+    : undefined;
+  const stoppedRequestTrace = latestRequestTask?.status === "cancelled"
+    ? detailedTrace.filter(step => step.title.startsWith("Turn stopped")) : [];
+  const latestIssueTrace = [...(showThinking ? detailedTrace : latestRequestTask ? stoppedRequestTrace : legacyStoppedTrace)].reverse().find(step =>
+    step.status === "error" || step.status === "unknown" || step.status === "cancelled" ||
     step.title.startsWith("Turn stopped"));
-  const stoppedTrace = detailedTrace.filter(step => step.title.startsWith("Turn stopped"));
-  const visibleTrace = showThinking ? detailedTrace.slice(-4) : stoppedTrace.slice(-1);
+  const visibleTrace = activeTraceStep ?? latestIssueTrace;
+  const taskByUserMessage = new Map(tasks.map(task => [task.userMessageId, task]));
   const messageRuns: { role: Message["role"]; messages: Message[]; task?: AgentTask }[] = [];
   for (const message of conversationMessages) {
     const previousRun = messageRuns.at(-1);
-    if (previousRun?.role === message.role) previousRun.messages.push(message);
-    else messageRuns.push({ role: message.role, messages: [message] });
+    const isTaskRequest = message.role === "user" && taskByUserMessage.has(message.id);
+    const previousRunHasTaskRequest = previousRun?.task !== undefined;
+    const changedAssistantTask = message.role === "assistant" && previousRun?.role === "assistant" &&
+      previousRun.messages.at(-1)?.taskId !== message.taskId;
+    if (previousRun?.role === message.role && !isTaskRequest && !previousRunHasTaskRequest && !changedAssistantTask) previousRun.messages.push(message);
+    else messageRuns.push({ role: message.role, messages: [message],
+      task: isTaskRequest ? taskByUserMessage.get(message.id) : undefined });
   }
-  const taskByUserMessage = new Map(tasks.map(task => [task.userMessageId, task]));
   const attemptsByWorkItem = new Map<string, number>();
   for (const task of tasks) {
     const workItemId = task.workItemId ?? task.runGroupId ?? task.id;
     attemptsByWorkItem.set(workItemId, (attemptsByWorkItem.get(workItemId) ?? 0) + 1);
   }
-  let pendingTask: AgentTask | undefined;
-  let pendingUserRun: typeof messageRuns[number] | undefined;
-  for (const run of messageRuns) {
-    if (run.role === "user") {
-      pendingUserRun = run;
-      pendingTask = taskByUserMessage.get(run.messages.at(-1)!.id);
-    } else if (run.role === "assistant" && pendingTask) {
-      run.task = pendingTask;
-      pendingTask = undefined;
-      pendingUserRun = undefined;
-    }
-  }
-  if (pendingTask && pendingUserRun) pendingUserRun.task = pendingTask;
+  // Keep each trace with its prompt so status updates never reorder replies.
+  const latestUserRun = [...messageRuns].reverse().find(run => run.role === "user");
+  // Keep the live activity beside the request that caused it. Falling back to
+  // the end of the transcript made old trace rows appear newer than the reply.
+  const traceAnchorRun = (liveTask && messageRuns.find(run => run.task?.id === liveTask.id)) ?? latestUserRun;
   const thinkingWithoutMessage = showThinking &&
     !conversationMessages.some(message => message.pending && message.role === "assistant") &&
-    !detailedTrace.some(step => step.status === "running");
-
-  useEffect(() => {
-    if (streamed && messages.some(message => message.id === streamed.message.id && !message.pending)) {
-      clearStreamedMessage(sessionId, streamed.message.id);
-    }
-  }, [messages, sessionId, streamed]);
+    !visibleTrace;
 
   return <>
-    {messageRuns.map(run => <MessageScrollerItem className="conversation-scroller-item" key={run.messages[0].id}
+    {messageRuns.map((run, runIndex) => <MessageScrollerItem className="conversation-scroller-item" key={run.messages[0].id}
       messageId={run.messages[0].id} scrollAnchor={run.role === "user"}>
       <MessageGroup className="conversation-message-group">
       {run.messages.map((message, index) => {
-        const continuesSpeaker = index > 0;
+        const continuesSpeaker = index > 0 || run.role === "assistant" && messageRuns[runIndex - 1]?.role === "assistant";
         const startsAssistantRun = run.role === "assistant" && !continuesSpeaker;
         return <ShadcnMessage align={run.role === "user" ? "end" : "start"}
           className={`conversation-message ${message.role}${continuesSpeaker ? " message-continuation" : ""} gap-2`} key={message.id}>
@@ -138,32 +202,28 @@ export const ConversationTranscript = memo(function ConversationTranscript({
         </div> : null;
       })()}
       </MessageGroup>
-      {run.task && <TaskProgress task={run.task} agentName={name}
+      {run.task && <TaskProgress task={run.task} agentName={name} onRunAutomatedReview={onRunAutomatedReview}
+        hasLiveActivity={run === traceAnchorRun && (!!visibleTrace || thinkingWithoutMessage)}
+        reviewProfiles={reviewProfiles}
+        defaultReviewerProfileId={reviewAssignments.find(assignment => assignment.id === run.task!.assignmentId)?.modelProfileId ?? reviewProfiles[0]?.id ?? "copilot"}
         attemptCount={attemptsByWorkItem.get(run.task.workItemId ?? run.task.runGroupId ?? run.task.id) ?? 1}
-        relatedTasks={relatedTasks} relatedTaskNames={relatedTaskNames}
+        relatedTasks={relatedTasks} relatedMeetings={relatedMeetings} relatedTaskNames={relatedTaskNames}
+        onOpenTeammate={onOpenTeammate}
         canPlanTeam={canPlanTeam && !plannedTeamTaskIds.has(run.task.id) && (!shouldSuggestTeam || shouldSuggestTeam(run.task.goal))}
         onPlanTeam={onPlanTeam}
         onDismissDelegationProposal={onDismissDelegationProposal}
         onRetry={onRetryTask} onReview={onReviewTask} onSaveReview={onSaveTaskReview} onStartRevision={onStartTaskRevision} />}
+      {run === traceAnchorRun && visibleTrace && <LiveActivityTrace step={visibleTrace} />}
+      {run === traceAnchorRun && thinkingWithoutMessage && <Trace className="conversation-trace" aria-label="Agent progress">
+        <TraceLine className="conversation-thinking-trace" status="running">
+          <TraceIcon><LoaderCircleIcon className="animate-spin" /></TraceIcon>
+          <TraceTitle>Thinking through the next step</TraceTitle>
+          <TraceDescription>Working</TraceDescription>
+        </TraceLine>
+      </Trace>}
     </MessageScrollerItem>)}
-    {visibleTrace.length > 0 && <Trace className="conversation-trace conversation-live-activity" aria-label="Recent agent activity">
-      {visibleTrace.map(step => {
-        const summary = traceActionSummary(step);
-        const title = summary ? traceActionTitle(step, summary) : traceStepTitle(step);
-        const statusLabel = step.verification ? `Agent-run check · ${step.verification}` :
-          step.status === "running" ? traceProgressLabel(step.progressToolName) ?? "Running" : step.status === "error" ? "Failed" :
-            step.status === "cancelled" ? "Stopped" : step.status === "unknown" ? "Result unavailable" : "Done";
-        return <TraceLine key={step.id} status={step.status === "running" ? "running" :
-          step.status === "error" || step.status === "unknown" ? "error" : step.status === "cancelled" ? "pending" : undefined}>
-          <TraceIcon>{step.status === "running" ? <LoaderCircleIcon className="animate-spin" /> :
-            step.status === "error" ? <CircleAlertIcon /> : step.status === "cancelled" ? <CircleStopIcon /> :
-              step.status === "unknown" ? <CircleHelpIcon /> : <CheckIcon />}</TraceIcon>
-          <TraceTitle title={title}>{title}</TraceTitle>
-          <TraceDescription>{statusLabel}</TraceDescription>
-        </TraceLine>;
-      })}
-    </Trace>}
-    {thinkingWithoutMessage && <Trace className="conversation-trace" aria-label="Agent progress">
+    {!latestUserRun && visibleTrace && <LiveActivityTrace step={visibleTrace} />}
+    {!latestUserRun && thinkingWithoutMessage && <Trace className="conversation-trace" aria-label="Agent progress">
       <TraceLine className="conversation-thinking-trace" status="running">
         <TraceIcon><LoaderCircleIcon className="animate-spin" /></TraceIcon>
         <TraceTitle>Thinking through the next step</TraceTitle>
@@ -173,96 +233,121 @@ export const ConversationTranscript = memo(function ConversationTranscript({
   </>;
 });
 
-function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTaskNames, canPlanTeam, onPlanTeam, onDismissDelegationProposal, onRetry, onReview, onSaveReview, onStartRevision }: {
+function LiveActivityTrace({ step }: { step: AgentTraceStep }) {
+  const summary = traceActionSummary(step);
+  const title = summary ? traceActionTitle(step, summary) : traceStepTitle(step);
+  const statusLabel = step.verification ? `Agent-run check · ${step.verification}` :
+    step.status === "running" ? traceProgressLabel(step.progressToolName) ?? "Running" : step.status === "error" ? "Failed" :
+      step.status === "cancelled" ? "Stopped" : step.status === "unknown" ? "Result unavailable" : "Done";
+  return <Trace className="conversation-trace conversation-live-activity" aria-label="Recent agent activity">
+    <TraceLine status={step.status === "running" ? "running" :
+      step.status === "error" || step.status === "unknown" ? "error" : step.status === "cancelled" ? "pending" : undefined}>
+      <TraceIcon>{step.status === "running" ? <LoaderCircleIcon className="animate-spin" /> :
+        step.status === "error" ? <CircleAlertIcon /> : step.status === "cancelled" ? <CircleStopIcon /> :
+          step.status === "unknown" ? <CircleHelpIcon /> : <CheckIcon />}</TraceIcon>
+      <TraceTitle title={title}>{title}</TraceTitle>
+      <TraceDescription>{statusLabel}</TraceDescription>
+    </TraceLine>
+  </Trace>;
+}
+
+function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeetings, relatedTaskNames, reviewProfiles, defaultReviewerProfileId, hasLiveActivity, canPlanTeam, onPlanTeam, onDismissDelegationProposal, onOpenTeammate, onRetry, onReview, onRunAutomatedReview, onSaveReview, onStartRevision }: {
   task: AgentTask;
   agentName: string;
   attemptCount: number;
   relatedTasks: readonly AgentTask[];
+  relatedMeetings: readonly Meeting[];
   relatedTaskNames?: ReadonlyMap<string, string>;
+  reviewProfiles: readonly ModelProfile[];
+  defaultReviewerProfileId: string;
+  hasLiveActivity: boolean;
   canPlanTeam: boolean;
   onPlanTeam?: (request: string, sourceTask?: AgentTask) => void;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
+  onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
   onRetry: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
-  onReview: (task: AgentTask) => void;
+  onReview: (task: AgentTask, showChecklist?: boolean) => void;
+  onRunAutomatedReview: (taskId: string, reviewerProfileId: string) => Promise<boolean>;
   onSaveReview: (taskId: string, decision: "accepted" | "changes-requested", criteria: ("met" | "needs-work" | "not-checked")[], note: string, requestId: string) => Promise<boolean>;
   onStartRevision: (taskId: string, requestId: string) => Promise<boolean>;
 }) {
+  const isManagerFollowup = task.goal === TEAM_FOLLOWUP_PROMPT;
   const [retrying, setRetrying] = useState(false);
   const [retryStarted, setRetryStarted] = useState(false);
   const [freshRetryStarted, setFreshRetryStarted] = useState(false);
-  const [replayIndex, setReplayIndex] = useState<number | null>(null);
-  const [replayPlaying, setReplayPlaying] = useState(false);
-  const [reviewCriteria, setReviewCriteria] = useState<("met" | "needs-work" | "not-checked")[]>([]);
-  const [reviewNote, setReviewNote] = useState("");
-  const [reviewSaving, setReviewSaving] = useState(false);
-  const [reviewStatus, setReviewStatus] = useState("");
-  const [activityOpen, setActivityOpen] = useState(task.status === "running");
-  const reviewRequest = useRef<{ fingerprint: string; id: string } | null>(null);
-  const [revisionStarting, setRevisionStarting] = useState(false);
-  const [revisionStarted, setRevisionStarted] = useState(false);
-  const reviewSyncKey = JSON.stringify(task.humanReview ?? null);
+  const [automatedReviewRunning, setAutomatedReviewRunning] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [reviewerProfileId, setReviewerProfileId] = useState(defaultReviewerProfileId);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const previousTaskState = useRef({ id: task.id, status: task.status });
+  const automatedReview = task.automatedReview;
+  const reviewerProfile = reviewProfiles.find(profile => profile.id === reviewerProfileId);
+  const workerProfile = reviewProfiles.find(profile => profile.id === defaultReviewerProfileId);
+  const reviewerIsIndependent = !!reviewerProfile && !!workerProfile &&
+    ((reviewerProfile.engine ?? reviewerProfile.kind) !== (workerProfile.engine ?? workerProfile.kind) ||
+      reviewerProfile.model !== workerProfile.model);
+  const codeChangedSinceAutomatedReview = !!automatedReview && (!task.diffSnapshot?.contentFingerprint ||
+    automatedReview.codeFingerprint !== task.diffSnapshot.contentFingerprint);
+  const latestVerificationSequence = taskVerificationSequence(task);
+  const verificationEvidenceChangedSinceReview = !!automatedReview &&
+    (automatedReview.verificationSequence ?? (latestVerificationSequence ? -1 : 0)) !== latestVerificationSequence;
+  const automatedReviewStale = codeChangedSinceAutomatedReview || verificationEvidenceChangedSinceReview;
+  const noReviewableChanges = !!task.diffSnapshot && task.diffSnapshot.files.length === 0 &&
+    !task.diffSnapshot.truncated && !task.diffSnapshot.fileListTruncated;
   const retryRequestId = useRef("");
   const freshRetryRequestId = useRef("");
-  const revisionRequestId = useRef("");
-  const activityListRef = useRef<HTMLDivElement>(null);
-  const saveReview = async (decision: "accepted" | "changes-requested") => {
-    const fingerprint = JSON.stringify({ taskId: task.id, decision, criteria: reviewCriteria, note: reviewNote.trim() });
-    if (reviewRequest.current?.fingerprint !== fingerprint) {
-      reviewRequest.current = { fingerprint, id: crypto.randomUUID() };
-    }
-    setReviewSaving(true);
-    const ok = await onSaveReview(task.id, decision, reviewCriteria, reviewNote, reviewRequest.current.id);
-    if (ok) reviewRequest.current = null;
-    setReviewStatus(ok ? (decision === "accepted" ? "Result accepted" : "Changes requested") : "Review could not be saved");
-    setReviewSaving(false);
+  const runAutomatedReview = async () => {
+    setAutomatedReviewRunning(true);
+    try { await onRunAutomatedReview(task.id, reviewerProfileId); }
+    finally { setAutomatedReviewRunning(false); }
   };
+  const availableReviewerProfiles = reviewProfiles.map(profile => profile.id).join("\u0000");
   useEffect(() => {
-    revisionRequestId.current = "";
-    setRevisionStarting(false);
-    setRevisionStarted(false);
-    setReviewCriteria(task.reviewCriteria?.map((_, index) => task.humanReview?.criteria[index] ?? "not-checked") ?? []);
-    setReviewNote(task.humanReview?.note ?? "");
-    setReviewStatus(task.humanReview ? task.humanReview.decision === "accepted" ? "Result accepted" : "Changes requested" : "");
-  }, [task.id, reviewSyncKey]);
-  const taskTrace = task.trace;
-  const traceById = new Map(taskTrace.map(step => [step.id, step]));
-  const eventTraceIds = [...new Set((task.events ?? []).filter(event => event.traceStepId)
-    .sort((left, right) => left.sequence - right.sequence).map(event => event.traceStepId!))];
+    const savedProfileId = readReviewerProfilePreference(task.agentId);
+    const defaultProfileId = reviewProfiles.some(profile => profile.id === defaultReviewerProfileId)
+      ? defaultReviewerProfileId
+      : reviewProfiles[0]?.id ?? defaultReviewerProfileId;
+    setReviewerProfileId(savedProfileId && reviewProfiles.some(profile => profile.id === savedProfileId)
+      ? savedProfileId
+      : defaultProfileId);
+  }, [task.agentId, task.id, defaultReviewerProfileId, availableReviewerProfiles]);
+  const traceById = new Map(task.trace.map(step => [step.id, step]));
   const taskEvents = [...(task.events ?? [])].sort((left, right) => left.sequence - right.sequence);
-  const reviewIsStale = task.humanReview?.decision === "accepted" && Boolean(task.repository && task.branch &&
-    ((task.humanReview.contentFingerprint && (!task.diffSnapshot?.contentFingerprint ||
-      task.humanReview.contentFingerprint !== task.diffSnapshot.contentFingerprint)) ||
-     (!task.humanReview.contentFingerprint && task.diffSnapshot?.contentFingerprint)));
+  // The transcript is for decision-making, not a console log. Routine steps
+  // (workspace ready, successful tools, every diff refresh, and check starts)
+  // are already represented by the summary, diff, or review controls below.
+  // Keep only updates that change what the user may need to do or know.
+  const activityEvents = taskEvents.filter(event => [
+    "tool.failed", "tool.unknown", "tool.cancelled", "verification.failed", "verification.blocked",
+    "task.overlap.detected", "task.scope.expanded", "task.delegated", "task.delivery.updated",
+    "task.cancelled", "task.failed", "task.interrupted", "review.changes-requested",
+  ].includes(event.type));
+  const reviewIsStale = taskReviewHasLaterCodeChanges(task);
+  const latestHarnessCheck = task.verifications?.filter(record => record.source === "harness")
+    .reduce<NonNullable<AgentTask["verifications"]>[number] | undefined>((latest, record) =>
+      !latest || record.sequence > latest.sequence ? record : latest, undefined);
+  const latestAgentCheck = task.verifications?.filter(record => record.source !== "harness")
+    .reduce<NonNullable<AgentTask["verifications"]>[number] | undefined>((latest, record) =>
+      !latest || record.sequence > latest.sequence ? record : latest, undefined);
+  const latestHarnessCheckIsStale = latestHarnessCheck ? verificationHasLaterCodeChanges(task, latestHarnessCheck) : false;
   useEffect(() => {
-    setReplayIndex(null);
-    setReplayPlaying(false);
+    setActivityOpen(false);
+    setDetailsOpen(false);
   }, [task.id]);
   useEffect(() => {
-    setActivityOpen(task.status === "running");
-  }, [task.id]);
-  useEffect(() => {
-    // Keep the actual, provider-neutral activity timeline visible as work is
-    // happening. Once complete, the user can collapse it to keep the chat tidy.
-    if (task.status === "running") setActivityOpen(true);
-  }, [task.status]);
-  useEffect(() => {
-    if (!replayPlaying || !taskEvents.length) return;
-    const currentIndex = replayIndex ?? -1;
-    if (currentIndex >= taskEvents.length - 1) {
-      setReplayPlaying(false);
-      return;
+    const previous = previousTaskState.current;
+    if (previous.id === task.id && previous.status === "running" && task.status !== "running") {
+      // Keep the completed reply as the newest focal point. The full record is
+      // still one click away in Work details after the run settles.
+      setActivityOpen(false);
+      setDetailsOpen(false);
     }
-    const timer = window.setTimeout(() => setReplayIndex(currentIndex + 1), 900);
-    return () => window.clearTimeout(timer);
-  }, [replayIndex, replayPlaying, taskEvents.length]);
-  useEffect(() => {
-    if (replayIndex === null) return;
-    const activeEvent = activityListRef.current?.querySelector<HTMLElement>(`[data-event-index="${replayIndex}"]`);
-    activeEvent?.scrollIntoView({ block: "nearest", behavior: replayPlaying ? "smooth" : "instant" });
-  }, [replayIndex, replayPlaying]);
+    previousTaskState.current = { id: task.id, status: task.status };
+  }, [task.id, task.status]);
   const workItemId = task.workItemId ?? task.runGroupId ?? task.id;
   const attempts = relatedTasks.filter(candidate => (candidate.workItemId ?? candidate.runGroupId ?? candidate.id) === workItemId)
     .sort((left, right) => (left.attempt ?? 1) - (right.attempt ?? 1));
+  const latestAttemptId = attempts.at(-1)?.id ?? task.id;
   const downloadActivityReport = () => {
     const report = {
       format: "happymachines-task-activity",
@@ -288,9 +373,10 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
           verifications: attempt.verifications ?? [],
           humanReview: attempt.humanReview,
             eventHistory: { retainedFromSequence: events[0]?.sequence ?? null, latestSequence: lastSequence,
-            truncated: missingEarlierEvents, events: events.map(({ id, sequence, type, occurredAt, summary, traceStepId, relatedTaskId, paths }) => ({
+            truncated: missingEarlierEvents, events: events.map(({ id, sequence, type, occurredAt, summary, traceStepId, relatedTaskId, paths, planSteps }) => ({
               id, sequence, type, occurredAt: new Date(occurredAt).toISOString(), summary, ...(traceStepId ? { traceStepId } : {}),
               ...(relatedTaskId ? { relatedTaskId } : {}), ...(paths?.length ? { paths } : {}),
+              ...(planSteps?.length ? { planSteps } : {}),
             })) },
         };
       }),
@@ -304,16 +390,12 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   };
-  const orderedTrace = [...eventTraceIds.map(id => traceById.get(id)).filter((step): step is AgentTraceStep => !!step),
-    ...taskTrace.filter(step => !eventTraceIds.includes(step.id))];
-  if (!taskTrace.length && !task.branch && !task.plan && !task.publishedPlan && !task.reviewCriteria?.length && !task.contextSources?.length && !task.omittedContextSources?.length &&
-    !taskEvents.length &&
-    task.status !== "failed" && task.status !== "interrupted" && task.status !== "cancelled" &&
-    !(task.status === "completed" && canPlanTeam && onPlanTeam)) return null;
-  const statusText = task.status === "running" ? "In progress" : task.status === "completed" ? "Complete" :
-    task.status === "cancelled" ? "Stopped" : task.status === "interrupted" ? "Interrupted" : "Needs attention";
+  const statusText = task.status === "running" ? "Working" : task.status === "completed" ? "Complete" :
+    task.status === "cancelled" ? task.trace.filter(step => step.title.startsWith("Turn stopped")).at(-1)?.title ?? "Turn stopped" :
+      task.status === "interrupted" ? "Interrupted" : "Needs attention";
   const statusIcon = task.status === "running" ? <LoaderCircleIcon className="animate-spin" /> :
-    task.status === "failed" || task.status === "interrupted" ? <CircleAlertIcon /> : <CheckIcon />;
+    task.status === "failed" || task.status === "interrupted" ? <CircleAlertIcon /> :
+      task.status === "cancelled" ? <CircleStopIcon /> : <CheckIcon />;
   const statusKind = task.status === "running" ? "running" : task.status === "failed" || task.status === "interrupted" ? "error" : undefined;
   const subtitle = [task.repository, task.branch].filter(Boolean).join(" · ");
   const diffFiles = task.diffSnapshot?.files ?? [];
@@ -321,60 +403,131 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
   const diffDeletions = diffFiles.reduce((total, file) => total + file.deletions, 0);
   const overlappingTasks = findOverlappingTasks(task, relatedTasks, relatedTaskNames);
   const revisionAttempt = relatedTasks.find(candidate => candidate.retryOfTaskId === task.id);
-  return <Trace className="conversation-trace conversation-task-trace" aria-label={`Task progress: ${task.goal}`}>
-    <TraceLine status={statusKind}>
+  const teamOwners = relatedMeetings.filter(meeting => meeting.sourceTaskId === task.id && meeting.status !== "cancelled")
+    .flatMap(meeting => meeting.owners.map(owner => {
+      const childTask = owner.taskId ? relatedTasks.find(candidate => candidate.id === owner.taskId) : undefined;
+      const review = childTask?.humanReview ?? owner.outcome?.review;
+      const stale = childTask ? taskReviewHasLaterCodeChanges(childTask) : owner.outcome?.review?.stale;
+      const needsReview = !!stale || !review && (childTask
+        ? taskHasReviewableChanges(childTask) : !!owner.outcome?.diff?.files.length);
+      return { meeting, owner, childTask, review, stale, needsReview };
+    }));
+  const pendingTeamDelegations = (task.delegationProposals ?? []).filter(proposal => proposal.status === "pending");
+  const teamProgressSummary = (() => {
+    const counts = new Map<string, number>();
+    for (const { owner, review, needsReview } of teamOwners) {
+      const status = owner.status === "running" ? "working" : owner.status === "completed"
+        ? review?.decision === "changes-requested" ? "with changes requested" : needsReview ? "ready to review" : "done" :
+        owner.status === "failed" || owner.status === "interrupted" ? "needs attention" :
+          owner.status === "cancelled" ? "stopped" : owner.waitingReason ? "waiting" : "queued";
+      counts.set(status, (counts.get(status) ?? 0) + 1);
+    }
+    const summary = [...counts].map(([status, count]) => `${count} ${status}`).join(" · ");
+    const automaticHandoffs = teamOwners.filter(({ meeting }) => meeting.automaticDelegation).length;
+    return automaticHandoffs
+      ? `${summary} · ${automaticHandoffs === teamOwners.length ? "delegated automatically" : "includes automatic delegation"}`
+      : summary;
+  })();
+  const hasBranch = !!task.repository && !!task.branch;
+  const canReviewResult = !!(task.humanReview || task.automatedReview || taskHasReviewableChanges(task) ||
+    hasBranch && task.repositoryAccess !== "read" && !noReviewableChanges);
+  const hasWorkDetails = !!(teamOwners.length || activityEvents.length || task.contextSources?.length ||
+    task.omittedContextSources?.length || task.delegationProposals?.length || task.publishedPlan ||
+    task.verifications?.length || task.diffSnapshot || overlappingTasks.length || task.error ||
+    canReviewResult || task.status === "completed" && canPlanTeam && onPlanTeam);
+  const showStatus = task.status === "running" ? !hasLiveActivity : task.status !== "completed" || attemptCount > 1;
+  const hasOutcome = diffFiles.length > 0 || !!latestHarnessCheck || !!latestAgentCheck ||
+    teamOwners.length > 0 || pendingTeamDelegations.length > 0;
+  const attemptLabel = attemptCount > 1 ? `Attempt ${task.attempt ?? 1} of ${attemptCount}` :
+    task.attempt && task.attempt > 1 ? `Attempt ${task.attempt}` : "";
+  if (!showStatus && !hasOutcome && !hasWorkDetails && !hasBranch) return null;
+  return <Trace id={`task-progress-${task.id}`} tabIndex={-1}
+    className="conversation-trace conversation-task-trace" aria-label={`Task progress: ${task.goal}`}>
+    {showStatus && <TraceLine status={statusKind}>
       <TraceIcon>{statusIcon}</TraceIcon>
-      <TraceTitle title={task.goal}>{task.goal.length > 96 ? `${task.goal.slice(0, 93)}…` : task.goal}</TraceTitle>
-      <TraceDescription>{attemptCount > 1 ? `Attempt ${task.attempt ?? 1} of ${attemptCount} · ` :
-        task.attempt && task.attempt > 1 ? `Attempt ${task.attempt} · ` : ""}{statusText}</TraceDescription>
-    </TraceLine>
-    {taskEvents.length > 0 && <TraceCollapsible open={activityOpen} onOpenChange={setActivityOpen}
+      <TraceTitle title={task.error}>{statusText}</TraceTitle>
+      {attemptLabel && <TraceDescription>{attemptLabel}</TraceDescription>}
+    </TraceLine>}
+    {hasOutcome && <TraceLine
+      status={latestHarnessCheck?.result === "failed" ? "error" : undefined}
+      className="conversation-task-outcome">
+      <TraceIcon>{latestHarnessCheck?.result === "failed" ? <CircleAlertIcon /> :
+        teamOwners.length > 0 || pendingTeamDelegations.length > 0 ? <UsersIcon /> :
+          latestHarnessCheck?.result === "passed" ? <CheckIcon /> : <FileDiffIcon />}</TraceIcon>
+      <TraceTitle>{isManagerFollowup ? "Manager follow-up" : teamOwners.length > 0 || pendingTeamDelegations.length > 0 ? "Team progress" :
+        diffFiles.length ? `Changed ${diffFiles.length} ${diffFiles.length === 1 ? "file" : "files"}` : "Work summary"}</TraceTitle>
+      <TraceDescription>{[
+        diffFiles.length ? `+${diffAdditions} −${diffDeletions}` : "",
+        latestHarnessCheck ? latestHarnessCheckIsStale ? "Checks need a rerun" : `Checks ${latestHarnessCheck.result}` :
+          latestAgentCheck ? `Agent reported checks ${latestAgentCheck.result}` : "",
+        isManagerFollowup ? [teamProgressSummary, "reviewing team results"].filter(Boolean).join(" · ") :
+          teamProgressSummary || (pendingTeamDelegations.length ? pendingTeamDelegations.some(proposal => proposal.waitingReason)
+          ? "Waiting for an eligible teammate" : task.status === "running" ? "Teammates will be assigned when this turn finishes"
+            : "Assigning teammates automatically" : ""),
+        reviewIsStale ? "New code needs review" :
+          task.status === "completed" && !task.humanReview && taskHasReviewableChanges(task) ? "Ready for your review" : "",
+      ].filter(Boolean).join(" · ")}</TraceDescription>
+    </TraceLine>}
+    {hasWorkDetails &&
+      <TraceCollapsible open={detailsOpen} onOpenChange={setDetailsOpen} className="conversation-trace-step conversation-task-details">
+        <TraceCollapsibleTrigger aria-label={detailsOpen ? "Hide work details" : "Show work details"}>
+          <TraceLine>
+            <TraceIcon><ActivityIcon /></TraceIcon>
+            <TraceTitle>Work details</TraceTitle>
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent className="conversation-trace-detail conversation-task-details-content">
+    {task.error && <p className="text-destructive">{task.error}</p>}
+    {teamOwners.length > 0 && <section className="conversation-team-rollup" aria-label="Delegated team work">
+      <div className="conversation-team-rollup-heading">
+        <span>Team</span>
+        <span className="text-muted-foreground">{teamOwners.length} {teamOwners.length === 1 ? "teammate" : "teammates"}</span>
+      </div>
+      {teamOwners.map(({ meeting, owner, childTask, review, stale, needsReview }) => {
+        const teammateName = relatedTaskNames?.get(owner.agentId) ?? "Teammate";
+        const status = owner.status ?? "queued";
+        const statusLabel = status === "running" ? "Working" : status === "completed"
+          ? stale ? "New code needs review" : review?.decision === "accepted" ? childTask ? "Accepted" : "Previously accepted" :
+            review?.decision === "changes-requested" ? "Changes requested" : needsReview ? "Ready to review" : "Finished"
+          : status === "queued" ? owner.waitingReason ? "Waiting" : "Queued" :
+              status === "failed" ? "Needs attention" : status === "cancelled" ? "Cancelled" : "Interrupted";
+        const update = owner.outcome?.finalSummary ?? owner.outcome?.checkpoint ?? childTask?.checkpoint?.summary;
+        const reviewTask = needsReview && childTask?.branch ? childTask : undefined;
+        return <div key={`${meeting.id}:${owner.agentId}`} className="conversation-team-rollup-item">
+          <span className={`conversation-team-rollup-dot is-${status}`} aria-hidden="true" />
+          <span className="conversation-team-rollup-person">{teammateName}</span>
+          <span className="conversation-team-rollup-status">{statusLabel}</span>
+          {(owner.waitingReason || update) && <span className="conversation-team-rollup-update" title={owner.waitingReason ?? update}>
+            {owner.waitingReason ?? (update!.length > 140 ? `${update!.slice(0, 137)}…` : update)}
+          </span>}
+          {onOpenTeammate && <AppButton type="button" variant="ghost" size="xs"
+            aria-label={reviewTask ? `Review ${teammateName}'s changes` : `Open ${teammateName} conversation`}
+            onClick={() => onOpenTeammate(owner.agentId, reviewTask)}>{reviewTask ? "Review" : "Open"}</AppButton>}
+        </div>;
+      })}
+    </section>}
+    {activityEvents.length > 0 && <TraceCollapsible open={activityOpen} onOpenChange={setActivityOpen}
       className="conversation-trace-step conversation-task-activity">
-      <TraceCollapsibleTrigger aria-label={`Show ${taskEvents.length} recorded activity events`}>
+      <TraceCollapsibleTrigger aria-label={`Show ${activityEvents.length} key work updates`}>
         <TraceLine>
           <TraceIcon><ActivityIcon /></TraceIcon>
-          <TraceTitle>Activity history</TraceTitle>
-          <TraceDescription>{taskEvents.length} {taskEvents.length === 1 ? "event" : "events"}</TraceDescription>
+          <TraceTitle>Important updates</TraceTitle>
+          <TraceDescription>{activityEvents.length} {activityEvents.length === 1 ? "update" : "updates"}</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="conversation-trace-detail conversation-task-activity-detail">
         {(task.eventSequence ?? taskEvents.at(-1)?.sequence ?? 0) > (taskEvents.at(-1)?.sequence ?? 0) ||
           (taskEvents[0]?.sequence ?? 0) > 1 ?
           <p className="conversation-task-activity-note">Earlier activity isn’t retained in this task snapshot.</p> : null}
-        <div className="conversation-task-replay-controls" aria-label="Activity replay controls">
-          <AppButton type="button" variant="outline" size="sm" disabled={!taskEvents.length}
-            onClick={() => {
-              if (replayPlaying) setReplayPlaying(false);
-              else {
-                if (replayIndex === null || replayIndex >= taskEvents.length - 1) setReplayIndex(0);
-                setReplayPlaying(true);
-              }
-            }}>
-            {replayPlaying ? <PauseIcon aria-hidden="true" /> : <PlayIcon aria-hidden="true" />}
-            {replayPlaying ? "Pause" : "Replay"}
-          </AppButton>
-          <AppButton type="button" variant="ghost" size="icon-sm" aria-label="Previous activity event"
-            disabled={replayIndex === null || replayIndex <= 0}
-            onClick={() => { setReplayPlaying(false); setReplayIndex(index => index === null ? 0 : Math.max(0, index - 1)); }}>
-            <SkipBackIcon aria-hidden="true" />
-          </AppButton>
-          <AppButton type="button" variant="ghost" size="icon-sm" aria-label="Next activity event"
-            disabled={replayIndex === null || replayIndex >= taskEvents.length - 1}
-            onClick={() => { setReplayPlaying(false); setReplayIndex(index => index === null ? 0 : Math.min(taskEvents.length - 1, index + 1)); }}>
-            <SkipForwardIcon aria-hidden="true" />
-          </AppButton>
-          <span className="conversation-task-replay-position" aria-live="polite">
-            {replayIndex === null ? "Select replay to step through" : `Event ${replayIndex + 1} of ${taskEvents.length}`}
-          </span>
-        </div>
-        <div className="conversation-task-activity-list" ref={activityListRef}>
-          {taskEvents.map((event, index) => {
+        <div className="conversation-task-activity-list">
+          {activityEvents.map(event => {
             const eventPresentation = taskEventPresentation(event.type);
             const step = event.traceStepId ? traceById.get(event.traceStepId) : undefined;
             const actionSummary = step ? traceActionSummary(step) : undefined;
             const actionTitle = step ? actionSummary ? traceActionTitle(step, actionSummary) : traceStepTitle(step) : undefined;
             const checkSource = event.source === "harness" ? "HappyMachines check" : "Agent-run check";
-            const eventStatus = event.type === "tool.started" || event.type === "workspace.started" || event.type === "verification.started" ? "In progress" :
+            const eventStatus = event.relatedTaskId ? "Team update" :
+              event.type === "tool.started" || event.type === "workspace.started" || event.type === "verification.started" ? "In progress" :
               event.type === "verification.passed" ? `${checkSource} · passed` :
                 event.type === "verification.failed" ? `${checkSource} · failed` :
                   event.type === "verification.blocked" ? `${checkSource} · blocked` :
@@ -383,16 +536,33 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
                   event.type === "tool.unknown" ? "No result received" :
                   event.type === "tool.completed" || event.type === "workspace.ready" ? "Done" : undefined;
             const eventTitle = actionTitle ?? event.summary;
-            return <TraceLine key={event.id} status={eventPresentation.status}
-              className={`conversation-task-activity-event${replayIndex === index ? " is-replay-current" : ""}`}
-              data-event-id={event.id} data-event-index={index} aria-current={replayIndex === index ? "step" : undefined}>
+            const teammate = event.relatedTaskId ? relatedTasks.find(candidate => candidate.id === event.relatedTaskId) : undefined;
+            const eventLine = <TraceLine status={eventPresentation.status}
+              className="conversation-task-activity-event" data-event-id={event.id}>
               <TraceIcon>{eventPresentation.icon === "alert" ? <CircleAlertIcon /> : eventPresentation.icon === "stop" ? <CircleStopIcon /> :
                 eventPresentation.icon === "help" ? <CircleHelpIcon /> : eventPresentation.icon === "team" ? <UsersIcon /> :
                   eventPresentation.icon === "file" ? <FileDiffIcon /> : eventPresentation.icon === "activity" ? <ActivityIcon /> :
                   eventPresentation.status === "running" ? <LoaderCircleIcon className="animate-spin" /> : <CheckIcon />}</TraceIcon>
               <TraceTitle title={eventTitle}>{eventTitle}</TraceTitle>
-              <TraceDescription title={`Event ${event.sequence}`}>{eventStatus ?? eventPresentation.label} · #{event.sequence} · {new Date(event.occurredAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</TraceDescription>
+              <TraceDescription>{eventStatus ?? eventPresentation.label}</TraceDescription>
+              {teammate && onOpenTeammate && <AppButton type="button" variant="ghost" size="xs"
+                aria-label={`Open ${relatedTaskNames?.get(teammate.agentId) ?? "teammate"} conversation`}
+                onClick={() => onOpenTeammate(teammate.agentId)}>Open teammate</AppButton>}
             </TraceLine>;
+            if (event.planSteps?.length) return <TraceCollapsible key={event.id} className="conversation-trace-step conversation-plan-history-event">
+              <TraceCollapsibleTrigger aria-label={`Show plan from event ${event.sequence}`}>
+                {eventLine}
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent className="conversation-trace-detail conversation-plan-history-detail">
+                {event.planSteps.map(planStep => <TraceLine key={planStep.id} status={planStep.status === "running" ? "running" : undefined}>
+                  <TraceIcon>{planStep.status === "completed" ? <CheckIcon /> : planStep.status === "running" ?
+                    <LoaderCircleIcon className="animate-spin" /> : <span aria-hidden="true">○</span>}</TraceIcon>
+                  <TraceTitle>{planStep.title}</TraceTitle>
+                  <TraceDescription>{planStep.status === "completed" ? "Done" : planStep.status === "running" ? "In progress" : "Queued"}</TraceDescription>
+                </TraceLine>)}
+              </TraceCollapsibleContent>
+            </TraceCollapsible>;
+            return <Fragment key={event.id}>{eventLine}</Fragment>;
           })}
         </div>
         <AppButton type="button" variant="outline" size="sm" className="conversation-task-activity-export"
@@ -442,33 +612,91 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
     </TraceCollapsible>)}
     {(task.delegationProposals ?? []).map(proposal => <TraceCollapsible key={proposal.id}
       className="conversation-trace-step conversation-task-delegation-proposal">
-      <TraceCollapsibleTrigger aria-label="Show the suggested team follow-up">
+      <TraceCollapsibleTrigger aria-label={proposal.status === "accepted" ? "Show automatically delegated team work" :
+        proposal.status === "dismissed" ? "Show dismissed team follow-up" : "Show planned team follow-up"}>
         <TraceLine>
           <TraceIcon><UsersIcon /></TraceIcon>
-          <TraceTitle>Team follow-up suggested</TraceTitle>
-          <TraceDescription>{proposal.tasks.length} {proposal.tasks.length === 1 ? "task" : "tasks"} · {proposal.status === "pending" ? "needs review" : proposal.status === "dismissed" ? "dismissed" : "sent to team plan"}</TraceDescription>
+          <TraceTitle>{proposal.status === "accepted" ? isManagerFollowup ? "Manager follow-up delegated" : "Delegated to team" :
+            proposal.status === "dismissed" ? "Team follow-up dismissed" : "Team follow-up planned"}</TraceTitle>
+          <TraceDescription>{isManagerFollowup ? `${proposal.tasks.length} focused ${proposal.tasks.length === 1 ? "follow-up task" : "follow-up tasks"}` :
+            `${proposal.tasks.length} ${proposal.tasks.length === 1 ? "task" : "tasks"}`} · {proposal.status === "pending"
+            ? proposal.waitingReason ? "waiting for a teammate" : task.status === "running" ? "after this turn" : "queueing automatically"
+            : proposal.status === "dismissed" ? "dismissed" : "delegated automatically"}</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="conversation-trace-detail">
         <p>{proposal.rationale}</p>
         <ul>{proposal.tasks.map((item, index) => <li key={`${proposal.id}-${index}`}>
-          {item.brief}{item.suggestedAgentId ? ` · suggested owner: ${relatedTaskNames?.get(item.suggestedAgentId) ?? "team member"}` : ""}
+          {proposal.tasks.some(candidate => candidate.dependsOn?.length) && <strong>Task {index + 1} </strong>}
+          {item.brief}
+          {!!item.dependsOn?.length && ` · After ${item.dependsOn.map(position => `task ${position}`).join(" and ")}`}
+          {item.suggestedAgentId ? ` · suggested owner: ${relatedTaskNames?.get(item.suggestedAgentId) ?? "team member"}` : ""}
         </li>)}</ul>
-        {proposal.status === "pending" && task.status === "completed" && canPlanTeam && <AppButton type="button" variant="outline" size="sm"
-          onClick={() => onPlanTeam?.(
-            `${proposal.rationale}\n\nSuggested follow-up tasks:\n${proposal.tasks.map(item =>
-              `- ${item.brief}${item.suggestedAgentId ? ` (suggested owner: ${relatedTaskNames?.get(item.suggestedAgentId) ?? "team member"})` : ""}`
-            ).join("\n")}`, task)}>
-          Review with team
-        </AppButton>}
         {proposal.status === "pending" && onDismissDelegationProposal && <AppButton type="button" variant="ghost" size="sm"
           onClick={() => void onDismissDelegationProposal(task.id, proposal.id)}>Dismiss suggestion</AppButton>}
-        <p>{proposal.status === "dismissed" ? "Dismissed. No work was assigned or started." :
-          proposal.status === "accepted" ? "Added to team planning. Work still needs your approval before it starts." :
-            "This suggestion does not assign or start work. Review it through the team handoff before anything runs."}</p>
+        <p>{proposal.status === "dismissed" ? "Dismissed before delegation; no teammate was assigned." :
+          proposal.status === "accepted" ? isManagerFollowup
+            ? `The manager assigned ${proposal.tasks.length} focused ${proposal.tasks.length === 1 ? "follow-up task" : "follow-up tasks"} based on the team’s results. They stay within the original request.`
+            : "Delegated automatically. The work is queued for teammates and will start when they are ready and safe scheduling allows." :
+            proposal.waitingReason ?? "HappyMachines will assign this work automatically when your current turn finishes. Teammates keep their own repository access."}</p>
       </TraceCollapsibleContent>
     </TraceCollapsible>)}
-    {task.status === "completed" && <TraceCollapsible className="conversation-trace-step conversation-human-review">
+    {task.status === "completed" && canReviewResult && hasBranch && <TraceCollapsible className="conversation-trace-step conversation-automated-review">
+      <TraceCollapsibleTrigger aria-label="Show advisory automated review">
+        <TraceLine status={automatedReviewStale ? "pending" : automatedReview?.outcome === "needs-attention" ? "error" : undefined}>
+          <TraceIcon>{automatedReview?.outcome === "ready" && !automatedReviewStale ? <CheckIcon /> : <ActivityIcon />}</TraceIcon>
+          <TraceTitle>Automated review · advisory</TraceTitle>
+          <TraceDescription>{codeChangedSinceAutomatedReview ? "Code changed since review" : verificationEvidenceChangedSinceReview ? "Check evidence changed since review" : noReviewableChanges ? "No code changes" :
+            automatedReview?.outcome === "ready" ? "No issue found" : automatedReview?.outcome === "needs-attention" ? "Findings" :
+              automatedReview?.outcome === "inconclusive" ? "Partial review" : "Not run"}</TraceDescription>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent className="conversation-trace-detail">
+        {noReviewableChanges ? <p>No code changes were found on this branch, so there is nothing to review yet.</p> : automatedReview ? <>
+          <p>{automatedReview.summary}</p>
+          <p className="text-muted-foreground">{automatedReview.reviewer === "HappyMachines · no changed files"
+            ? "No model review ran because this branch has no visible changes. Add code changes before requesting a review."
+            : <>Reviewed by {automatedReview.reviewer}. This is a suggestion from a separate, tool-free session. You still decide whether to accept the work.</>}</p>
+          {codeChangedSinceAutomatedReview && <p role="status">The branch changed after this review. Run it again to assess the latest diff.</p>}
+          {verificationEvidenceChangedSinceReview && <p role="status">Check results changed after this review. Run it again to include the latest evidence.</p>}
+          <ul>{automatedReview.criteria.map((item, index) => <li key={`${index}-${item.status}`}>
+            <strong>{item.status === "met" ? "Looks met" : item.status === "needs-work" ? "Needs work" : "Unclear"}</strong>
+            {task.reviewCriteria?.[index] ? ` · ${task.reviewCriteria[index]}` : ""}{item.note ? ` — ${item.note}` : ""}
+          </li>)}</ul>
+          {automatedReview.findings.length > 0 && <ul>{automatedReview.findings.map((item, index) => <li key={`${index}-${item.title}`}>
+            <strong>{item.severity === "blocking" ? "Potential blocker" : item.severity === "warning" ? "Check this" : "Note"}</strong>
+            {item.path ? ` · ${item.path}${item.line ? `:${item.line}` : ""}` : ""} — {item.title}: {item.detail}
+          </li>)}</ul>}
+        </> : <p>Checks the saved code diff against the original request and acceptance points. It cannot change or approve the work.</p>}
+        {!noReviewableChanges && <>
+          <label className="conversation-review-model-label" htmlFor={`review-model-${task.id}`}>Reviewer model</label>
+          <Select value={reviewerProfileId} onValueChange={value => {
+            if (!value) return;
+            setReviewerProfileId(value);
+            saveReviewerProfilePreference(task.agentId, value);
+          }}>
+            <SelectTrigger id={`review-model-${task.id}`} size="sm" aria-label="Reviewer model">
+              <SelectValue placeholder="Choose a model" />
+            </SelectTrigger>
+            <SelectContent>
+              {reviewProfiles.map(profile => <SelectItem key={profile.id} value={profile.id}>
+                {profile.id} · {profile.engine === "chatgpt-plan" ? "Codex" : profile.engine === "claude-code" ? "Claude Code" : profile.kind} · {profile.model}
+                {profile.id === defaultReviewerProfileId ? " · worker model" :
+                  workerProfile && (profile.engine ?? profile.kind) === (workerProfile.engine ?? workerProfile.kind) && profile.model === workerProfile.model
+                    ? " · same model" : ""}
+              </SelectItem>)}
+            </SelectContent>
+          </Select>
+          {reviewProfiles.length > 0 ? <p className="text-muted-foreground">
+            {reviewerIsIndependent ? "A different provider or model will provide a separate second opinion." : "This uses the worker’s provider and model in a fresh session. Choose a different provider or model for a separate opinion."}
+          </p> : <p className="text-muted-foreground">Add a saved model profile before running an automated review.</p>}
+          <AppButton type="button" variant="outline" size="sm" disabled={automatedReviewRunning || reviewProfiles.length === 0} onClick={() => void runAutomatedReview()}>
+            {automatedReviewRunning ? "Reviewing…" : automatedReview ? "Review latest code" : "Run automated review"}
+          </AppButton>
+        </>}
+      </TraceCollapsibleContent>
+    </TraceCollapsible>}
+    {task.status === "completed" && canReviewResult && <TraceCollapsible className="conversation-trace-step conversation-human-review">
       <TraceCollapsibleTrigger aria-label="Review the finished task">
         <TraceLine>
           <TraceIcon>{task.humanReview?.decision === "accepted" ? <CheckIcon /> : task.humanReview?.decision === "changes-requested" ? <CircleAlertIcon /> : <ListChecksIcon />}</TraceIcon>
@@ -476,52 +704,13 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
           <TraceDescription>{reviewIsStale ? "New code needs review" : task.humanReview?.decision === "accepted" ? "Accepted" : task.humanReview?.decision === "changes-requested" ? "Changes requested" : "Awaiting your review"}</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="conversation-trace-detail conversation-human-review-detail">
-        {reviewIsStale && <p role="status">This branch changed after the last review. Review the latest version before integrating it.</p>}
-        {task.reviewCriteria?.length ? <div className="grid gap-3">
-          {task.reviewCriteria.map((criterion, index) => <label className="grid gap-1.5" key={`${index}-${criterion}`}>
-            <span>{criterion}</span>
-            <Select value={reviewCriteria[index] ?? "not-checked"} onValueChange={value => {
-              if (value === "met" || value === "needs-work" || value === "not-checked") {
-                setReviewCriteria(current => current.map((status, statusIndex) => statusIndex === index ? value : status));
-                setReviewStatus("");
-              }
-            }}>
-              <SelectTrigger size="sm" aria-label={`Review check ${index + 1}`}><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="not-checked">Not reviewed</SelectItem>
-                <SelectItem value="met">Met</SelectItem>
-                <SelectItem value="needs-work">Needs work</SelectItem>
-              </SelectContent>
-            </Select>
-          </label>)}
-        </div> : <p>This task did not include a separate checklist. Review the result and add a note if changes are needed.</p>}
-        <label className="mt-3 grid gap-1.5">
-          <span>Review note</span>
-          <Textarea value={reviewNote} maxLength={2000} rows={3} placeholder="What should change? (required when requesting changes)"
-            onChange={event => { setReviewNote(event.target.value); setReviewStatus(""); }} />
-        </label>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <AppButton type="button" variant="default" disabled={reviewSaving || reviewCriteria.some(status => status !== "met")}
-            onClick={() => { void saveReview("accepted"); }}>{reviewSaving ? "Saving…" : "Accept result"}</AppButton>
-          <AppButton type="button" variant="outline" disabled={reviewSaving || !reviewNote.trim()}
-            onClick={() => { void saveReview("changes-requested"); }}>{reviewSaving ? "Saving…" : "Request changes"}</AppButton>
-          {reviewStatus && <span role="status">{reviewStatus}</span>}
-        </div>
-        {task.humanReview?.decision === "changes-requested" && <div className="mt-3 grid gap-1.5">
-          {revisionAttempt ? <span role="status">Revision attempt {revisionAttempt.attempt ?? (task.attempt ?? 1) + 1} is linked to this result.</span> : <>
-            <AppButton type="button" variant="outline" disabled={revisionStarting || revisionStarted}
-              onClick={() => {
-                revisionRequestId.current ||= crypto.randomUUID();
-                setRevisionStarting(true);
-                void onStartRevision(task.id, revisionRequestId.current).then(ok => setRevisionStarted(ok))
-                  .finally(() => setRevisionStarting(false));
-              }}>{revisionStarting ? "Starting revision…" : revisionStarted ? "Revision started" : `Start revision · Attempt ${(task.attempt ?? 1) + 1}`}</AppButton>
-            <span>The agent will get a new attempt linked to this result, with your checklist and note.</span>
-          </>}
-        </div>}
+      <TraceCollapsibleContent className="conversation-trace-detail conversation-human-review-detail" keepMounted>
+        {hasBranch ? <AppButton type="button" variant="outline" size="sm" onClick={() => onReview(task, true)}>
+          Open result for review
+        </AppButton> : <TaskHumanReview task={task} revisionAttempt={revisionAttempt} onSaveReview={onSaveReview} onStartRevision={onStartRevision} />}
       </TraceCollapsibleContent>
     </TraceCollapsible>}
+    {detailsOpen && <>
     {task.plan?.items.map(step => <TaskPlanLine key={step.id} step={step} />)}
     {task.publishedPlan && <TraceCollapsible className="conversation-trace-step conversation-published-plan">
       <TraceCollapsibleTrigger aria-label={`Agent plan: ${task.publishedPlan.steps.length} steps`}>
@@ -548,10 +737,7 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
       <TraceDescription>{task.checkpoint.summary.length > 140 ? `${task.checkpoint.summary.slice(0, 137)}…` : task.checkpoint.summary}</TraceDescription>
     </TraceLine>}
     {task.verifications?.map(record => {
-      const codeChangedAfterCheck = (task.events?.some(event => event.type === "task.diff.updated" && event.sequence > record.sequence) ?? false) ||
-        (task.diffSnapshot?.updatedAt ?? 0) > record.occurredAt ||
-        Boolean(record.codeFingerprint && task.diffSnapshot?.contentFingerprint &&
-          record.codeFingerprint !== task.diffSnapshot.contentFingerprint);
+      const codeChangedAfterCheck = verificationHasLaterCodeChanges(task, record);
       const checkKind = record.source === "harness" ? "HappyMachines check" : "Agent-run check";
       const title = `${checkKind} · ${record.result === "running" ? "running" : record.result}`;
       return <TraceCollapsible key={record.id} className="conversation-trace-step conversation-verification-record">
@@ -604,15 +790,15 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
         {overlap.branch ? ` · ${overlap.branch}` : ""}
       </TraceDescription>
     </TraceLine>)}
-    {task.repository && task.branch && <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+    </>}
+        </TraceCollapsibleContent>
+      </TraceCollapsible>}
+    {hasBranch && <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <AppButton type="button" className="conversation-task-review" variant="outline" onClick={() => onReview(task)}>
         Open task branch
       </AppButton>
     </div>}
-    {task.error && <TraceLine status="error" className="conversation-task-error">
-      <TraceIcon><CircleAlertIcon /></TraceIcon><TraceTitle>{task.error}</TraceTitle>
-    </TraceLine>}
-    {task.status === "failed" || task.status === "interrupted" || task.status === "cancelled" ?
+    {task.id === latestAttemptId && (task.status === "failed" || task.status === "interrupted" || task.status === "cancelled") ?
       <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <AppButton type="button" className="conversation-task-retry" variant="outline" disabled={retrying || retryStarted}
           onClick={() => {
@@ -636,39 +822,6 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedTask
         {task.recoveryAction === "fresh-worktree" && !freshRetryStarted &&
           <span>Uses the repository's default branch. The previous attempt remains in chat history.</span>}
       </div> : null}
-    {orderedTrace.map(step => {
-      const stepEvents = (task.events ?? []).filter(event => event.traceStepId === step.id);
-      const startedEvent = stepEvents.find(event => event.type === "tool.started" || event.type === "workspace.started");
-      const completedEvent = [...stepEvents].reverse().find(event => event.type === "tool.completed" || event.type === "tool.failed" || event.type === "tool.unknown" || event.type === "tool.cancelled" ||
-        event.type === "workspace.ready");
-      const elapsedMs = startedEvent && completedEvent ? completedEvent.occurredAt - startedEvent.occurredAt :
-        step.completedAt ? step.completedAt - step.startedAt : undefined;
-      const elapsed = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0 ?
-        elapsedMs < 1000 ? `${Math.round(elapsedMs)} ms` : `${(elapsedMs / 1000).toFixed(1)} s` : undefined;
-      const actionSummary = traceActionSummary(step);
-      const traceTitle = traceStepTitle(step);
-      const actionTitle = actionSummary ? traceActionTitle(step, actionSummary) : traceTitle;
-      return <TraceCollapsible key={step.id} className="conversation-trace-step">
-        <TraceCollapsibleTrigger aria-label={`${traceTitle}: ${step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : step.status === "unknown" ? "No result received" : step.status === "cancelled" ? "Stopped" : "Completed"}`}>
-          <TraceLine status={step.status === "done" || step.status === "cancelled" ? undefined : step.status === "error" ? "error" : step.status === "running" ? "running" : undefined}>
-            <TraceIcon>{step.status === "done" ? <CheckIcon /> : step.status === "error" ? <CircleAlertIcon /> : step.status === "unknown" ? <CircleHelpIcon /> : step.status === "cancelled" ? <CircleStopIcon /> : <LoaderCircleIcon className="animate-spin" />}</TraceIcon>
-            <TraceTitle>{actionTitle}</TraceTitle>
-            <TraceDescription>{step.status === "running" && step.progressToolName ? `Using ${step.progressToolName}` :
-              step.title.startsWith("Turn stopped") ? "Stopped" :
-              step.verification ? `Check reported${elapsed ? ` · ${elapsed}` : ""}` :
-              step.status === "running" ? "In progress" : step.status === "error" ? "Needs attention" : step.status === "unknown" ? "No result received" : step.status === "cancelled" ? `Stopped${elapsed ? ` · ${elapsed}` : ""}` : `Done${elapsed ? ` · ${elapsed}` : ""}`}</TraceDescription>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent className="conversation-trace-detail">
-          {step.toolName && <div><strong>Tool</strong><code>{step.toolName}</code></div>}
-          {step.inputSummary && <div><strong>Input</strong><code>{step.inputSummary}</code></div>}
-          {step.progressToolName && <div><strong>Last tool</strong><code>{step.progressToolName}</code></div>}
-          {step.outputSummary && <div><strong>{step.status === "error" ? "Error" : "Output"}</strong><code>{step.outputSummary}</code></div>}
-          {!step.toolName && !step.inputSummary && !step.outputSummary &&
-            (step.status === "running" ? "The agent is working on this step." : step.status === "error" ? "This step needs attention." : step.status === "unknown" ? "The turn ended before a result was received." : step.status === "cancelled" ? "This step was stopped." : "This step is complete.")}
-        </TraceCollapsibleContent>
-      </TraceCollapsible>;
-    })}
   </Trace>;
 }
 
@@ -691,7 +844,9 @@ function taskEventPresentation(type: AgentTaskEventType): {
     case "verification.failed": return { label: "Check failed", icon: "alert", status: "error" };
     case "verification.blocked": return { label: "Check blocked", icon: "alert", status: "error" };
     case "task.progress": return { label: "Progress", icon: "activity" };
+    case "task.plan.updated": return { label: "Plan updated", icon: "activity" };
     case "task.diff.updated": return { label: "Code changes updated", icon: "file" };
+    case "task.delivery.updated": return { label: "Delivery status", icon: "activity" };
     case "task.overlap.detected": return { label: "Files edited in parallel", icon: "file", status: "error" };
     case "task.scope.expanded": return { label: "Scope heads-up", icon: "alert" };
     case "task.delegated": return { label: "Team handoff", icon: "team" };
@@ -701,6 +856,7 @@ function taskEventPresentation(type: AgentTaskEventType): {
     case "task.cancelled": return { label: "Task stopped", icon: "stop" };
     case "task.failed": return { label: "Task failed", icon: "alert", status: "error" };
     case "task.interrupted": return { label: "Task interrupted", icon: "alert", status: "error" };
+    case "review.automated": return { label: "Advisory code review", icon: "activity" };
     case "review.accepted": return { label: "Result accepted" };
     case "review.changes-requested": return { label: "Changes requested", icon: "alert", status: "error" };
   }

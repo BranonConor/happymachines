@@ -79,11 +79,11 @@ test("inverted rounded badge preserves the same ;D at 16, 24 and 64 CSS pixels",
   assert.deepEqual(HAPPY_MACHINES_BADGE, { light: "#0d202b", dark: "#eee8dc", radius: 3 });
   assert.deepEqual(HAPPY_MACHINES_MARK.map(layer => layer.color), ["#f1e8d6"]);
   assert.deepEqual(HAPPY_MACHINES_DARK_MARK.map(layer => layer.color), ["#28322e"]);
-  const css = readFileSync(new URL("../agent-inc-live/live.css", import.meta.url), "utf8");
-  assert.match(css, new RegExp(`:root \\{\\s*--office-canvas-bg: ${HAPPY_MACHINES_BADGE.dark};`));
-  assert.match(css, new RegExp(`:root\\[data-office-theme="dark"\\] \\{[^}]*--office-canvas-bg: ${HAPPY_MACHINES_BADGE.light};`));
-  assert.match(css, new RegExp(`\\.live-shell \\{[^}]*--office-text: ${HAPPY_MACHINES_DARK_MARK[0].color};`));
-  assert.match(css, new RegExp(`:root\\[data-office-theme="dark"\\] \\.live-shell \\{[^}]*--office-text: ${HAPPY_MACHINES_MARK[0].color};`));
+  const css = readFileSync(new URL("../agent-inc-live/src/shadcn.css", import.meta.url), "utf8");
+  assert.match(css, /:root\s*\{[^}]*--background:\s*oklch\(1 0 0\)/s,
+    "light theme uses shadcn's semantic background token");
+  assert.match(css, /:root\[data-office-theme="dark"\]\s*\{[^}]*--background:\s*oklch\(0\.145 0 0\)/s,
+    "dark theme overrides shadcn's semantic background token");
   const luminance = (hex: string) => {
     const channels = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
       .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
@@ -171,39 +171,14 @@ test("HQ sign draws the shared sprite at 2x without changing its text", () => {
   assert.equal(sign.isClipped(), false);
 });
 
-test("favicon matches the shared ;D pixel glyphs", () => {
-  const svg = readFileSync(new URL("../public/favicon.svg", import.meta.url), "utf8");
-  assert.match(svg, /viewBox="0 0 16 16" shape-rendering="crispEdges"/);
-  assert.match(svg, /<rect class="badge" width="16" height="16" rx="3"\/>/);
-  assert.match(svg, /\.badge \{ fill: #0d202b; \}/);
-  assert.match(svg, /\.badge \{ fill: #eee8dc; \}/);
-  const paths = [...svg.matchAll(/<path class="([^"]+)" d="([^"]+)"\/>/g)];
-  assert.equal(paths.length, HAPPY_MACHINES_MARK.length);
-  for (const [index, layer] of HAPPY_MACHINES_MARK.entries()) {
-    const className = "ink";
-    assert.equal(paths[index][1], className);
-    assert.match(svg, new RegExp(`\\.${className} \\{ fill: ${layer.color}; \\}`));
-    assert.match(svg, new RegExp(`\\.${className} \\{ fill: ${HAPPY_MACHINES_DARK_MARK[index].color}; \\}`));
-    const rects = [...paths[index][2].matchAll(/M(\d+) (\d+)h(\d+)v(\d+)H(\d+)z/g)]
-      .map(([, x, y, width, height, endX]) => {
-        assert.equal(endX, x, "favicon rectangles close on their left edge");
-        return [Number(x), Number(y), Number(width), Number(height)];
-      });
-    assert.deepEqual(rects, layer.rects);
-    assert.equal(rects.reduce((length, rect) => length + `M${rect[0]} ${rect[1]}h${rect[2]}v${rect[3]}H${rect[0]}z`.length, 0),
-      paths[index][2].length, "favicon contains only the shared rectangles");
-  }
-  assert.match(svg, /@media \(prefers-color-scheme: dark\)/);
-  assert.equal([...svg.matchAll(/<rect/g)].length, 1, "only the badge is filled");
-  assert.doesNotMatch(svg, /class="cavity"|class="teeth"|class="accent"/);
-  for (const [dark, mark] of [[false, HAPPY_MACHINES_MARK], [true, HAPPY_MACHINES_DARK_MARK]] as const) {
-    const dynamic = happyMachinesFavicon(dark);
-    assert.match(dynamic, new RegExp(`<rect width="16" height="16" rx="3" fill="${dark ? HAPPY_MACHINES_BADGE.dark : HAPPY_MACHINES_BADGE.light}"/>`));
-    const dynamicPaths = [...dynamic.matchAll(/<path fill="([^"]+)" d="([^"]+)"\/>/g)];
-    assert.equal(dynamicPaths.length, mark.length);
-    for (const [index, layer] of mark.entries()) {
-      assert.equal(dynamicPaths[index][1], layer.color);
-      assert.equal(dynamicPaths[index][2], paths[index][2]);
-    }
+test("saved favicon variants match the shared ;D pixel glyphs", () => {
+  const assets = [
+    ["../public/favicon.svg", false],
+    ["../public/brand/happymachines-icon-light.svg", false],
+    ["../public/brand/happymachines-icon-dark.svg", true],
+  ] as const;
+  for (const [path, dark] of assets) {
+    const svg = readFileSync(new URL(path, import.meta.url), "utf8").trim();
+    assert.equal(svg, happyMachinesFavicon(dark), `${path} must match the shared ${dark ? "dark" : "light"} mark`);
   }
 });

@@ -11,9 +11,21 @@
 - For pixel-art assets and scene-art direction, follow `.agents/skills/happymachines-pixel-art/SKILL.md`. Production pixels must come from Pixel Lab or `pxl`; preserve approved assets, stage additions as review candidates, and record provenance. Do not hand-draw production sprites.
 - `server/` owns provider adapters, repository/worktree policy, persistent room state, and HTTP/SSE. `AgentRuntimeEvent` in `server/types.ts` is the provider-neutral stream contract; `RoomController` in `server/room.ts` owns session and room orchestration.
 
+## Orchestration standards
+
+- Manager-led team delegation is autonomous: managers can queue suitable follow-up work without a routine user approval step, within existing repository grants, team membership, concurrency limits, and safe scheduling. Keep user-authored meeting plans distinct; those may still require the user's confirmation.
+- Make delegated work legible through ownership, queued reasons, progress, and outcomes in the conversation and team surfaces. Preserve each teammate's independent access checks and task history.
+
+## Buildout continuity
+
+- Continue from the [execution checkpoint](docs/agent-harness-orchestration-proposal.md#execution-checkpoint). Keep it compact: progress, open decisions, next actions, and acceptance criteria. Update only when evidence or the critical path changes; record external checks in the release scenarios.
+- Optimize completed objectives per token without lowering quality: preserve momentum and settled decisions, retrieve only needed context, and reuse evidence. Keep the execution checkpoint compact and update it only when progress, blockers, or next steps change. Make straightforward changes directly; use subagents only when independent work justifies the overhead, while keeping integration owned here. Validate acceptance criteria proportionally, record unavailable checks instead of repeating diagnostics, and move on when met. Keep updates short and plain.
+- Prefer GPT-6.2 Sol at medium effort for routine changes and UI. Use Sol at high effort or an available Astra for coordination, persistence, and provider integration. Prefer the strongest available Astra at high or extra-high effort for architecture and security review. Use Luna or an efficient equivalent at low or medium effort for mechanical work, subject to the host's supported settings.
+
 ## UI standards
 
 - Keep shadcn component behavior and appearance as the starting point. Customize the light/dark semantic color tokens, then add only the layout needed to compose the office HUD.
+- Keep the office scene as the primary way to find and follow coworkers; make the chat, work canvas, and drawers feel as finished and dependable as current coding-agent apps without turning the product into a generic dashboard.
 - For drawers, use the shared Base UI drawer primitive. Keep app panels non-modal and do not override its inset, positioning, or rounding with edge-to-edge styles unless explicitly requested.
 - Keep chat messages and tool traces grounded in events the provider actually emits. Do not invent hidden reasoning; show user-visible progress, tool names, and safe input/output summaries.
 - Preserve keyboard access, accessible names, focus behavior, and responsive sizing when changing controls or panel layout.
@@ -24,6 +36,7 @@
 - `shadcn`: component lookup, composition, and styling for this repo's `components.json` setup.
 - `vercel-react-best-practices` and `vercel-composition-patterns`: React implementation and component API reviews.
 - `web-design-guidelines` and `frontend-design`: accessibility and layout review; follow the product's shadcn-first direction when these conflict with visual experimentation.
+- `webapp-testing`: Playwright helpers for user-authorized browser checks; do not launch browser verification unless the user asks for it.
 - `systematic-debugging` and `verification-before-completion`: trace UI/state issues to their source and verify claims with fresh evidence.
 - `subagent-driven-development`: use only when the task and the active coding environment permit delegation.
 - `happymachines-pixel-art`: load for sprite, animation, prop, effect, or scene-art work; it defines the approved pixel sources, style/scale rules, provenance, and review gate.

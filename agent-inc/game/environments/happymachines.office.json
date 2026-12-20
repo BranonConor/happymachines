@@ -1743,6 +1743,47 @@
       "flipX": true
     }
   ],
+  "spritePlacements": [
+    {
+      "id": "office-team-handoff-board",
+      "assetId": "team-handoff-board",
+      "source": "catalog",
+      "position": [
+        -2.5,
+        -0.072,
+        -3.2
+      ],
+      "size": [
+        0.58,
+        0.72
+      ],
+      "contact": {
+        "size": [
+          0.46,
+          0.24
+        ],
+        "y": 0.065,
+        "opacity": 0.48
+      },
+      "interaction": {
+        "affordance": "inspect",
+        "action": "open-team-update",
+        "title": "Team handoffs",
+        "description": "Open a manager’s live Team update to see what teammates are doing, what is ready for review, and what needs attention.",
+        "hitArea": {
+          "offset": [
+            0,
+            0.38,
+            0.02
+          ],
+          "size": [
+            0.7,
+            0.88
+          ]
+        }
+      }
+    }
+  ],
   "floorLamps": [
     {
       "id": "office-floor-lamp-left",

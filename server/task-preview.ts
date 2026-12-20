@@ -1,16 +1,23 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, constants, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createServer } from "node:net";
-import { join } from "node:path";
+import { createConnection, createServer, type Server, type Socket } from "node:net";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { safeProviderError } from "./providers.js";
+import { parentBoundCommand } from "./parent-bound-process.js";
+import { createPrivateRuntimeHome } from "./private-runtime-home.js";
 
 type Preview = { taskId: string; branch: string; port: number; process: ChildProcess; log: string; stopped: boolean; exited: boolean;
   spawned: boolean; spawnSettled: Promise<void>; resolveSpawnSettled: () => void; stopPromise?: Promise<void>;
-  privateHome: string; homeCleanup?: Promise<void> };
+  privateHome: string; proxyServer?: Server; proxyConnections?: Set<Socket>; homeCleanup?: Promise<void>; cleanupError?: string };
 type PreviewStart = { taskId: string; branch: string; cancelled: boolean;
   controller: AbortController;
   promise: Promise<{ url: string; branch: string }> };
+export type TaskPreviewExecutionPolicy = { available: boolean; mode: "macos-restricted" | "linux-restricted" | "unavailable"; description: string };
+
+let restrictedPreviewAvailable: Promise<RunnerProbe> | undefined;
+let restrictedLinuxPreviewAvailable: Promise<RunnerProbe> | undefined;
+type RunnerProbe = { available: boolean; reason?: string };
 
 /** Starts only a task's own development server, after the caller has revalidated Edit access. */
 export class TaskPreviewManager {
@@ -18,11 +25,35 @@ export class TaskPreviewManager {
   private readonly starts = new Map<string, PreviewStart>();
   private closing = false;
 
+  async executionPolicy(): Promise<TaskPreviewExecutionPolicy> {
+    if (process.platform === "darwin") {
+      restrictedPreviewAvailable ??= probeRestrictedPreviewRunner();
+      const probe = await restrictedPreviewAvailable;
+      if (!probe.available) return { available: false, mode: "unavailable",
+        description: `Branch previews are disabled because macOS could not start the restricted runner${probe.reason ? ` (${probe.reason})` : "."}` };
+      return { available: true, mode: "macos-restricted",
+        description: "Restricted macOS preview · project and toolchain access, private temporary home, local preview only." };
+    }
+    if (process.platform === "linux") {
+      restrictedLinuxPreviewAvailable ??= probeRestrictedLinuxPreviewRunner();
+      const probe = await restrictedLinuxPreviewAvailable;
+      if (!probe.available) return { available: false, mode: "unavailable",
+        description: `Branch previews are disabled because ${probe.reason ?? "Bubblewrap could not create a private network sandbox with local preview access."}` };
+      return { available: true, mode: "linux-restricted",
+        description: "Restricted Linux preview · project and toolchain access, private temporary home, isolated network with a local browser relay." };
+    }
+    return { available: false, mode: "unavailable",
+      description: "Branch previews are disabled because this platform has no supported restricted runner." };
+  }
+
   async start(taskId: string, branch: string, worktreePath: string): Promise<{ url: string; branch: string }> {
     if (this.closing) throw new Error("HappyMachines is shutting down.");
     const key = `${taskId}\u0000${branch}`;
     for (const [previewKey, preview] of this.previews) {
-      if (preview.stopped || preview.process.exitCode !== null) this.previews.delete(previewKey);
+      if (preview.cleanupError) {
+        await this.stopProcess(preview);
+        this.previews.delete(previewKey);
+      } else if (preview.stopped || preview.process.exitCode !== null) this.previews.delete(previewKey);
     }
     const active = this.previews.get(key);
     if (active && !active.stopped && active.process.exitCode === null) return { url: `http://127.0.0.1:${active.port}`, branch };
@@ -49,6 +80,7 @@ export class TaskPreviewManager {
   status(taskId: string, branch: string): { running: true; url: string; branch: string } | { running: false } {
     const key = `${taskId}\u0000${branch}`;
     const preview = this.previews.get(key);
+    if (preview?.cleanupError) throw new Error(preview.cleanupError);
     if (!preview || preview.stopped || preview.process.exitCode !== null) {
       if (preview) this.previews.delete(key);
       return { running: false };
@@ -65,8 +97,8 @@ export class TaskPreviewManager {
     const matches = [...this.previews.entries()].filter(([, preview]) => preview.taskId === taskId && (!branch || preview.branch === branch));
     await Promise.all([
       ...matches.map(async ([key, preview]) => {
-        this.previews.delete(key);
         await this.stopProcess(preview);
+        this.previews.delete(key);
       }),
       ...starting.map(start => start.promise.catch(() => undefined)),
     ]);
@@ -80,8 +112,8 @@ export class TaskPreviewManager {
     }
     await Promise.all([
       ...[...this.previews.entries()].map(async ([key, preview]) => {
-        this.previews.delete(key);
         await this.stopProcess(preview);
+        this.previews.delete(key);
       }),
       ...starting.map(start => start.promise.catch(() => undefined)),
     ]);
@@ -99,6 +131,8 @@ export class TaskPreviewManager {
 
   private async startServer(taskId: string, branch: string, worktreePath: string, key: string,
     signal: AbortSignal): Promise<{ url: string; branch: string }> {
+    const policy = await this.executionPolicy();
+    if (!policy.available) throw new Error(policy.description);
     const packagePath = join(worktreePath, "package.json");
     let packageData: { scripts?: Record<string, unknown> };
     try { packageData = JSON.parse(await readFile(packagePath, "utf8")) as typeof packageData; }
@@ -120,10 +154,15 @@ export class TaskPreviewManager {
     // Preview code comes from an agent-owned branch. Keep the process useful
     // for normal dev servers without forwarding the HappyMachines server's
     // provider, GitHub, or other machine credentials into that code.
-    const privateHome = await mkdtemp(join(tmpdir(), "happymachines-preview-"));
+    const privateHome = await createPrivateRuntimeHome("preview");
+    const sandboxProfilePath = join(privateHome, "preview.sb");
     try {
       await writeFile(join(privateHome, ".npmrc"), "", { flag: "wx", mode: 0o600 });
       await writeFile(join(privateHome, "global.npmrc"), "", { flag: "wx", mode: 0o600 });
+      if (process.platform === "darwin") {
+        await writeFile(sandboxProfilePath, await previewSandboxProfile(worktreePath, privateHome, manager),
+          { flag: "wx", mode: 0o600 });
+      }
     } catch (error) {
       await rm(privateHome, { recursive: true, force: true });
       throw error;
@@ -133,17 +172,32 @@ export class TaskPreviewManager {
       throw new Error(signal.aborted ? "Preview startup was cancelled." : "HappyMachines is shutting down.");
     }
     let child: ChildProcess;
+    let proxyServer: Server | undefined;
+    let proxyConnections: Set<Socket> | undefined;
     try {
-      child = spawn(manager, args, { cwd: worktreePath, shell: false, detached: process.platform !== "win32",
-        stdio: ["ignore", "pipe", "pipe"], env: previewEnvironment(privateHome, port) });
+      if (process.platform === "darwin") {
+        const command = parentBoundCommand(manager, args, privateHome);
+        child = spawn("/usr/bin/sandbox-exec", ["-f", sandboxProfilePath, command.command, ...command.args],
+          { cwd: worktreePath, shell: false, detached: true,
+          // The open pipe is the supervisor's parent-lifetime signal.
+          stdio: ["pipe", "pipe", "pipe"], env: previewEnvironment(privateHome, port) });
+      } else {
+        const launch = await linuxPreviewLaunch(worktreePath, privateHome, manager, args, port);
+        proxyConnections = new Set();
+        proxyServer = createLinuxPreviewProxy(port, join(privateHome, "preview.sock"), proxyConnections);
+        await listenLoopback(proxyServer, port);
+        child = spawn(launch.command, launch.args,
+          { cwd: launch.cwd, shell: false, detached: true, stdio: ["pipe", "pipe", "pipe"], env: launch.env });
+      }
     } catch (error) {
+      await closePreviewProxy(proxyServer, proxyConnections);
       await rm(privateHome, { recursive: true, force: true });
       throw new Error(`Could not start the preview with ${manager}: ${redactPreviewText(error)}`);
     }
     let resolveSpawnSettled!: () => void;
     const spawnSettled = new Promise<void>(resolve => { resolveSpawnSettled = resolve; });
     const preview: Preview = { taskId, branch, port, process: child, log: "", stopped: false, exited: false,
-      spawned: child.pid !== undefined, spawnSettled, resolveSpawnSettled, privateHome };
+      spawned: child.pid !== undefined, spawnSettled, resolveSpawnSettled, privateHome, proxyServer, proxyConnections };
     let rejectExited!: (error: Error) => void;
     const exited = new Promise<never>((_, reject) => { rejectExited = reject; });
     // The child can exit before the readiness race is installed below.
@@ -165,15 +219,18 @@ export class TaskPreviewManager {
       preview.exited = true;
       preview.stopped = true;
       preview.resolveSpawnSettled();
-      void cleanupPreviewHome(preview);
+      // A package script can exit while a forked dev server remains alive.
+      // Clean the whole dedicated process group before releasing its home and
+      // proxy resources, even when the leader exited without an explicit stop.
+      void this.stopProcess(preview).catch(error => console.error("Could not clean up branch preview:", error));
       const log = safePreviewLog(preview.log);
       rejectExited(code !== 0 && code !== null
         ? new Error(`Preview exited (${code}).${log ? ` ${log}` : ""}`)
         : new Error(`Preview stopped before it became ready.${log ? ` ${log}` : ""}`));
     });
     if (this.closing || signal.aborted) {
-      this.previews.delete(key);
       await this.stopProcess(preview);
+      this.previews.delete(key);
       throw new Error(signal.aborted ? "Preview startup was cancelled." : "HappyMachines is shutting down.");
     }
     const append = (chunk: Buffer) => { preview.log = `${preview.log}${chunk.toString("utf8")}`.slice(-4_000); };
@@ -186,14 +243,18 @@ export class TaskPreviewManager {
       if (preview.stopped || child.exitCode !== null) throw new Error("Preview stopped before it became ready.");
       return { url: `http://127.0.0.1:${port}`, branch };
     } catch (error) {
-      this.previews.delete(key);
       await this.stopProcess(preview);
+      this.previews.delete(key);
       throw error;
     }
   }
 
   private async stopProcess(preview: Preview): Promise<void> {
-    preview.stopPromise ??= this.terminateProcess(preview);
+    if (!preview.stopPromise) preview.stopPromise = this.terminateProcess(preview).catch(error => {
+      preview.cleanupError = error instanceof Error ? error.message : "Could not confirm branch preview cleanup.";
+      preview.stopPromise = undefined;
+      throw error;
+    });
     await preview.stopPromise;
   }
 
@@ -203,36 +264,56 @@ export class TaskPreviewManager {
     // that event (or a spawn error) closes the cancellation window where an
     // immediately stopped preview could otherwise start after cleanup.
     if (!preview.spawned && preview.process.exitCode === null) await preview.spawnSettled;
-    if (preview.exited || preview.process.exitCode !== null || preview.process.pid === undefined) {
+    if (preview.process.pid === undefined) {
+      await closePreviewProxy(preview.proxyServer, preview.proxyConnections);
       await cleanupPreviewHome(preview);
       return;
     }
     // Listen before sending a signal so an immediate exit cannot slip between
-    // the signal and listener registration. Do not remove the private HOME
-    // until the process has actually exited; a delayed dev server may still be
-    // reading its configuration after SIGTERM.
-    const exited = new Promise<void>(resolve => {
+    // the signal and listener registration. The process group can outlive its
+    // leader, so wait for the group itself and force-kill any remaining child.
+    const exited = preview.exited || preview.process.exitCode !== null ? Promise.resolve() : new Promise<void>(resolve => {
       preview.process.once("exit", () => { preview.exited = true; resolve(); });
     });
-    if (process.platform !== "win32") {
-      try { process.kill(-preview.process.pid, "SIGTERM"); } catch { preview.process.kill("SIGTERM"); }
-    } else preview.process.kill("SIGTERM");
-    const graceful = await new Promise<boolean>(resolve => {
-      const timer = setTimeout(() => {
-        resolve(false);
-      }, 1_500);
-      void exited.then(() => { clearTimeout(timer); resolve(true); });
-    });
-    if (!graceful) {
-      if (preview.process.pid && process.platform !== "win32") {
-        try { process.kill(-preview.process.pid, "SIGKILL"); } catch { preview.process.kill("SIGKILL"); }
-      } else preview.process.kill("SIGKILL");
-      // SIGKILL cannot be caught; wait for the OS exit event before deleting
-      // the temporary home or reporting that the preview is stopped.
-      await exited;
+    // Close the lifetime pipe first. On Linux the in-sandbox relay uses this
+    // signal to stop its detached dev-server process group; on macOS it asks
+    // the parent-bound command supervisor to stop the same way.
+    preview.process.stdin?.end();
+    if (!await stopPreviewProcessTree(preview.process)) {
+      const message = "Could not confirm the branch-preview process group stopped. Its temporary home was kept for safety; restart HappyMachines after ending the leftover process.";
+      preview.cleanupError = message;
+      await closePreviewProxy(preview.proxyServer, preview.proxyConnections);
+      throw new Error(message);
     }
+    preview.cleanupError = undefined;
+    // Do not remove the private HOME until the process leader has actually
+    // exited; a delayed dev server may still be reading its configuration.
+    await exited;
+    await closePreviewProxy(preview.proxyServer, preview.proxyConnections);
     await cleanupPreviewHome(preview);
   }
+}
+
+async function stopPreviewProcessTree(child: ChildProcess): Promise<boolean> {
+  const pid = child.pid;
+  if (!pid) return true;
+  if (process.platform === "win32") {
+    if (child.exitCode === null) child.kill("SIGTERM");
+    return child.exitCode !== null;
+  }
+  const groupExists = (): boolean => {
+    try { process.kill(-pid, 0); return true; }
+    catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+  };
+  if (!groupExists()) return true;
+  try { process.kill(-pid, "SIGTERM"); } catch { /* The group may have exited between checks. */ }
+  const gracefulDeadline = Date.now() + 1_500;
+  while (Date.now() < gracefulDeadline && groupExists()) await new Promise(resolve => setTimeout(resolve, 50));
+  if (!groupExists()) return true;
+  try { process.kill(-pid, "SIGKILL"); } catch { /* The group may have exited between checks. */ }
+  const killDeadline = Date.now() + 1_000;
+  while (Date.now() < killDeadline && groupExists()) await new Promise(resolve => setTimeout(resolve, 50));
+  return !groupExists();
 }
 
 function previewEnvironment(privateHome: string, port: number): NodeJS.ProcessEnv {
@@ -258,6 +339,306 @@ function previewEnvironment(privateHome: string, port: number): NodeJS.ProcessEn
     }
   }
   return env;
+}
+
+function probeRestrictedPreviewRunner(): Promise<RunnerProbe> {
+  return new Promise(resolveProbe => {
+    let child: ChildProcess;
+    try {
+      child = spawn("/usr/bin/sandbox-exec", ["-p",
+        '(version 1)\n(deny default)\n(allow process*)\n(allow signal (target same-sandbox))\n(allow file-read* (subpath "/System") (subpath "/usr") (subpath "/bin"))\n(allow network* (local ip "localhost:*"))',
+        "/usr/bin/true"], { shell: false, stdio: ["ignore", "ignore", "pipe"] });
+    } catch (error) { resolveProbe({ available: false, reason: safePreviewLog(error instanceof Error ? error.message : String(error)) }); return; }
+    let settled = false;
+    let stderr = "";
+    child.stderr?.on("data", (chunk: Buffer) => { stderr = `${stderr}${chunk.toString("utf8")}`.slice(-1_000); });
+    const finish = (result: RunnerProbe) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveProbe(result);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ available: false, reason: "sandbox-exec did not finish its startup check in time." });
+    }, 1_500);
+    child.once("error", error => finish({ available: false, reason: safePreviewLog(error.message) }));
+    child.once("exit", (code, signal) => finish(code === 0 && !signal
+      ? { available: true }
+      : { available: false, reason: safePreviewLog(stderr || (signal ? `sandbox-exec exited with ${signal}.` : `sandbox-exec exited with code ${code ?? "unknown"}.`)) }));
+  });
+}
+
+function probeRestrictedLinuxPreviewRunner(): Promise<RunnerProbe> {
+  return (async () => {
+    let runner: string;
+    try { runner = await resolveExecutable("bwrap"); }
+    catch { return { available: false, reason: "Bubblewrap (bwrap) is not installed or not on PATH." }; }
+    let ip: string;
+    try { ip = await resolveExecutable("ip"); }
+    catch { return { available: false, reason: "the `ip` utility is unavailable to configure private loopback networking." }; }
+    let nodePath: string;
+    try { nodePath = await realpath(process.execPath); }
+    catch { return { available: false, reason: "the active Node.js executable could not be resolved." }; }
+    const nodeRoot = resolve(dirname(nodePath), "..");
+    const nodeInSystem = ["/usr", "/bin", "/sbin"].some(root => isPathInside(nodePath, root));
+    const args = ["--die-with-parent", "--new-session", "--unshare-all", "--unshare-net"];
+    for (const path of ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"]) {
+      try {
+        const source = await realpath(path);
+        if ((await stat(source)).isDirectory()) args.push("--ro-bind", source, path);
+      } catch { /* This distribution does not have that standard toolchain path. */ }
+    }
+    if (!nodeInSystem) args.push("--dir", "/toolchain", "--ro-bind", nodeRoot, "/toolchain/node");
+    const probeNode = nodeInSystem ? nodePath : `/toolchain/node/${relative(nodeRoot, nodePath)}`;
+    const probeScript = `const { spawnSync } = require("node:child_process");
+const net = require("node:net");
+const result = spawnSync(${JSON.stringify(ip)}, ["link", "set", "lo", "up"], { stdio: "ignore" });
+if (result.status !== 0) process.exit(1);
+const server = net.createServer(socket => socket.end("ready"));
+server.listen(0, "127.0.0.1", () => {
+  const address = server.address();
+  if (!address || typeof address === "string") process.exit(2);
+  const socket = net.createConnection(address.port, "127.0.0.1");
+  let received = "";
+  socket.setTimeout(1000, () => process.exit(3));
+  socket.on("data", chunk => received += chunk.toString());
+  socket.on("end", () => { server.close(() => process.exit(received === "ready" ? 0 : 4)); });
+  socket.on("error", () => process.exit(5));
+});`;
+    args.push("--proc", "/proc", "--dev", "/dev", "--clearenv",
+      "--setenv", "PATH", "/usr/sbin:/usr/bin:/sbin:/bin",
+      "--", probeNode, "-e", probeScript);
+    return new Promise<RunnerProbe>(resolveProbe => {
+      let child: ChildProcess;
+      try { child = spawn(runner, args, { shell: false, stdio: ["ignore", "ignore", "pipe"], env: { PATH: dirname(runner), HOME: tmpdir() } }); }
+      catch (error) { resolveProbe({ available: false, reason: safePreviewLog(error instanceof Error ? error.message : String(error)) }); return; }
+      let settled = false;
+      let stderr = "";
+      child.stderr?.on("data", (chunk: Buffer) => { stderr = `${stderr}${chunk.toString("utf8")}`.slice(-1_000); });
+      const finish = (result: RunnerProbe) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolveProbe(result);
+      };
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        finish({ available: false, reason: "Bubblewrap did not finish its isolated-network startup check in time." });
+      }, 2_000);
+      child.once("error", error => finish({ available: false, reason: safePreviewLog(error.message) }));
+      child.once("exit", (code, signal) => finish(code === 0 && !signal
+        ? { available: true }
+        : { available: false, reason: safePreviewLog(stderr || (signal ? `Bubblewrap exited with ${signal}.` : `Bubblewrap exited with code ${code ?? "unknown"}.`)) }));
+    });
+  })();
+}
+
+type PreviewLaunch = { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
+
+/**
+ * Run the dev server in a private Linux network namespace. A tiny TCP-to-Unix
+ * socket relay is the only path from the host browser to the sandbox: the
+ * browser reaches a host listener bound to 127.0.0.1, which forwards bytes to
+ * a Unix socket in the preview's private home. The in-sandbox relay then
+ * connects only to the dev server's own 127.0.0.1 listener.
+ */
+async function linuxPreviewLaunch(worktreePath: string, privateHome: string, manager: string,
+  managerArgs: string[], port: number): Promise<PreviewLaunch> {
+  const runner = await resolveExecutable("bwrap");
+  const project = await realpath(worktreePath);
+  const home = await realpath(privateHome);
+  const nodePath = await realpath(process.execPath);
+  const managerPath = await resolveExecutable(manager);
+  const nodeRoot = resolve(dirname(nodePath), "..");
+  const managerRoot = resolve(dirname(managerPath), "..");
+  const nodeInSystem = ["/usr", "/bin", "/sbin"].some(root => isPathInside(nodePath, root));
+  const managerInSystem = ["/usr", "/bin", "/sbin"].some(root => isPathInside(managerPath, root));
+  const managerInNode = isPathInside(managerPath, nodeRoot);
+  // Keep the namespace command alive long enough to observe stdin closing and
+  // clean up its detached dev-server group. `--die-with-parent` would kill the
+  // wrapper immediately on an abrupt server exit, orphaning that group.
+  const args = ["--new-session", "--unshare-all", "--unshare-net"];
+  for (const path of ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"]) {
+    try {
+      const source = await realpath(path);
+      if ((await stat(source)).isDirectory()) args.push("--ro-bind", source, path);
+    } catch { /* Optional distribution-specific runtime path. */ }
+  }
+  if (!nodeInSystem) args.push("--dir", "/toolchain", "--ro-bind", nodeRoot, "/toolchain/node");
+  if (!managerInSystem && !managerInNode) args.push("--dir", "/toolchain", "--ro-bind", managerRoot, "/toolchain/package-manager");
+  args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+    "--dir", "/workspace", "--bind", project, "/workspace",
+    "--dir", "/happymachines-home", "--bind", home, "/happymachines-home",
+    "--chdir", "/workspace", "--clearenv");
+
+  const runtimeBin = nodeInSystem ? dirname(nodePath) : "/toolchain/node/bin";
+  const managerBin = managerInSystem ? dirname(managerPath) : managerInNode
+    ? (nodeInSystem ? dirname(managerPath) : `/toolchain/node/${relative(nodeRoot, dirname(managerPath))}`)
+    : `/toolchain/package-manager/${relative(managerRoot, dirname(managerPath))}`;
+  const sandboxPath = [...new Set(["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin",
+    runtimeBin, managerBin, "/workspace/node_modules/.bin"])].join(":");
+  const socketInSandbox = "/happymachines-home/preview.sock";
+  const wrapper = linuxPreviewWrapperSource();
+  const env = previewEnvironment("/happymachines-home", port);
+  // Do not leak host-only PATH entries into the sandbox, and ensure project
+  // scripts resolve binaries from the worktree's installed dependencies.
+  env.PATH = sandboxPath;
+  for (const [key, value] of Object.entries(env)) if (value !== undefined) args.push("--setenv", key, value);
+  const nodeCommand = nodeInSystem ? nodePath : `/toolchain/node/${relative(nodeRoot, nodePath)}`;
+  const managerCommand = managerInSystem ? managerPath : managerInNode
+    ? (nodeInSystem ? managerPath : `/toolchain/node/${relative(nodeRoot, managerPath)}`)
+    : `/toolchain/package-manager/${relative(managerRoot, managerPath)}`;
+  args.push("--", nodeCommand, "-e", wrapper, socketInSandbox, String(port), managerCommand, ...managerArgs);
+  return { command: runner, args, cwd: project, env: { PATH: dirname(runner), HOME: home, LANG: "C.UTF-8" } };
+}
+
+function linuxPreviewWrapperSource(): string {
+  return `const { spawn, spawnSync } = require("node:child_process");
+const net = require("node:net");
+const fs = require("node:fs");
+const [socketPath, portText, command, ...args] = process.argv.slice(1);
+const port = Number(portText);
+let app;
+let stopping;
+let resolveAppSpawned;
+const appSpawned = new Promise(resolve => { resolveAppSpawned = resolve; });
+const groupExists = pid => {
+  if (!pid) return false;
+  try { process.kill(-pid, 0); return true; }
+  catch (error) { return error.code !== "ESRCH"; }
+};
+const stopApp = async () => {
+  if (!app) return;
+  if (!app.pid) {
+    const started = await appSpawned;
+    if (!started || !app.pid) return;
+  }
+  const pid = app.pid;
+  if (groupExists(pid)) {
+    try { process.kill(-pid, "SIGTERM"); } catch {}
+    const deadline = Date.now() + 1200;
+    while (Date.now() < deadline && groupExists(pid)) await new Promise(resolve => setTimeout(resolve, 40));
+    if (groupExists(pid)) try { process.kill(-pid, "SIGKILL"); } catch {}
+    const killDeadline = Date.now() + 800;
+    while (Date.now() < killDeadline && groupExists(pid)) await new Promise(resolve => setTimeout(resolve, 40));
+  }
+};
+const shutdown = code => {
+  if (stopping) return stopping;
+  stopping = (async () => {
+    if (relay.listening) relay.close();
+    for (const socket of relayConnections) socket.destroy();
+    try { fs.unlinkSync(socketPath); } catch {}
+    await stopApp();
+    process.exit(code);
+  })();
+  return stopping;
+};
+const ipResult = spawnSync("ip", ["link", "set", "lo", "up"], { stdio: "ignore" });
+if (ipResult.status !== 0) { console.error("Could not enable sandbox loopback networking."); process.exit(125); }
+try { fs.unlinkSync(socketPath); } catch (error) { if (error.code !== "ENOENT") throw error; }
+const relayConnections = new Set();
+const relay = net.createServer(hostSocket => {
+  relayConnections.add(hostSocket);
+  hostSocket.once("close", () => relayConnections.delete(hostSocket));
+  const appSocket = net.createConnection({ host: "127.0.0.1", port });
+  hostSocket.pipe(appSocket);
+  appSocket.pipe(hostSocket);
+  const closeBoth = () => { hostSocket.destroy(); appSocket.destroy(); };
+  hostSocket.on("error", closeBoth); appSocket.on("error", closeBoth);
+  hostSocket.on("close", closeBoth); appSocket.on("close", closeBoth);
+});
+relay.listen(socketPath, () => {
+  if (stopping) return;
+  app = spawn(command, args, { detached: true, stdio: ["ignore", "inherit", "inherit"], env: process.env });
+  app.once("spawn", () => { resolveAppSpawned(true); });
+  app.once("error", error => { resolveAppSpawned(false); console.error(error.message); void shutdown(127); });
+  app.once("exit", (code, signal) => { void shutdown(signal ? 1 : code ?? 1); });
+});
+relay.once("error", error => { console.error(error.message); void shutdown(125); });
+process.stdin.on("end", () => { void shutdown(143); });
+process.stdin.on("close", () => { void shutdown(143); });
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => {
+  void shutdown(128 + (signal === "SIGINT" ? 2 : signal === "SIGTERM" ? 15 : 1));
+});
+process.stdin.resume();`;
+}
+
+function createLinuxPreviewProxy(port: number, socketPath: string, connections: Set<Socket>): Server {
+  return createServer(hostSocket => {
+    connections.add(hostSocket);
+    hostSocket.once("close", () => connections.delete(hostSocket));
+    const sandboxSocket = createConnection(socketPath);
+    sandboxSocket.once("error", () => hostSocket.destroy());
+    hostSocket.once("error", () => sandboxSocket.destroy());
+    hostSocket.pipe(sandboxSocket);
+    sandboxSocket.pipe(hostSocket);
+  });
+}
+
+function listenLoopback(server: Server, port: number): Promise<void> {
+  if (server.listening) return Promise.resolve();
+  return new Promise((resolveListen, reject) => {
+    const onError = (error: Error) => { server.off("listening", onListening); reject(error); };
+    const onListening = () => { server.off("error", onError); resolveListen(); };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    if (!server.address()) server.listen({ port, host: "127.0.0.1", exclusive: true });
+  });
+}
+
+async function closePreviewProxy(server?: Server, connections?: Set<Socket>): Promise<void> {
+  for (const socket of connections ?? []) socket.destroy();
+  if (!server?.listening) return;
+  await new Promise<void>(resolveClose => server.close(() => resolveClose()));
+}
+
+async function previewSandboxProfile(worktreePath: string, privateHome: string, manager: string): Promise<string> {
+  const project = await realpath(worktreePath);
+  const tempHome = await realpath(privateHome);
+  const runtime = await realpath(process.execPath);
+  const managerPath = await resolveExecutable(manager);
+  const runtimeRoot = resolve(dirname(runtime), "..", "..");
+  const managerRoot = resolve(dirname(managerPath), "..", "..");
+  const readableRoots = new Set([
+    "/System", "/usr", "/bin", "/sbin", "/Library", "/private/etc", "/private/var/db/dyld",
+    project, tempHome, runtimeRoot, managerRoot,
+  ]);
+  const readRules = [...readableRoots].map(path => `(subpath ${JSON.stringify(path)})`).join(" ");
+  const writeRules = [`(subpath ${JSON.stringify(project)})`, `(subpath ${JSON.stringify(tempHome)})`].join(" ");
+  return [
+    "(version 1)",
+    "(deny default)",
+    "(allow process*)",
+    // The in-sandbox lifetime supervisor must be able to stop its own command
+    // tree. Keep signaling inside this sandbox rather than granting access to
+    // unrelated host processes.
+    "(allow signal (target same-sandbox))",
+    "(allow sysctl-read)",
+    `(allow file-read* ${readRules})`,
+    '(allow file-read* (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))',
+    `(allow file-write* ${writeRules} (literal "/dev/null"))`,
+    // The page preview only needs a loopback listener. Keep project code from
+    // exposing a dev server on the machine's LAN or making outbound requests.
+    '(allow network* (local ip "localhost:*"))',
+  ].join("\n");
+}
+
+async function resolveExecutable(command: string): Promise<string> {
+  for (const directory of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    const candidate = join(directory, command);
+    try {
+      await access(candidate, constants.X_OK);
+      return await realpath(candidate);
+    } catch { /* Search the remaining PATH entries. */ }
+  }
+  throw new Error(`Could not locate ${command} for the restricted preview runner.`);
+}
+
+function isPathInside(path: string, root: string): boolean {
+  const rel = relative(root, path);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 function cleanupPreviewHome(preview: Preview): Promise<void> {

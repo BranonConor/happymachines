@@ -1,7 +1,12 @@
 import liveOfficeContent from "./environments/happymachines.office.json";
 import type { Point } from "./geometry";
-import { characterDefinitionById, hasCharacterAppearance, hasCharacterDefinition } from "./character-content";
+import { characterDefinitionById, hasCharacterDefinition } from "./character-definition-catalog";
+import { hasCharacterAppearance } from "./character-appearance-content";
 import type { CharacterPose, Facing, LiveNoticeActivity } from "./sprite-art";
+import { DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, type WorkstationActivityKeywords,
+  type WorkstationTaskActivity } from "../../shared/world-activity.js";
+export { DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, type WorkstationActivityKeywords, type WorkstationTaskActivity }
+  from "../../shared/world-activity.js";
 
 /** Stable, renderer-independent description of authored room content. */
 export type EnvironmentPoint = Point;
@@ -381,7 +386,7 @@ export type SpriteInteractionHitArea = {
 };
 export type SpriteInteractionDefinition =
   | { affordance: WorkstationAffordance; deskId: string; hitArea: SpriteInteractionHitArea }
-  | { affordance: "inspect"; title: string; description: string; hitArea: SpriteInteractionHitArea };
+  | { affordance: "inspect"; title: string; description: string; action?: "open-team-update"; hitArea: SpriteInteractionHitArea };
 /** A wall-mounted bookcase with stable placement, approved art, and authored mounting frame. */
 export type WallBookcaseDefinition = {
   id: string;
@@ -424,7 +429,8 @@ export type WorldEnvironmentDefinition = {
     posters: readonly ({ id: string; position: readonly [number, number, number]; size: readonly [number, number];
       interaction?: Extract<SpriteInteractionDefinition, { affordance: "inspect" }> } & EnvironmentAssetReference)[];
   };
-  sign: EnvironmentSignDefinition;
+  /** Optional branded/environment title sign. Rooms without one keep the wall clean. */
+  sign?: EnvironmentSignDefinition;
   defaultDeskCount: number;
   /** Optional scene point used by contextual requests in the small simulation. */
   contextPoint: EnvironmentPoint;
@@ -710,8 +716,9 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
       glow?: Partial<NonNullable<WorldEnvironmentDefinition["coffee"]>["glow"]>;
       contact?: Partial<NonNullable<WorldEnvironmentDefinition["coffee"]>["contact"]>;
     } | null;
-    gameScene: Omit<EnvironmentGameScene, "coffeeCounter" | "core"> & {
+    gameScene: Omit<EnvironmentGameScene, "coffeeCounter" | "core" | "titleSign"> & {
       core?: NonNullable<EnvironmentGameScene["core"]> | null;
+      titleSign?: EnvironmentGameScene["titleSign"] | null;
       coffeeCounter?: Omit<NonNullable<EnvironmentGameScene["coffeeCounter"]>, "position" | "contact" | "glow"> & {
         position?: EnvironmentPoint;
         contact?: Partial<NonNullable<EnvironmentGameScene["coffeeCounter"]>["contact"]>;
@@ -1091,8 +1098,9 @@ function validSpriteInteraction(value: EnvironmentSpritePlacement["interaction"]
   if (!value || !value.hitArea || !Array.isArray(value.hitArea.offset) || value.hitArea.offset.length !== 3 ||
       !value.hitArea.offset.every(Number.isFinite) || !Array.isArray(value.hitArea.size) || value.hitArea.size.length !== 2 ||
       !value.hitArea.size.every((dimension) => Number.isFinite(dimension) && dimension > 0)) return false;
-  if (value.affordance === "inspect") return typeof value.title === "string" && !!value.title.trim() &&
-    value.title.length <= 80 && typeof value.description === "string" && !!value.description.trim() && value.description.length <= 500;
+  if (value.affordance === "inspect") return (value.action === undefined || value.action === "open-team-update") &&
+    typeof value.title === "string" && !!value.title.trim() && value.title.length <= 80 &&
+    typeof value.description === "string" && !!value.description.trim() && value.description.length <= 500;
   return isWorkstationAffordance(value.affordance) &&
     typeof value.deskId === "string" && !!value.deskId.trim();
 }
@@ -1250,15 +1258,6 @@ export type WorkstationActivityPalette = {
   recovery: Record<WorkstationRecoveryCue, number>;
 };
 /** Safe words in normalized tool labels used only to choose a workstation cue. */
-export type WorkstationTaskActivity = "terminal" | "checks" | "research" | "editing" | "delegating";
-export type WorkstationActivityKeywords = Record<WorkstationTaskActivity, readonly string[]>;
-export const DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS: WorkstationActivityKeywords = {
-  checks: ["test", "check", "lint", "typecheck", "verify", "build"],
-  terminal: ["terminal", "shell", "command", "exec", "bash", "powershell"],
-  editing: ["edit", "write", "patch", "create file", "apply diff"],
-  research: ["search", "read", "inspect", "research", "fetch", "browse"],
-  delegating: ["delegate", "subagent", "helper"],
-};
 /** Fallback colors preserve the original office until a room authors its own palette. */
 export const DEFAULT_WORKSTATION_ACTIVITY_PALETTE: WorkstationActivityPalette = {
   activity: {
@@ -1342,8 +1341,11 @@ export function workstationDefinitionFor(
 ): WorkstationDefinition {
   if (environment.workstation.id === workstationId) return environment.workstation;
   const workstation = environment.workstations?.find((item) => item.id === workstationId);
-  if (!workstation) throw new Error(`Environment has no workstation recipe for ${workstationId}.`);
-  return workstation;
+  // Pack validation rejects missing recipe references at authoring and load
+  // boundaries. Keep a live scene usable if stale runtime content nevertheless
+  // reaches the renderer (for example during a hot reload): render the room's
+  // standard station instead of taking down the whole 3D surface.
+  return workstation ?? environment.workstation;
 }
 /** A stable, semantic desk slot placed in an environment. */
 export type WorkstationPlacementDefinition = {
@@ -1472,6 +1474,48 @@ const deskPlacements: readonly WorkstationPlacementDefinition[] = [...baseDeskPo
 export const LIVE_OFFICE_ENVIRONMENT: WorldEnvironmentDefinition = loadEnvironmentDefinition(liveOfficeContent);
 /** Compatibility export for renderer callers that use the live room schedule as a fallback. */
 export const LIVE_OFFICE_DAYLIGHT: readonly EnvironmentDaylightKeyframe[] = LIVE_OFFICE_ENVIRONMENT.daylight;
+
+/** Create a minimal room-editing scaffold from shared room recipes, with no inherited set dressing. */
+export function createBlankEnvironmentDefinition(id: string, name: string): WorldEnvironmentDefinition {
+  const source = LIVE_OFFICE_ENVIRONMENT;
+  const firstDesk = source.desks[0];
+  if (!firstDesk) throw new Error("The shared room template needs one workstation for a valid room scaffold.");
+  const definition = loadEnvironmentDefinition({
+    ...source,
+    id,
+    name,
+    defaultDeskCount: 1,
+    desks: [{ ...firstDesk, id: `${id}.desk-1`, slot: 0 }],
+    divider: undefined,
+    lounge: undefined,
+    coffee: undefined,
+    plants: [],
+    spritePlacements: [],
+    geometryPlacements: [],
+    geometryRecipes: [],
+    characterPlacements: [],
+    navigationObstacles: [],
+    localLights: [],
+    floorLamps: [],
+    loungeRugs: [],
+    upgrades: undefined,
+    sign: undefined,
+    wall: { ...source.wall, structuralBlocks: [], bookcases: [], posters: [] },
+    gameScene: {
+      ...source.gameScene,
+      core: undefined,
+      coffeeCounter: undefined,
+      titleSign: null,
+      plants: [],
+      spritePlacements: [],
+      geometryPlacements: [],
+      geometryRecipes: [],
+      wall: { ...source.gameScene.wall, bookcases: [], bookcaseX: [] },
+    },
+  });
+  validateEnvironmentDefinition(definition);
+  return definition;
+}
 
 /** Wall-only fixture used by the original game scene; live rooms use their own wall data. */
 export type EnvironmentWallProfile = WorldEnvironmentDefinition["wall"] & { surfaces: EnvironmentSurfacePalette };
@@ -1961,7 +2005,7 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
     finite(signAnimation.doubleBlinkDelay) && signAnimation.doubleBlinkDelay >= 0 &&
     validInterval(signAnimation.starInterval) && finite(signAnimation.starDuration) && signAnimation.starDuration > 0 &&
     finite(signAnimation.starTurns) && signAnimation.starTurns >= 0;
-  if (!sign || typeof sign.assetId !== "string" || !sign.assetId.trim() ||
+  if (sign && (typeof sign.assetId !== "string" || !sign.assetId.trim() ||
       (sign.source !== undefined && !["procedural", "catalog"].includes(sign.source)) ||
       sign.assetId.startsWith("catalog:") ||
       (sign.variant !== undefined && (!Number.isInteger(sign.variant) || sign.variant < 0)) ||
@@ -1978,7 +2022,7 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       !sign.light || !Array.isArray(sign.light.offset) || sign.light.offset.length !== 3 ||
       sign.light.offset.some((coordinate) => !finite(coordinate)) || !isColor(sign.light.color) ||
       !finite(sign.light.distance) || sign.light.distance <= 0 || !finite(sign.light.decay) || sign.light.decay < 0 ||
-      !validSignAnimation) {
+      !validSignAnimation)) {
     invalidEnvironmentContent("sign", `Environment ${environment.id} has an invalid central sign definition.`);
   }
   const window = wall.window;
@@ -2471,7 +2515,7 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
 /** Validate higher-level content against the renderer's registered low-level assets. */
 export function validateEnvironmentAssetReferences(
   environment: WorldEnvironmentDefinition,
-  availableAssets: readonly { id: string; variants: number; sceneBehavior?: string }[],
+  availableAssets: readonly { id: string; variants: number; sceneBehavior?: string; sceneEligible?: boolean }[],
 ): void {
   const available = new Map(availableAssets.map((asset) => [asset.id, asset]));
   const references = [
@@ -2495,9 +2539,9 @@ export function validateEnvironmentAssetReferences(
     ...(environment.gameScene.wall.bookcases ?? []).map(bookcase => ({
       label: `game-scene bookcase ${bookcase.id}`, path: `gameScene.wall.bookcases[${bookcase.id}].assetId`, ...bookcase,
     })),
-    { label: "central sign", path: "sign.assetId",
+    ...(environment.sign ? [{ label: "central sign", path: "sign.assetId",
       assetId: environment.sign.source === "catalog" ? `catalog:${environment.sign.assetId}` : environment.sign.assetId,
-      ...(environment.sign.variant !== undefined ? { variant: environment.sign.variant } : {}) },
+      ...(environment.sign.variant !== undefined ? { variant: environment.sign.variant } : {}) }] : []),
     ...[environment.workstation, ...(environment.workstations ?? [])].flatMap((workstation) => workstation.objects.map((object) => ({
       label: `workstation ${workstation.id} object ${object.id}`, path: `workstations[${workstation.id}].objects[${object.id}].assetId`, ...object,
       ...(object.sceneBehavior ? { requiredSceneBehavior: object.sceneBehavior } : {}),
@@ -2522,9 +2566,11 @@ export function validateEnvironmentAssetReferences(
       path: `gameScene.plants[${plant.id}].assetId`, ...plant, requiredSceneBehavior: "floor-plant" })),
     ...environment.gameScene.spritePlacements.map((placement) => ({ label: `game-scene sprite placement ${placement.id}`,
       path: `gameScene.spritePlacements[${placement.id}].assetId`, ...placement,
-      assetId: placement.source === "catalog" ? `catalog:${placement.assetId}` : placement.assetId })),
+      assetId: placement.source === "catalog" ? `catalog:${placement.assetId}` : placement.assetId,
+      genericSpritePlacement: true })),
     ...environment.spritePlacements.map((placement) => ({ label: `sprite placement ${placement.id}`, path: `spritePlacements[${placement.id}].assetId`,
-      ...placement, assetId: placement.source === "catalog" ? `catalog:${placement.assetId}` : placement.assetId })),
+      ...placement, assetId: placement.source === "catalog" ? `catalog:${placement.assetId}` : placement.assetId,
+      genericSpritePlacement: true })),
     ...(environment.upgrades?.garden?.plants ?? []).map((plant) => ({
       label: `decorative upgrade garden plant ${plant.id}`, path: `upgrades.garden.plants[${plant.id}].assetId`, ...plant,
       requiredSceneBehavior: "floor-plant",
@@ -2538,6 +2584,13 @@ export function validateEnvironmentAssetReferences(
     const asset = available.get(reference.assetId);
     if (asset === undefined) {
       invalidEnvironmentContent(reference.path, `Environment ${environment.id} ${reference.label} references unknown pixel asset ${reference.assetId}.`);
+    }
+    if (reference.assetId.startsWith("catalog:") && asset.sceneEligible !== true) {
+      invalidEnvironmentContent(reference.path, `Environment ${environment.id} ${reference.label} uses ${reference.assetId}, which is not approved for scene placement.`);
+    }
+    if ((reference as { genericSpritePlacement?: boolean }).genericSpritePlacement && asset.sceneBehavior) {
+      invalidEnvironmentContent(reference.path,
+        `Environment ${environment.id} ${reference.label} uses ${reference.assetId}, which requires ${asset.sceneBehavior} rendering; use a compatible typed placement.`);
     }
     const variant = (reference as { variant?: number }).variant;
     if (variant !== undefined &&
@@ -2584,6 +2637,19 @@ export function rotateWorkstationOffset(
 /** Three.js yaw for the authored quarter-turn, matching rotateWorkstationOffset. */
 export function workstationRotationRadians(placement: Pick<WorkstationPlacementDefinition, "rotationDegrees">): number {
   return ((placement.rotationDegrees ?? 0) * Math.PI) / 180;
+}
+
+/** Sprite direction for an agent seated at a workstation with this authored turn. */
+export function workstationFacing(placement: Pick<WorkstationPlacementDefinition, "rotationDegrees">): Facing {
+  switch (placement.rotationDegrees ?? 0) {
+    case 0:
+    case 180:
+      // Character art has no front-facing frame; preserve the established away pose.
+      return "away";
+    case 90: return "left";
+    case 270: return "right";
+    default: return "away";
+  }
 }
 
 /** Resolve a stable world-space floor rectangle for navigation or occupancy checks. */

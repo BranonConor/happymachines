@@ -1,0 +1,45 @@
+export type TeamSuccessCheck = { criterion: string; status: "met" | "needs-work" | "not-checked" | "not-reviewed" |
+  "advisory-met" | "advisory-needs-work" | "advisory-unclear" };
+
+/** Pair saved handoff checks with any human review; absence stays explicit. */
+export function teamSuccessChecks(criteria: readonly string[] | undefined,
+  review: readonly ("met" | "needs-work" | "not-checked")[] | undefined,
+  advisoryReview?: readonly ("met" | "needs-work" | "unclear")[]): TeamSuccessCheck[] | undefined {
+  if (!criteria?.length) return undefined;
+  return criteria.slice(0, 8).map((criterion, index) => {
+    const advisory = advisoryReview?.[index];
+    const advisoryStatus = advisory === "met" ? "advisory-met" : advisory === "needs-work" ? "advisory-needs-work" :
+      advisory === "unclear" ? "advisory-unclear" : undefined;
+    return { criterion, status: review?.[index] ?? advisoryStatus ?? "not-reviewed" };
+  });
+}
+
+export function teamSuccessCheckLabel(status: TeamSuccessCheck["status"]): string {
+  switch (status) {
+    case "met": return "met";
+    case "needs-work": return "needs work";
+    case "not-checked": return "not checked";
+    case "not-reviewed": return "not reviewed";
+    case "advisory-met": return "automated review: appears met";
+    case "advisory-needs-work": return "automated review: needs work";
+    case "advisory-unclear": return "automated review: unclear";
+  }
+}
+
+export function teamSuccessCheckSummary(checks: readonly TeamSuccessCheck[] | undefined, total: number): string {
+  const advisory = checks?.filter(check => check.status.startsWith("advisory-")) ?? [];
+  if (advisory.length) return `Advisory review · ${advisory.filter(check => check.status === "advisory-met").length}/${total} appear met`;
+  return `Done checks · ${checks?.filter(check => check.status === "met").length ?? 0}/${total} met`;
+}
+
+/** Whether an agent is inside a manager's configured delegation roster. */
+export function teamAllowsDelegationTo(teamMemberIds: readonly string[] | undefined, agentId: string): boolean {
+  return teamMemberIds === undefined || teamMemberIds.includes(agentId);
+}
+
+/** Whether this manager currently has at least one available teammate to delegate to. */
+export function hasAvailableTeamDelegate(managerId: string, teamMemberIds: readonly string[] | undefined,
+  availableAgentIds: readonly string[]): boolean {
+  return teamMemberIds?.length !== 0 && availableAgentIds.some(agentId => agentId !== managerId &&
+    teamAllowsDelegationTo(teamMemberIds, agentId));
+}

@@ -1,3 +1,5 @@
+import type { AgentTask, Meeting, PrerequisiteCodeVersion } from "./types.js";
+
 type MeetingDependencyOwner = {
   agentId: string;
   status?: string;
@@ -6,6 +8,30 @@ type MeetingDependencyOwner = {
 };
 
 type MeetingPlanOwner = { agentId: string; task: string; dependsOn?: readonly string[] };
+
+export function validPrerequisiteCode(value: unknown): value is PrerequisiteCodeVersion[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 3 &&
+    value.every(entry => entry && typeof entry.agentId === "string" && entry.agentId.length > 0 &&
+      entry.agentId.length <= 200 && typeof entry.commit === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(entry.commit));
+}
+
+/** Compare only committed versions actually supplied to a completed Read task. */
+export function usedEarlierPrerequisiteCode(meeting: Meeting, owner: Meeting["owners"][number],
+  tasks: ReadonlyMap<string, AgentTask>, currentCommits?: ReadonlyMap<string, string>): boolean {
+  if (owner.status !== "completed" || !owner.dependsOn?.length) return false;
+  const candidate = owner.taskId ? tasks.get(owner.taskId) : undefined;
+  const task = candidate?.agentId === owner.agentId && candidate.sourceMeetingId === meeting.id ? candidate : undefined;
+  if ((owner.repositoryAccess ?? task?.repositoryAccess) !== "read") return false;
+  const evidence = task?.prerequisiteCode ?? owner.outcome?.prerequisiteCode;
+  return evidence?.some(({ agentId, commit }) => {
+    const source = meeting.owners.find(item => item.agentId === agentId && item.status === "completed");
+    if (!source?.taskId || !owner.dependsOn?.includes(agentId)) return false;
+    const candidate = tasks.get(source.taskId);
+    const sourceTask = candidate?.agentId === agentId && candidate.sourceMeetingId === meeting.id ? candidate : undefined;
+    const latest = currentCommits?.get(source.taskId) ?? sourceTask?.diffSnapshot?.headCommit ?? source.outcome?.diff?.headCommit;
+    return !!latest && latest.toLowerCase() !== commit.toLowerCase();
+  }) ?? false;
+}
 
 /** Compare a retried handoff submission without depending on form array order. */
 export function sameMeetingPlan(

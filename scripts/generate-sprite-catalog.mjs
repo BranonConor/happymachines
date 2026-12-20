@@ -77,7 +77,8 @@ function inspectRgbaPng(bytes, id, width, height, frameGrid) {
 const ids = new Set();
 const assets = manifest.assets
   .filter((asset) => !(asset && typeof asset.id === "string" && asset.id.includes("generative-alternate")))
-  .map(({ id, file, width, height, anchorPixels, category, status, sceneEligible, sceneBehavior, sha256, kind, frameGrid }) => {
+  .map(({ id, file, width, height, anchorPixels, category, status, sceneEligible, sceneBehavior, sha256, kind, frameGrid,
+    source, method, anchorConvention, provenance }) => {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(id) || ids.has(id)) {
       throw new Error(`Invalid or duplicate sprite asset ID: ${String(id)}`);
     }
@@ -96,6 +97,17 @@ const assets = manifest.assets
     }
     if (category !== undefined && typeof category !== "string") throw new Error(`Sprite ${id} has an invalid category.`);
     if (status !== undefined && typeof status !== "string") throw new Error(`Sprite ${id} has an invalid review status.`);
+    if (source !== undefined && typeof source !== "string") throw new Error(`Sprite ${id} has an invalid source description.`);
+    if (method !== undefined && typeof method !== "string") throw new Error(`Sprite ${id} has invalid build notes.`);
+    if (anchorConvention !== undefined && typeof anchorConvention !== "string") throw new Error(`Sprite ${id} has an invalid anchor convention.`);
+    if (provenance !== undefined && (!provenance || typeof provenance !== "object" ||
+        !["pxl", "Pixel Lab"].includes(provenance.tool) || typeof provenance.parameters !== "string" ||
+        !provenance.parameters.trim() || typeof provenance.prompt !== "string" || !provenance.prompt.trim() ||
+        typeof provenance.createdAt !== "string" || !Number.isFinite(Date.parse(provenance.createdAt)) ||
+        provenance.jobId !== undefined && typeof provenance.jobId !== "string" ||
+        provenance.tool === "Pixel Lab" && !provenance.jobId)) {
+      throw new Error(`Sprite ${id} has incomplete asset provenance.`);
+    }
     if (sceneEligible !== undefined && typeof sceneEligible !== "boolean") {
       throw new Error(`Sprite ${id} has an invalid scene eligibility flag.`);
     }
@@ -129,9 +141,13 @@ const assets = manifest.assets
     ...(Array.isArray(anchorPixels) ? { anchorPixels } : {}),
     ...(typeof category === "string" ? { category } : {}),
     ...(typeof status === "string" ? { status } : {}),
+    ...(typeof source === "string" ? { source } : {}),
+    ...(typeof method === "string" ? { method } : {}),
+    ...(typeof anchorConvention === "string" ? { anchorConvention } : {}),
     ...(sceneEligible === true ? { sceneEligible: true } : {}),
     ...(sceneBehavior ? { sceneBehavior } : {}),
     ...(typeof sha256 === "string" ? { sha256 } : {}),
+    ...(provenance ? { provenance } : {}),
     ...(kind === "spritesheet" ? { kind, frameGrid } : {}),
     };
   })

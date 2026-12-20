@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { WorldWorkstationNotice } from "../../shared/world-activity.js";
 import type { DeskProp } from "./live-layout";
 
 type Pose = "idle" | "stepA" | "stepB" | "working" | "coffee" | "sitting";
@@ -442,8 +443,7 @@ export function stationNoticeArt(status: "queued" | "assigned" | "working" | "co
   });
 }
 
-export type LiveNoticeActivity =
-  "idle" | "thinking" | "terminal" | "checks" | "research" | "editing" | "delegating" | "working" | "complete" | "review" | "blocked";
+export type LiveNoticeActivity = WorldWorkstationNotice;
 
 export function liveNoticeArt(activity: LiveNoticeActivity): THREE.CanvasTexture {
   const accents: Record<LiveNoticeActivity, string> = {

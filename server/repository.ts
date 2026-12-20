@@ -1,10 +1,11 @@
 import { execFile, spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, type Hash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { lstat, mkdir, open, readFile, readdir, readlink, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { Tool } from "@github/copilot-sdk";
+import { MAX_TEAM_DELEGATION_TASKS } from "./types.js";
 import type { RepositorySnapshot } from "./github-repositories.js";
 
 const git = promisify(execFile);
@@ -133,14 +134,13 @@ export async function validatePublishWorktree(grant: RepositoryGrant): Promise<{
   }
   const expectedBranch = grant.worktree.branch;
   await validateResearchWorktree(grant);
-  const [remote, branch] = await Promise.all([
-    git("git", ["-C", grant.worktree.path, "remote", "get-url", "origin"], { timeout: 5000 }),
+  const [, branch] = await Promise.all([
+    validateGitHubPublicationRemote(grant.worktree.path, grant.remote.fullName),
     git("git", ["-C", grant.worktree.path, "symbolic-ref", "--short", "HEAD"], { timeout: 5000 })
   ]);
   const activeBranch = branch.stdout.trim();
-  if (remoteRepositoryIdentity(remote.stdout) !== grant.remote.fullName.toLowerCase() ||
-    !activeBranch || activeBranch !== expectedBranch || activeBranch === grant.remote.ref) {
-    throw new Error("The current branch or GitHub remote no longer matches the approved Edit worktree.");
+  if (!activeBranch || activeBranch !== expectedBranch || activeBranch === grant.remote.ref) {
+    throw new Error("The current branch no longer matches the approved Edit worktree.");
   }
   return { branch: activeBranch, defaultBranch: grant.remote.ref };
 }
@@ -259,6 +259,19 @@ function remoteRepositoryIdentity(value: string): string {
   } catch { return ""; }
 }
 
+async function validateGitHubPublicationRemote(path: string, fullName: string): Promise<void> {
+  const [fetch, push] = await Promise.all([
+    git("git", ["-C", path, "remote", "get-url", "origin"], { timeout: 5000 }),
+    git("git", ["-C", path, "remote", "get-url", "--push", "--all", "origin"], { timeout: 5000 }),
+  ]);
+  const targets = push.stdout.trim().split(/\r?\n/);
+  const matches = (url: string) => /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/i.test(url) &&
+    remoteRepositoryIdentity(url) === fullName.toLowerCase();
+  if (!matches(fetch.stdout.trim()) || targets.length !== 1 || !matches(targets[0])) {
+    throw new Error("Origin must have one push destination matching the approved GitHub repository.");
+  }
+}
+
 export type WorktreeDiffFile = {
   path: string;
   status: "added" | "modified" | "deleted" | "renamed";
@@ -276,6 +289,7 @@ export type BranchIntegrationPreview = {
   baseCommit?: string;
   branchCommits?: { branch: string; commit: string }[];
   previewedAt?: number;
+  hasChanges?: boolean;
   files?: { path: string; additions: number; deletions: number }[];
   patch?: string;
   truncated?: boolean;
@@ -283,10 +297,11 @@ export type BranchIntegrationPreview = {
   mergedTree?: string;
 };
 
-/** Preview the combined merge of a small team branch set without changing worktrees or indexes. */
+/** Preview one or more team branches without changing worktrees or indexes. */
 export async function previewBranchSetIntegration(grants: readonly RepositoryGrant[]): Promise<BranchIntegrationPreview> {
-  if (grants.length < 2 || grants.length > 4 || grants.some(grant => !grant.worktree || grant.scope !== "edit")) {
-    throw new Error("Choose two to four approved task branches before checking their combined merge.");
+  if (!grants.length || grants.length > MAX_TEAM_DELEGATION_TASKS ||
+    grants.some(grant => !grant.worktree || grant.scope !== "edit")) {
+    throw new Error(`Choose one to ${MAX_TEAM_DELEGATION_TASKS} approved task branches before checking the team changes.`);
   }
   await Promise.all(grants.map(validateResearchWorktree));
   if (grants.some(grant => grant.remote?.fullName?.toLowerCase() !== grants[0].remote?.fullName?.toLowerCase())) {
@@ -303,7 +318,6 @@ export async function previewBranchSetIntegration(grants: readonly RepositoryGra
     git("git", ["-C", grant.worktree!.path, "status", "--porcelain=v1", "-z", "--untracked-files=all"], {
       timeout: 10000, maxBuffer: 2 * 1024 * 1024
     })));
-  if (statuses.some(result => result.stdout.length > 0)) return { status: "uncommitted", conflicts: [] };
 
   const root = grants[0].worktree!.path;
   const branches = [...new Set(grants.map(grant => grant.worktree!.branch))];
@@ -314,9 +328,16 @@ export async function previewBranchSetIntegration(grants: readonly RepositoryGra
     branch: branches[index],
     commit: (await git("git", ["-C", root, "rev-parse", "--verify", `${ref}^{commit}`], { timeout: 5000 })).stdout.trim()
   })));
+  if (statuses.some(result => result.stdout.length > 0)) {
+    return { status: "uncommitted", conflicts: [], branchCommits, previewedAt: Date.now() };
+  }
+  const commits = branchCommits.map(item => item.commit);
   let mergeBase: string;
   try {
-    mergeBase = (await git("git", ["-C", root, "merge-base", "--octopus", ...refs], { timeout: 10000 })).stdout.trim();
+    // A lone editor's branch uses the same baseline as its individual review.
+    const mergeInputs = commits.length === 1
+      ? [await resolveWorktreeBaseRef(root, grants[0].remote?.ref), ...commits] : commits;
+    mergeBase = (await git("git", ["-C", root, "merge-base", "--octopus", ...mergeInputs], { timeout: 10000 })).stdout.trim();
   } catch {
     throw new Error("Git could not find a shared base for these branches. No worktree or branch was changed.");
   }
@@ -327,10 +348,10 @@ export async function previewBranchSetIntegration(grants: readonly RepositoryGra
     throw new Error("Git could not read the shared base tree. No worktree or branch was changed.");
   }
   const baseTree = mergedTree;
-  for (const branchRef of refs) {
+  for (const commit of commits) {
     try {
       const result = await git("git", ["-C", root, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages",
-        `--merge-base=${mergedTree}`, mergedTree, branchRef], { timeout: 20000, maxBuffer: 2 * 1024 * 1024 });
+        `--merge-base=${baseTree}`, mergedTree, commit], { timeout: 20000, maxBuffer: 2 * 1024 * 1024 });
       mergedTree = result.stdout.split("\0").filter(Boolean)[0]?.trim() ?? result.stdout.trim();
       if (!/^[a-f0-9]{40,64}$/i.test(mergedTree)) throw new Error("Git returned an invalid preview tree.");
     } catch (error) {
@@ -353,9 +374,19 @@ export async function previewBranchSetIntegration(grants: readonly RepositoryGra
   const stats = rawStats.toString("utf8").split("\0");
   const candidates: { path: string; additions: number; deletions: number }[] = [];
   let omittedPaths = false;
-  for (let index = 0; index + 2 < stats.length; index += 3) {
-    const [additions, deletions, path] = stats.slice(index, index + 3);
-    if (!path) continue;
+  for (const entry of stats) {
+    if (!entry) continue;
+    // With --no-renames, each NUL-terminated record is one tab-delimited
+    // pair of counts followed by a path, which may itself contain tabs.
+    const firstTab = entry.indexOf("\t");
+    const secondTab = entry.indexOf("\t", firstTab + 1);
+    if (firstTab < 0 || secondTab < 0) {
+      omittedPaths = true;
+      continue;
+    }
+    const additions = entry.slice(0, firstTab);
+    const deletions = entry.slice(firstTab + 1, secondTab);
+    const path = entry.slice(secondTab + 1);
     try {
       if (safeRelative(path) !== path || additions === "-" || deletions === "-") {
         omittedPaths = true;
@@ -379,7 +410,7 @@ export async function previewBranchSetIntegration(grants: readonly RepositoryGra
       timeout: 15000, maxBuffer: 2 * 1024 * 1024
     }) : { stdout: "" };
   const maxPatchLength = 80 * 1024;
-  return { status: "clean", conflicts: [], baseCommit: mergeBase, branchCommits, previewedAt: Date.now(), files,
+  return { status: "clean", conflicts: [], baseCommit: mergeBase, branchCommits, previewedAt: Date.now(), files, hasChanges: baseTree !== mergedTree,
     patch: diff.stdout.slice(0, maxPatchLength), truncated: diff.stdout.length > maxPatchLength || omittedPaths, mergedTree };
 }
 
@@ -399,14 +430,18 @@ export async function createMeetingIntegrationWorktree(root: string, grant: Repo
     const actual = await git("git", ["-C", grant.path, "rev-parse", "--verify", `refs/heads/${expected.branch}^{commit}`], { timeout: 5000 });
     if (actual.stdout.trim() !== expected.commit) throw new Error(`Branch ${expected.branch} changed after the preview. Check conflicts again.`);
   }
-  // Use a stable identity so a retry after a server restart can find and
-  // validate the integration worktree created just before the process stopped.
-  const branch = `agentcorp/integration/${meetingId}`;
+  // Each source version gets its own branch. Retrying the same preview after
+  // an interrupted save can recover it without overwriting an older version.
+  const version = createHash("sha256").update(JSON.stringify([
+    grant.remote.fullName.toLowerCase(), preview.baseCommit, preview.mergedTree,
+    preview.branchCommits?.map(({ branch, commit }) => [branch, commit]),
+  ])).digest("hex").slice(0, 24);
+  const branch = `agentcorp/integration/${meetingId}-${version}`;
   await git("git", ["-C", grant.path, "check-ref-format", "--branch", branch], { timeout: 3000 });
   const parent = join(resolve(root), "integrations", meetingId);
   await mkdir(parent, { recursive: true });
   if (await realpath(parent) !== parent) throw new Error("Integration worktree folder must not be a symlink.");
-  const destination = join(parent, meetingId);
+  const destination = join(parent, basename(branch));
   let existingDestination = false;
   try {
     const info = await lstat(destination);
@@ -486,6 +521,11 @@ export async function createMeetingIntegrationWorktree(root: string, grant: Repo
 export async function validateMeetingIntegrationWorktree(root: string, meetingId: string, repository: RepositoryGrant,
   worktree: { path: string; branch: string }): Promise<void> {
   if (!/^[0-9a-f-]{36}$/i.test(meetingId)) throw new Error("Meeting identity is invalid.");
+  const prefix = `agentcorp/integration/${meetingId}`;
+  if (worktree.branch !== prefix && !(worktree.branch.startsWith(`${prefix}-`) &&
+    /^[0-9a-f]{24}$/.test(worktree.branch.slice(prefix.length + 1)))) {
+    throw new Error("This review branch does not belong to the handoff.");
+  }
   const parent = join(resolve(root), "integrations", meetingId);
   const relativePath = relative(parent, worktree.path);
   if (!isAbsolute(worktree.path) || resolve(worktree.path) !== worktree.path || !relativePath || relativePath.includes(sep) ||
@@ -500,6 +540,25 @@ export async function validateMeetingIntegrationWorktree(root: string, meetingId
   if (checked.branch !== worktree.branch) throw new Error("Saved review worktree changed branches; refusing to show it.");
 }
 
+/** Read the saved combined result from Git objects rather than the mutable checkout. */
+export async function readMeetingIntegrationDiff(root: string, meetingId: string, grant: RepositoryGrant,
+  result: { path: string; branch: string; baseCommit: string; mergedTree?: string; commit?: string }) {
+  await validateMeetingIntegrationWorktree(root, meetingId, grant, result);
+  const target = result.mergedTree ?? result.commit;
+  if (!target || ![target, result.baseCommit].every(id => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(id))) {
+    throw new Error("The combined result has no saved code version. Rebuild the combined review branch.");
+  }
+  const preview = await readCodeDiffFiles(result.path, [`${result.baseCommit}^{tree}`, `${target}^{tree}`], 60, true);
+  let headCommit: string | undefined;
+  if (result.commit && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(result.commit)) {
+    const commit = result.commit;
+    const tree = target === commit ? undefined : await git("git",
+      ["-C", result.path, "rev-parse", "--verify", `${commit}^{tree}`], { timeout: 5000 }).catch(() => undefined);
+    if (target === commit || tree?.stdout.trim() === target) headCommit = commit;
+  }
+  return { repository: grant.name, branch: result.branch, ...preview, headCommit, workingTreeDirty: false };
+}
+
 /** Commit and publish only the exact, freshly-reviewed combined team tree. */
 export async function publishMeetingIntegrationWorktree(root: string, meetingId: string, grant: RepositoryGrant,
   integration: { path: string; branch: string; baseCommit: string; mergedTree: string }, title: string,
@@ -511,19 +570,19 @@ export async function publishMeetingIntegrationWorktree(root: string, meetingId:
   if (!title.trim() || title.length > 200 || body.length > 8_000) throw new Error("The pull request details are invalid.");
   await validateMeetingIntegrationWorktree(root, meetingId, grant, integration);
   const path = integration.path;
-  const [remote, head, tree, status, untracked] = await Promise.all([
-    git("git", ["-C", path, "remote", "get-url", "origin"], { timeout: 5000 }),
-    git("git", ["-C", path, "rev-parse", "--verify", "HEAD^{commit}"], { timeout: 5000 }),
-    git("git", ["-C", path, "write-tree"], { timeout: 5000 }),
-    git("git", ["-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeout: 5000 }),
-    git("git", ["-C", path, "ls-files", "--others", "--exclude-standard", "-z"], { timeout: 5000 }),
-  ]);
   const fullName = grant.remote.fullName;
-  if (remoteRepositoryIdentity(remote.stdout) !== fullName.toLowerCase()) {
-    throw new Error("The combined branch no longer points at its approved GitHub repository.");
-  }
-  let commit = head.stdout.trim();
-  if (commit === integration.baseCommit) {
+  const baseRef = grant.remote.ref;
+  const [, head] = await Promise.all([
+    validateGitHubPublicationRemote(path, fullName),
+    git("git", ["-C", path, "rev-parse", "--verify", "HEAD^{commit}"], { timeout: 5000 }),
+  ]);
+  if (head.stdout.trim() === integration.baseCommit) {
+    const [tree, status, untracked] = await Promise.all([
+      git("git", ["-C", path, "write-tree"], { timeout: 5000 }),
+      // A normal status refresh tries to lock the same index as write-tree.
+      git("git", ["--no-optional-locks", "-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeout: 5000 }),
+      git("git", ["-C", path, "ls-files", "--others", "--exclude-standard", "-z"], { timeout: 5000 }),
+    ]);
     if (tree.stdout.trim() !== integration.mergedTree || status.stdout.length === 0 ||
       untracked.stdout.trim() || (await git("git", ["-C", path, "diff-files", "--quiet"], { timeout: 5000 }).then(() => false, () => true))) {
       throw new Error("The combined review branch changed after it was prepared. Recheck the team preview before publishing.");
@@ -539,23 +598,23 @@ export async function publishMeetingIntegrationWorktree(root: string, meetingId:
     } catch {
       throw new Error("Could not create the local team review commit. The combined branch was preserved for inspection.");
     }
-    commit = (await git("git", ["-C", path, "rev-parse", "--verify", "HEAD^{commit}"], { timeout: 5000 })).stdout.trim();
-  } else {
-    // Recover a crash after commit but before the meeting record was saved.
-    const [commitTree, parents, afterCommitStatus] = await Promise.all([
-      git("git", ["-C", path, "rev-parse", "--verify", "HEAD^{tree}"], { timeout: 5000 }),
-      git("git", ["-C", path, "rev-list", "--parents", "-n", "1", "HEAD"], { timeout: 5000 }),
-      git("git", ["-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeout: 5000 }),
-    ]);
-    const commitParts = parents.stdout.trim().split(/\s+/);
-    if (commitTree.stdout.trim() !== integration.mergedTree || commitParts.length !== 2 || commitParts[1] !== integration.baseCommit ||
-      afterCommitStatus.stdout.length) {
-      throw new Error("The combined branch contains edits beyond the reviewed team result. It was left unchanged.");
-    }
   }
-  if (!/^[0-9a-f]{40,64}$/i.test(commit)) throw new Error("Git did not return a valid combined commit.");
+  // Verify a new commit and a resumed publication in the same way. Push the
+  // verified commit ID so a later local branch move cannot change the payload.
+  const branchRef = `refs/heads/${integration.branch}`;
+  const [committed, afterCommitStatus] = await Promise.all([
+    git("git", ["-C", path, "show", "-s", "--no-show-signature", "--no-notes", "--format=%H%n%T%n%P", branchRef], { timeout: 5000 }),
+    git("git", ["--no-optional-locks", "-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeout: 5000 }),
+  ]);
+  const [commit, committedTree, parent] = committed.stdout.trim().split("\n");
+  if (committedTree !== integration.mergedTree || parent !== integration.baseCommit || afterCommitStatus.stdout.length) {
+    throw new Error("The combined branch no longer matches the reviewed team result. Its local files were preserved.");
+  }
+  if (!/^[a-f0-9]{40,64}$/i.test(commit)) throw new Error("Git did not return a valid combined commit.");
+  await validateGitHubPublicationRemote(path, fullName);
   try {
-    await git("git", ["-C", path, "push", "--set-upstream", "origin", integration.branch], {
+    await git("git", ["-C", path, "push", "--no-mirror", "--no-tags", "--no-follow-tags", "--recurse-submodules=no", "origin",
+      `${commit}:${branchRef}`], {
       timeout: 120_000, maxBuffer: 1024 * 1024,
     });
   } catch {
@@ -571,23 +630,37 @@ export async function publishMeetingIntegrationWorktree(root: string, meetingId:
         url.href === value;
     } catch { return false; }
   };
+  const findReviewedPullRequest = async (): Promise<string | undefined> => {
+    const { stdout } = await git("gh", ["pr", "list", "--repo", fullName, "--state", "open",
+      "--head", integration.branch, "--base", baseRef,
+      "--json", "url,headRefOid,isCrossRepository"], {
+      cwd: path, timeout: 15_000, maxBuffer: 64 * 1024,
+    });
+    const candidates: { url: string; headRefOid: string; isCrossRepository: boolean }[] = JSON.parse(stdout);
+    const sameRepository = candidates.filter(candidate => candidate.isCrossRepository === false);
+    const matching = sameRepository.find(candidate => candidate.headRefOid === commit && validPrUrl(candidate.url));
+    if (matching) return matching.url;
+    if (sameRepository.length) throw new Error("GitHub has an open pull request for this branch, but its head could not be matched to the reviewed commit. Retry from this handoff.");
+  };
+  let existing: string | undefined;
+  try { existing = await findReviewedPullRequest(); }
+  catch (error) {
+    throw new Error("The reviewed branch was pushed, but its pull request could not be verified on GitHub. Retry from this handoff.", { cause: error });
+  }
+  if (existing) return { commit, pullRequestUrl: existing };
   try {
-    const existing = (await git("gh", ["pr", "view", integration.branch, "--repo", fullName, "--json", "url", "--jq", ".url"], {
-      cwd: path, timeout: 15_000, maxBuffer: 4096,
-    })).stdout.trim();
-    if (validPrUrl(existing)) return { commit, pullRequestUrl: existing };
-  } catch { /* No existing pull request; create one below. */ }
-  try {
-    const created = await git("gh", ["pr", "create", "--repo", fullName, "--head", integration.branch,
-      "--base", grant.remote.ref, "--title", title.replace(/[\r\n]+/g, " ").trim(), "--body", body], {
+    await git("gh", ["pr", "create", "--repo", fullName, "--head", integration.branch,
+      "--base", baseRef, "--title", title.replace(/[\r\n]+/g, " ").trim(), "--body", body], {
       cwd: path, timeout: 60_000, maxBuffer: 16 * 1024,
     });
-    const pullRequestUrl = created.stdout.split(/\s+/).find(validPrUrl);
-    if (!pullRequestUrl) throw new Error("GitHub did not return a pull request URL.");
-    return { commit, pullRequestUrl };
   } catch {
     throw new Error("The reviewed branch was pushed, but GitHub could not create its pull request. The branch is preserved; retry from this handoff or open it in GitHub.");
   }
+  const pullRequestUrl = await findReviewedPullRequest().catch(() => undefined);
+  if (!pullRequestUrl) {
+    throw new Error("GitHub created the pull request, but the reviewed commit could not be verified yet. Retry from this handoff.");
+  }
+  return { commit, pullRequestUrl };
 }
 
 /** Return only branches attached to worktrees owned by this agent. */
@@ -622,59 +695,174 @@ export async function listWorktreeBranches(grant: RepositoryGrant,
   return [...branches.values()].sort((a, b) => Number(b.current) - Number(a.current) || a.branch.localeCompare(b.branch));
 }
 
-/** Read a bounded, redacted branch diff against the repository default branch. */
-export async function readWorktreeDiff(grant: RepositoryGrant, branchName?: string): Promise<{
+const CHECK_PROFILE_PATH = ".happymachines/checks.json";
+const MAX_WORKING_EVIDENCE_BYTES = 128 * 1024 * 1024;
+
+function missingPath(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+async function workingEvidenceStat(file: string) {
+  try {
+    // A removed tracked file can now sit under a directory replaced by a
+    // symlink. Treat the original path as absent without opening its target.
+    const parent = dirname(file);
+    if (await realpath(parent) !== parent) return null;
+    return await lstat(file, { bigint: true });
+  } catch (error) {
+    if (missingPath(error)) return null;
+    throw error;
+  }
+}
+
+function evidenceFileStamp(stat: NonNullable<Awaited<ReturnType<typeof workingEvidenceStat>>>): string {
+  return `${stat.dev}:${stat.ino}:${stat.mode}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
+async function hashWorkingEvidence(root: string, paths: readonly string[], fingerprint: Hash) {
+  const stamps: { file: string; stamp?: string }[] = [];
+  const buffer = Buffer.allocUnsafe(128 * 1024);
+  const deadline = Date.now() + 10_000;
+  let remaining = MAX_WORKING_EVIDENCE_BYTES;
+  for (const path of paths) {
+    const file = join(root, path);
+    const info = await workingEvidenceStat(file);
+    const stamp = info ? evidenceFileStamp(info) : undefined;
+    stamps.push({ file, stamp });
+    if (!info) {
+      fingerprint.update(`${path}\0missing\0`);
+      continue;
+    }
+    if (path === CHECK_PROFILE_PATH && (!info.isFile() || info.size > 16_384n)) {
+      fingerprint.update(`${path}\0invalid-profile\0`);
+      continue;
+    }
+    if (info.isSymbolicLink()) {
+      fingerprint.update(`${path}\0symlink\0`).update(await readlink(file, { encoding: "buffer" })).update("\0");
+      continue;
+    }
+    if (!info.isFile()) throw new Error("Commit or restore nested repository changes before collecting review evidence.");
+    if (info.size > BigInt(remaining)) throw new Error("Commit large local changes before collecting review evidence.");
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const opened = await handle.stat({ bigint: true });
+      if (!opened.isFile() || evidenceFileStamp(opened) !== stamp || await realpath(file) !== file) {
+        throw new Error("The branch changed while collecting review evidence. Try again.");
+      }
+      const fileDigest = createHash("sha256");
+      for (;;) {
+        if (remaining < 0 || Date.now() > deadline) throw new Error("Commit large local changes before collecting review evidence.");
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, remaining + 1), null);
+        if (!bytesRead) break;
+        remaining -= bytesRead;
+        fileDigest.update(buffer.subarray(0, bytesRead));
+      }
+      fingerprint.update(`${path}\0${opened.mode & 0o111n}\0${fileDigest.digest("hex")}\0`);
+    } finally {
+      await handle.close();
+    }
+  }
+  return stamps;
+}
+
+async function resolveWorktreeBaseRef(root: string, configuredBranch?: string): Promise<string> {
+  const { stdout: defaultBranch } = await git("git", ["-C", root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { timeout: 3000 })
+    .catch(() => ({ stdout: "" }));
+  const branch = configuredBranch || defaultBranch.trim().replace(/^origin\//, "") || "main";
+  return resolveRef(root, [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`, branch]);
+}
+
+/** Read a bounded branch diff and fingerprint the code separately from the preview. */
+export async function readWorktreeDiff(grant: RepositoryGrant, branchName?: string,
+  options: { committedOnly?: boolean; maxFiles?: number } = {}): Promise<{
   repository: string;
   branch: string;
   files: WorktreeDiffFile[];
   truncated: boolean;
   fileListTruncated: boolean;
   contentFingerprint: string;
+  headCommit: string;
+  workingTreeDirty?: boolean;
 }> {
   if (!grant.worktree || grant.scope !== "edit") throw new Error("This agent does not have an approved edit worktree.");
   await validateResearchWorktree(grant);
   const root = grant.worktree.path;
   const branch = branchName ?? grant.worktree.branch;
   await git("git", ["-C", root, "check-ref-format", "--branch", branch], { timeout: 3000 });
-  const { stdout: defaultBranch } = await git("git", ["-C", root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { timeout: 3000 })
-    .catch(async () => ({ stdout: grant.remote?.ref ?? "main" }));
-  const baseBranch = grant.remote?.ref || defaultBranch.trim().replace(/^origin\//, "") || "main";
-  const baseRef = await resolveRef(root, [`refs/remotes/origin/${baseBranch}`, `refs/heads/${baseBranch}`, baseBranch]);
+  const baseRef = await resolveWorktreeBaseRef(root, grant.remote?.ref);
   const targetRef = await resolveRef(root, [`refs/heads/${branch}`]);
-  const { stdout: mergeBase } = await git("git", ["-C", root, "merge-base", baseRef, targetRef], { timeout: 5000 });
-  const { stdout: currentBranch } = await git("git", ["-C", root, "branch", "--show-current"], { timeout: 5000 });
-  const working = currentBranch.trim() === branch;
-  const diffArgs = working ? [mergeBase.trim()] : [mergeBase.trim(), targetRef];
+  const { stdout: headCommitOutput } = await git("git", ["-C", root, "rev-parse", "--verify", `${targetRef}^{commit}`], { timeout: 3000 });
+  const headCommit = headCommitOutput.trim();
+  const { stdout: mergeBase } = await git("git", ["-C", root, "merge-base", baseRef, headCommit], { timeout: 5000 });
+  const { stdout: currentBranch } = options.committedOnly ? { stdout: "" } :
+    await git("git", ["-C", root, "branch", "--show-current"], { timeout: 5000 });
+  const working = !options.committedOnly && currentBranch.trim() === branch;
+  const readStatus = () => git("git", ["-C", root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"], {
+    timeout: 10000, maxBuffer: 2 * 1024 * 1024
+  });
+  const workingStatus = working ? (await readStatus()).stdout : undefined;
+  const workingTreeDirty = workingStatus === undefined ? undefined : workingStatus.length > 0;
+  const workingPaths = new Set<string>();
+  const untrackedChanges: { path: string; code: string; untracked: boolean }[] = [];
+  if (workingStatus !== undefined) {
+    for (const entry of workingStatus.split("\0").filter(Boolean)) {
+      const path = entry.slice(3);
+      try {
+        if (!path || safeRelative(path) !== path) continue;
+        workingPaths.add(path);
+        if (entry.startsWith("?? ")) untrackedChanges.push({ path, code: "A", untracked: true });
+      } catch { /* Keep sensitive paths out of the review. */ }
+    }
+    // This bounded config contributes to verification evidence even when
+    // ignored in Git. Its contents are never part of the preview.
+    workingPaths.add(CHECK_PROFILE_PATH);
+  }
+  const fingerprint = createHash("sha256");
+  fingerprint.update(`branch-evidence-v2\0${grant.name.toLowerCase()}\0${branch}\0${mergeBase.trim()}\0${headCommit}\0`);
+  const fileStamps = await hashWorkingEvidence(root, [...workingPaths].sort(), fingerprint);
+
+  const diffArgs = working ? [mergeBase.trim()] : [mergeBase.trim(), headCommit];
+  const preview = await readCodeDiffFiles(root, diffArgs, options.maxFiles ?? 60, options.committedOnly === true, untrackedChanges);
+  if (working) {
+    // Reject a preview assembled while one of its inputs was being replaced.
+    const changed = () => new Error("The branch changed while collecting review evidence. Try again.");
+    const [status, head, checkedOutBranch] = await Promise.all([
+      readStatus(),
+      git("git", ["-C", root, "rev-parse", "--verify", "HEAD"], { timeout: 3000 }),
+      git("git", ["-C", root, "branch", "--show-current"], { timeout: 3000 }),
+    ]);
+    if (status.stdout !== workingStatus || head.stdout.trim() !== headCommit || checkedOutBranch.stdout.trim() !== branch) throw changed();
+    for (const { file, stamp } of fileStamps) {
+      const stat = await workingEvidenceStat(file);
+      if ((stat ? evidenceFileStamp(stat) : undefined) !== stamp) throw changed();
+    }
+  }
+  return { repository: grant.name, branch, ...preview, contentFingerprint: fingerprint.digest("hex"), headCommit, workingTreeDirty };
+}
+
+async function readCodeDiffFiles(root: string, diffArgs: readonly string[], maxFiles: number, markExcluded: boolean,
+  untrackedChanges: readonly { path: string; code: string; untracked: boolean }[] = []) {
   const { stdout: changedPaths } = await git("git", ["-C", root, "diff", "--name-status", "--no-renames", "-z", ...diffArgs], {
     timeout: 10000, maxBuffer: 2 * 1024 * 1024
   });
   const changes: { path: string; code: string; untracked: boolean }[] = [];
   const changedEntries = changedPaths.split("\0").filter(Boolean);
+  let excludedPaths = false;
   for (let index = 0; index + 1 < changedEntries.length; index += 2) {
     const code = changedEntries[index];
     const path = changedEntries[index + 1];
     try { if (safeRelative(path) === path) changes.push({ path, code, untracked: false }); }
-    catch { /* Exclude hidden, ignored, private, and sensitive paths. */ }
+    catch { excludedPaths = true; }
   }
-  if (working) {
-    const { stdout: status } = await git("git", ["-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all"], {
-      timeout: 10000, maxBuffer: 2 * 1024 * 1024
-    });
-    const entries = status.split("\0").filter(Boolean);
-    for (let index = 0; index < entries.length; index++) {
-      const entry = entries[index];
-      if (entry.length < 4 || entry.slice(0, 2) !== "??") continue;
-      const path = entry.slice(3);
-      try { if (safeRelative(path) === path && !changes.some(change => change.path === path)) changes.push({ path, code: "A", untracked: true }); }
-      catch { /* Keep sensitive paths out of the review. */ }
-    }
-  }
+  const shownPaths = new Set(changes.map(change => change.path));
+  for (const change of untrackedChanges) if (!shownPaths.has(change.path)) changes.push(change);
 
   const files: WorktreeDiffFile[] = [];
   let totalBytes = 0;
   let truncated = false;
-  const visibleChanges = changes.slice(0, 60);
-  let fileListTruncated = changes.length > visibleChanges.length;
+  const visibleChanges = changes.slice(0, maxFiles);
+  let fileListTruncated = changes.length > visibleChanges.length || markExcluded && excludedPaths;
   const patches = new Array<string>(visibleChanges.length);
   let nextPatch = 0;
   const readNextPatch = async (): Promise<void> => {
@@ -683,7 +871,7 @@ export async function readWorktreeDiff(grant: RepositoryGrant, branchName?: stri
       const change = visibleChanges[index];
       const pathspec = `:(literal)${change.path}`;
       const args = change.untracked
-        ? ["-C", root, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", pathspec]
+        ? ["-C", root, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", change.path]
         : ["-C", root, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", ...diffArgs, "--", pathspec];
       try {
         patches[index] = (await git("git", args, { timeout: 10000, maxBuffer: 512 * 1024 })).stdout;
@@ -698,15 +886,6 @@ export async function readWorktreeDiff(grant: RepositoryGrant, branchName?: stri
   // avoids serial process startup latency without flooding the machine with
   // Git processes when a task changes many files.
   await Promise.all(Array.from({ length: Math.min(4, visibleChanges.length) }, () => readNextPatch()));
-  const fingerprint = createHash("sha256");
-  fingerprint.update(`${grant.name.toLowerCase()}\0${branch}\0`);
-  // Include the complete safe path list and full (unclipped) patch text. The
-  // UI diff can be clipped for display without making same-size code edits
-  // invisible to verification freshness checks.
-  for (const change of changes) fingerprint.update(`${change.code}\0${change.path}\0`);
-  for (let index = 0; index < visibleChanges.length; index++) {
-    fingerprint.update(`${visibleChanges[index]!.path}\0${patches[index] ?? ""}\0`);
-  }
   for (let index = 0; index < visibleChanges.length; index++) {
     const change = visibleChanges[index];
     let patch = patches[index];
@@ -734,7 +913,7 @@ export async function readWorktreeDiff(grant: RepositoryGrant, branchName?: stri
     }
   }
   if (fileListTruncated) truncated = true;
-  return { repository: grant.name, branch, files, truncated, fileListTruncated, contentFingerprint: fingerprint.digest("hex") };
+  return { files, truncated, fileListTruncated };
 }
 
 async function resolveRef(root: string, refs: string[]): Promise<string> {
@@ -866,7 +1045,7 @@ export function repositoryTool(getGrant: (fullName: string) => Promise<Repositor
 export function repositoryRequestTool(request: (intent: AccessIntent) => Promise<string>): Tool {
   return {
     name: "request_repository_access",
-    description: "When a task needs a GitHub repository that is not available to you, call this tool with an owner/repo or repository name hint, purpose, and intended read/edit scope. HappyMachines will apply the user's repository access settings. A repository already granted Edit access is prepared automatically; never claim access to a repository the user has not added and authorized. Do not ask the user to prepare a branch or approve routine changes again.",
+    description: "Check a GitHub repository's existing Read or Edit access using an owner/repo or repository name, purpose, and scope. With Read access, use the returned exact name with research_attached_repository. With Edit access, HappyMachines prepares the workspace automatically. If access is missing, ask the user to add the repository in agent settings.",
     parameters: {
       type: "object",
       properties: {

@@ -12,7 +12,7 @@ test("select retains its controlled value, accessible name and form input", () =
     name="turns" required options={[{ value: 1, label: "One" }, { value: 2, label: "Two" }]}
     onValueChange={() => {}} />);
   assert.match(markup, /role="combobox"[^>]*aria-required="true"[^>]*aria-label="Maximum approved turns"/);
-  assert.match(markup, /<span>Two<\/span>/);
+  assert.match(markup, /<span[^>]*data-slot="select-value"[^>]*>Two<\/span>/);
   assert.match(markup, /name="turns" value="2"/);
 });
 

@@ -1,4 +1,4 @@
-import { characterAppearanceIndexById } from "../../agent-inc/game/character-content";
+import { characterAppearanceIndexById } from "../../agent-inc/game/character-appearance-content";
 import type { CharacterAppearanceRef } from "../../agent-inc/game/sprite-art";
 
 const greetings = [

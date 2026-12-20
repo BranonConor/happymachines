@@ -25,8 +25,12 @@ installed build tools, generated sprite and character catalogs, free disk space,
 and the size of retained agent worktrees. To also check whether the app answers
 over HTTP, run `npm run doctor -- --check-app`; add `--port 4173` when it runs on
 another port. The HTTP check is opt-in because some managed shells cannot access
-localhost even when the app is running. The doctor reports issues without
-changing your workspace or agent state; it never removes branches or files.
+localhost even when the app is running. To check whether this machine can start
+the restricted project-check and branch-preview runners, run
+`npm run doctor -- --check-sandboxes`. That probe does not run project code or
+prove that the sandbox contains every attempted escape; use the release
+scenarios for that. The doctor reports issues without changing your workspace
+or agent state; it never removes branches or files.
 
 For the default **Copilot account** profile, install Copilot CLI using the
 [Copilot SDK setup guide](https://github.com/github/copilot-sdk/blob/main/docs/getting-started.md)

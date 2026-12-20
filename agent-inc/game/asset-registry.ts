@@ -15,6 +15,17 @@ export type ApprovedSpriteAsset = {
   anchorPixels?: readonly [number, number] | number[];
   category?: string;
   status?: string;
+  source?: string;
+  method?: string;
+  anchorConvention?: string;
+  sha256?: string;
+  provenance?: {
+    tool: "pxl" | "Pixel Lab";
+    parameters: string;
+    jobId?: string;
+    prompt: string;
+    createdAt: string;
+  };
   /** Optional renderer capability; art categories alone never enable behavior. */
   sceneBehavior?: "live-monitor" | "floor-plant" | "character-sheet";
   kind?: string;
@@ -186,7 +197,7 @@ export const PIXEL_ASSET_REGISTRY: readonly PixelAssetDefinition[] = definitions
 export const ENVIRONMENT_ASSET_REGISTRY = [
   ...definitions.map(({ id, variants, sceneBehavior }) => ({ id, variants, ...(sceneBehavior ? { sceneBehavior } : {}) })),
   ...approvedManifest.filter((asset) => asset.sceneEligible)
-    .map((asset) => ({ id: `catalog:${asset.id}`, variants: 1,
+    .map((asset) => ({ id: `catalog:${asset.id}`, variants: 1, sceneEligible: true,
       ...(asset.sceneBehavior ? { sceneBehavior: asset.sceneBehavior } : {}) })),
 ] as const;
 const byId = new Map(definitions.map((definition) => [definition.id, definition]));

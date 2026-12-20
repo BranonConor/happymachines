@@ -96,9 +96,9 @@ try {
       try { process.kill(ownerPid, 0); ownerActive = true; }
       catch (error) { ownerActive = error?.code !== "ESRCH"; }
     }
-    report("Room state owner", ownerActive, ownerActive
+    report("Room state owner", true, ownerActive
       ? `currently open by HappyMachines process ${ownerPid}`
-      : "a stale startup lock will be cleared on the next launch", !ownerActive);
+      : "stale startup lock; the next launch will clear it", !ownerActive);
   } catch (error) {
     if (error?.code === "ENOENT") report("Room state owner", true, "no HappyMachines server currently owns the saved room");
     else report("Room state owner", true, `could not read ownership lock (${error instanceof Error ? error.message : String(error)})`, true);
@@ -190,11 +190,68 @@ if (checkApp) {
       const code = cause && typeof cause === "object" && "code" in cause ? String(cause.code) : "";
       if (code === "ECONNREFUSED") {
         report("Local app", true, `nothing responding on port ${port}; start it with npm run dev`, true);
+      } else if (code === "EPERM" || code === "EACCES") {
+        // Some managed shells deny localhost connections even when the app is
+        // listening. Ask the OS listener table for a separate signal, but do
+        // not treat that as a successful HTTP health check.
+        const listener = process.platform === "darwin"
+          ? spawnSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpc"], {
+              encoding: "utf8",
+              timeout: 1500,
+            })
+          : null;
+        const listenerFields = (listener?.status === 0 ? listener.stdout : "")
+          .split(/\r?\n/)
+          .filter(Boolean);
+        const pid = listenerFields.find((field) => field.startsWith("p"))?.slice(1);
+        const command = listenerFields.find((field) => field.startsWith("c"))?.slice(1);
+        const listenerDetail = pid
+          ? `; OS reports ${command || "a process"} (PID ${pid}) listening`
+          : "; no listener was confirmed by the OS";
+        report("Local app", true, `the environment denied the HTTP health check to port ${port} (${code})${listenerDetail}; HTTP response remains unverified`, true);
       } else {
         const detail = error instanceof Error ? error.message : String(error);
-        report("Local app", true, `could not check port ${port} (${detail}); check local network permissions`, true);
+        report("Local app", true, `could not check port ${port}${code ? ` (${code})` : ""}: ${detail}`, true);
       }
     }
+  }
+}
+
+// Runner availability is useful when preparing a host, but it is not proof
+// that containment works. Keep it opt-in so the everyday doctor stays quick;
+// the release scenarios still require attempts to escape the sandbox.
+if (process.argv.includes("--check-sandboxes")) {
+  const probeSource = `
+    const [{ TaskCheckRunner }, { TaskPreviewManager }] = await Promise.all([
+      import("./server/task-checks.ts"), import("./server/task-preview.ts")
+    ]);
+    const [checks, preview] = await Promise.all([
+      new TaskCheckRunner().executionPolicy(), new TaskPreviewManager().executionPolicy()
+    ]);
+    process.stdout.write(JSON.stringify({ checks, preview }));
+  `;
+  const probe = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", probeSource], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 30_000,
+    maxBuffer: 64 * 1024,
+  });
+  if (probe.status === 0) {
+    try {
+      const result = JSON.parse(probe.stdout);
+      const hostSupportsRunner = process.platform === "darwin" || process.platform === "linux";
+      for (const [label, policy] of [["Project checks sandbox", result.checks], ["Branch preview sandbox", result.preview]]) {
+        const available = policy?.available === true;
+        const expectedOnHost = hostSupportsRunner;
+        report(label, available || !expectedOnHost, policy?.description ?? "Runner returned no status.", !available);
+      }
+      process.stdout.write("  Note: readiness probes only confirm the restricted runner can start; they do not prove its boundaries.\n");
+    } catch (error) {
+      report("Sandbox readiness", false, `could not read runner status (${error instanceof Error ? error.message : String(error)})`);
+    }
+  } else {
+    const output = `${probe.stdout ?? ""}${probe.stderr ?? ""}`.trim();
+    report("Sandbox readiness", false, output.slice(-500) || "runner probe did not complete");
   }
 }
 

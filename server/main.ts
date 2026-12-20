@@ -9,10 +9,11 @@ import { SdkAdapter } from "./sdk.js";
 import { RoomController } from "./room.js";
 import { TaskPreviewManager } from "./task-preview.js";
 import { TaskCheckRunner } from "./task-checks.js";
+import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { CHATGPT_PLAN_DEFAULT_MODEL, safeProviderError } from "./providers.js";
 import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
-import { listWorktreeBranches, readWorktreeDiff, validateMeetingIntegrationWorktree, validateOwnedResearchWorktree } from "./repository.js";
+import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
 import type { NewAgentProfile } from "./types.js";
 import { LIVE_OFFICE_ENVIRONMENT, validateEnvironmentAssetReferences, validateEnvironmentDefinition, type WorldEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
@@ -23,8 +24,8 @@ const root = dirname(fileURLToPath(import.meta.url));
 // PR discovery is optional metadata. Keep the local diff path responsive when
 // GitHub CLI auth or network access is slow; subsequent refreshes can pick up
 // the URL from GitHubRepositories' short-lived cache.
-async function pullRequestUrlQuick(fullName: string, branch: string): Promise<string | undefined> {
-  const lookup = repositories.pullRequestUrl(fullName, branch).catch(() => undefined);
+async function pullRequestStatusQuick(fullName: string, branch: string) {
+  const lookup = repositories.pullRequestStatus(fullName, branch).catch(() => undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<undefined>(resolveDeadline => {
     timer = setTimeout(() => resolveDeadline(undefined), 750);
@@ -78,6 +79,8 @@ const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getCl
   async id => chatGPTSignIn.planAccessToken(id).catch(() => undefined));
 const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
 const statePath = resolve(value("--state") ?? resolve(root, "../.local/happymachines-dev-state.json"));
+const removedRuntimeHomes = await cleanAbandonedPrivateRuntimeHomes();
+if (removedRuntimeHomes) console.log(`Cleaned up ${removedRuntimeHomes} abandoned private check/preview ${removedRuntimeHomes === 1 ? "folder" : "folders"}.`);
 const releaseStateOwnership = await FileStore.acquireOwnership(statePath);
 const room = await RoomController.open(adapter, new FileStore(statePath),
   workspace, resolve(root, "../.local/worktrees"), repositories, undefined, undefined, maxTeamTasks, maxTaskHistory);
@@ -292,19 +295,6 @@ const server = createServer(async (request, response) => {
         const repositoryName = agent.repository.remote?.fullName?.toLowerCase();
         const candidates = repositoryName ? (room.state.worktrees ?? []).filter(tree => tree.agentId === agent.id &&
           tree.repository.toLowerCase() === repositoryName) : [];
-        if (repositoryName) {
-          for (const meeting of room.state.meetings ?? []) {
-            const integration = meeting.integrationWorktree;
-            if (!integration || integration.repository.toLowerCase() !== repositoryName ||
-              !meeting.owners.some(owner => owner.agentId === agent.id)) continue;
-            try {
-              await validateMeetingIntegrationWorktree(resolve(root, "../.local/worktrees"), meeting.id,
-                agent.repository, integration);
-              candidates.push({ agentId: agent.id, repository: integration.repository,
-                path: integration.path, branch: integration.branch });
-            } catch { /* A stale meeting worktree stays out of the branch picker. */ }
-          }
-        }
         const branches = await listWorktreeBranches(agent.repository, candidates);
         if (!branches.length) return json(response, 200, { available: false,
           reason: "No agent-created branches are available yet. They’ll appear here when the agent starts work.", branches: [] });
@@ -316,18 +306,23 @@ const server = createServer(async (request, response) => {
           reason: "No agent-created branches are available yet. They’ll appear here when the agent starts work.", branches: [] });
         const diff = await readWorktreeDiff({ ...agent.repository,
           worktree: { path: selected.path, branch: selected.branch } }, selected.branch);
-        const savedMeetingPullRequest = (room.state.meetings ?? []).find(meeting => {
-          const integration = meeting.integrationWorktree;
-          if (!integration) return false;
-          return integration.repository.toLowerCase() === repositoryName &&
-            integration.branch === selected.branch && integration.pullRequestUrl;
-        })?.integrationWorktree?.pullRequestUrl;
-        const pullRequestUrl = savedMeetingPullRequest ?? (agent.repository.remote
-          ? await pullRequestUrlQuick(agent.repository.remote.fullName, selected.branch) : undefined);
+        const branchTaskSnapshot = [...(room.state.tasks ?? [])].reverse().find(task => task.agentId === agent.id &&
+          task.repository?.toLowerCase() === repositoryName && task.branch === selected.branch)?.diffSnapshot;
+        const pullRequest = agent.repository.remote
+          ? await pullRequestStatusQuick(agent.repository.remote.fullName, selected.branch) : undefined;
+        const pullRequestUrl = pullRequest?.url ?? branchTaskSnapshot?.pullRequestUrl;
+        const taskPublication = branchTaskSnapshot?.publication;
         return json(response, 200, { available: true, ...diff,
           branches: branches.map(item => ({ branch: item.branch, label: item.label ?? item.branch, current: item.current === true,
             ...(item.recoveryCandidate ? { recoveryCandidate: true } : {}) })),
-          ...(pullRequestUrl ? { pullRequestUrl } : {}) });
+          ...(pullRequestUrl ? { pullRequestUrl } : {}), ...(pullRequest ? { pullRequest } :
+            branchTaskSnapshot?.pullRequest ? { pullRequest: branchTaskSnapshot.pullRequest } : {}),
+          ...(taskPublication ? { publication: taskPublication } : {}) });
+      }
+      if (url.pathname === "/api/meeting-integration-diff" && request.method === "GET") {
+        const meetingId = url.searchParams.get("meetingId");
+        if (!meetingId || !/^[0-9a-f-]{36}$/i.test(meetingId)) throw new Error("Choose a team handoff to review.");
+        return json(response, 200, { available: true, ...await room.getMeetingIntegrationDiff(meetingId, pullRequestStatusQuick) });
       }
       if (url.pathname === "/api/task-diff" && request.method === "POST") {
         const body = await payload(request);
@@ -357,25 +352,34 @@ const server = createServer(async (request, response) => {
         }
         const snapshot = { repository: task.repository, branch: diff.branch,
           updatedAt: Date.now(), truncated: diff.truncated, fileListTruncated: diff.fileListTruncated,
-          contentFingerprint: diff.contentFingerprint,
+          contentFingerprint: diff.contentFingerprint, headCommit: diff.headCommit, workingTreeDirty: diff.workingTreeDirty,
           files: diff.files.map(file => ({ path: file.path, status: file.status, additions: file.additions, deletions: file.deletions })) };
         await room.recordTaskDiffSnapshot(task.id, snapshot);
-        const pullRequestUrl = selectedGrant.remote
-          ? await pullRequestUrlQuick(selectedGrant.remote.fullName, selected.branch) : undefined;
-        if (pullRequestUrl && await room.taskReviewGrant(task.id, selected.branch)) {
-          await room.recordTaskDiffSnapshot(task.id, { ...snapshot, pullRequestUrl });
+        const fetchedPullRequest = selectedGrant.remote
+          ? await pullRequestStatusQuick(selectedGrant.remote.fullName, selected.branch) : undefined;
+        if (!await room.taskReviewGrant(task.id, selected.branch)) {
+          return json(response, 403, { error: "Edit access changed while loading this branch." });
         }
+        if (fetchedPullRequest) await room.recordTaskRemoteStatus(task.id, snapshot.repository, selected.branch,
+          { pullRequest: fetchedPullRequest });
+        const savedSnapshot = room.state.tasks?.find(item => item.id === task.id)?.diffSnapshot;
+        const latestSnapshot = savedSnapshot?.branch === selected.branch &&
+          savedSnapshot.repository.toLowerCase() === snapshot.repository.toLowerCase() ? savedSnapshot : undefined;
+        const pullRequest = latestSnapshot?.pullRequest ?? fetchedPullRequest;
+        const publication = latestSnapshot?.publication;
         return json(response, 200, { available: true, ...diff,
           branches: branches.map(item => ({ branch: item.branch, label: item.branch, current: item.current === true,
             ...(item.recoveryCandidate ? { recoveryCandidate: true } : {}) })),
-          taskId: task.id, ...((pullRequestUrl ?? task.diffSnapshot?.pullRequestUrl)
-            ? { pullRequestUrl: pullRequestUrl ?? task.diffSnapshot?.pullRequestUrl } : {}) });
+          taskId: task.id, ...((pullRequest?.url ?? latestSnapshot?.pullRequestUrl)
+            ? { pullRequestUrl: pullRequest?.url ?? latestSnapshot?.pullRequestUrl } : {}),
+          ...(pullRequest ? { pullRequest } : latestSnapshot?.pullRequest ? { pullRequest: latestSnapshot.pullRequest } : {}),
+          ...(publication ? { publication } : {}) });
       }
       if (url.pathname === "/api/task-checks" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.taskId !== "string" || body.taskId.length > 100) throw new Error("Choose a task to verify.");
-        if (body.action !== "list" && body.action !== "run" && body.action !== "stop") {
-          throw new Error("Choose whether to list, run, or stop a project check.");
+        if (body.action !== "list" && body.action !== "run" && body.action !== "run-recommended" && body.action !== "stop") {
+          throw new Error("Choose whether to list, run, or stop project checks.");
         }
         if (body.action === "stop") {
           await taskChecks.stop(body.taskId);
@@ -383,41 +387,89 @@ const server = createServer(async (request, response) => {
         }
         const task = room.state.tasks?.find(item => item.id === body.taskId);
         if (!task) return json(response, 404, { error: "Task not found." });
-        const grant = await room.taskReviewGrant(task.id, task.branch);
-        if (!grant?.worktree) return json(response, 403, { error: "This task no longer has an approved Edit branch to verify." });
-        if (body.action === "list") return json(response, 200, { taskId: task.id, branch: grant.worktree.branch,
-          checks: await taskChecks.available(grant.worktree.path), executionPolicy: await taskChecks.executionPolicy() });
-        if (typeof body.name !== "string" || body.name.length > 80) throw new Error("Choose a supported project check.");
-        const availableChecks = await taskChecks.available(grant.worktree.path);
-        if (!availableChecks.some(check => check.name === body.name)) throw new Error("Choose a check defined by this project's package scripts.");
-        const beforeCheck = await readWorktreeDiff(grant, grant.worktree.branch);
+        const checkedBranch = task.branch;
+        const grant = checkedBranch && await room.taskReviewGrant(task.id, checkedBranch);
+        if (!grant || !grant.worktree) return json(response, 403, { error: "This task no longer has an approved Edit branch to verify." });
+        const worktree = grant.worktree;
+        if (worktree.branch !== checkedBranch) {
+          return json(response, 409, { error: "This task branch is no longer checked out in its workspace. Checks require the task branch to be active." });
+        }
+        const availableChecks = await taskChecks.available(worktree.path);
+        const profileSet = await taskChecks.profiles(worktree.path);
+        if (body.action === "list") return json(response, 200, { taskId: task.id, branch: worktree.branch,
+          checks: availableChecks, profiles: profileSet.profiles, profileWarning: profileSet.warning,
+          executionPolicy: await taskChecks.executionPolicy() });
+        let names: string[];
+        let selectedProfile: (typeof profileSet.profiles)[number] | undefined;
+        if (body.action === "run-recommended") {
+          if (typeof body.profileId !== "string" || typeof body.profileFingerprint !== "string") {
+            throw new Error("Choose a current project check profile.");
+          }
+          selectedProfile = profileSet.profiles.find(profile => profile.id === body.profileId &&
+            profile.fingerprint === body.profileFingerprint);
+          if (!selectedProfile) throw new Error("This project check profile changed. Refresh the code panel and choose it again.");
+          names = selectedProfile.checks;
+        } else {
+          if (typeof body.name !== "string" || body.name.length > 80) throw new Error("Choose a supported project check.");
+          if (!availableChecks.some(check => check.name === body.name)) throw new Error("Choose a check defined by this project's package scripts.");
+          names = [body.name];
+        }
+        const checkProfile = selectedProfile ? { id: selectedProfile.id, version: selectedProfile.version,
+          label: selectedProfile.label, fingerprint: selectedProfile.fingerprint } : undefined;
+        let beforeCheck: Awaited<ReturnType<typeof readWorktreeDiff>> | undefined;
+        let profileFingerprint: string | undefined;
+        let currentCheckName = names[0];
+        let resultSaved = false;
         let result;
         try {
-          result = await taskChecks.run(task.id, grant.worktree.path, body.name,
-            () => room.recordHarnessTaskCheckStarted(task.id, body.name as string, beforeCheck.contentFingerprint));
+          result = await taskChecks.runSequence(task.id, worktree.path, names, async name => {
+            currentCheckName = name;
+            resultSaved = false;
+            beforeCheck = await readWorktreeDiff(grant, checkedBranch);
+            if (beforeCheck.workingTreeDirty === undefined) throw new Error("This task branch is no longer checked out.");
+            profileFingerprint ??= beforeCheck.contentFingerprint;
+            if (beforeCheck.contentFingerprint !== profileFingerprint) {
+              throw new Error("The branch changed between recommended checks. The remaining checks were stopped.");
+            }
+            const commandLabel = availableChecks.find(check => check.name === name)?.label ?? name;
+            await room.recordHarnessTaskCheckStarted(task.id, name, beforeCheck.contentFingerprint, checkProfile, commandLabel);
+          }, async checkResult => {
+            if (!beforeCheck) return { ...checkResult, result: "blocked", summary: `${checkResult.name} · blocked · source snapshot was unavailable` };
+            if (!await room.taskReviewGrant(task.id, checkedBranch)) {
+              const blocked = { ...checkResult, result: "blocked" as const,
+                summary: `${checkResult.name} · blocked · Edit access changed while the check was running` };
+              await room.recordHarnessTaskVerification(task.id, blocked.result, blocked.summary, beforeCheck.contentFingerprint,
+                blocked.output, checkProfile);
+              resultSaved = true;
+              return blocked;
+            }
+            const afterCheck = await readWorktreeDiff(grant, checkedBranch);
+            const changedDuringCheck = afterCheck.workingTreeDirty === undefined || beforeCheck.contentFingerprint !== afterCheck.contentFingerprint;
+            const finalResult = changedDuringCheck ? { ...checkResult, result: "blocked" as const,
+              summary: `${checkResult.name} · blocked · code changed while the check was running; rerun it on the latest code` } : checkResult;
+            const latestSnapshot = { repository: task.repository!, branch: afterCheck.branch, updatedAt: Date.now(),
+              truncated: afterCheck.truncated, fileListTruncated: afterCheck.fileListTruncated,
+              contentFingerprint: afterCheck.contentFingerprint, headCommit: afterCheck.headCommit, workingTreeDirty: afterCheck.workingTreeDirty,
+              files: afterCheck.files.map(file => ({ path: file.path, status: file.status, additions: file.additions, deletions: file.deletions })) };
+            await room.recordTaskDiffSnapshot(task.id, latestSnapshot);
+            await room.recordHarnessTaskVerification(task.id, finalResult.result, finalResult.summary,
+              beforeCheck.contentFingerprint, finalResult.output, checkProfile);
+            resultSaved = true;
+            return finalResult;
+          });
         } catch (error) {
-          await room.recordHarnessTaskVerification(task.id, "blocked",
-            `${body.name} · blocked · could not finish: ${error instanceof Error ? error.message : String(error)}`,
-            beforeCheck.contentFingerprint).catch(() => undefined);
+          if (beforeCheck && !resultSaved) await room.recordHarnessTaskVerification(task.id, "blocked",
+            `${currentCheckName} · blocked · could not finish: ${error instanceof Error ? error.message : String(error)}`,
+            beforeCheck.contentFingerprint, undefined, checkProfile).catch(() => undefined);
           throw error;
         }
-        if (!await room.taskReviewGrant(task.id, grant.worktree.branch)) {
-          await room.recordHarnessTaskVerification(task.id, "blocked",
-            `${body.name} · blocked · Edit access changed while the check was running`, beforeCheck.contentFingerprint).catch(() => undefined);
-          return json(response, 403, { error: "Edit access changed while the check was running. Its result was not saved." });
-        }
-        const afterCheck = await readWorktreeDiff(grant, grant.worktree.branch);
-        const changedDuringCheck = beforeCheck.contentFingerprint !== afterCheck.contentFingerprint;
-        const finalResult = changedDuringCheck ? { ...result, result: "blocked" as const,
-          summary: `${result.name} · blocked · code changed while the check was running; rerun it on the latest code` } : result;
-        const latestSnapshot = { repository: task.repository!, branch: afterCheck.branch, updatedAt: Date.now(),
-          truncated: afterCheck.truncated, fileListTruncated: afterCheck.fileListTruncated,
-          contentFingerprint: afterCheck.contentFingerprint,
-          files: afterCheck.files.map(file => ({ path: file.path, status: file.status, additions: file.additions, deletions: file.deletions })) };
-        await room.recordTaskDiffSnapshot(task.id, latestSnapshot);
-        await room.recordHarnessTaskVerification(task.id, finalResult.result, finalResult.summary,
-          beforeCheck.contentFingerprint, finalResult.output);
-        return json(response, 200, finalResult);
+        return json(response, 200, body.action === "run" ? result[0] : {
+          name: selectedProfile ? `${selectedProfile.label} · v${selectedProfile.version}` : "Recommended project checks", result: result.some(item => item.result === "blocked") || result.length < names.length ? "blocked" :
+            result.some(item => item.result === "failed") ? "failed" : "passed",
+          summary: `${selectedProfile ? `${selectedProfile.label} · profile v${selectedProfile.version}\n` : ""}${result.map(item => item.summary).join("\n")}`,
+          output: result.filter(item => item.output).map(item => `${item.name}\n${item.output}`).join("\n\n").slice(-6000),
+          checks: result.map(item => ({ name: item.name, result: item.result, summary: item.summary })),
+        });
       }
       if (url.pathname === "/api/task-preview" && request.method === "POST") {
         const body = await payload(request);
@@ -441,7 +493,10 @@ const server = createServer(async (request, response) => {
           await taskPreviews.stop(task.id, body.branch);
           return json(response, 403, { error: "This branch no longer has Edit access for its agent." });
         }
-        if (body.action === "status") return json(response, 200, taskPreviews.status(task.id, grant.worktree.branch));
+        if (body.action === "status") return json(response, 200, {
+          ...taskPreviews.status(task.id, grant.worktree.branch),
+          executionPolicy: await taskPreviews.executionPolicy(),
+        });
         const result = await taskPreviews.start(task.id, grant.worktree.branch, grant.worktree.path);
         // Recheck policy after launch in case repository access changed during startup.
         if (!await room.taskReviewGrant(task.id, grant.worktree.branch)) {
@@ -460,7 +515,16 @@ const server = createServer(async (request, response) => {
         }
         if (typeof body.note !== "string" || body.note.length > 2000) throw new Error("Review notes must be 2,000 characters or fewer.");
         if (typeof body.requestId !== "string") throw new Error("Invalid task review request ID.");
-        await room.reviewTask(body.taskId, body.decision, body.criteria, body.note, body.requestId);
+        await room.reviewTask(body.taskId, body.decision, body.criteria, body.note, body.requestId, body.version);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/task-automated-review" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.taskId !== "string" || body.taskId.length > 100 ||
+            body.reviewerProfileId !== undefined && (typeof body.reviewerProfileId !== "string" || body.reviewerProfileId.length > 64)) {
+          throw new Error("Choose a completed task and a valid reviewer profile.");
+        }
+        await room.reviewTaskDiff(body.taskId, body.reviewerProfileId as string | undefined);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/task-revision" && request.method === "POST") {
@@ -566,6 +630,14 @@ const server = createServer(async (request, response) => {
         await room.cancelQueuedPrompt(body.agentId, body.requestId);
         return json(response, 200, room.state);
       }
+      if (url.pathname === "/api/retry-queued-prompt" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.agentId !== "string" || typeof body.requestId !== "string") {
+          throw new Error("Choose a queued message.");
+        }
+        await room.retryQueuedPrompt(body.agentId, body.requestId);
+        return json(response, 200, room.state);
+      }
       if (url.pathname === "/api/meeting-create" && request.method === "POST") {
         const body = await payload(request);
         await room.createMeeting(body as Parameters<typeof room.createMeeting>[0]);
@@ -612,8 +684,28 @@ const server = createServer(async (request, response) => {
       }
       if (url.pathname === "/api/meeting-start-followups" && request.method === "POST") {
         const body = await payload(request);
-        if (typeof body.meetingId !== "string") throw new Error("Choose a completed handoff.");
-        await room.startMeetingFollowUps(body.meetingId);
+        if (typeof body.meetingId !== "string" ||
+          (body.onlyUnapproved !== undefined && typeof body.onlyUnapproved !== "boolean")) {
+          throw new Error("Choose a completed handoff and a valid start option.");
+        }
+        await room.startMeetingFollowUps(body.meetingId, body.onlyUnapproved === true ? "unapproved" : undefined);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/meeting-followup-retry" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string" || typeof body.agentId !== "string" ||
+          (body.taskId !== null && typeof body.taskId !== "string")) {
+          throw new Error("Choose the teammate and their interrupted attempt.");
+        }
+        await room.startMeetingFollowUps(body.meetingId, { agentId: body.agentId, taskId: body.taskId });
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/meeting-review-refresh" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.meetingId !== "string" || typeof body.agentId !== "string" || typeof body.taskId !== "string") {
+          throw new Error("Choose the teammate and their previous review.");
+        }
+        await room.refreshMeetingReview(body.meetingId, body.agentId, body.taskId);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/meeting-followup-cancel" && request.method === "POST") {
@@ -764,6 +856,15 @@ const server = createServer(async (request, response) => {
           instructions: body.instructions, workingStyle: body.workingStyle,
           specialties: body.specialties as string[], title: body.title, rank: body.rank
         });
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/persona-delegation-team" && request.method === "POST") {
+        const { personaId, memberIds } = await payload(request);
+        if (typeof personaId !== "string" || memberIds !== null &&
+          (!Array.isArray(memberIds) || !memberIds.every(id => typeof id === "string"))) {
+          throw new Error("Choose a manager and a list of teammates.");
+        }
+        await room.setDelegationTeam(personaId, memberIds as string[] | null);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/persona-guidance" && request.method === "GET") {

@@ -5039,7 +5039,7 @@
       ],
       "anchorConvention": "bottom-center pot contact point; two transparent pixels retained around the cropped source quadrant",
       "source": "user-supplied PixelLab sprite sheet, bottom-right quadrant, October 18 2026",
-      "method": "Bottom-right 128 \u00d7 128 quadrant cropped to alpha bounds with two-pixel transparent padding; original RGBA alpha preserved; integrated as a fixed-view WebGL cutout",
+      "method": "Bottom-right 128 × 128 quadrant cropped to alpha bounds with two-pixel transparent padding; original RGBA alpha preserved; integrated as a fixed-view WebGL cutout",
       "worldScale": null,
       "status": "proposed office plant; active in live office scene",
       "sceneEligible": true,
@@ -5073,7 +5073,7 @@
       ],
       "anchorConvention": "bottom-center of the monitor stand; measured from the transparent PNG",
       "source": "user-supplied modern_sleek_computer_monitor.zip",
-      "method": "Original 48 \u00d7 48 PixelLab PNG copied without modification",
+      "method": "Original 48 × 48 PixelLab PNG copied without modification",
       "worldScale": null,
       "status": "proposed workstation monitor; active on scene desks",
       "sceneEligible": true,
@@ -5110,7 +5110,12 @@
       "file": "characters/mara-idle-directions-review-01.png",
       "category": "characters",
       "kind": "spritesheet",
-      "frameGrid": { "frameWidth": 68, "frameHeight": 68, "columns": 8, "rows": 1 },
+      "frameGrid": {
+        "frameWidth": 68,
+        "frameHeight": 68,
+        "columns": 8,
+        "rows": 1
+      },
       "width": 544,
       "height": 68,
       "rgba": true,
@@ -5125,7 +5130,12 @@
       "file": "characters/mara-walk-4-directions-review-01.png",
       "category": "characters",
       "kind": "spritesheet",
-      "frameGrid": { "frameWidth": 68, "frameHeight": 68, "columns": 6, "rows": 4 },
+      "frameGrid": {
+        "frameWidth": 68,
+        "frameHeight": 68,
+        "columns": 6,
+        "rows": 4
+      },
       "width": 408,
       "height": 272,
       "rgba": true,
@@ -5190,6 +5200,31 @@
       "method": "Original PNG copied without modification",
       "status": "review candidate; alternate appearance; not assigned to live characters",
       "sha256": "33c3a063927992760d84e3fe62ff45477387a7d4838368ed6d783795e0c0ed63"
+    },
+    {
+      "id": "team-handoff-board",
+      "file": "props/team-handoff-board.png",
+      "category": "props",
+      "width": 29,
+      "height": 36,
+      "rgba": true,
+      "kind": "sprite",
+      "status": "approved for generic room placement",
+      "sceneEligible": true,
+      "anchorConvention": "Top-left pixel origin; anchor chosen during explicit candidate approval.",
+      "source": "pxl",
+      "method": "Approved unchanged from the review candidate; original PNG copied by scripts/create-sprite-candidate.mjs",
+      "sha256": "089cc0df94082c0f4882526ff11ae9eda2b9f6821adf066b2c81ac9a9bbfa8b4",
+      "provenance": {
+        "tool": "pxl",
+        "parameters": "29x36 RGBA, binary alpha; palette sampled from approved assets; source commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; no resampling",
+        "prompt": "A compact standing task board for a cozy pixel-art agent office. Show a warm wood frame around a pale sheet, a small top clip, three clear teammate task rows, and a broad stable foot. Use only the existing warm wood, paper, green, and charcoal color ramps; crisp pixel clusters and a tinted outline; transparent background. Keep it legible at desk-accessory scale. No words, cast shadow, glow, baked lighting, noisy texture, or decorative filler.",
+        "createdAt": "2026-12-20T04:26:37.446Z"
+      },
+      "anchorPixels": [
+        14,
+        31
+      ]
     }
   ],
   "qa": {

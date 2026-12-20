@@ -1,11 +1,13 @@
-import type { Message } from "../../server/types";
-
-export type StreamedAssistantMessage = { sessionId: string; message: Message & { role: "assistant"; pending: true } };
+import type { AssistantStreamUpdate, StreamedAssistantMessage } from "../../server/types";
 
 const drafts = new Map<string, StreamedAssistantMessage>();
 const listeners = new Map<string, Set<() => void>>();
 
-export function publishStreamedMessage(update: StreamedAssistantMessage): void {
+export function publishStreamedMessage(update: AssistantStreamUpdate): void {
+  if ("discardedMessageId" in update) {
+    clearStreamedMessage(update.sessionId, update.discardedMessageId);
+    return;
+  }
   drafts.set(update.sessionId, update);
   listeners.get(update.sessionId)?.forEach(listener => listener());
 }

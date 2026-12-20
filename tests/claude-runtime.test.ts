@@ -1,8 +1,47 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SDKMessage, SDKUserMessage, query } from "@anthropic-ai/claude-agent-sdk";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ClaudeCodeSession } from "../server/claude.js";
+import { createHappyMachinesMcpServer } from "../server/claude-tools.js";
+import { WebSearch } from "../server/web-search.js";
 import type { AgentPermissionRequest } from "../server/types.js";
+
+test("Claude MCP tools accept ordered manager plans longer than three tasks", async () => {
+  const proposal = { rationale: "Split research from implementation.", tasks: [
+    { brief: "Review the API", repositoryAccess: "read" as const },
+    { brief: "Implement the client", repositoryAccess: "edit" as const },
+    { brief: "Review the implementation", repositoryAccess: "read" as const, dependsOn: [2] },
+    { brief: "Write a release summary", repositoryAccess: "read" as const, dependsOn: [3] },
+  ] };
+  const received: unknown[] = [];
+  let meeting = false;
+  const server = createHappyMachinesMcpServer({ search: new WebSearch({}), isMeetingTurn: () => meeting,
+    proposeTeamWork: async value => { received.push(value); return "Saved and queued two follow-up tasks."; } });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "happymachines-test", version: "1.0.0" });
+  try {
+    await server.instance.connect(serverTransport);
+    await client.connect(clientTransport);
+    const tools = await client.listTools();
+    const delegation = tools.tools.find(item => item.name === "propose_team_work");
+    assert.ok(delegation, "Claude sessions with team access must expose the manager delegation tool.");
+    assert.match(delegation.description ?? "", /queues eligible tasks automatically/i);
+    assert.match(delegation.description ?? "", /does not need routine user approval/i);
+    const result = await client.callTool({ name: "propose_team_work", arguments: proposal });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(received, [proposal]);
+    assert.deepEqual(result.content, [{ type: "text", text: "Saved and queued two follow-up tasks." }]);
+    meeting = true;
+    const denied = await client.callTool({ name: "propose_team_work", arguments: proposal });
+    assert.equal(denied.isError, true);
+    assert.equal(received.length, 1, "Meeting turns cannot trigger ordinary team delegation.");
+  } finally {
+    await client.close();
+    await server.instance.close();
+  }
+});
 
 test("Claude runtime streams replies, gates tools through room permission, and resumes in the selected directory", async () => {
   const launches: { cwd: string; resume?: string; close: () => void; interrupt: () => Promise<void>; interruptCount: () => number }[] = [];
@@ -53,7 +92,8 @@ test("Claude runtime streams replies, gates tools through room permission, and r
   });
   await session.send("Run a reviewed command");
   await idleSeen;
-  assert.deepEqual(requests[0], { kind: "shell", fullCommandText: "pwd", toolCallId: "tool-1", toolName: "Bash", args: { command: "pwd" } });
+  assert.deepEqual(requests[0], { kind: "shell", fullCommandText: "pwd", path: "/workspace",
+    toolCallId: "tool-1", toolName: "Bash", args: { command: "pwd" } });
   assert.deepEqual(invocations[0], { sessionId: "claude-session" });
   assert.ok(events.some(event => event.type === "tool.execution_start" && event.data.toolCallId === "tool-1"));
   assert.ok(events.some(event => event.type === "assistant.message" && event.data.content === "Claude reply"));

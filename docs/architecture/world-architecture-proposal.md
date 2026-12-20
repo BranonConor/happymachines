@@ -6,9 +6,13 @@
 
 Evolve HappyMachines into an extensible spatial operating environment for autonomous agents. Borrow the architectural principles of Stardew Valley's data-driven content system: sprite atlases, reusable object definitions, layered maps, character animation contracts, schedules, and state-driven machines. Adapt these principles to HappyMachines' HD-2D/WebGL presentation and multi-provider agent harness rather than recreating a traditional tile-based game.
 
-The central thesis: **Stardew makes scripted characters appear alive; HappyMachines should make genuinely autonomous work legible through a living world.**
+The central thesis: **Stardew makes scripted characters appear alive; HappyMachines should make genuinely autonomous work legible through a living world.** The office is also a product stance: agent work should feel social, playful, and pleasant to follow, rather than turning the user into an operator watching a stream of sessions and tiny tool actions. Give the team room to coordinate, then use character activity, concise standups, and visible outcomes to make that autonomy understandable. Keep detailed task, trace, and review controls available when a person wants to investigate.
 
 The desired outcome is a world in which adding a new character, room, piece of furniture, or visual activity is primarily content authoring, not renderer development or agent-harness modification.
+
+### Implementation progress
+
+This document began as a proposal; implementation is now an incremental evolution of the existing engine. The current live-room bridge is split across `agent-inc-live/src/world-projection.ts` (saved room actors to workstation rows), `agent-inc-live/src/world-activity.ts` (observed task state to visual intent), and `agent-inc-live/src/live-world-simulation.ts` (positions, routes, presence, and frame movement). `agent-inc-live/src/office.tsx` owns the harness UI and coordinates those layers. The simulation has no provider or task-execution authority: if a visual destination is missing, it keeps the character at its last safe position rather than interrupting the harness. Existing environment definitions and pack validation remain the content source; this pass does not introduce a second renderer or replace the game scene.
 
 ## 2. Instructions for the implementation agent
 

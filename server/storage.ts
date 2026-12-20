@@ -1,5 +1,6 @@
 import { copyFile, mkdir, open, readFile, rename, rm, stat, unlink } from "node:fs/promises";
 import { constants } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import type { LegacyRoom, Room } from "./types.js";
@@ -135,7 +136,9 @@ async function acquireFileLock(lockPath: string, onBusy: () => Error): Promise<(
     try {
       const acquired = await open(lockPath, "wx", 0o600);
       handle = acquired;
-      await acquired.writeFile(`${process.pid}\n`);
+      // A wall-clock start marker avoids OS uptime APIs, which can be blocked
+      // by restricted macOS runners even when ordinary filesystem access works.
+      await acquired.writeFile(JSON.stringify({ version: 1, pid: process.pid, startedAt: Date.now() }) + "\n");
       await acquired.sync();
       return async () => {
         await acquired.close();
@@ -147,12 +150,13 @@ async function acquireFileLock(lockPath: string, onBusy: () => Error): Promise<(
       await handle?.close().catch(() => {});
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 
-      let owner: number | undefined;
-      try { owner = Number((await readFile(lockPath, "utf8")).trim()); }
+      let owner: { pid: number; startedAt?: number; startedAfterBootMs?: number } | undefined;
+      const lockModifiedAt = await stat(lockPath).then(info => info.mtimeMs).catch(() => undefined);
+      try { owner = parseLockOwner(await readFile(lockPath, "utf8")); }
       catch (readError) {
         if ((readError as NodeJS.ErrnoException).code === "ENOENT") continue;
       }
-      if (owner && Number.isSafeInteger(owner) && !processIsRunning(owner)) {
+      if (owner && !sameProcess(owner, lockModifiedAt)) {
         await unlink(lockPath).catch(error => {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         });
@@ -174,6 +178,72 @@ async function acquireFileLock(lockPath: string, onBusy: () => Error): Promise<(
     }
   }
   throw onBusy();
+}
+
+function parseLockOwner(contents: string): { pid: number; startedAt?: number; startedAfterBootMs?: number } | undefined {
+  const value = contents.trim();
+  // Read numeric locks created by earlier HappyMachines versions. They lack
+  // enough information to distinguish a live owner from a reused process ID.
+  if (/^\d+$/.test(value)) {
+    const pid = Number(value);
+    return Number.isSafeInteger(pid) && pid > 0 ? { pid } : undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const record = parsed as { version?: unknown; pid?: unknown; startedAt?: unknown; startedAfterBootMs?: unknown };
+    if (record.version !== 1 || !Number.isSafeInteger(record.pid) || (record.pid as number) < 1) return undefined;
+    if (Number.isFinite(record.startedAfterBootMs) && (record.startedAfterBootMs as number) >= 0) {
+      return { pid: record.pid as number, startedAfterBootMs: record.startedAfterBootMs as number };
+    }
+    // Read the short-lived wall-clock format written by the previous version
+    // of this lock fix while keeping upgrades safe during a running server.
+    if (Number.isFinite(record.startedAt) && (record.startedAt as number) >= 0) {
+      return { pid: record.pid as number, startedAt: record.startedAt as number };
+    }
+    return undefined;
+  } catch { return undefined; }
+}
+
+function sameProcess(owner: { pid: number; startedAt?: number; startedAfterBootMs?: number }, lockModifiedAt?: number): boolean {
+  if (!processIsRunning(owner.pid)) return false;
+  if (owner.startedAt === undefined && owner.startedAfterBootMs === undefined && lockModifiedAt === undefined) return true;
+  try {
+    // `etime` is supported by both BSD/macOS and procps/Linux ps. Comparing
+    // process age prevents a newly launched, unrelated process from inheriting
+    // ownership merely because the OS reused a stale lock's PID.
+    const elapsed = execFileSync("ps", ["-o", "etime=", "-p", String(owner.pid)],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1_000 }).trim();
+    const elapsedMs = parseElapsedTime(elapsed);
+    if (elapsedMs === undefined) return true;
+    const observedStart = Date.now() - elapsedMs;
+    if (owner.startedAt !== undefined) return Math.abs(observedStart - owner.startedAt) <= 2_500;
+    // Older lock formats recorded a boot-relative timestamp. The lock file's
+    // own creation time is a portable fallback for distinguishing a live PID
+    // from a later process that inherited a reused PID.
+    return observedStart <= lockModifiedAt! + 2_500;
+  } catch {
+    // If process identity cannot be inspected, fail closed and leave the lock
+    // alone. A later restart can retry; deleting a possibly live owner's lock
+    // risks allowing two servers to write the same room.
+    return true;
+  }
+}
+
+function parseElapsedTime(value: string): number | undefined {
+  // BSD ps emits MM:SS for short-lived processes, while procps may include
+  // HH:MM:SS or DD-HH:MM:SS. Accept all three so identity checks work soon
+  // after startup as well as for long-running servers.
+  const match = /^(?:(\d+)-)?(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(value);
+  if (!match) return undefined;
+  const days = Number(match[1] ?? 0);
+  const hasHours = match[2] !== undefined || match[1] !== undefined;
+  const hours = Number(match[2] ?? 0);
+  const minutes = Number(match[3]);
+  const seconds = Number(match[4]);
+  if (![days, hours, minutes, seconds].every(Number.isSafeInteger) || hasHours && hours > 23 ||
+      minutes > 59 || seconds > 59) return undefined;
+  return (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1_000;
 }
 
 function processIsRunning(pid: number): boolean {

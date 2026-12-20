@@ -41,6 +41,26 @@
 .live-shell .overview-metrics span { white-space: nowrap; }
 .live-shell .overview-office .activity-row-heading { justify-content: flex-end; }
 .live-shell .overview-office { padding-top: var(--ui-space-4); }
+.live-shell .overview-team-pulse { display: grid; gap: 10px; }
+.live-shell .overview-team-pulse .activity-row-heading { align-items: center; }
+.live-shell .overview-team-pulse-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.live-shell .overview-team-pulse-stats > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.live-shell .overview-team-pulse-stats strong { font-size: 1.125rem; line-height: 1.2; }
+.live-shell .overview-team-pulse-stats span,
+.live-shell .overview-team-pulse > p { color: var(--muted-foreground); font-size: .8125rem; }
+.live-shell .overview-team-pulse > p { margin: 0; }
 .live-shell .overview-store-entry > button { margin-top: var(--ui-space-3); }
 .live-shell .overview-recovery {
   box-sizing: border-box;
@@ -120,6 +140,19 @@
   padding: 11px 0;
 }
 .live-shell .overview-model { display: grid; gap: 10px; }
+.live-shell .overview-profile-runtime { display: grid; gap: 6px; margin-top: -3px; }
+.live-shell .overview-profile-runtime-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 0;
+}
+.live-shell .overview-profile-runtime-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; }
+.live-shell .overview-profile-runtime-badge { grid-column: 2; grid-row: 1; }
+.live-shell .overview-profile-runtime-badge.is-ready { color: var(--chart-2); }
+.live-shell .overview-profile-runtime-badge.is-attention { color: var(--destructive); }
+.live-shell .overview-profile-runtime-row small { grid-column: 1 / -1; color: var(--muted-foreground); font-size: .75rem; line-height: 1.35; }
 .live-shell .overview-world-choice { display: grid; gap: 8px; }
 .live-shell .overview-world-choice > [data-slot="select-trigger"] { width: 100%; }
 .live-shell .overview-disclosure-panel { display: grid; gap: 12px; padding-top: 2px; }

@@ -1,8 +1,6 @@
 /* Layout and responsive structure only; interactive visuals come from shadcn components. */
 @layer components {
-.world-host.static-fallback::after {
-  content: "3D UNAVAILABLE · LIVE ACTIVITY REMAINS AVAILABLE";
-}
+.live-shell .world-host.context-lost::after { content: none; }
 .live-shell .identity, .live-shell .top-stats {
   box-sizing: border-box;
   top: max(var(--office-inset), env(safe-area-inset-top));

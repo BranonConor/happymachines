@@ -179,6 +179,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-environment-map.is-editing .hm-room-plant-target { cursor: grab; }
 .hm-environment-map.is-editing .hm-room-plant-target.is-dragging { cursor: grabbing; }
 .hm-room-sprite { fill: var(--chart-4); stroke: var(--background); stroke-width: 1.5; }
+.hm-room-sprite.is-classic-only { fill: var(--chart-2); stroke-dasharray: 1.5 1.5; }
 .hm-room-sprite-focus { fill: transparent; stroke: transparent; stroke-width: 1.5; pointer-events: none; }
 .hm-room-character { fill: var(--chart-2); stroke: var(--background); stroke-width: 1.5; }
 .hm-room-character-focus { fill: transparent; stroke: transparent; stroke-width: 1.5; pointer-events: none; }

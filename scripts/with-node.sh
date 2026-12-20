@@ -165,10 +165,10 @@ validate_world() {
     validateEnvironmentDefinition(roomWithoutContextStation);
     validateEnvironmentAssetReferences(roomWithoutContextStation, ENVIRONMENT_ASSET_REGISTRY);
     const catalogFixture = { ...LIVE_OFFICE_ENVIRONMENT, spritePlacements: [{ id: "catalog-fixture",
-      assetId: "office-monstera-01", source: "catalog", position: [0, 0, 0], size: [1, 1] }] };
+      assetId: "modern-sleek-monitor-01", source: "catalog", position: [0, 0, 0], size: [1, 1] }] };
     validateEnvironmentDefinition(catalogFixture);
     validateEnvironmentAssetReferences(catalogFixture, ENVIRONMENT_ASSET_REGISTRY);
-    const candidateFixture = { ...catalogFixture, spritePlacements: [{ ...catalogFixture.spritePlacements[0], assetId: "floor-plant-01" }] };
+    const candidateFixture = { ...catalogFixture, spritePlacements: [{ ...catalogFixture.spritePlacements[0], assetId: "pencil-cup" }] };
     let reviewCandidateRejected = false;
     try { validateEnvironmentAssetReferences(candidateFixture, ENVIRONMENT_ASSET_REGISTRY); }
     catch (error) { reviewCandidateRejected = error?.path === "spritePlacements[catalog-fixture].assetId"; }
@@ -210,6 +210,12 @@ case "$command" in
   world-new)
     exec "$NODE_BIN" --import tsx scripts/create-environment.mjs "$@"
     ;;
+  world-asset-candidate)
+    exec "$NODE_BIN" scripts/create-sprite-candidate.mjs "$@"
+    ;;
+  world-asset-approve)
+    exec "$NODE_BIN" scripts/approve-sprite-candidate.mjs "$@"
+    ;;
   repo-map)
     exec "$NODE_BIN" scripts/repo-map.mjs "$@"
     ;;
@@ -235,6 +241,9 @@ case "$command" in
   test)
     generate_sprite_catalog
     generate_character_packs
+    if [ "$#" -gt 0 ]; then
+      exec "$NODE_BIN" --import tsx --test "$@"
+    fi
     exec "$NODE_BIN" --import tsx --test tests/*.test.ts tests/*.test.tsx "$@"
     ;;
   *)

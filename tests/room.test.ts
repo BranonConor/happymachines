@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RoomController } from "../server/room.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
-import { validateResearchWorktree, type RepositoryGrant } from "../server/repository.js";
-import { MAX_AGENTS, type Adapter, type Agent, type AgentPermissionDecision, type AgentPermissionRequest,
-  type AgentRuntimeEvent, type LegacyRoom, type LiveSession, type Room } from "../server/types.js";
+import { teamUpdatesByManager } from "../agent-inc-live/src/team-updates.js";
+import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT } from "../shared/team-recap.js";
+import { readWorktreeDiff, validateResearchWorktree, type RepositoryGrant } from "../server/repository.js";
+import { CURRENT_ROOM_SCHEMA_VERSION, MAX_AGENTS, type Adapter, type Agent, type AgentPermissionDecision, type AgentPermissionRequest,
+  type AgentDelegationProposalInput, type AgentRuntimeEvent, type AgentTask, type LegacyRoom, type LiveSession, type Meeting,
+  type Room } from "../server/types.js";
 import { FileStore, type Store } from "../server/storage.js";
 import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "../server/github-repositories.js";
 import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
@@ -21,15 +26,19 @@ class MemoryStore implements Store {
 }
 class MockSession implements LiveSession {
   sent: string[] = [];
+  sendCalls = 0;
   sendError: Error | null = null;
   aborts = 0;
   abortError: Error | null = null;
   disconnects = 0;
   directory = "";
   handler: ((event: AgentRuntimeEvent) => void) | null = null;
+  private taskId?: string;
   constructor(readonly sessionId: string) {}
-  async send(prompt: string): Promise<void> {
+  async send(prompt: string, taskId?: string): Promise<void> {
+    this.sendCalls++;
     if (this.sendError) throw this.sendError;
+    this.taskId = taskId;
     this.sent.push(prompt);
   }
   async abort(): Promise<void> {
@@ -44,7 +53,13 @@ class MockSession implements LiveSession {
     this.handler = handler;
     return () => { this.handler = null; };
   }
-  emit(event: AgentRuntimeEvent): void { this.handler?.(event); }
+  emit(event: AgentRuntimeEvent): void {
+    const taskId = event.taskId ?? this.taskId;
+    this.handler?.(taskId ? { ...event, taskId } : event);
+    if ((event.type === "session.idle" || event.type === "session.error") && taskId === this.taskId) {
+      this.taskId = undefined;
+    }
+  }
   async disconnect(): Promise<void> { this.disconnects++; }
 }
 class MockAdapter implements Adapter {
@@ -65,6 +80,10 @@ class MockAdapter implements Adapter {
   modelListError: Error | null = null;
   profiles = new Map<string, ModelProfile>();
   guidance = new Map<string, string>();
+  teamProposals = new Map<string, (proposal: AgentDelegationProposalInput) => Promise<string>>();
+  createGate?: Promise<void>;
+  onCreateStarted?: () => void;
+  createError: Error | null = null;
   probed: ModelProfile | undefined;
   failProbeFor: string | undefined;
   async probe(profile?: ModelProfile): Promise<void> {
@@ -82,7 +101,15 @@ class MockAdapter implements Adapter {
   async create(workspace: string, permission: (request: AgentPermissionRequest,
     invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, sessionId?: string, repository?: RepositoryGrant,
     _requestAccess?: unknown, getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE,
-    _isMeetingTurn?: () => boolean, personaGuidance = ""): Promise<LiveSession> {
+    _isMeetingTurn?: () => boolean, personaGuidance = "",
+    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
+    const createGate = this.createGate;
+    if (createGate) {
+      this.createGate = undefined;
+      this.onCreateStarted?.();
+      await createGate;
+    }
+    if (this.createError) throw this.createError;
     const id = sessionId ?? `sdk-session-${this.nextSession++}`;
     const session = new MockSession(id);
     this.sessions.set(id, session);
@@ -92,13 +119,15 @@ class MockAdapter implements Adapter {
     if (getGrant) this.research.set(id, getGrant);
     this.profiles.set(id, profile);
     this.guidance.set(id, personaGuidance);
+    if (proposeTeamWork) this.teamProposals.set(id, proposeTeamWork);
     this.recreated = sessionId;
     return session;
   }
   async resume(id: string, workspace: string, permission: (request: AgentPermissionRequest,
     invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, repository?: RepositoryGrant,
     _requestAccess?: unknown, getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE,
-    _isMeetingTurn?: () => boolean, personaGuidance = ""): Promise<LiveSession> {
+    _isMeetingTurn?: () => boolean, personaGuidance = "",
+    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
     this.resumed.push(id);
     if (this.failResume.has(id)) throw new Error("CLI temporarily unavailable");
     if (this.missing.has(id)) throw new Error(`Failed to load session events: Session not found: ${id}`);
@@ -108,6 +137,7 @@ class MockAdapter implements Adapter {
     if (getGrant) this.research.set(id, getGrant);
     this.profiles.set(id, profile);
     this.guidance.set(id, personaGuidance);
+    if (proposeTeamWork) this.teamProposals.set(id, proposeTeamWork);
     return this.sessions.get(id)!;
   }
   async deleteSession(id: string): Promise<void> {
@@ -117,14 +147,49 @@ class MockAdapter implements Adapter {
   }
   async stop(): Promise<void> {}
 }
-async function createReady(room: RoomController, deskIndex: number): Promise<Agent> {
-  const agent = await room.create(deskIndex);
-  // Pre-onboarding fixtures exercise existing assignment flows, not the setup API.
-  room.state.personas!.find(persona => persona.id === agent.id)!.setupCompleted = true;
-  return agent;
+async function createReady(room: RoomController, deskIndex: number, setupCompleted = true): Promise<Agent> {
+  let saved: Room | undefined;
+  const unsubscribe = room.subscribe(snapshot => {
+    if (snapshot !== room.state) saved = snapshot;
+  });
+  try {
+    const agent = await room.create(deskIndex);
+    // Most fixtures exercise existing assignments independently of onboarding.
+    room.state.personas!.find(persona => persona.id === agent.id)!.setupCompleted = setupCompleted;
+    const connection = () => saved?.agents.find(item => item.id === agent.id)?.sessionConnection;
+    for (let attempt = 0; attempt < 100 && connection() !== "ready" && connection() !== "failed"; attempt++) await delay(10);
+    assert.equal(connection(), "ready", agent.activity);
+    return agent;
+  } finally {
+    unsubscribe();
+  }
 }
 const event = (type: string, data: Record<string, unknown> = {}): AgentRuntimeEvent => ({ type, data } as unknown as AgentRuntimeEvent);
 const request: AgentPermissionRequest = { kind: "shell", toolCallId: "call-1", fullCommandText: "rm -rf important" };
+
+test("provider tool progress keeps safe tool status and drops narration before it reaches room state", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Review this project.");
+    const task = room.state.tasks!.find(item => item.agentId === agent.id && item.status === "running")!;
+    const session = adapter.sessions.get(agent.sessionId)!;
+    session.emit({ ...event("tool.execution_start", { toolCallId: "delegate-1", toolName: "task",
+      toolTitle: "Private delegated prompt: inspect account credentials", arguments: { taskType: "explore" } }), taskId: task.id });
+    session.emit({ ...event("tool.execution_progress", { toolCallId: "delegate-1", toolName: "read_file",
+      summary: "PRIVATE MODEL NARRATION: inspect the user's account credentials" }), taskId: task.id });
+
+    const savedTask = room.state.tasks!.find(item => item.id === task.id)!;
+    const savedAgent = room.state.agents.find(item => item.id === agent.id)!;
+    const publicState = JSON.stringify({ task: savedTask, agent: savedAgent });
+    assert.doesNotMatch(publicState, /PRIVATE MODEL NARRATION|Private delegated prompt|account credentials/);
+    assert.equal(savedTask.trace.at(-1)?.progressToolName, "read_file");
+    assert.equal(savedTask.trace.at(-1)?.title, "Delegated work");
+  } finally {
+    await room.close();
+  }
+});
 
 test("explicit meeting handoffs are bounded, private, and link decisions to assignments", async () => {
   const store = new MemoryStore();
@@ -150,16 +215,20 @@ test("explicit meeting handoffs are bounded, private, and link decisions to assi
   assert.deepEqual(await adapter.permissions.get(a.sessionId)!(request), {
     kind: "reject", feedback: "Meeting handoffs are limited to shared material; tools require a separate ordinary turn."
   });
-  adapter.sessions.get(a.sessionId)!.emit(event("assistant.message", { content: "Consider boundary test" }));
-  adapter.sessions.get(a.sessionId)!.emit(event("session.idle"));
+  const aAttempt = room.state.tasks!.find(task => task.agentId === a.id && task.status === "running");
+  assert.ok(aAttempt);
+  adapter.sessions.get(a.sessionId)!.emit({ ...event("assistant.message", { content: "Consider boundary test" }), taskId: aAttempt.id });
+  adapter.sessions.get(a.sessionId)!.emit({ ...event("session.idle"), taskId: aAttempt.id });
   assert.equal(meeting.nextIndex, 1);
   assert.equal(meeting.turns[0].response, "Consider boundary test");
   await room.advanceMeeting(meeting.id, "Only share: add boundary test");
   assert.equal(adapter.sessions.get(b.sessionId)!.sent.length, 1);
   assert.ok(adapter.sessions.get(b.sessionId)!.sent[0].includes("Only share: add boundary test"));
   assert.ok(!adapter.sessions.get(b.sessionId)!.sent[0].includes("Consider boundary test"));
-  adapter.sessions.get(b.sessionId)!.emit(event("assistant.message", { content: "Approved with test" }));
-  adapter.sessions.get(b.sessionId)!.emit(event("session.idle"));
+  const bAttempt = room.state.tasks!.find(task => task.agentId === b.id && task.status === "running");
+  assert.ok(bAttempt);
+  adapter.sessions.get(b.sessionId)!.emit({ ...event("assistant.message", { content: "Approved with test" }), taskId: bAttempt.id });
+  adapter.sessions.get(b.sessionId)!.emit({ ...event("session.idle"), taskId: bAttempt.id });
   await assert.rejects(room.advanceMeeting(meeting.id), /no approved turns/);
   await assert.rejects(room.finishMeeting(meeting.id, "Ship after test", [{ agentId: c.id, task: "test" }]),
     /Add a decision summary/);
@@ -168,7 +237,7 @@ test("explicit meeting handoffs are bounded, private, and link decisions to assi
   assert.equal(meeting.owners[0].assignmentId, b.assignmentId);
   assert.deepEqual(room.state.assignments!.find(item => item.id === b.assignmentId)!.followUps,
     [{ meetingId: meeting.id, task: "Add boundary test" }]);
-  assert.equal((store.saved as Room).schemaVersion, 6);
+  assert.equal((store.saved as Room).schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
   await room.close();
 });
 
@@ -210,7 +279,7 @@ test("meeting cancellation, failure, restart and archived participants preserve 
   await recovered.close();
 });
 
-test("v3 state migrates to backed-up v5; running meetings interrupt on restart", async () => {
+test("v3 state is backed up during migration and running meetings interrupt on restart", async () => {
   const dir = await mkdtemp(join(tmpdir(), "agentcorp-meeting-"));
   try {
     const file = join(dir, "state.json");
@@ -220,7 +289,7 @@ test("v3 state migrates to backed-up v5; running meetings interrupt on restart",
     const store = new FileStore(file);
     const adapter = new MockAdapter();
     const room = await RoomController.open(adapter, store, "/dedicated");
-    assert.equal(room.state.schemaVersion, 6);
+    assert.equal(room.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
     assert.deepEqual(JSON.parse(await readFile(`${file}.v3.bak`, "utf8")), original);
     const a = await createReady(room, 0);
     const b = await createReady(room, 1);
@@ -236,7 +305,7 @@ test("v3 state migrates to backed-up v5; running meetings interrupt on restart",
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("v4 state receives a private backup and empty v5 ledger without changing agents", async () => {
+test("v4 state receives a private backup and empty ledger without changing agents", async () => {
   const directory = await mkdtemp(join(tmpdir(), "progress-migration-"));
   try {
     const path = join(directory, "state.json");
@@ -250,7 +319,7 @@ test("v4 state receives a private backup and empty v5 ledger without changing ag
     delete original.progression;
     await writeFile(path, JSON.stringify(original));
     const migrated = await RoomController.open(adapter, store, "/dedicated");
-    assert.equal(migrated.state.schemaVersion, 6);
+    assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
     assert.deepEqual(migrated.state.progression, []);
     assert.equal(migrated.state.agents[0].id, agent.id);
     assert.deepEqual(JSON.parse(await readFile(`${path}.v4.bak`, "utf8")), original);
@@ -509,7 +578,7 @@ test("meeting timeout aborts its SDK turn and keeps an explicit partial result",
   await room.close();
 });
 
-test("v2 state gains nonsecret Copilot defaults and preserves model provenance on restart and assignment switch", async () => {
+test("the default model and assigned model provenance survive restart and assignment switch", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, store, "/dedicated");
@@ -519,6 +588,7 @@ test("v2 state gains nonsecret Copilot defaults and preserves model provenance o
   const external = { id: "local-model", kind: "ollama", model: "qwen2.5:7b", endpoint: "http://127.0.0.1:11434/v1" };
   await room.addModelProfile(external);
   await room.chooseDefaultModelProfile("local-model");
+  await room.connect(true);
   assert.equal(adapter.probed?.kind, "ollama");
   await room.newAssignment(initial.id, "Old task completed", "local-model");
   const current = room.state.agents[0];
@@ -545,13 +615,14 @@ test("a connected alternate engine can replace an unavailable Copilot default an
   const adapter = new MockAdapter();
   adapter.failProbeFor = "copilot";
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
-  await assert.rejects(room.connect(), /copilot provider unavailable/);
+  await assert.rejects(room.connect(true), /copilot provider unavailable/);
   assert.equal(room.state.connected, false);
 
   await room.addModelProfile({ id: "chatgpt-plan", kind: "openai", model: "gpt-5.4",
     engine: "chatgpt-plan", connectionId: "chatgpt-account" });
   adapter.failProbeFor = undefined;
   await room.chooseDefaultModelProfile("chatgpt-plan");
+  await room.connect(true);
   assert.equal(room.state.connected, true);
   assert.equal(room.state.defaultModelProfileId, "chatgpt-plan");
   const agent = await room.create(0);
@@ -645,13 +716,6 @@ class FixtureSource implements RepositorySource {
   }
   async verify(): Promise<void> {}
 }
-async function ready(agent: { accessRequest?: { status?: string } }): Promise<void> {
-  for (let i = 0; i < 100 && agent.accessRequest?.status === "resolving"; i++) {
-    await new Promise(resolve => setTimeout(resolve, 1));
-  }
-  assert.equal(agent.accessRequest?.status, "review");
-}
-
 test("migrates the existing agent without changing its session, transcript or root workspace", async () => {
   const store = new MemoryStore();
   const originalMessages = Array.from({ length: 15 }, (_, index) => ({
@@ -716,6 +780,3928 @@ test("two SDK sessions retain independent streamed turns and resume from their o
   await recovered.connect();
   assert.deepEqual(adapter.resumed, [a.sessionId, b.sessionId]);
   await recovered.close();
+});
+
+test("provider replay after tool activity saves one assistant reply per task", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  const agent = await createReady(room, 0);
+  await room.send(agent.id, "Inspect the project and summarize it.");
+  const session = adapter.sessions.get(agent.sessionId)!;
+  const taskId = room.state.tasks!.at(-1)!.id;
+  session.emit({ ...event("assistant.message_delta", { deltaContent: "I checked the project." }), taskId });
+  session.emit({ ...event("tool.execution_start", { toolCallId: "inspect", toolName: "read_file" }), taskId });
+  session.emit({ ...event("assistant.message", { content: "I checked the project." }), taskId });
+  session.emit({ ...event("tool.execution_complete", { toolCallId: "inspect" }), taskId });
+  session.emit({ ...event("assistant.message", { content: "I checked the project.  " }), taskId });
+
+  assert.deepEqual(room.state.agents[0]!.messages.filter(message => message.role === "assistant")
+    .map(message => ({ content: message.content, pending: message.pending })),
+  [{ content: "I checked the project.", pending: false }]);
+  await room.close();
+});
+
+test("late provider final replay after task completion does not duplicate the reply", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Summarize the result.");
+    const taskId = room.state.tasks!.at(-1)!.id;
+    const session = adapter.sessions.get(agent.sessionId)!;
+    session.emit({ ...event("assistant.message", { content: "The work is complete." }), taskId });
+    session.emit({ ...event("session.idle"), taskId });
+    // Some adapters replay the final item after idle has already completed
+    // the task, when there is no active task to supply as the dedupe key.
+    session.emit(event("assistant.message", { content: "The work is complete." }));
+
+    assert.deepEqual(room.state.agents[0]!.messages.filter(message => message.role === "assistant")
+      .map(message => message.content), ["The work is complete."]);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a requested revision carries human feedback into one linked follow-up attempt", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Make the requested implementation change.");
+    const original = room.state.tasks!.at(-1)!;
+    const session = adapter.sessions.get(agent.sessionId)!;
+    session.emit({ ...event("assistant.message", { content: "I made the change." }), taskId: original.id });
+    session.emit({ ...event("session.idle"), taskId: original.id });
+    assert.equal(room.state.tasks!.find(task => task.id === original.id)?.status, "completed");
+
+    const note = "Keep the change focused and add the missing edge-case handling.";
+    await room.reviewTask(original.id, "changes-requested", original.reviewCriteria!.map(() => "needs-work"),
+      note, randomUUID());
+    const requestId = randomUUID();
+    await room.startTaskRevision(original.id, requestId);
+
+    const revision = room.state.tasks!.find(task => task.requestId === requestId);
+    assert.ok(revision);
+    assert.equal(revision.retryOfTaskId, original.id);
+    assert.equal(revision.goal, original.goal);
+    assert.ok(session.sent[1]?.includes(note));
+    assert.equal(room.state.tasks!.filter(task => task.retryOfTaskId === original.id).length, 1);
+
+    await room.startTaskRevision(original.id, requestId);
+    assert.equal(session.sent.length, 2, "retrying the same request must not send a duplicate revision");
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager delegates editing and Read-only review with committed changes as evidence", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-handoff-patch-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    const commit = (directory: string, subject: string) => execFileSync("git",
+      ["-C", directory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", subject]);
+    await writeFile(join(root, "README.md"), "Original onboarding copy.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    commit(root, "Initial fixture");
+    const store = new MemoryStore();
+    const office = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    room = office;
+    const [project] = await office.lookupProject("Fixture/team");
+    await office.addProject(project, true, true);
+    const hire = async (desk: number, name: string) => {
+      const agent = await office.create(desk, { name, workingStyle: "Keep handoffs concise." });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const lead = await hire(0, "Lead");
+    const writer = await hire(1, "Writer");
+    const reviewer = await hire(2, "Reviewer");
+    const noAccess = await hire(3, "No access");
+    await office.setPersonaProject(reviewer.id, project.fullName, "read");
+    await office.setPersonaProject(noAccess.id, project.fullName, "exclude");
+    await office.setDelegationTeam(lead.id, [writer.id, reviewer.id, noAccess.id]);
+    await office.send(lead.id, "Coordinate an onboarding edit in Fixture/team.");
+    const leadTask = office.state.tasks!.find(task => task.agentId === lead.id && task.status === "running");
+    assert.ok(leadTask);
+    assert.equal(leadTask.repositoryAccess, "edit");
+    const managerPrompt = adapter.sessions.get(lead.sessionId)!.sent[0];
+    assert.match(managerPrompt, /"name":"Writer"[^}]*"availability":"available"[^}]*"repositoryAccess":"edit"/);
+    assert.match(managerPrompt, /"name":"Reviewer"[^}]*"availability":"available"[^}]*"repositoryAccess":"read"/);
+    assert.doesNotMatch(managerPrompt, /"name":"No access"/);
+    await assert.rejects(office.proposeTeamWork(lead.id, { rationale: "Assign repository work.", tasks: [
+      { brief: "Review the onboarding change.", repositoryAccess: "read", suggestedAgentId: noAccess.id },
+    ] }), /active teammate/);
+    await office.proposeTeamWork(lead.id, { rationale: "Write and review the onboarding change.", tasks: [
+      { brief: "Review the onboarding summary in README.md.", repositoryAccess: "read",
+        suggestedAgentId: writer.id, dependsOn: [2] },
+      { brief: "Edit README.md with a new onboarding summary.", repositoryAccess: "edit" },
+    ] });
+    adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: leadTask.id });
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(writer.sessionId)?.sent.length; attempt++) await delay(10);
+    const meeting = office.state.meetings![0];
+    assert.ok(meeting);
+    assert.equal(meeting.owners[0].repositoryAccess, "edit");
+    assert.equal(meeting.owners[1].repositoryAccess, "read");
+    const branch = writer.repository?.worktree?.path;
+    assert.ok(branch);
+    const committedLine = "Committed onboarding handoff evidence.";
+    await writeFile(join(branch, "README.md"), committedLine + "\n");
+    await writeFile(join(branch, ".env"), "FIXTURE_PRIVATE_PATH=should-be-hidden\n");
+    execFileSync("git", ["-C", branch, "add", "README.md", ".env"]);
+    commit(branch, "Record onboarding change");
+    const head = execFileSync("git", ["-C", branch, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    await writeFile(join(branch, "README.md"), "Uncommitted wording must stay in the source worktree.\n");
+    const writerTaskId = meeting.owners[0].taskId;
+    assert.ok(writerTaskId);
+    const writerSession = adapter.sessions.get(writer.sessionId)!;
+    writerSession.emit({ ...event("assistant.message", { content: "I updated the guide." }), taskId: writerTaskId });
+    writerSession.emit({ ...event("session.idle"), taskId: writerTaskId });
+
+    const reviewerSession = adapter.sessions.get(reviewer.sessionId)!;
+    for (let attempt = 0; attempt < 300 && !reviewerSession.sent.length; attempt++) await delay(10);
+    const delivery = reviewerSession.sent[0];
+    assert.ok(delivery?.includes(committedLine));
+    assert.ok(delivery?.includes(head));
+    assert.ok(!delivery?.includes("Uncommitted wording must stay"));
+    assert.ok(!delivery?.includes("FIXTURE_PRIVATE_PATH"));
+    const task = office.state.tasks!.find(item => item.id === meeting.owners[1].taskId);
+    assert.equal(task?.repositoryAccess, "read");
+    assert.equal(task.branch, undefined);
+    assert.deepEqual(task.contextSources?.find(source => source.label === "Prerequisite code")?.references,
+      [`${project.fullName}@${head}`]);
+    assert.deepEqual(task.prerequisiteCode, [{ agentId: writer.id, commit: head }]);
+    assert.equal(await readFile(join(branch, "README.md"), "utf8"), "Uncommitted wording must stay in the source worktree.\n");
+    const whileReviewing = await office.previewMeetingIntegration(meeting.id);
+    assert.equal(whileReviewing.integrationReady, false);
+    assert.ok(whileReviewing.blockers.some(blocker => blocker.includes("Reviewer's review task is running.")));
+    reviewerSession.emit({ ...event("session.idle"), taskId: task.id });
+    const preview = await office.previewMeetingIntegration(meeting.id);
+    assert.equal(preview.status, "uncommitted");
+    assert.deepEqual(preview.earlierPrerequisiteReviews, []);
+    assert.ok(!preview.blockers.some(blocker => blocker.includes("Reviewer's completed task has no saved branch.")));
+    const writerTask = office.state.tasks!.find(item => item.id === writerTaskId);
+    for (let attempt = 0; attempt < 300 && !writerTask?.diffSnapshot?.files.length; attempt++) await delay(10);
+    assert.ok(writerTask?.branch && writerTask.diffSnapshot?.files.length);
+    const update = teamUpdatesByManager(office.state).get(lead.id)?.updates[0];
+    assert.equal(update?.teammates?.[0]?.agentId, writer.id);
+    assert.equal(update?.teammates?.[0]?.state, "review");
+    assert.deepEqual(update?.teammates?.[0]?.reviewTask,
+      { taskId: writerTaskId, repository: project.fullName, branch: writerTask.branch });
+    assert.equal(update?.teammates?.[0]?.detail, "I updated the guide.");
+    assert.equal(update?.teammates?.find(item => item.agentId === reviewer.id)?.reviewTask, undefined);
+    const reviewGrant = await office.taskReviewGrant(writerTaskId);
+    assert.ok(reviewGrant);
+    const visibleDiff = await readWorktreeDiff(reviewGrant, writerTask.branch);
+    const criteria = writerTask.reviewCriteria?.map(() => "met" as const) ?? [];
+    await assert.rejects(office.reviewTask(writerTaskId, "accepted", criteria, "", randomUUID()), /Open the current diff/);
+    await writeFile(join(branch, "README.md"), "A newer version arrived while the review was open.\n");
+    const newerDiff = await readWorktreeDiff(reviewGrant, writerTask.branch);
+    // Simulate another browser refreshing the server snapshot before the
+    // reviewer submits the earlier view.
+    await office.recordTaskDiffSnapshot(writerTaskId, { ...newerDiff, updatedAt: Date.now() });
+    await assert.rejects(office.reviewTask(writerTaskId, "accepted", criteria, "", randomUUID(), visibleDiff),
+      /changed while you were reviewing/);
+    await assert.rejects(office.reviewTask(writerTaskId, "changes-requested", criteria, "Tighten the introduction.", randomUUID(), visibleDiff),
+      /changed while you were reviewing/);
+    assert.equal(writerTask.humanReview, undefined);
+    const acceptedRequest = randomUUID();
+    await office.reviewTask(writerTaskId, "accepted", criteria, "", acceptedRequest, newerDiff);
+    assert.equal(office.state.tasks?.find(item => item.id === writerTaskId)?.humanReview?.contentFingerprint,
+      newerDiff.contentFingerprint);
+    await office.reviewTask(writerTaskId, "accepted", criteria, "", acceptedRequest, newerDiff);
+    assert.equal(writerTask.events?.filter(event => event.type === "review.accepted").length, 1);
+    assert.throws(() => office.reviewTask(writerTaskId, "accepted", criteria, "", acceptedRequest, visibleDiff),
+      /different review details/);
+
+    // Finish the safe, tracked contribution and inspect the final committed version.
+    await writeFile(join(branch, "README.md"), committedLine + "\n");
+    await rm(join(branch, ".env"));
+    execFileSync("git", ["-C", branch, "add", "README.md", ".env"]);
+    commit(branch, "Finalize the guide");
+    const finalDiff = await readWorktreeDiff(reviewGrant, writerTask.branch);
+    const unapproved = await office.previewMeetingIntegration(meeting.id);
+    assert.equal(unapproved.status, "clean");
+    assert.equal(unapproved.integrationReady, false);
+    assert.equal(writerTask.diffSnapshot?.headCommit, head);
+    assert.deepEqual(unapproved.earlierPrerequisiteReviews, ["Reviewer"]);
+    const prepareReviewBranch = office.createMeetingIntegration.bind(office);
+    let failedPreparationAttempts = 0;
+    office.createMeetingIntegration = async () => {
+      failedPreparationAttempts++;
+      throw new Error("Fixture could not prepare the combined branch.");
+    };
+    await office.reviewTask(writerTaskId, "accepted", criteria, "", randomUUID(), finalDiff);
+    for (let attempt = 0; attempt < 200 && !office.state.meetings!.find(item => item.id === meeting.id)?.integrationPreparation; attempt++) {
+      await delay(10);
+    }
+    assert.equal(office.state.meetings!.find(item => item.id === meeting.id)?.integrationPreparation?.error,
+      "Fixture could not prepare the combined branch.", "Keep automatic preparation errors in the saved handoff.");
+    await delay(100);
+    assert.equal(failedPreparationAttempts, 1, "Do not repeat the same failed preparation on scheduler wakes.");
+    office.createMeetingIntegration = prepareReviewBranch;
+    await prepareReviewBranch(meeting.id);
+    assert.equal(office.state.meetings!.find(item => item.id === meeting.id)?.integrationPreparation, undefined,
+      "Clear the saved failure after a successful manual retry.");
+    for (let attempt = 0; attempt < 200 && !office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree; attempt++) {
+      await delay(10);
+    }
+    assert.ok(office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree,
+      "accepting the last code result should prepare a local combined review branch automatically");
+    const remoteCheckAt = Date.now();
+    const pullRequest = { url: "https://github.com/Fixture/team/pull/1", state: "open" as const,
+      draft: false, review: "none" as const, checks: "passing" as const, headCommit: head, checkedAt: remoteCheckAt };
+    await office.recordTaskRemoteStatus(writerTaskId, project.fullName, writerTask.branch, {
+      pullRequest, publication: { status: "pushed", commit: head, checkedAt: remoteCheckAt },
+    });
+    await office.recordTaskRemoteStatus(writerTaskId, project.fullName, writerTask.branch, {
+      pullRequest: { ...pullRequest, checks: "pending", checkedAt: remoteCheckAt - 1 },
+      publication: { status: "local", checkedAt: remoteCheckAt - 1 },
+    });
+    assert.equal(writerTask.diffSnapshot?.headCommit, finalDiff.headCommit);
+    assert.equal(writerTask.diffSnapshot?.contentFingerprint, finalDiff.contentFingerprint);
+    assert.equal(writerTask.diffSnapshot?.pullRequest?.checks, "passing");
+    assert.equal(writerTask.diffSnapshot?.publication?.commit, head);
+    const ready = await office.previewMeetingIntegration(meeting.id);
+    assert.equal(ready.integrationReady, true, ready.blockers.join(", ") || ready.detail);
+    assert.deepEqual(ready.earlierPrerequisiteReviews, ["Reviewer"]);
+    assert.deepEqual(ready.branchCommits, [{ branch: writerTask.branch, commit: finalDiff.headCommit }]);
+    assert.equal(teamUpdatesByManager(office.state).get(lead.id)?.updates[0].teammates
+      ?.find(item => item.agentId === reviewer.id)?.usedEarlierCode, true);
+    const savedResult = await office.createMeetingIntegration(meeting.id);
+    assert.ok(savedResult);
+    const recapSession = adapter.sessions.get(lead.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !recapSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const automaticRecap = recapSession.sent.at(-1) ?? "";
+    assert.match(automaticRecap, /"name":"Writer","status":"completed"/);
+    assert.match(automaticRecap, /"name":"Reviewer","status":"completed"/);
+    const automaticRecapTask = room.state.tasks!.find(task => task.agentId === lead.id && task.goal === TEAM_FOLLOWUP_PROMPT &&
+      task.status === "running")!;
+    recapSession.emit({ ...event("assistant.message", { content: "The writer and reviewer results are ready to inspect." }),
+      taskId: automaticRecapTask.id });
+    recapSession.emit({ ...event("session.idle"), taskId: automaticRecapTask.id });
+    await office.close();
+    room = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    assert.deepEqual(room.state.meetings![0].owners.map(owner => owner.repositoryAccess), ["edit", "read"]);
+    assert.equal(teamUpdatesByManager({ meetings: room.state.meetings }).get(lead.id)?.updates[0].teammates
+      ?.find(item => item.agentId === reviewer.id)?.usedEarlierCode, true);
+    const reopenedResult = await room.getMeetingIntegrationDiff(meeting.id);
+    assert.equal(reopenedResult.branch, savedResult.branch);
+    assert.deepEqual(reopenedResult.files.map(file => file.path), ["README.md"]);
+    assert.match(reopenedResult.files[0].patch, /Committed onboarding handoff evidence/);
+    await room.connect();
+    const reopenedReviewer = room.state.agents.find(agent => agent.id === reviewer.id)!;
+    await room.send(reopenedReviewer.id, "Say hello.");
+    const busy = room.state.tasks?.find(run => run.agentId === reviewer.id && run.status === "running");
+    assert.ok(busy);
+    const reviewerAfterRestart = room.state.meetings![0].owners.find(owner => owner.agentId === reviewer.id)!;
+    await Promise.all([room.refreshMeetingReview(meeting.id, reviewer.id, task.id),
+      room.refreshMeetingReview(meeting.id, reviewer.id, task.id)]);
+    assert.equal(reviewerAfterRestart.status, "queued");
+    assert.deepEqual(reviewerAfterRestart.priorTaskIds, [task.id]);
+    assert.equal(room.state.tasks?.filter(run => run.agentId === reviewer.id && run.sourceMeetingId === meeting.id).length, 1);
+    const reopenedSession = adapter.sessions.get(reopenedReviewer.sessionId)!;
+    reopenedSession.emit({ ...event("session.idle"), taskId: busy.id });
+    for (let attempt = 0; attempt < 300 && !reviewerAfterRestart.taskId; attempt++) await delay(10);
+    const refreshed = room.state.tasks?.find(run => run.id === reviewerAfterRestart.taskId);
+    assert.ok(refreshed && refreshed.id !== task.id);
+    for (let attempt = 0; attempt < 300 && !reopenedSession.sent.at(-1)?.includes(finalDiff.headCommit); attempt++) await delay(10);
+    assert.equal(refreshed.repositoryAccess, "read");
+    assert.equal(refreshed.branch, undefined);
+    assert.deepEqual(refreshed.prerequisiteCode, [{ agentId: writer.id, commit: finalDiff.headCommit }]);
+    assert.match(reopenedSession.sent.at(-1) ?? "", new RegExp(finalDiff.headCommit));
+    const refreshing = await room.previewMeetingIntegration(meeting.id);
+    assert.equal(refreshing.integrationReady, false);
+    reopenedSession.emit({ ...event("session.idle"), taskId: refreshed.id });
+    const refreshedPreview = await room.previewMeetingIntegration(meeting.id);
+    assert.equal(refreshedPreview.integrationReady, true);
+    assert.deepEqual(refreshedPreview.earlierPrerequisiteReviews, []);
+    assert.equal(refreshedPreview.savedBranchStatus, "current");
+    const publishedReview = room.state.meetings![0].integrationWorktree!;
+    publishedReview.pullRequestUrl = `https://github.com/${project.fullName}/pull/12`;
+    const reopenedManager = room.state.agents.find(agent => agent.id === lead.id)!;
+    const followUpRecap = room.state.tasks?.find(task => task.agentId === lead.id && task.status === "running" &&
+      task.goal === TEAM_RECAP_PROMPT);
+    if (followUpRecap) {
+      const followUpSession = adapter.sessions.get(reopenedManager.sessionId)!;
+      followUpSession.emit({ ...event("assistant.message", { content: "The refreshed teammate result is ready to review." }),
+        taskId: followUpRecap.id });
+      followUpSession.emit({ ...event("session.idle"), taskId: followUpRecap.id });
+    }
+    const deliveryQuestion = "Where's the PR for Fixture/team?";
+    await room.send(reopenedManager.id, deliveryQuestion);
+    const publishedRecap = adapter.sessions.get(reopenedManager.sessionId)!;
+    assert.match(publishedRecap.sent.at(-1) ?? "", /team pull request opened/);
+    assert.ok(publishedRecap.sent.at(-1)?.includes(publishedReview.pullRequestUrl));
+    const deliveryLookup = room.state.tasks?.find(run => run.goal === deliveryQuestion);
+    assert.equal(deliveryLookup?.repositoryAccess, "read");
+    assert.equal(deliveryLookup?.branch, undefined);
+    assert.equal(deliveryLookup?.repository, undefined);
+    await assert.rejects(room.proposeTeamWork(reopenedManager.id, { rationale: "Find the link.",
+      tasks: [{ brief: "Find the pull request.", repositoryAccess: "read" }] }), /reports on existing work/);
+    publishedRecap.emit(event("session.idle"));
+    for (let attempt = 0; attempt < 100 && reopenedManager.phase !== "idle"; attempt++) await delay(10);
+    const beforeStaleDeliveryPromptCount = publishedRecap.sent.length;
+    const currentMeeting = room.state.meetings!.find(item => item.id === meeting.id)!;
+    const currentWriterTask = room.state.tasks!.find(item => item.id ===
+      currentMeeting.owners.find(owner => owner.agentId === writer.id)?.taskId)!;
+    const currentWriterGrant = await room.taskReviewGrant(currentWriterTask.id, currentWriterTask.branch);
+    assert.ok(currentWriterGrant);
+    const currentWriterDiff = await readWorktreeDiff(currentWriterGrant, currentWriterTask.branch!);
+    await room.reviewTask(currentWriterTask.id, "changes-requested",
+      currentWriterTask.reviewCriteria?.map(() => "needs-work" as const) ?? [],
+      "Update the recommendation to include the new evidence.", randomUUID(), currentWriterDiff);
+    const revisionRequestId = currentWriterTask.humanReview?.revisionRequestId;
+    assert.ok(revisionRequestId);
+    const requestedRevision = room.state.tasks!.find(item => item.requestId === revisionRequestId)!;
+    assert.equal(requestedRevision.status, "running");
+    const currentWriter = room.state.agents.find(item => item.id === writer.id)!;
+    const currentWriterSession = adapter.sessions.get(currentWriter.sessionId)!;
+    currentWriterSession.emit({ ...event("assistant.message", { content: "The revised onboarding guide is ready for review." }),
+      taskId: requestedRevision.id });
+    currentWriterSession.emit({ ...event("session.idle"), taskId: requestedRevision.id });
+    for (let attempt = 0; attempt < 200 && !publishedRecap.sent.slice(beforeStaleDeliveryPromptCount)
+      .some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) await delay(10);
+    const staleDeliveryPrompt = publishedRecap.sent.slice(beforeStaleDeliveryPromptCount)
+      .find(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT));
+    assert.match(staleDeliveryPrompt ?? "", /team pull request is based on an earlier reviewed version; current work needs review/,
+      "the manager should distinguish the saved PR from the newer unreviewed teammate version");
+    const refreshedDecision = room.state.tasks!.find(task => task.agentId === reopenedManager.id &&
+      task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "running")!;
+    publishedRecap.emit({ ...event("assistant.message", { content: "The revised result is ready for your review; the existing team pull request does not include it yet." }),
+      taskId: refreshedDecision.id });
+    publishedRecap.emit({ ...event("session.idle"), taskId: refreshedDecision.id });
+    for (let attempt = 0; attempt < 100 && reopenedManager.phase !== "idle"; attempt++) await delay(10);
+    await room.send(reopenedManager.id, "Where's the PR for Fixture/other?");
+    assert.match(publishedRecap.sent.at(-1) ?? "", /no accessible saved handoff/);
+    assert.ok(!publishedRecap.sent.at(-1)?.includes(publishedReview.pullRequestUrl));
+    publishedRecap.emit(event("session.idle"));
+    await room.setPersonaProject(reopenedManager.id, project.fullName, "remove");
+    await room.send(reopenedManager.id, TEAM_RECAP_PROMPT);
+    assert.equal(adapter.sessions.get(reopenedManager.sessionId)!.sent.at(-1), TEAM_RECAP_PROMPT);
+    assert.equal(room.state.tasks?.find(run => run.id === task.id)?.status, "completed");
+
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("one qualified teammate can complete an ordered manager task sequence", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name, workingStyle: "Keep handoffs concise." });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const manager = await hire(0, "Manager");
+    const researcher = await hire(1, "Researcher");
+    await room.send(manager.id, "Prepare an onboarding recommendation.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await room.proposeTeamWork(manager.id, {
+      rationale: "Collect evidence before writing the recommendation.",
+      tasks: [{ brief: "Collect onboarding findings.", successCriteria: ["Cite at least three relevant findings."] },
+        { brief: "Recommend the next step from those findings.", dependsOn: [1],
+          successCriteria: ["Give one recommendation grounded in the findings."] }],
+    });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    const session = adapter.sessions.get(researcher.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !session.sent.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id);
+    assert.ok(handoff);
+    assert.equal(handoff.owners.length, 1);
+    assert.equal(handoff.owners[0]?.agentId, researcher.id);
+    assert.equal(handoff.owners[0]?.dependsOn, undefined);
+    assert.match(handoff.owners[0]?.task ?? "", /Complete these steps in order/);
+    assert.match(handoff.owners[0]?.task ?? "", /Step 1: Collect onboarding findings/);
+    assert.match(handoff.owners[0]?.task ?? "", /Step 2 \(after step 1\): Recommend the next step/);
+    assert.deepEqual(handoff.owners[0]?.reviewCriteria, [
+      "Cite at least three relevant findings.", "Give one recommendation grounded in the findings.",
+    ]);
+    assert.equal(session.sent.length, 1);
+    assert.match(session.sent[0] ?? "", /Complete these steps in order/);
+    assert.match(session.sent[0] ?? "", /HappyMachinesDelegatedSuccessCriteria/);
+    assert.match(session.sent[0] ?? "", /Cite at least three relevant findings/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager sees its teammate still working while that teammate delegates downstream", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name, workingStyle: "Share clear progress with your team." });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const lead = await hire(0, "Lead");
+    const manager = await hire(1, "Team manager");
+    const researcher = await hire(2, "Researcher");
+    await room.setDelegationTeam(lead.id, [manager.id]);
+    await room.setDelegationTeam(manager.id, [researcher.id]);
+
+    await room.send(lead.id, "Prepare a hiring recommendation.");
+    const leadTask = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running")!;
+    await room.proposeTeamWork(lead.id, { rationale: "Ask a team manager to coordinate the research.",
+      tasks: [{ brief: "Coordinate research and prepare a hiring recommendation." }] });
+    adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: leadTask.id });
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.length; attempt++) await delay(10);
+    const leadHandoff = room.state.meetings!.find(item => item.sourceTaskId === leadTask.id)!;
+    const managerTask = room.state.tasks!.find(task => task.id === leadHandoff.owners[0]?.taskId)!;
+    assert.equal(leadHandoff.owners[0]?.status, "running");
+
+    await room.proposeTeamWork(manager.id, { rationale: "Delegate a research step to the configured teammate.",
+      tasks: [{ brief: "Gather the relevant hiring evidence.", successCriteria: ["Summarize at least two relevant signals."] }] });
+    managerSession.emit({ ...event("assistant.message", { content: "I assigned the evidence gathering to my researcher." }),
+      taskId: managerTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    const researcherSession = adapter.sessions.get(researcher.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !researcherSession.sent.length; attempt++) await delay(10);
+    const nestedHandoff = room.state.meetings!.find(item => item.sourceTaskId === managerTask.id)!;
+    assert.equal(nestedHandoff.sourceAgentId, manager.id);
+    assert.equal(nestedHandoff.owners[0]?.status, "running");
+    assert.equal(leadHandoff.owners[0]?.status, "completed");
+    assert.equal(teamUpdatesByManager(room.state).get(lead.id)?.updates[0]?.state, "working",
+      "The lead should see that delegated work continues below the finished manager task.");
+
+    await room.send(lead.id, TEAM_RECAP_PROMPT);
+    const leadSession = adapter.sessions.get(lead.sessionId)!;
+    assert.match(leadSession.sent.at(-1) ?? "", /"assignmentStatusCounts":\{"queued":0,"running":1/,
+      "A standup should count active work below a finished direct report.");
+    const interimRecap = room.state.tasks!.find(task => task.agentId === lead.id &&
+      task.status === "running" && task.goal === TEAM_RECAP_PROMPT)!;
+    leadSession.emit({ ...event("session.idle"), taskId: interimRecap.id });
+    for (let attempt = 0; attempt < 100 && lead.phase !== "idle"; attempt++) await delay(10);
+
+    const researchTask = room.state.tasks!.find(task => task.id === nestedHandoff.owners[0]?.taskId)!;
+    researcherSession.emit({ ...event("assistant.message", { content: "The evidence supports a hiring recommendation." }),
+      taskId: researchTask.id });
+    researcherSession.emit({ ...event("session.idle"), taskId: researchTask.id });
+    assert.equal(nestedHandoff.owners[0]?.status, "completed");
+    const finalLeadUpdate = teamUpdatesByManager(room.state).get(lead.id)?.updates[0];
+    assert.equal(finalLeadUpdate?.state, "finished");
+    assert.equal(finalLeadUpdate?.newResults, 2,
+      "Both the unread direct-report update and the downstream result should remain visible until acknowledged.");
+    assert.match(finalLeadUpdate?.teammates?.[0]?.detail ?? "", /evidence supports a hiring recommendation/i);
+    assert.deepEqual(finalLeadUpdate?.teammates?.[0]?.nestedWork?.[0]?.successCriteria,
+      ["Summarize at least two relevant signals."], "The lead's team update should keep the nested task's success checks visible.");
+
+    await room.send(lead.id, TEAM_RECAP_PROMPT);
+    assert.match(leadSession.sent.at(-1) ?? "",
+      /The evidence supports a hiring recommendation/i,
+      "The lead should receive downstream findings in its next team recap.");
+    assert.match(leadSession.sent.at(-1) ?? "",
+      /Summarize at least two relevant signals/i,
+      "The lead should receive the delegated task's completion checks with the result.");
+    assert.match(leadSession.sent.at(-1) ?? "",
+      /"status":"not-reviewed"/,
+      "The lead should be told when a completion check has not had a human review.");
+
+    const firstRecap = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running")!;
+    leadSession.emit({ ...event("session.idle"), taskId: firstRecap.id });
+    for (let attempt = 0; attempt < 100 && lead.phase !== "idle"; attempt++) await delay(10);
+    researchTask.repository = "Private/Restricted";
+    nestedHandoff.agenda = "Investigate PrivateTeamResultSentinel";
+    await room.send(lead.id, TEAM_RECAP_PROMPT);
+    assert.doesNotMatch(leadSession.sent.at(-1) ?? "", /PrivateTeamResultSentinel/,
+      "A lead without repository access must not see nested project details in recap context.");
+  } finally {
+    await room.close();
+  }
+});
+
+test("nested cancelled work prevents manager follow-ups", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const lead = await hire(0, "Lead");
+    const manager = await hire(1, "Team manager");
+    const researcher = await hire(2, "Researcher");
+    await room.setDelegationTeam(lead.id, [manager.id]);
+    await room.setDelegationTeam(manager.id, [researcher.id]);
+    await room.send(lead.id, "Prepare a hiring recommendation.");
+    const source = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running")!;
+    await room.proposeTeamWork(lead.id, { rationale: "Coordinate the research.", tasks: [{ brief: "Prepare a recommendation." }] });
+    adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.length; attempt++) await delay(10);
+    const managerTask = room.state.tasks!.find(task => task.id ===
+      room.state.meetings!.find(item => item.sourceTaskId === source.id)!.owners[0]?.taskId)!;
+    await room.proposeTeamWork(manager.id, { rationale: "Delegate the evidence gathering.",
+      tasks: [{ brief: "Gather relevant hiring evidence." }] });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    const researcherSession = adapter.sessions.get(researcher.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !researcherSession.sent.length; attempt++) await delay(10);
+    const nestedMeeting = room.state.meetings!.find(item => item.sourceTaskId === managerTask.id)!;
+    assert.equal(nestedMeeting.owners[0]?.status, "running");
+
+    await room.stop(researcher.id);
+    const leadSession = adapter.sessions.get(lead.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !leadSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    assert.ok(leadSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)),
+      "the lead should get a factual recap after nested work is cancelled");
+    assert.equal(leadSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length, 0,
+      "a cancelled nested task must not trigger autonomous replacement work");
+  } finally {
+    await room.close();
+  }
+});
+
+test("nested worker revisions refresh recaps for every upstream manager", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const lead = await hire(0, "Lead");
+    const manager = await hire(1, "Team manager");
+    const researcher = await hire(2, "Researcher");
+    await room.setDelegationTeam(lead.id, [manager.id]);
+    await room.setDelegationTeam(manager.id, [researcher.id]);
+
+    await room.send(lead.id, "Prepare a hiring recommendation.");
+    const source = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running")!;
+    await room.proposeTeamWork(lead.id, { rationale: "Coordinate the recommendation.",
+      tasks: [{ brief: "Prepare the recommendation." }] });
+    const leadSession = adapter.sessions.get(lead.sessionId)!;
+    leadSession.emit({ ...event("session.idle"), taskId: source.id });
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.length; attempt++) await delay(10);
+    const managerTask = room.state.tasks!.find(task => task.id ===
+      room.state.meetings!.find(item => item.sourceTaskId === source.id)!.owners[0]?.taskId)!;
+    await room.proposeTeamWork(manager.id, { rationale: "Delegate evidence gathering.",
+      tasks: [{ brief: "Gather relevant hiring evidence.", successCriteria: ["Summarize the evidence."] }] });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    const researcherSession = adapter.sessions.get(researcher.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !researcherSession.sent.length; attempt++) await delay(10);
+    const researchTask = room.state.tasks!.find(task => task.id ===
+      room.state.meetings!.find(item => item.sourceTaskId === managerTask.id)!.owners[0]?.taskId)!;
+    researcherSession.emit({ ...event("assistant.message", { content: "The initial evidence favors Option A." }), taskId: researchTask.id });
+    researcherSession.emit({ ...event("session.idle"), taskId: researchTask.id });
+
+    for (const session of [managerSession, leadSession]) {
+      for (let attempt = 0; attempt < 100 && !session.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+        await delay(10);
+      }
+      const decision = room.state.tasks!.find(task => task.agentId ===
+        (session === managerSession ? manager.id : lead.id) && task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "running");
+      assert.ok(decision, "each manager should receive a decision turn after the first result");
+      session.emit({ ...event("assistant.message", { content: "No further work is needed yet." }), taskId: decision.id });
+      session.emit({ ...event("session.idle"), taskId: decision.id });
+    }
+
+    await room.reviewTask(researchTask.id, "changes-requested",
+      researchTask.reviewCriteria!.map(() => "needs-work"), "Compare the options and state the strongest evidence.", randomUUID());
+    assert.equal(managerTask.teamRecapRequestId, undefined, "the nested manager recap should become stale");
+    assert.equal(source.teamRecapRequestId, undefined, "the lead recap should become stale when nested work changes");
+    const review = room.state.tasks!.find(task => task.id === researchTask.id)!.humanReview!;
+    const revision = room.state.tasks!.find(task => task.requestId === review.revisionRequestId)!;
+    assert.equal(revision.status, "running");
+    // Finish a newer, independent standup while the revision is still in
+    // progress. It must not make the later revised result look already seen.
+    for (const [session, agent] of [[managerSession, manager], [leadSession, lead]] as const) {
+      const before = session.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length;
+      await room.send(agent.id, TEAM_FOLLOWUP_PROMPT);
+      const standup = room.state.tasks!.find(task => task.agentId === agent.id && task.goal === TEAM_FOLLOWUP_PROMPT &&
+        task.status === "running")!;
+      session.emit({ ...event("assistant.message", { content: "No newer team result is available yet." }), taskId: standup.id });
+      session.emit({ ...event("session.idle"), taskId: standup.id });
+      for (let attempt = 0; attempt < 100 &&
+        session.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length <= before; attempt++) await delay(10);
+    }
+    researcherSession.emit({ ...event("assistant.message", { content: "The revised evidence favors Option B because the retention data is stronger." }),
+      taskId: revision.id });
+    researcherSession.emit({ ...event("session.idle"), taskId: revision.id });
+
+    for (const [session, managerId] of [[managerSession, manager.id], [leadSession, lead.id]] as const) {
+      for (let attempt = 0; attempt < 100 && session.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length < 3; attempt++) {
+        await delay(10);
+      }
+      const followups = session.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT));
+      assert.equal(followups.length, 3,
+        `${managerId === lead.id ? "lead" : "direct manager"} should receive a refreshed decision`);
+      assert.match(followups[2]!, /The revised evidence favors Option B/,
+        "upstream managers should receive the revised result instead of their stale recap");
+    }
+    const finalLeadDecision = room.state.tasks!.find(task => task.agentId === lead.id &&
+      task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "running")!;
+    leadSession.emit({ ...event("assistant.message", { content: "The updated recommendation is Option B, based on stronger retention evidence." }),
+      taskId: finalLeadDecision.id });
+    leadSession.emit({ ...event("session.idle"), taskId: finalLeadDecision.id });
+    for (let attempt = 0; attempt < 100 && room.state.agents.find(agent => agent.id === lead.id)?.phase !== "idle"; attempt++) {
+      await delay(10);
+    }
+    assert.ok(room.state.agents.find(agent => agent.id === lead.id)?.messages.some(message =>
+      message.role === "assistant" && message.content.includes("updated recommendation is Option B")),
+    "the lead should finish with a user-visible summary grounded in the revised result");
+  } finally {
+    await room.close();
+  }
+});
+
+test("nested managers cannot bounce a handoff back to an upstream manager", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const lead = await hire(0, "Lead");
+    const manager = await hire(1, "Team manager");
+    const researcher = await hire(2, "Researcher");
+    await room.setDelegationTeam(lead.id, [manager.id]);
+    await room.setDelegationTeam(manager.id, [lead.id]);
+
+    await room.send(lead.id, "Prepare a hiring recommendation.");
+    const leadTask = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running")!;
+    await room.proposeTeamWork(lead.id, { rationale: "Ask the manager to coordinate research.",
+      tasks: [{ brief: "Coordinate the evidence gathering." }] });
+    adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: leadTask.id });
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.length; attempt++) await delay(10);
+    const firstHandoff = room.state.meetings!.find(item => item.sourceTaskId === leadTask.id)!;
+    const managerTask = room.state.tasks!.find(task => task.id === firstHandoff.owners[0]?.taskId)!;
+    const delegationRoster = managerSession.sent[0]?.match(/<HappyMachinesDelegationTeam>[\s\S]*?<\/HappyMachinesDelegationTeam>/)?.[0];
+    assert.ok(delegationRoster);
+    assert.match(delegationRoster, /\[\]/, "the manager's prompt should not list its upstream lead as an eligible teammate");
+    await assert.rejects(room.proposeTeamWork(manager.id, { rationale: "Try to return work upward.",
+      tasks: [{ brief: "Gather hiring evidence.", suggestedAgentId: lead.id }] }), /active teammate/);
+
+    await room.proposeTeamWork(manager.id, { rationale: "Ask the lead to gather evidence.",
+      tasks: [{ brief: "Gather hiring evidence." }] });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    for (let attempt = 0; attempt < 100 && !managerTask.delegationProposals?.[0]?.waitingReason; attempt++) await delay(10);
+
+    assert.equal(room.state.meetings!.length, 1, "work must not bounce back up the management chain");
+    assert.equal(managerTask.delegationProposals?.[0]?.status, "pending");
+    assert.match(managerTask.delegationProposals?.[0]?.waitingReason ?? "", /can't go back to someone who already assigned this work/i);
+    assert.equal(teamUpdatesByManager(room.state).get(manager.id)?.updates[0]?.detail,
+      managerTask.delegationProposals?.[0]?.waitingReason,
+      "the manager's team update should explain the configuration needed to continue");
+
+    await room.setDelegationTeam(manager.id, [lead.id, researcher.id]);
+    for (let attempt = 0; attempt < 100 && managerTask.delegationProposals?.[0]?.status === "pending"; attempt++) await delay(10);
+    assert.equal(managerTask.delegationProposals?.[0]?.status, "accepted",
+      "adding a downstream teammate should resume autonomous delegation without a new manager turn");
+    const nested = room.state.meetings!.find(item => item.sourceTaskId === managerTask.id);
+    assert.equal(nested?.owners[0]?.agentId, researcher.id);
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(researcher.sessionId)?.sent.length; attempt++) await delay(10);
+    assert.match(adapter.sessions.get(researcher.sessionId)?.sent[0] ?? "", /Gather hiring evidence/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("autonomous team work waits for a held user prompt, then starts once it is dismissed", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name, workingStyle: "Share clear progress with your team." });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const lead = await hire(0, "Lead");
+    const worker = await hire(1, "Worker");
+    await room.setDelegationTeam(lead.id, [worker.id]);
+    const workerSession = adapter.sessions.get(worker.sessionId)!;
+    const requestId = "26a5fdd1-a866-4692-9d38-170f6e9907e5";
+    await room.send(worker.id, "Finish the current task first.", undefined, requestId);
+    const busyTask = room.state.tasks!.find(task => task.agentId === worker.id && task.status === "running")!;
+    await room.send(lead.id, "Prepare the team update.");
+    const leadTask = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running")!;
+    await room.proposeTeamWork(lead.id, { rationale: "Ask a teammate for a follow-up.",
+      tasks: [{ brief: "Summarize the requested project findings." }] });
+    adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: leadTask.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings!.some(item => item.sourceTaskId === leadTask.id); attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === leadTask.id)!;
+    const owner = handoff.owners[0]!;
+    assert.equal(owner.agentId, worker.id);
+    assert.equal(owner.status, "queued");
+
+    const assignment = room.state.assignments!.find(item => item.id === busyTask.assignmentId)!;
+    const userMessage = assignment.messages.find(message => message.id === busyTask.userMessageId)!;
+    room.state.queuedPrompts ??= [];
+    room.state.queuedPrompts.push({ agentId: worker.id, assignmentId: worker.assignmentId!, requestId,
+      prompt: userMessage.content, createdAt: Date.now() });
+    await store.write(room.state);
+    const crashSnapshot = structuredClone(room.state);
+    await room.close();
+    store.saved = crashSnapshot;
+    room = await RoomController.open(adapter, store, "/dedicated");
+    const recoveredWorker = room.state.agents.find(agent => agent.id === worker.id)!;
+    const recoveredOwner = room.state.meetings!.find(item => item.id === handoff.id)!.owners[0]!;
+    for (let attempt = 0; attempt < 100 && recoveredWorker.sessionConnection !== "ready"; attempt++) await delay(10);
+    await room.connect();
+    const held = room.state.queuedPrompts!.find(item => item.requestId === requestId)!;
+    assert.equal(held.deliveryState, "needs-review");
+    assert.equal(held.recoveryTaskId, busyTask.id);
+    await delay(30);
+    assert.equal(recoveredOwner.status, "queued");
+    assert.equal(recoveredOwner.waitingReason, "Waiting for a queued user message to be resolved.");
+    assert.equal(workerSession.sent.filter(message => message.includes(recoveredOwner.task)).length, 0);
+
+    await room.cancelQueuedPrompt(worker.id, requestId);
+    for (let attempt = 0; attempt < 100 && String(recoveredOwner.status) !== "running"; attempt++) await delay(10);
+    assert.equal(recoveredOwner.status, "running");
+    assert.equal(workerSession.sent.filter(message => message.includes(recoveredOwner.task)).length, 1);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a repeated in-flight chat request is accepted only once", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const agent = await room.create(0, { name: "Lead" });
+    for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+    const requestId = randomUUID();
+    const first = room.send(agent.id, "Prepare a short team update.", undefined, requestId);
+    await assert.rejects(room.send(agent.id, "Prepare a different team update.", undefined, requestId), /already used for different work/);
+    await assert.rejects(room.send(agent.id, "Prepare a short team update.", undefined, requestId,
+      undefined, undefined, undefined, false, false, undefined, "system"), /already used for different work/);
+    await Promise.all([first, room.send(agent.id, "Prepare a short team update.", undefined, requestId)]);
+    assert.equal(room.state.tasks!.filter(task => task.requestId === requestId).length, 1);
+    assert.equal(adapter.sessions.get(agent.sessionId)!.sent.filter(prompt => prompt.includes("Prepare a short team update.")).length, 1);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager delegates dependent work in order while enough teammates handle independent work", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name, workingStyle: "Keep handoffs concise." });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const manager = await hire(0, "Manager");
+    const first = await hire(1, "Researcher");
+    const independent = await hire(2, "Writer");
+    const dependent = await hire(3, "Reviewer");
+    await room.send(manager.id, "Prepare an onboarding recommendation.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await assert.rejects(room.proposeTeamWork(manager.id, {
+      rationale: "This has a cycle.",
+      tasks: [{ brief: "First step", dependsOn: [2] }, { brief: "Second step", dependsOn: [1] }],
+    }), /dependencies/i);
+    await room.proposeTeamWork(manager.id, {
+      rationale: "Collect findings before drawing a conclusion.",
+      tasks: [{ brief: "Collect onboarding findings." }, { brief: "Draft a welcome note independently." },
+        { brief: "Recommend the next step based on the findings.", dependsOn: [1] }],
+    });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    const proposal = source.delegationProposals![0];
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    assert.equal(proposal.waitingReason, undefined);
+    const sessionFor = (agent: Agent) => adapter.sessions.get(agent.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !sessionFor(independent).sent.length; attempt++) await delay(10);
+    const handoff = room.state.meetings![0];
+    const [research, welcome, recommendation] = handoff.owners;
+    assert.equal(research.status, "running");
+    assert.equal(welcome.status, "running");
+    assert.equal(recommendation.status, "queued");
+    assert.deepEqual(recommendation.dependsOn, [first.id]);
+    assert.match(recommendation.waitingReason ?? "", /Researcher/);
+    const activeUpdate = teamUpdatesByManager(room.state).get(manager.id)?.updates[0];
+    assert.equal(activeUpdate?.teammates?.find(item => item.agentId === dependent.id)?.detail, recommendation.waitingReason);
+    const stoppedResearch = { ...handoff, owners: [{ ...research, status: "cancelled" as const }, welcome,
+      { ...recommendation, waitingReason: undefined }] };
+    const blockedUpdate = teamUpdatesByManager({ meetings: [stoppedResearch] }).get(manager.id)?.updates[0];
+    assert.equal(blockedUpdate?.state, "attention");
+    assert.equal(blockedUpdate?.teammates?.[0]?.agentId, dependent.id);
+    assert.match(blockedUpdate?.teammates?.[0]?.detail ?? "", /earlier task/);
+    assert.equal(sessionFor(dependent).sent.length, 0);
+    assert.ok(research.taskId);
+    const finding = "New hires need a one-page project guide.";
+    sessionFor(first).emit({ ...event("assistant.message", { content: finding }), taskId: research.taskId });
+    sessionFor(first).emit({ ...event("session.idle"), taskId: research.taskId });
+    for (let attempt = 0; attempt < 100 && !sessionFor(dependent).sent.length; attempt++) await delay(10);
+    assert.equal(recommendation.status, "running");
+    assert.equal(welcome.status, "running");
+    assert.equal(sessionFor(dependent).sent.length, 1);
+    assert.ok(sessionFor(dependent).sent[0]?.includes(finding));
+  } finally {
+    await room.close();
+  }
+});
+
+test("automatic delegation persists a handoff to the full fifteen-teammate team", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammates = [] as Agent[];
+    for (let index = 0; index < 15; index++) teammates.push(await createReady(room, index + 1));
+    await room.setDelegationTeam(manager.id, teammates.map(agent => agent.id));
+    await room.send(manager.id, "Prepare fifteen independent onboarding improvements.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await room.proposeTeamWork(manager.id, { rationale: "Split this into fifteen independent pieces.", tasks:
+      teammates.map((_, index) => ({ brief: `Prepare onboarding improvement ${index + 1}.` })) });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const handoff = room.state.meetings?.find(item => item.sourceTaskId === source.id);
+    assert.ok(handoff, "the automatic handoff should persist instead of exceeding the manual-meeting limit");
+    assert.equal(handoff.automaticDelegation, true);
+    assert.equal(handoff.participantIds.length, 16, "manager and all fifteen coworkers belong to the handoff");
+    assert.equal(handoff.owners.length, 15);
+    assert.deepEqual(new Set(handoff.owners.map(owner => owner.agentId)), new Set(teammates.map(agent => agent.id)));
+    for (let attempt = 0; attempt < 100 && handoff.owners.filter(owner => owner.status === "running").length < 3; attempt++) await delay(10);
+    assert.equal(handoff.owners.filter(owner => owner.status === "running").length, 3,
+      "the default team limit starts three teammate tasks at once");
+    const queuedOwners = handoff.owners.filter(owner => owner.status === "queued");
+    assert.equal(queuedOwners.length, 12);
+    assert.ok(queuedOwners.every(owner => /worker slot/i.test(owner.waitingReason ?? "")),
+      "each remaining task explains that it is waiting for a worker slot");
+    const startedTaskIds = handoff.owners.flatMap(owner => owner.taskId ? [owner.taskId] : []);
+    assert.equal(startedTaskIds.length, 3);
+    assert.equal(new Set(startedTaskIds).size, 3);
+    assert.equal(room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length, 3,
+      "only the three admitted workstreams have task records");
+    const teamUpdate = teamUpdatesByManager(room.state).get(manager.id)?.updates.find(update => update.meetingId === handoff.id);
+    assert.equal(teamUpdate?.teammates?.length, 15, "the manager's team view retains each owner's progress row");
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    const restored = room.state.meetings?.find(item => item.id === handoff.id);
+    assert.equal(restored?.participantIds.length, 16, "the full manager roster survives a room restart");
+    assert.equal(restored?.owners.length, 15);
+    assert.equal(restored?.owners.filter(owner => owner.status === "queued").length, 12,
+      "queued teammates remain saved when the room restarts");
+    assert.deepEqual(restored?.owners.flatMap(owner => owner.taskId ? [owner.taskId] : []), startedTaskIds,
+      "restart keeps the existing admitted task identities instead of creating duplicate attempts");
+    assert.equal(room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length, 3);
+    assert.equal(teamUpdatesByManager(room.state).get(manager.id)?.updates.find(update => update.meetingId === handoff.id)
+      ?.teammates?.length, 15, "every teammate update row is rebuilt after restart");
+  } finally {
+    await room.close();
+  }
+});
+
+test("five approved teammate branches prepare one combined review automatically", { timeout: 180000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-five-editor-team-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  const git = (directory: string, ...args: string[]) => execFileSync("git", ["-C", directory, ...args], { encoding: "utf8" }).trim();
+  const commit = (directory: string, subject: string) => git(directory, "-c", "user.name=Fixture", "-c",
+    "user.email=fixture@example.test", "commit", "-qm", subject);
+  try {
+    git(root, "init", "-q", "-b", "main");
+    await writeFile(join(root, "README.md"), "Start here.\n");
+    git(root, "add", "README.md");
+    commit(root, "Initial team fixture");
+    const office = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+      join(root, "trees"), new FixtureSource(root));
+    room = office;
+    const [project] = await office.lookupProject("Fixture/five-team");
+    const manager = await createReady(office, 0);
+    const teammates: Agent[] = [];
+    for (let index = 0; index < 5; index++) teammates.push(await createReady(office, index + 1));
+    await office.addProject(project, true, true);
+    for (const agent of [manager, ...teammates]) await office.setPersonaProject(agent.id, project.fullName, "write");
+    await office.setTeamConcurrency(5);
+    await office.setDelegationTeam(manager.id, teammates.map(agent => agent.id));
+    await office.send(manager.id, `Coordinate five independent docs edits in ${project.fullName}.`);
+    const source = office.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await office.proposeTeamWork(manager.id, { rationale: "Make and review five independent doc updates.", tasks:
+      teammates.map((_, index) => ({ brief: `Add docs/result-${index + 1}.md with the requested note.`, repositoryAccess: "edit" })) });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+
+    for (let attempt = 0; attempt < 500 && !office.state.meetings?.[0]?.owners.every(owner => owner.status === "running"); attempt++) await delay(10);
+    const meeting = office.state.meetings?.find(item => item.sourceTaskId === source.id);
+    assert.ok(meeting);
+    assert.equal(meeting.participantIds.length, 6);
+    assert.equal(meeting.owners.length, 5);
+    for (let attempt = 0; attempt < 1000 && meeting.owners.some(owner => {
+      const task: AgentTask | undefined = office.state.tasks!.find(item => item.id === owner.taskId);
+      return !task?.branch && task?.status === "running";
+    }); attempt++) await delay(10);
+    for (let index = 0; index < meeting.owners.length; index++) {
+      const owner: Meeting["owners"][number] = meeting.owners[index]!;
+      const task: AgentTask | undefined = office.state.tasks!.find(item => item.id === owner.taskId);
+      assert.ok(task?.branch, `teammate ${index + 1} should have an isolated branch; task=${JSON.stringify(task && {
+        status: task.status, repository: task.repository, repositoryAccess: task.repositoryAccess, error: task.error,
+        owner: { status: owner.status, waitingReason: owner.waitingReason }, meetingRepository: meeting.repository,
+      })}`);
+      const grant = await office.taskReviewGrant(task.id, task.branch);
+      assert.ok(grant);
+      const worktree = grant.worktree!.path;
+      const file = `docs/result-${index + 1}.md`;
+      await mkdir(join(worktree, "docs"), { recursive: true });
+      await writeFile(join(worktree, file), `Approved note ${index + 1}.\n`);
+      git(worktree, "add", file);
+      commit(worktree, `Add result ${index + 1}`);
+      const session = adapter.sessions.get(teammates[index]!.sessionId)!;
+      session.emit({ ...event("assistant.message", { content: `Added ${file}.` }), taskId: task.id });
+      session.emit({ ...event("session.idle"), taskId: task.id });
+      assert.equal(task.status, "completed");
+      for (let attempt = 0; attempt < 300 && !task.diffSnapshot?.files.length; attempt++) await delay(10);
+      const diff = await readWorktreeDiff(grant, task.branch);
+      await office.reviewTask(task.id, "accepted", task.reviewCriteria?.map(() => "met" as const) ?? [],
+        "The requested note is present.", randomUUID(), diff);
+    }
+    for (let attempt = 0; attempt < 500 && !office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree; attempt++) await delay(10);
+    const integration = office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree;
+    assert.ok(integration, "all five reviewed branches should form a combined local review");
+    assert.equal(integration.branchCommits.length, 5);
+    assert.deepEqual((await readdir(join(integration.path, "docs"))).sort(),
+      ["result-1.md", "result-2.md", "result-3.md", "result-4.md", "result-5.md"]);
+    integration.pullRequestUrl = `https://github.com/${project.fullName}/pull/41`;
+    for (let index = 0; index < 2; index++) {
+      const laterHandoff = structuredClone(meeting);
+      laterHandoff.id = randomUUID();
+      laterHandoff.integrationWorktree = undefined;
+      laterHandoff.integrationPreparation = undefined;
+      laterHandoff.createdAt = Date.now() + index + 1;
+      laterHandoff.updatedAt = Date.now() + index + 1;
+      laterHandoff.owners = laterHandoff.owners.map(owner => ({ ...owner, taskId: undefined,
+        outcome: { completedAt: Date.now() + index + 1, repository: project.fullName, finalSummary: "Newer team work." } }));
+      office.state.meetings!.push(laterHandoff);
+    }
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const active = office.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+      if (!active && office.state.agents.find(agent => agent.id === manager.id)?.phase === "idle") break;
+      if (active) {
+        managerSession.emit({ ...event("assistant.message", { content: "The current team results are ready." }), taskId: active.id });
+        managerSession.emit({ ...event("session.idle"), taskId: active.id });
+      }
+      await delay(10);
+    }
+    await office.send(manager.id, `Where's the PR for ${project.fullName}?`);
+    for (let attempt = 0; attempt < 300 &&
+      !managerSession.sent.some(prompt => prompt.includes('"includedBranches"')); attempt++) await delay(10);
+    const deliveryContext = managerSession.sent.find(prompt => prompt.includes('"includedBranches"')) ?? "";
+    assert.ok(deliveryContext, "manager delivery lookup should include exact saved branch membership");
+    assert.ok(deliveryContext.includes(integration.pullRequestUrl),
+      "a newer handoff without a saved PR should not hide an older team's open PR");
+    for (const owner of meeting.owners) {
+      const task = office.state.tasks!.find(item => item.id === owner.taskId)!;
+      const included = integration.branchCommits.find(item => item.branch === task.branch);
+      assert.ok(included);
+      assert.ok(deliveryContext.includes(included.branch));
+      assert.ok(deliveryContext.includes(included.commit));
+      assert.ok(deliveryContext.includes(office.state.personas!.find(persona => persona.id === owner.agentId)!.name));
+    }
+    const firstLookup = office.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === `Where's the PR for ${project.fullName}?` && task.status === "running");
+    assert.ok(firstLookup);
+    managerSession.emit({ ...event("assistant.message", { content: "The combined review is ready." }), taskId: firstLookup.id });
+    managerSession.emit({ ...event("session.idle"), taskId: firstLookup.id });
+    const revisedOwner = meeting.owners[0]!;
+    const revisedTask = office.state.tasks!.find(item => item.id === revisedOwner.taskId)!;
+    const revisedGrant = await office.taskReviewGrant(revisedTask.id, revisedTask.branch);
+    assert.ok(revisedGrant);
+    const revisedFile = join(revisedGrant.worktree!.path, "docs", "result-1.md");
+    await writeFile(revisedFile, "A later revision that is not in the saved combined review.\n");
+    git(revisedGrant.worktree!.path, "add", "docs/result-1.md");
+    commit(revisedGrant.worktree!.path, "Revise teammate result after integration");
+    const revisedDiff = await readWorktreeDiff(revisedGrant, revisedTask.branch!);
+    await office.reviewTask(revisedTask.id, "changes-requested",
+      revisedTask.reviewCriteria?.map(() => "needs-work" as const) ?? [], "Add the missing evidence.", randomUUID(), revisedDiff);
+    assert.equal(revisedTask.humanReview?.decision, "changes-requested");
+    await office.send(manager.id, `Where's the PR for ${project.fullName}?`);
+    for (let attempt = 0; attempt < 300 &&
+      !managerSession.sent.slice(-1)[0]?.includes("revision requested; saved branch is older"); attempt++) await delay(10);
+    const staleDeliveryContext = managerSession.sent.at(-1) ?? "";
+    assert.match(staleDeliveryContext,
+      /team pull request is based on an earlier reviewed version; current work needs review/);
+    assert.ok(staleDeliveryContext.includes(integration.pullRequestUrl),
+      "the manager should still find the saved PR after later handoffs appear");
+    assert.match(staleDeliveryContext, /revision requested; saved branch is older/,
+      "the delivery record should name the teammate revision missing from the saved branch");
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("team scheduler waits on overlapping files but starts independent work", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-team-overlap-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "Original readme.\n");
+    await mkdir(join(root, "docs"), { recursive: true });
+    await writeFile(join(root, "docs", "guide.md"), "Original guide.\n");
+    execFileSync("git", ["-C", root, "add", "."]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Initial fixture"]);
+    const office = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+      join(root, "trees"), new FixtureSource(root));
+    room = office;
+    const [project] = await office.lookupProject("Fixture/team");
+    await office.addProject(project, true, true);
+    const hire = async (desk: number, name: string) => {
+      const agent = await office.create(desk, { name });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const manager = await hire(0, "Manager");
+    const first = await hire(1, "First writer");
+    const second = await hire(2, "Second writer");
+    const independent = await hire(3, "Guide writer");
+    await office.setDelegationTeam(manager.id, [first.id, second.id, independent.id]);
+    await office.send(manager.id, "Coordinate documentation improvements for Fixture/team.");
+    const source = office.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await office.proposeTeamWork(manager.id, { rationale: "Split the documentation work safely.", tasks: [
+      { brief: "Improve the examples in README.md." },
+      { brief: "Clarify the setup instructions in README.md." },
+      { brief: "Refresh the setup guide in docs/guide.md." },
+    ] });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 150 && !office.state.meetings?.some(item => item.sourceTaskId === source.id); attempt++) {
+      await delay(10);
+    }
+    const meeting = office.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    assert.ok(meeting, "the saved manager handoff should be available before scheduling begins");
+    const waitFor = async (predicate: () => boolean) => {
+      for (let attempt = 0; attempt < 150 && !predicate(); attempt++) await delay(10);
+      assert.ok(predicate(), "expected the team scheduler to update the handoff");
+    };
+    const sessionFor = (agent: Agent) => adapter.sessions.get(agent.sessionId)!;
+    await waitFor(() => meeting.owners.some(owner => owner.status === "running") &&
+      meeting.owners.some(owner => owner.status === "queued" && !!owner.waitingReason));
+    const readmeOwners = meeting.owners.filter(owner => owner.task.includes("README.md"));
+    assert.equal(readmeOwners.length, 2, JSON.stringify(meeting.owners));
+    const queuedReadme = readmeOwners.find(owner => owner.status === "queued");
+    const runningReadme = readmeOwners.find(owner => owner.status === "running");
+    assert.ok(queuedReadme && runningReadme, JSON.stringify(meeting.owners));
+    assert.match(queuedReadme.waitingReason ?? "", /waiting for .*finish edits to readme\.md/i);
+    assert.equal(teamUpdatesByManager(office.state).get(manager.id)?.updates[0]?.teammates
+      ?.find(owner => owner.agentId === queuedReadme.agentId)?.detail, queuedReadme.waitingReason);
+    const guideOwner = meeting.owners.find(owner => owner.task.includes("docs/guide.md"));
+    assert.equal(guideOwner?.status, "running", "unrelated file work should proceed in parallel");
+    await waitFor(() => sessionFor(first).sent.length + sessionFor(second).sent.length +
+      sessionFor(independent).sent.length === 2);
+
+    const runningTask = office.state.tasks!.find(task => task.id === runningReadme.taskId);
+    assert.ok(runningTask);
+    sessionFor(office.state.agents.find(agent => agent.id === runningReadme.agentId)!)
+      .emit({ ...event("session.idle"), taskId: runningTask.id });
+    await waitFor(() => queuedReadme.status === "running");
+    assert.equal(queuedReadme.waitingReason, undefined);
+    const queuedAgent = office.state.agents.find(agent => agent.id === queuedReadme.agentId)!;
+    await waitFor(() => sessionFor(queuedAgent).sent.length === 1);
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a manager can delegate a long ordered plan to a smaller team", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name, workingStyle: "Keep handoffs concise." });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const manager = await hire(0, "Manager");
+    const teammate = await hire(1, "Researcher");
+    await room.send(manager.id, "Prepare an onboarding recommendation.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await assert.rejects(room.proposeTeamWork(manager.id, {
+      rationale: "Too many steps for one office team.",
+      tasks: Array.from({ length: 16 }, (_, index) => ({ brief: `Step ${index + 1}` })),
+    }), /one to 15 follow-up tasks/);
+    await room.proposeTeamWork(manager.id, {
+      rationale: "Complete the research and recommendation in sequence.",
+      tasks: [
+        { brief: "Collect onboarding findings.", suggestedAgentId: teammate.id },
+        { brief: "Review the findings for gaps.", dependsOn: [1] },
+        { brief: "Draft the recommendation.", dependsOn: [2] },
+        { brief: "Prepare a concise handoff.", dependsOn: [3] },
+      ],
+    });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+
+    const meeting = room.state.meetings?.[0];
+    assert.ok(meeting);
+    assert.equal(meeting.owners.length, 1);
+    assert.equal(meeting.owners[0]?.agentId, teammate.id);
+    assert.equal(meeting.owners[0]?.status, "running");
+    assert.match(adapter.sessions.get(teammate.sessionId)?.sent[0] ?? "", /Prepare a concise handoff/);
+    assert.equal(source.delegationProposals?.[0]?.waitingReason, undefined);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager delegates only to saved teammates and queued work honors membership changes", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const member = await room.create(1, { name: "Researcher" });
+    const other = await room.create(2, { name: "Writer" });
+    const setupIncomplete = await createReady(room, 3, false);
+    for (let attempt = 0; attempt < 100 &&
+      [manager, member, other].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    const session = (agent: Agent) => {
+      const ready = adapter.sessions.get(agent.sessionId);
+      assert.ok(ready);
+      return ready;
+    };
+    const memberPersona = room.state.personas!.find(persona => persona.id === member.id)!;
+    await room.editPersona(member.id, { name: "Researcher", artId: memberPersona.artId, instructions: "",
+      workingStyle: "", specialties: ["API design", "Accessibility"], title: "Frontend Engineer", rank: "" });
+    await assert.rejects(room.setDelegationTeam(manager.id, [manager.id]), /distinct coworkers/);
+    await assert.rejects(room.setDelegationTeam(manager.id, ["missing"]), /distinct coworkers/);
+    await assert.rejects(room.setDelegationTeam(manager.id, [member.id, member.id]), /distinct coworkers/);
+    await room.setDelegationTeam(manager.id, [member.id, setupIncomplete.id]);
+
+    await room.send(member.id, "Finish the current desk task.");
+    const memberTask = room.state.tasks!.find(task => task.agentId === member.id && task.status === "running")!;
+    await room.send(manager.id, "Get a teammate to write a short welcome note.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    assert.match(session(manager).sent[0], /Researcher/);
+    assert.match(session(manager).sent[0], /"role":"Frontend Engineer"/);
+    assert.match(session(manager).sent[0], /"specialties":\["API design","Accessibility"\]/);
+    assert.match(session(manager).sent[0], /"name":"Researcher"[^}]*"availability":"busy"/);
+    assert.doesNotMatch(session(manager).sent[0], new RegExp(setupIncomplete.id));
+    assert.doesNotMatch(session(manager).sent[0], /Writer/);
+    await assert.rejects(room.proposeTeamWork(manager.id, {
+      rationale: "Get help from outside the team.",
+      tasks: [{ brief: "Draft the note.", suggestedAgentId: other.id }],
+    }), /active teammate/);
+    await assert.rejects(room.proposeTeamWork(manager.id, {
+      rationale: "Assign the unfinished setup agent.",
+      tasks: [{ brief: "Draft the note.", suggestedAgentId: setupIncomplete.id }],
+    }), /active teammate/);
+    await room.proposeTeamWork(manager.id, {
+      rationale: "Get a teammate to write the note.",
+      tasks: [{ brief: "Draft the note." }],
+    });
+    session(manager).emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings!.length; attempt++) await delay(10);
+    const owner = room.state.meetings![0]?.owners[0];
+    assert.ok(owner);
+    assert.equal(owner.agentId, member.id);
+    assert.equal(owner.status, "queued");
+    assert.equal(session(other).sent.length, 0);
+
+    await room.setDelegationTeam(manager.id, []);
+    session(member).emit({ ...event("session.idle"), taskId: memberTask.id });
+    for (let attempt = 0; attempt < 100 && !owner.waitingReason?.includes("rejoin"); attempt++) await delay(10);
+    assert.match(owner.waitingReason ?? "", /Researcher to rejoin Manager's team/);
+    assert.equal(owner.status, "queued");
+    assert.equal(session(member).sent.length, 1);
+
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, []);
+    assert.equal(room.state.meetings![0].owners[0].status, "queued");
+    await room.setDelegationTeam(manager.id, [member.id]);
+    for (let attempt = 0; attempt < 100 && session(member).sent.length < 2; attempt++) await delay(10);
+    assert.equal(session(member).sent.length, 2);
+    assert.match(session(member).sent[1], /Draft the note/);
+    assert.equal(session(other).sent.length, 0);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a pending manager handoff survives an empty team and restart", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const teammate = await room.create(1, { name: "Researcher" });
+    for (let attempt = 0; attempt < 100 &&
+      [manager, teammate].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short welcome note.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await room.proposeTeamWork(manager.id, { rationale: "Have a teammate draft the welcome note.",
+      tasks: [{ brief: "Draft a concise welcome note." }] });
+    const proposal = source.delegationProposals![0]!;
+
+    await room.setDelegationTeam(manager.id, []);
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !proposal.waitingReason; attempt++) await delay(10);
+    assert.match(proposal.waitingReason ?? "", /choose teammates/);
+    assert.equal(room.state.meetings!.length, 0);
+
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+    assert.equal(room.state.workItems?.find(item => item.id === source.workItemId)?.delegationProposals?.[0]?.status, "pending");
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, []);
+    assert.equal(room.state.meetings!.length, 0);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    for (let attempt = 0; attempt < 100 && !room.state.meetings!.length; attempt++) await delay(10);
+
+    const handoff = room.state.meetings![0];
+    assert.ok(handoff);
+    assert.equal(handoff.owners.length, 1);
+    assert.equal(handoff.owners[0]?.agentId, teammate.id);
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    assert.equal(handoff.owners[0]?.status, "running");
+    assert.equal(teammateSession.sent.filter(message => message.includes("Draft a concise welcome note")).length, 1);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a saved manager proposal continues after the provider turn fails without replaying the manager request", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short welcome note.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Have a teammate draft the welcome note.",
+      tasks: [{ brief: "Draft a concise welcome note." }] });
+
+    managerSession.emit(event("session.error", { message: "Provider connection dropped." }));
+    for (let attempt = 0; attempt < 100 && teammateSession.sendCalls === 0; attempt++) await delay(10);
+
+    assert.equal(source.status, "failed", "the failed manager request remains a failed attempt");
+    assert.equal(managerSession.sendCalls, 1, "recovery does not repeat the uncertain manager prompt");
+    assert.equal(room.state.meetings!.length, 1, "the already-saved team decision becomes a durable handoff");
+    assert.equal(room.state.meetings![0]?.owners[0]?.agentId, teammate.id);
+    assert.equal(teammateSession.sendCalls, 1, JSON.stringify({ owner: room.state.meetings![0]?.owners[0], teammate: room.state.agents.find(agent => agent.id === teammate.id) }));
+    assert.match(teammateSession.sent[0] ?? "", /Draft a concise welcome note/);
+
+    await room.connect();
+    for (let attempt = 0; attempt < 100 && room.state.agents.find(agent => agent.id === manager.id)?.phase !== "idle"; attempt++) await delay(10);
+    const teammateTask = room.state.tasks!.find(task => task.sourceMeetingId === room.state.meetings![0]?.id &&
+      task.agentId === teammate.id)!;
+    teammateSession.emit(event("session.idle", { taskId: teammateTask.id }));
+    for (let attempt = 0; attempt < 100 && managerSession.sendCalls < 2; attempt++) await delay(10);
+    assert.ok(managerSession.sent[1]?.startsWith(TEAM_RECAP_PROMPT),
+      "after reconnect, the manager still receives one standup with saved team outcomes");
+  } finally {
+    await room.close();
+  }
+});
+
+test("manager delegation retries one clear pre-connection failure and persists its retry limit", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short welcome note.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to draft the note.",
+      tasks: [{ brief: "Draft a concise welcome note." }] });
+
+    teammateSession.sendError = new Error("connect ECONNREFUSED");
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && room.state.meetings?.[0]?.owners[0]?.automaticRetryCount !== 1; attempt++) {
+      await delay(10);
+    }
+    const meeting = room.state.meetings![0]!;
+    const owner = meeting.owners[0]!;
+    assert.equal(meeting.automaticDelegation, true);
+    assert.equal(owner.status, "queued");
+    assert.equal(owner.automaticRetryCount, 1);
+    assert.match(owner.waitingReason ?? "", /Retrying once/);
+    assert.equal(teammateSession.sent.length, 0, "the refused send never reached the provider session");
+    assert.equal(teammateSession.sendCalls, 1);
+    assert.ok(store.saved && "meetings" in store.saved);
+    assert.equal(store.saved.meetings?.[0]?.owners[0]?.automaticRetryCount, 1,
+      "the retry cap must survive a restart");
+
+    // Restart before the queued retry. Recovery must preserve the cap and send
+    // the task only once after the provider session is restored.
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+    const currentOwnerStatus = () => room.state.meetings![0]!.owners[0]!.status;
+    for (let attempt = 0; attempt < 100 && currentOwnerStatus() !== "failed"; attempt++) await delay(10);
+    const recoveredOwner = room.state.meetings![0]!.owners[0]!;
+    assert.equal(recoveredOwner.status, "failed", JSON.stringify({ owner: recoveredOwner, agent: room.state.agents.find(item => item.id === teammate.id),
+      tasks: room.state.tasks!.filter(item => item.sourceMeetingId === meeting.id && item.agentId === teammate.id)
+        .map(item => ({ id: item.id, status: item.status, error: item.error, goal: item.goal, retryOfTaskId: item.retryOfTaskId })),
+      sendCalls: teammateSession.sendCalls }));
+    assert.equal(recoveredOwner.automaticRetryCount, 1);
+    assert.equal(room.state.tasks!.filter(task => task.sourceMeetingId === meeting.id && task.agentId === teammate.id).length, 2);
+    await delay(30);
+    assert.equal(teammateSession.sendCalls, 2, "a second failure must not trigger another automatic send");
+  } finally {
+    await room.close();
+  }
+});
+
+test("manager delegation does not automatically replay a failed run after showing partial assistant output", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short welcome note.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to draft the note.",
+      tasks: [{ brief: "Draft a concise welcome note." }] });
+
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && teammateSession.sent.length === 0; attempt++) await delay(10);
+    assert.equal(teammateSession.sent.length, 1);
+    const task = room.state.tasks!.find(item => item.sourceMeetingId === room.state.meetings?.[0]?.id && item.agentId === teammate.id)!;
+    teammateSession.emit(event("assistant.message", { content: "I have started drafting the note." }));
+    teammateSession.emit(event("session.error", { message: "connect ECONNREFUSED" }));
+
+    const owner = room.state.meetings![0]!.owners[0]!;
+    assert.equal(owner.status, "failed");
+    assert.equal(owner.automaticRetryCount, undefined);
+    assert.equal(room.state.tasks!.filter(item => item.sourceMeetingId === task.sourceMeetingId && item.agentId === teammate.id).length, 1);
+    assert.equal(teammateSession.sendCalls, 1);
+  } finally {
+    await room.close();
+  }
+});
+
+test("manager delegation does not retry when saved tool activity outlives its trace", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short welcome note.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to draft the note.",
+      tasks: [{ brief: "Draft a concise welcome note." }] });
+
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && teammateSession.sent.length === 0; attempt++) await delay(10);
+    assert.equal(teammateSession.sent.length, 1);
+    const task = room.state.tasks!.find(item => item.sourceMeetingId === room.state.meetings?.[0]?.id && item.agentId === teammate.id)!;
+    teammateSession.emit(event("tool.execution_start", { toolCallId: "write", toolName: "write_file", arguments: { path: "note.md" } }));
+    assert.ok(task.events?.some(item => item.type === "tool.started"));
+    // Model the provider trace being lost while the harness event remains durable.
+    room.state.agents.find(item => item.id === teammate.id)!.trace = [];
+    task.trace = [];
+    teammateSession.emit(event("session.error", { message: "connect ECONNREFUSED" }));
+
+    const owner = room.state.meetings![0]!.owners[0]!;
+    assert.equal(owner.status, "failed");
+    assert.equal(owner.automaticRetryCount, undefined);
+    assert.equal(room.state.tasks!.filter(item => item.sourceMeetingId === task.sourceMeetingId && item.agentId === teammate.id).length, 1);
+    assert.equal(teammateSession.sendCalls, 1, "observed tool activity prevents replay despite the missing trace");
+  } finally {
+    await room.close();
+  }
+});
+
+test("manager guidance lists all eligible coworkers when no fixed team is configured", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const coworker = await room.create(1, { name: "Coworker" });
+    for (let attempt = 0; attempt < 100 &&
+      [manager, coworker].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    assert.equal(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, undefined);
+
+    await room.send(manager.id, "Plan a short onboarding task.");
+    const prompt = adapter.sessions.get(manager.sessionId)?.sent[0] ?? "";
+    const roster = prompt.match(/<HappyMachinesDelegationTeam>[\s\S]*?<\/HappyMachinesDelegationTeam>/)?.[0];
+    assert.ok(roster);
+    assert.match(roster, /"name":"Coworker"/);
+    assert.match(roster, /Eligible teammates for automatic delegation are limited to this roster/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("manager recap preserves every saved acceptance check and its review state", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.send(teammate.id, "Prepare the four-point migration result.");
+    const task = room.state.tasks!.find(item => item.agentId === teammate.id && item.status === "running")!;
+    teammateSession.emit({ ...event("assistant.message", { content: "The migration review is complete." }), taskId: task.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: task.id });
+    const criteria = [
+      "Preserve the existing user workflow.",
+      "Keep saved data compatible.",
+      "Document the change.",
+      "Prove rollback safety with a migration test.",
+    ];
+    const statuses = ["met", "met", "met", "needs-work"] as const;
+    const meetingId = randomUUID();
+    task.sourceMeetingId = meetingId;
+    task.reviewCriteria = criteria;
+    task.humanReview = { decision: "changes-requested", criteria: [...statuses], note: "Rollback test is missing.",
+      updatedAt: Date.now() };
+    room.state.meetings!.push({ id: meetingId, kind: "meeting", status: "completed", sourceAgentId: manager.id,
+      agenda: "Review the migration result.", participantIds: [manager.id, teammate.id], sharedText: "", maxTurns: 1,
+      nextIndex: 0, turns: [], summary: "Migration result reviewed.", owners: [{ agentId: teammate.id,
+        assignmentId: teammate.assignmentId, task: task.goal, status: "completed", taskId: task.id,
+        reviewCriteria: criteria, outcome: { completedAt: task.completedAt!, repository: null,
+          review: { decision: "changes-requested", criteria: [...statuses], note: "Rollback test is missing.",
+            updatedAt: Date.now() } } }], createdAt: Date.now(), updatedAt: Date.now() });
+
+    await room.send(manager.id, "What's the team status?");
+    const managerPrompt = adapter.sessions.get(manager.sessionId)?.sent.at(-1) ?? "";
+    assert.ok(managerPrompt.includes("Prove rollback safety with a migration test."),
+      "the fourth acceptance check must not be silently dropped");
+    assert.match(managerPrompt, /"criterion":"Prove rollback safety with a migration test\."[\s\S]*?"status":"needs-work"/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("manager standups retain older failures ahead of newer finished handoffs", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const addHandoff = (brief: string, status: AgentTask["status"], updatedAt: number, ownerCount = 1) => {
+      const meetingId = randomUUID();
+      const taskIds = Array.from({ length: ownerCount }, () => randomUUID());
+      const owners = taskIds.map((taskId, index) => {
+        const workerBrief = index === 0 ? brief : `${brief} worker ${index + 1}`;
+        room.state.tasks!.push({ id: taskId, agentId: teammate.id, assignmentId: teammate.assignmentId!,
+          userMessageId: randomUUID(), goal: workerBrief, status, startedAt: updatedAt, updatedAt, completedAt: updatedAt,
+          sourceMeetingId: meetingId, finalSummary: workerBrief, traceIds: [], trace: [] });
+        return { agentId: teammate.id, task: workerBrief, assignmentId: teammate.assignmentId, status, taskId,
+          outcome: { completedAt: updatedAt, finalSummary: workerBrief, repository: null } };
+      });
+      room.state.meetings!.push({ id: meetingId, kind: "meeting", status: "completed", sourceAgentId: manager.id,
+        agenda: brief, participantIds: [manager.id, teammate.id], sharedText: "", maxTurns: 1, nextIndex: 0,
+        turns: [], summary: brief, owners,
+        createdAt: updatedAt, updatedAt } satisfies Meeting);
+      return { meetingId, taskIds };
+    };
+    const olderFailure = addHandoff("Older failure needs manager attention", "failed", 1, 15);
+    addHandoff("Older finished handoff", "completed", 2);
+    addHandoff("Newest finished handoff", "completed", 3);
+    const nestedMeetingId = randomUUID();
+    const nestedOwners = Array.from({ length: 10 }, (_, index) => {
+      const taskId = randomUUID();
+      const brief = `Nested result ${index + 1}`;
+      room.state.tasks!.push({ id: taskId, agentId: teammate.id, assignmentId: teammate.assignmentId!,
+        userMessageId: randomUUID(), goal: brief, status: "completed", startedAt: 4, updatedAt: 4, completedAt: 4,
+        sourceMeetingId: nestedMeetingId, finalSummary: brief, traceIds: [], trace: [] });
+      return { agentId: teammate.id, task: brief, assignmentId: teammate.assignmentId, status: "completed" as const,
+        taskId, outcome: { completedAt: 4, finalSummary: brief, repository: null } };
+    });
+    room.state.meetings!.push({ id: nestedMeetingId, kind: "meeting", status: "completed", sourceAgentId: teammate.id,
+      sourceTaskId: olderFailure.taskIds[0], agenda: "Nested delegation", participantIds: [teammate.id], sharedText: "",
+      maxTurns: 1, nextIndex: 0, turns: [], summary: "Nested delegation", owners: nestedOwners,
+      createdAt: 4, updatedAt: 4 } satisfies Meeting);
+    const latestNestedMeetingId = randomUUID();
+    const latestNestedTaskId = randomUUID();
+    room.state.tasks!.push({ id: latestNestedTaskId, agentId: teammate.id, assignmentId: teammate.assignmentId!,
+      userMessageId: randomUUID(), goal: "Latest nested handoff", status: "completed", startedAt: 5, updatedAt: 5,
+      completedAt: 5, sourceMeetingId: latestNestedMeetingId, finalSummary: "Latest nested result", traceIds: [], trace: [] });
+    room.state.meetings!.push({ id: latestNestedMeetingId, kind: "meeting", status: "completed", sourceAgentId: teammate.id,
+      sourceTaskId: olderFailure.taskIds[0], agenda: "Latest nested handoff", participantIds: [teammate.id], sharedText: "",
+      maxTurns: 1, nextIndex: 0, turns: [], summary: "Latest nested handoff", owners: [{ agentId: teammate.id,
+        task: "Latest nested handoff", assignmentId: teammate.assignmentId, status: "completed", taskId: latestNestedTaskId,
+        outcome: { completedAt: 5, finalSummary: "Latest nested result", repository: null } }], createdAt: 5, updatedAt: 5 } satisfies Meeting);
+    let nestedSourceTaskId = latestNestedTaskId;
+    for (let level = 3; level <= 5; level++) {
+      const meetingId = randomUUID();
+      const taskId = randomUUID();
+      const brief = `Deep team result ${level}`;
+      room.state.tasks!.push({ id: taskId, agentId: teammate.id, assignmentId: teammate.assignmentId!,
+        userMessageId: randomUUID(), goal: brief, status: "completed", startedAt: level, updatedAt: level,
+        completedAt: level, sourceMeetingId: meetingId, finalSummary: brief, traceIds: [], trace: [] });
+      room.state.meetings!.push({ id: meetingId, kind: "meeting", status: "completed", sourceAgentId: teammate.id,
+        sourceTaskId: nestedSourceTaskId, agenda: brief, participantIds: [teammate.id], sharedText: "", maxTurns: 1,
+        nextIndex: 0, turns: [], summary: brief, owners: [{ agentId: teammate.id, task: brief,
+          assignmentId: teammate.assignmentId, status: "completed", taskId,
+          outcome: { completedAt: level, finalSummary: brief, repository: null } }], createdAt: level, updatedAt: level } satisfies Meeting);
+      nestedSourceTaskId = taskId;
+    }
+
+    await room.send(manager.id, TEAM_RECAP_PROMPT);
+    const recapContext = adapter.sessions.get(manager.sessionId)!.sent.at(-1) ?? "";
+    assert.match(recapContext, /Older failure needs manager attention/);
+    assert.match(recapContext, /Newest finished handoff/);
+    assert.match(recapContext, /"additionalWorkers":13/);
+    assert.match(recapContext, /Latest nested result/);
+    assert.match(recapContext, /"additionalWorkers":0,"additionalHandoffs":1/,
+      "a direct report's other nested handoffs should be counted when details are shortened");
+    assert.match(recapContext, /"assignmentStatusCounts":\{"queued":\d+,"running":\d+,"completed":16,/,
+      "team status counts include work nested more than two levels below the manager");
+    assert.ok(recapContext.length < 12_000, "large nested teams must keep the recap context bounded");
+    assert.doesNotMatch(recapContext, /Older finished handoff/,
+      "the two-item detail budget should preserve attention work and the newest completed result");
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager automatically recaps finished team work exactly once", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+
+    await room.send(manager.id, "Prepare a short onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to gather the key points.",
+      tasks: [{ brief: "Gather the key onboarding points." }] });
+    room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!.autonomousFollowUpsUsed = 3;
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const childTask = room.state.tasks!.find(task => task.id === handoff.owners[0]?.taskId)!;
+    assert.equal(childTask.status, "running");
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 0,
+      "the manager should wait while a teammate is still working");
+
+    await room.send(manager.id, "Answer a new question while the team works.");
+    const concurrentManagerTask = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === "Answer a new question while the team works." && task.status === "running")!;
+    managerSession.emit({ ...event("assistant.message", { content: "I can answer that while the team continues." }),
+      taskId: concurrentManagerTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: concurrentManagerTask.id });
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 0,
+      "the manager should finish the new user turn before receiving a team recap");
+
+    teammateSession.emit({ ...event("assistant.message", { content: "New starters need a one-page project guide." }),
+      taskId: childTask.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: childTask.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const recaps = managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT));
+    assert.equal(recaps.length, 1);
+    assert.match(recaps[0], /New starters need a one-page project guide/);
+    const recapTask = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId);
+    assert.equal(recapTask?.goal, TEAM_RECAP_PROMPT);
+    await assert.rejects(room.proposeTeamWork(manager.id, { rationale: "Do not create an endless recap loop.",
+      tasks: [{ brief: "Delegate another recap." }] }), /reports on existing work/);
+    assert.ok(recapTask?.contextSources?.some(item => item.label === "Team outcomes"));
+    const recapMessage = room.state.assignments!.find(item => item.id === recapTask?.assignmentId)?.messages
+      .find(item => item.id === recapTask?.userMessageId);
+    assert.equal(recapMessage?.role, "system", "an automatic standup appears as an Office cue, not a fake user message");
+
+    teammateSession.emit({ ...event("session.idle"), taskId: childTask.id });
+    await delay(30);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 1,
+      "repeated completion events must not start a second recap");
+
+    managerSession.emit({ ...event("assistant.message", { content: "The team recommends a concise guide with the setup checklist." }),
+      taskId: recapTask!.id });
+    managerSession.emit({ ...event("session.idle"), taskId: recapTask!.id });
+    for (let attempt = 0; attempt < 100 && room.state.agents.find(item => item.id === manager.id)?.phase !== "idle"; attempt++) {
+      await delay(10);
+    }
+    await room.send(manager.id, "Prepare a follow-up guide.");
+    const nextSource = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running" && task.id !== source.id)!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask for one more small follow-up.",
+      tasks: [{ brief: "Summarize one useful follow-up point." }] });
+    room.state.workItems!.find(item => item.id === (nextSource.workItemId ?? nextSource.runGroupId))!.autonomousFollowUpsUsed = 3;
+    managerSession.emit({ ...event("session.idle"), taskId: nextSource.id });
+    for (let attempt = 0; attempt < 100 && teammateSession.sent.length < 2; attempt++) await delay(10);
+    const nextHandoff = room.state.meetings!.find(item => item.sourceTaskId === nextSource.id)!;
+    const nextChild = room.state.tasks!.find(task => task.id === nextHandoff.owners[0]?.taskId)!;
+    teammateSession.emit({ ...event("assistant.message", { content: "A follow-up note is ready." }), taskId: nextChild.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: nextChild.id });
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length < 2; attempt++) {
+      await delay(10);
+    }
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 2,
+      "a later completed handoff should trigger its own recap");
+    assert.match(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT))[1], /A follow-up note is ready/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a failed manager follow-up retries once only when no reply was shown", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Gather a teammate's view.",
+      tasks: [{ brief: "Collect the key onboarding points." }] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const child = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+    teammateSession.emit({ ...event("assistant.message", { content: "The guide needs a setup checklist." }), taskId: child.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: child.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const firstRecap = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId)!;
+    assert.equal(source.teamRecapAttempts, 1);
+
+    managerSession.emit({ ...event("session.idle"), taskId: firstRecap.id });
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length < 2;
+      attempt++) await delay(10);
+    const recapPrompts = managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT));
+    assert.equal(firstRecap.status, "failed", "an empty idle recap is a failed summary, not a completed one");
+    assert.equal(recapPrompts.length, 2);
+    assert.notEqual(source.teamRecapRequestId, firstRecap.requestId, "retry receives a fresh task identity");
+    assert.equal(source.teamRecapAttempts, 2);
+    const secondRecap = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId)!;
+    managerSession.emit({ ...event("assistant.message", { content: "The team recommends a setup checklist." }),
+      taskId: secondRecap.id });
+    managerSession.emit({ ...event("session.idle"), taskId: secondRecap.id });
+    await delay(30);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length, 2,
+      "a completed retry does not create another recap");
+    assert.equal(room.state.agents.find(agent => agent.id === manager.id)?.messages
+      .filter(message => message.role === "assistant" && message.content.includes("team recommends a setup checklist")).length, 1);
+
+    managerSession.emit({ ...event("session.idle"), taskId: secondRecap.id });
+    await room.send(manager.id, "Prepare one more onboarding note.");
+    const nextSource = room.state.tasks!.find(task => task.agentId === manager.id && task.goal === "Prepare one more onboarding note.")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Check one final detail.",
+      tasks: [{ brief: "Confirm the first-day checklist." }] });
+    managerSession.emit({ ...event("session.idle"), taskId: nextSource.id });
+    for (let attempt = 0; attempt < 100 && teammateSession.sent.length < 2; attempt++) await delay(10);
+    const nextMeeting = room.state.meetings!.find(item => item.sourceTaskId === nextSource.id)!;
+    const nextChild = room.state.tasks!.find(task => task.id === nextMeeting.owners[0]?.taskId)!;
+    teammateSession.emit({ ...event("assistant.message", { content: "The first-day checklist is ready." }), taskId: nextChild.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: nextChild.id });
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length < 3;
+      attempt++) await delay(10);
+    const partialRecap = room.state.tasks!.find(task => task.requestId === nextSource.teamRecapRequestId)!;
+    managerSession.emit({ ...event("assistant.message_delta", { deltaContent: "The team found the first-day checklist" }),
+      taskId: partialRecap.id });
+    managerSession.emit({ ...event("session.error", { message: "The recap stopped after a partial answer." }),
+      taskId: partialRecap.id });
+    await room.retryAgent(manager.id);
+    await delay(30);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length, 3,
+      "a partial visible answer must not be replayed");
+    assert.equal(nextSource.teamRecapAttempts, 1);
+    assert.ok(teamUpdatesByManager(room.state).get(manager.id)?.updates
+      .some(update => update.goal === "Follow-up decision" && update.state === "attention"),
+      "a partial-reply follow-up failure remains visible");
+  } finally {
+    await room.close();
+  }
+});
+
+test("a failed manager follow-up retry stays attached to its own request while another handoff finishes", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const firstTeammate = await createReady(room, 1);
+    const secondTeammate = await createReady(room, 2);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const firstSession = adapter.sessions.get(firstTeammate.sessionId)!;
+    const secondSession = adapter.sessions.get(secondTeammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [firstTeammate.id, secondTeammate.id]);
+
+    await room.send(manager.id, "Prepare the first onboarding guide.");
+    const firstSource = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    const firstRootId = firstSource.workItemId ?? firstSource.runGroupId!;
+    await room.proposeTeamWork(manager.id, { rationale: "Draft the first guide.",
+      tasks: [{ brief: "Gather first-guide steps.", suggestedAgentId: firstTeammate.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: firstSource.id });
+    for (let attempt = 0; attempt < 100 && !firstSession.sent.length; attempt++) await delay(10);
+    const firstHandoff = room.state.meetings!.find(item => item.sourceTaskId === firstSource.id)!;
+    const firstChild = room.state.tasks!.find(task => task.id === firstHandoff.owners[0]?.taskId)!;
+    firstSession.emit({ ...event("assistant.message", { content: "The first guide needs a setup checklist." }), taskId: firstChild.id });
+    firstSession.emit({ ...event("session.idle"), taskId: firstChild.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const firstDecision = room.state.tasks!.find(task => task.requestId === firstSource.teamRecapRequestId)!;
+
+    let secondPrompt: Promise<void> | undefined;
+    const unsubscribe = room.subscribe(snapshot => {
+      const failedDecision = snapshot.tasks?.find(task => task.id === firstDecision.id && task.status === "failed");
+      if (failedDecision && !secondPrompt) secondPrompt = room.send(manager.id, "Prepare a second independent guide.");
+    });
+    managerSession.emit({ ...event("session.idle"), taskId: firstDecision.id });
+    for (let attempt = 0; attempt < 100 && !secondPrompt; attempt++) await delay(10);
+    assert.ok(secondPrompt, "the next user request takes the manager turn before the automatic retry");
+    await secondPrompt;
+    unsubscribe();
+    const secondSource = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === "Prepare a second independent guide." && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Gather a separate teammate draft.",
+      tasks: [{ brief: "Gather second-guide steps.", suggestedAgentId: secondTeammate.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: secondSource.id });
+    for (let attempt = 0; attempt < 100 && !secondSession.sent.length; attempt++) await delay(10);
+    const secondHandoff = room.state.meetings!.find(item => item.sourceTaskId === secondSource.id)!;
+    const secondChild = room.state.tasks!.find(task => task.id === secondHandoff.owners[0]?.taskId)!;
+    secondSession.emit({ ...event("assistant.message", { content: "The second guide is ready." }), taskId: secondChild.id });
+    secondSession.emit({ ...event("session.idle"), taskId: secondChild.id });
+
+    for (let attempt = 0; attempt < 150 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length < 2;
+      attempt++) await delay(10);
+    const decisions = managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT));
+    assert.equal(decisions.length, 2, "the failed first decision is retried once");
+    const retry = room.state.tasks!.find(task => task.requestId === firstSource.teamRecapRequestId)!;
+    assert.notEqual(retry.id, firstDecision.id);
+    const retryWorkItem = room.state.workItems!.find(item => item.id === (retry.workItemId ?? retry.runGroupId));
+    assert.equal(retryWorkItem?.orchestrationRootWorkItemId, firstRootId,
+      "the retry keeps the first request's follow-up allowance and source context");
+    assert.equal(secondSource.teamRecapRequestId, undefined,
+      "the second handoff is left for its own manager update");
+    await room.proposeTeamWork(manager.id, { rationale: "Close one gap in the first request.",
+      tasks: [{ brief: "Add the missing setup checklist.", suggestedAgentId: firstTeammate.id }] });
+    assert.equal(retry.delegationProposals?.length, 1,
+      "the retried Office follow-up can save its focused delegation instead of losing its root");
+    assert.equal(firstSource.teamRecapAttempts, 2);
+    assert.equal(secondSource.teamRecapAttempts ?? 0, 0);
+
+    const firstTeammatePromptCount = firstSession.sent.length;
+    managerSession.emit({ ...event("session.idle"), taskId: retry.id });
+    for (let attempt = 0; attempt < 100 && firstSession.sent.length === firstTeammatePromptCount; attempt++) await delay(10);
+    const retryHandoff = room.state.meetings!.find(item => item.sourceTaskId === retry.id);
+    assert.ok(retryHandoff, "the retried first request dispatches its saved follow-up");
+    const retryChild = room.state.tasks!.find(task => task.id === retryHandoff.owners[0]?.taskId)!;
+    firstSession.emit({ ...event("assistant.message", { content: "The setup checklist is ready." }), taskId: retryChild.id });
+    firstSession.emit({ ...event("session.idle"), taskId: retryChild.id });
+
+    for (let attempt = 0; attempt < 150 &&
+      managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length < 3; attempt++) await delay(10);
+    const nextDecision = room.state.tasks!.filter(task => task.goal === TEAM_FOLLOWUP_PROMPT)
+      .sort((left, right) => right.startedAt - left.startedAt)[0];
+    assert.ok(nextDecision && nextDecision.id !== retry.id,
+      "the manager checks the follow-up result before closing the first request");
+    managerSession.emit({ ...event("assistant.message", { content: "The first guide is complete; no more team work is needed." }),
+      taskId: nextDecision.id });
+    managerSession.emit({ ...event("session.idle"), taskId: nextDecision.id });
+    for (let attempt = 0; attempt < 150 && !secondSource.teamRecapRequestId; attempt++) await delay(10);
+    assert.ok(secondSource.teamRecapRequestId,
+      "the newer handoff receives its manager update after the older retry is resolved");
+    assert.ok(room.state.tasks!.some(task => task.id === secondSource.teamRecapRequestId ||
+      task.requestId === secondSource.teamRecapRequestId),
+    "the newer handoff's update is a saved manager task, not only a reserved request ID");
+    assert.equal(secondSource.teamRecapAttempts, 1);
+  } finally {
+    await room.close();
+  }
+});
+
+test("an undispatched manager follow-up keeps its saved request ID and retry allowance", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Gather one useful teammate result.",
+      tasks: [{ brief: "Collect the key onboarding points." }] });
+
+    let interruptingPrompt: Promise<void> | undefined;
+    let reservedFollowupId: string | undefined;
+    const unsubscribe = room.subscribe(snapshot => {
+      if (interruptingPrompt) return;
+      const savedSource = snapshot.tasks?.find(task => task.id === source.id);
+      const requestId = savedSource?.teamRecapRequestId;
+      if (!requestId || snapshot.tasks?.some(task => task.requestId === requestId)) return;
+      reservedFollowupId = requestId;
+      // This runs after the scheduler durably saves its request, but before
+      // the scheduler's post-save check decides whether it can dispatch.
+      interruptingPrompt = room.send(manager.id, "Answer one quick question first.");
+    });
+
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const child = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+    teammateSession.emit({ ...event("assistant.message", { content: "The guide needs a setup checklist." }), taskId: child.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: child.id });
+    for (let attempt = 0; attempt < 150 && !interruptingPrompt; attempt++) await delay(10);
+    assert.ok(interruptingPrompt, "the interleaved user prompt should be accepted after the request is saved");
+    await interruptingPrompt;
+    unsubscribe();
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.includes("Answer one quick question first."); attempt++) {
+      await delay(10);
+    }
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith("Answer one quick question first.")).length, 1);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length, 0,
+      "the saved follow-up waits for the new user turn");
+
+    const interleavedTask = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === "Answer one quick question first.")!;
+    managerSession.emit({ ...event("assistant.message", { content: "I can answer that." }), taskId: interleavedTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: interleavedTask.id });
+    for (let attempt = 0; attempt < 150 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const firstFollowup = room.state.tasks!.find(task => task.requestId === reservedFollowupId);
+    assert.ok(firstFollowup, "the first provider dispatch should use the request ID saved before the user turn");
+    assert.equal(source.teamRecapRequestId, reservedFollowupId);
+    assert.equal(source.teamRecapAttempts, 1, "waiting for the user's turn must not consume a retry");
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length, 1);
+
+    managerSession.emit({ ...event("session.idle"), taskId: firstFollowup.id });
+    for (let attempt = 0; attempt < 150 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length < 2;
+      attempt++) await delay(10);
+    const retry = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId)!;
+    assert.equal(source.teamRecapAttempts, 2, "one failed dispatched follow-up gets one retry");
+    assert.notEqual(retry.requestId, reservedFollowupId);
+    managerSession.emit({ ...event("assistant.message", { content: "The team recommends a setup checklist." }), taskId: retry.id });
+    managerSession.emit({ ...event("session.idle"), taskId: retry.id });
+    await delay(30);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length, 2,
+      "a successful retry must not create another automatic follow-up");
+  } finally {
+    await room.close();
+  }
+});
+
+test("repeated empty manager recaps stay visible while teammate results remain available", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Gather the teammate's key points.",
+      tasks: [{ brief: "Collect the key onboarding points." }] });
+    room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!.autonomousFollowUpsUsed = 3;
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const child = room.state.tasks!.find(task => task.id === handoff.owners[0]?.taskId)!;
+    teammateSession.emit({ ...event("assistant.message", { content: "New starters need a setup checklist." }), taskId: child.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: child.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+
+    const firstRecap = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId)!;
+    managerSession.emit({ ...event("session.idle"), taskId: firstRecap.id });
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length < 2;
+      attempt++) await delay(10);
+    const secondRecap = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId)!;
+    assert.notEqual(secondRecap.id, firstRecap.id, "the single automatic retry gets a fresh task identity");
+    assert.equal(source.teamRecapAttempts, 2);
+
+    managerSession.emit({ ...event("session.idle"), taskId: secondRecap.id });
+    await delay(30);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 2,
+      "an empty second recap does not loop forever");
+    assert.equal(secondRecap.status, "failed");
+    const updates = teamUpdatesByManager(room.state).get(manager.id)?.updates ?? [];
+    assert.ok(updates.some(update => update.goal === "Team recap needs attention" && update.state === "attention"),
+      "the manager sees that the recap failed");
+    assert.ok(updates.some(update => update.teammates?.some(item => item.agentId === teammate.id &&
+      item.detail === "New starters need a setup checklist.")), "the teammate's saved result remains available");
+  } finally {
+    await room.close();
+  }
+});
+
+test("manager team review starts one linked teammate revision and reports its result", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate for a first draft.",
+      tasks: [{ brief: "Gather the key onboarding points." }] });
+    room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!.autonomousFollowUpsUsed = 3;
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const original = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+    teammateSession.emit({ ...event("assistant.message", { content: "The guide needs a clearer setup step." }), taskId: original.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: original.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const firstRecap = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId)!;
+    assert.ok(firstRecap);
+    managerSession.emit({ ...event("assistant.message", { content: "The first draft is ready for review." }), taskId: firstRecap.id });
+    managerSession.emit({ ...event("session.idle"), taskId: firstRecap.id });
+
+    const criteria = original.reviewCriteria?.map(() => "met" as const) ?? [];
+    await room.reviewTask(original.id, "accepted", criteria, "", randomUUID());
+    await delay(30);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 1,
+      "accepting finished work must not create a duplicate manager standup");
+
+    const note = "Make the setup step clear and add the missing prerequisites.";
+    const reviewRequestId = randomUUID();
+    await room.reviewTask(original.id, "changes-requested", criteria.map(() => "needs-work" as const), note, reviewRequestId);
+    const savedReview = room.state.tasks!.find(task => task.id === original.id)!.humanReview!;
+    assert.ok(savedReview.revisionRequestId);
+    const revision = room.state.tasks!.find(task => task.requestId === savedReview.revisionRequestId)!;
+    assert.equal(revision.retryOfTaskId, original.id);
+    assert.equal(revision.agentId, teammate.id);
+    assert.ok(teammateSession.sent.at(-1)?.includes(note));
+
+    await room.reviewTask(original.id, "changes-requested", criteria.map(() => "needs-work" as const), note, reviewRequestId);
+    assert.equal(teammateSession.sent.filter(prompt => prompt.includes(note)).length, 1,
+      "a repeated review request must not start a second revision");
+
+    teammateSession.emit({ ...event("assistant.message", { content: "The onboarding guide now lists prerequisites." }),
+      taskId: revision.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: revision.id });
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length < 2;
+      attempt++) await delay(10);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 2,
+      "the manager gets a fresh standup after the reviewed revision completes");
+    assert.match(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT))[1],
+      /onboarding guide now lists prerequisites/i);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a failed automatic revision triggers manager recovery but a stopped revision does not", async () => {
+  for (const outcome of ["failed", "restart", "empty", "cancelled"] as const) {
+    const adapter = new MockAdapter();
+    const store = new MemoryStore();
+    let room = await RoomController.open(adapter, store, "/dedicated");
+    try {
+      const manager = await createReady(room, 0);
+      const teammate = await createReady(room, 1);
+      const managerSession = adapter.sessions.get(manager.sessionId)!;
+      const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+      await room.setDelegationTeam(manager.id, [teammate.id]);
+      await room.send(manager.id, "Prepare a concise onboarding guide.");
+      const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+      await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to prepare the guide.",
+        tasks: [{ brief: "Draft the onboarding guide." }] });
+      managerSession.emit({ ...event("session.idle"), taskId: source.id });
+      for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+      const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+      const original = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+      teammateSession.emit({ ...event("assistant.message", { content: "The guide needs its setup steps." }), taskId: original.id });
+      teammateSession.emit({ ...event("session.idle"), taskId: original.id });
+      for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+        await delay(10);
+      }
+      const firstRecap = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId)!;
+      managerSession.emit({ ...event("assistant.message", { content: "The first draft needs a few changes." }), taskId: firstRecap.id });
+      managerSession.emit({ ...event("session.idle"), taskId: firstRecap.id });
+      await room.reviewTask(original.id, "changes-requested", original.reviewCriteria?.map(() => "needs-work" as const) ?? [],
+        "Include the prerequisites.", randomUUID());
+      const review = room.state.tasks!.find(task => task.id === original.id)!.humanReview!;
+      for (let attempt = 0; attempt < 100 && !room.state.tasks!.some(task => task.requestId === review.revisionRequestId); attempt++) {
+        await delay(10);
+      }
+      const revision = room.state.tasks!.find(task => task.requestId === review.revisionRequestId)!;
+      assert.equal(revision.status, "running");
+
+      if (outcome !== "cancelled") {
+        teammateSession.emit({ ...event("session.error", { message: "Provider connection dropped during revision." }),
+          taskId: revision.id });
+      } else {
+        await room.stop(teammate.id);
+      }
+
+      for (let attempt = 0; attempt < 100 && (outcome !== "cancelled"
+        ? !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT))
+        : managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length < 1); attempt++) await delay(10);
+      const recoveryPrompt = managerSession.sent.find(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT));
+      if (outcome !== "cancelled") {
+        assert.ok(recoveryPrompt, "the manager should receive a bounded recovery decision for a failed revision");
+        if (outcome === "restart") {
+          await room.close();
+          room = await RoomController.open(adapter, store, "/dedicated");
+          await room.connect();
+          for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt =>
+            prompt.startsWith(TEAM_RECOVERY_PROMPT)).length < 2; attempt++) await delay(10);
+          assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT)).length, 2,
+            "an interrupted recovery decision is retried once after restart");
+          assert.equal(room.state.tasks!.filter(task => task.goal === TEAM_RECOVERY_PROMPT &&
+            task.teamRecoverySourceTaskId === source.id && task.status === "running").length, 1,
+          "restart must leave only one live recovery decision for the failed revision");
+          assert.equal(room.state.tasks!.find(task => task.id === source.id)?.teamRecoveryAttempts, 2);
+        }
+        assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 0,
+          "a failed revision should trigger recovery instead of a factual recap");
+        let recoveryTask = room.state.tasks!.find(task => task.goal === TEAM_RECOVERY_PROMPT &&
+          task.teamRecoverySourceTaskId === source.id && task.status === "running")!;
+        assert.ok(recoveryTask);
+        if (outcome === "empty") {
+          managerSession.emit({ ...event("session.idle"), taskId: recoveryTask.id });
+          for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt =>
+            prompt.startsWith(TEAM_RECOVERY_PROMPT)).length < 2; attempt++) await delay(10);
+          assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT)).length, 2,
+            "an empty recovery decision is retried once instead of being treated as a useful result");
+          assert.equal(room.state.tasks!.find(task => task.id === recoveryTask.id)?.status, "failed");
+          assert.match(room.state.tasks!.find(task => task.id === recoveryTask.id)?.error ?? "",
+            /recovery decision ended without a summary or saved follow-up/);
+          recoveryTask = room.state.tasks!.find(task => task.goal === TEAM_RECOVERY_PROMPT &&
+            task.teamRecoverySourceTaskId === source.id && task.status === "running")!;
+          assert.ok(recoveryTask, "the bounded retry remains available for the manager to make a decision");
+        }
+        const originalWorkerPrompts = teammateSession.sent.length;
+        await room.proposeTeamWork(manager.id, { rationale: "Finish the missing setup steps.",
+          tasks: [{ brief: "Add the missing setup prerequisites.", suggestedAgentId: teammate.id }] });
+        await assert.rejects(room.proposeTeamWork(manager.id, { rationale: "Try another recovery task.",
+          tasks: [{ brief: "Repeat the requested revision.", suggestedAgentId: teammate.id }] }),
+        /A recovery decision can save only one follow-up task/);
+        managerSession.emit({ ...event("session.idle"), taskId: recoveryTask.id });
+        for (let attempt = 0; attempt < 100 && !room.state.meetings!.some(item => item.sourceTaskId === recoveryTask.id); attempt++) {
+          await delay(10);
+        }
+        const recoveryHandoff = room.state.meetings!.find(item => item.sourceTaskId === recoveryTask.id);
+        assert.ok(recoveryHandoff, "the manager's recovery decision should create a real teammate handoff");
+        assert.equal(recoveryHandoff.owners.length, 1);
+        assert.match(recoveryHandoff.owners[0].task, /Add the missing setup prerequisites/);
+        assert.equal(recoveryHandoff.owners[0].agentId, teammate.id);
+        await room.connect();
+        for (let attempt = 0; attempt < 100 && recoveryHandoff.owners[0].status !== "running"; attempt++) await delay(10);
+        const followupTaskId = recoveryHandoff.owners[0].taskId;
+        assert.ok(followupTaskId, "reconnecting the teammate should start the saved recovery handoff");
+        assert.equal(teammateSession.sent.length, originalWorkerPrompts + 1,
+          "the focused recovery task is delivered once after reconnect");
+        teammateSession.emit({ ...event("assistant.message", { content: "Added the missing setup prerequisites." }),
+          taskId: followupTaskId });
+        teammateSession.emit({ ...event("session.idle"), taskId: followupTaskId });
+        for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt =>
+          prompt.startsWith(TEAM_RECAP_PROMPT)).length < 2; attempt++) await delay(10);
+        const finalRecap = managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).at(-1);
+        assert.ok(finalRecap?.includes("Added the missing setup prerequisites."),
+          "the manager should receive the saved result of its recovery handoff");
+        assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT)).length,
+          outcome === "restart" || outcome === "empty" ? 2 : 1, "a successful follow-up must not start a recovery loop");
+      } else {
+        assert.equal(recoveryPrompt, undefined, "a user-stopped revision is intent, not a failure to retry");
+        assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 1,
+          "the manager gets one factual update after a stopped revision, without retrying cancelled work");
+      }
+    } finally {
+      await room.close();
+    }
+  }
+});
+
+test("manager recovery rechecks repository access before saving a handoff", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-recovery-access-")));
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+    join(root, "trees"), new FixtureSource(root));
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "A small test repository.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Initial fixture"]);
+    const [project] = await room.lookupProject("Fixture/recovery-access");
+    await room.addProject(project, false);
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setPersonaProject(manager.id, project.fullName, "write");
+    await room.setPersonaProject(teammate.id, project.fullName, "read");
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+
+    await room.send(manager.id, `Coordinate research for ${project.fullName}.`);
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    assert.equal(source.repository, project.fullName);
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to inspect the project.",
+      tasks: [{ brief: "Summarize the project README.", repositoryAccess: "read" }] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const workerTaskId = handoff.owners[0]!.taskId!;
+    teammateSession.emit({ ...event("session.error", { message: "Research session disconnected." }), taskId: workerTaskId });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const recovery = room.state.tasks!.find(task => task.goal === TEAM_RECOVERY_PROMPT &&
+      task.teamRecoverySourceTaskId === source.id && task.status === "running");
+    assert.ok(recovery, "the manager should be asked to recover the failed teammate handoff");
+
+    // Model a policy change that wins the race with a provider callback. The
+    // public access-change path also stops an in-flight task; this checks the
+    // final authorization gate if an already-active decision submits anyway.
+    const managerPersona = room.state.personas!.find(persona => persona.id === manager.id)!;
+    managerPersona.repositoryPolicies = managerPersona.repositoryPolicies!.filter(policy =>
+      policy.fullName.toLowerCase() !== project.fullName.toLowerCase());
+    managerPersona.repositoryPolicies.push({ fullName: project.fullName, read: false, excluded: true });
+    await assert.rejects(room.proposeTeamWork(manager.id, { rationale: "Try to finish the failed research.",
+      tasks: [{ brief: "Continue the README research.", suggestedAgentId: teammate.id, repositoryAccess: "read" }] }),
+    /Repository access changed since the failed handoff/);
+    assert.equal(room.state.meetings!.length, 1, "revoked access must not create a second team handoff");
+    assert.equal(recovery.delegationProposals?.length ?? 0, 0);
+  } finally {
+    await room.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a manager keeps multiple failed handoff tasks visible while saving one recovery", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const first = await createReady(room, 1);
+    const second = await createReady(room, 2);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const firstSession = adapter.sessions.get(first.sessionId)!;
+    const secondSession = adapter.sessions.get(second.sessionId)!;
+    await room.setDelegationTeam(manager.id, [first.id, second.id]);
+
+    await room.send(manager.id, "Coordinate two independent onboarding checks.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Split the independent checks.", tasks: [
+      { brief: "Check the setup prerequisites.", suggestedAgentId: first.id },
+      { brief: "Check the onboarding notes.", suggestedAgentId: second.id },
+    ] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && (!firstSession.sent.length || !secondSession.sent.length); attempt++) await delay(10);
+    const originalHandoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    assert.equal(originalHandoff.owners.length, 2);
+    for (const [owner, session, partial] of [
+      [originalHandoff.owners.find(item => item.agentId === first.id)!, firstSession, "Setup check stopped halfway."],
+      [originalHandoff.owners.find(item => item.agentId === second.id)!, secondSession, "Onboarding check stopped halfway."],
+    ] as const) {
+      session.emit({ ...event("assistant.message", { content: partial }), taskId: owner.taskId });
+      session.emit({ ...event("session.error", { message: `${partial} Provider disconnected.` }), taskId: owner.taskId });
+    }
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const recoveryTask = room.state.tasks!.find(task => task.goal === TEAM_RECOVERY_PROMPT &&
+      task.teamRecoverySourceTaskId === source.id && task.status === "running");
+    assert.ok(recoveryTask, "the manager should receive a recovery decision after both tasks fail");
+    const update = teamUpdatesByManager(room.state).get(manager.id)?.updates.find(item => item.meetingId === originalHandoff.id);
+    assert.equal(update?.teammates?.filter(owner => owner.state === "attention").length, 2,
+      "both failed coworkers should remain visible while the manager decides");
+
+    await room.proposeTeamWork(manager.id, { rationale: "Recover the most important missing prerequisite first.",
+      tasks: [{ brief: "Confirm the required setup prerequisites.", suggestedAgentId: first.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: recoveryTask.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings!.some(item => item.sourceTaskId === recoveryTask.id); attempt++) {
+      await delay(10);
+    }
+    const recoveryHandoff = room.state.meetings!.find(item => item.sourceTaskId === recoveryTask.id);
+    assert.ok(recoveryHandoff);
+    assert.equal(recoveryHandoff.owners.length, 1, "a recovery decision must stay focused on one follow-up");
+    assert.equal(originalHandoff.owners.filter(owner => owner.status === "failed").length, 2,
+      "the original failure record must preserve both unresolved outcomes");
+    assert.equal(room.state.meetings!.filter(item => item.sourceTaskId === recoveryTask.id).length, 1,
+      "one manager decision must not create duplicate recovery handoffs");
+
+    await room.retryAgent(first.id);
+    for (let attempt = 0; attempt < 100 && recoveryHandoff.owners[0]!.status !== "running"; attempt++) await delay(10);
+    const recoveryWorkerTask = recoveryHandoff.owners[0]!.taskId;
+    assert.ok(recoveryWorkerTask, "the saved recovery should start after its teammate reconnects");
+    firstSession.emit({ ...event("assistant.message", { content: "Setup prerequisites confirmed." }),
+      taskId: recoveryWorkerTask });
+    firstSession.emit({ ...event("session.idle"), taskId: recoveryWorkerTask });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const finalRecap = managerSession.sent.find(prompt => prompt.startsWith(TEAM_RECAP_PROMPT));
+    assert.ok(finalRecap?.includes("Setup prerequisites confirmed."), "the manager recap should include the recovery result");
+    assert.ok(finalRecap?.includes("Onboarding check stopped halfway."),
+      "the other unresolved failure should remain in the manager's saved outcome context");
+    assert.ok(finalRecap?.includes('"status":"failed"') && finalRecap.includes('"status":"completed"'),
+      "the recap context must distinguish the unresolved failure from the successful follow-up");
+    assert.ok(finalRecap?.includes("a recovery result only clears the failure it actually addresses"),
+      "the manager should be explicitly told not to treat a sibling failure as recovered");
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager follow-up decision waits for a reviewed teammate's busy revision", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare the onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to draft the guide.",
+      tasks: [{ brief: "Draft the onboarding guide." }] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const original = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+
+    await room.send(manager.id, "Answer a separate question while the draft is underway.");
+    const managerTask = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === "Answer a separate question while the draft is underway." && task.status === "running")!;
+    teammateSession.emit({ ...event("assistant.message", { content: "The first draft is ready." }), taskId: original.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: original.id });
+    await room.send(teammate.id, "Check a separate onboarding detail and keep working.");
+    const busyTask = room.state.tasks!.find(task => task.agentId === teammate.id &&
+      task.goal === "Check a separate onboarding detail and keep working." && task.status === "running")!;
+
+    const note = "Add the missing environment requirements.";
+    await room.reviewTask(original.id, "changes-requested", original.reviewCriteria?.map(() => "needs-work" as const) ?? [],
+      note, randomUUID());
+    managerSession.emit({ ...event("assistant.message", { content: "I answered the separate question." }), taskId: managerTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length, 0,
+      "the manager must not recap a result whose requested revision is still waiting on its teammate");
+
+    teammateSession.emit({ ...event("assistant.message", { content: "The separate detail is checked." }), taskId: busyTask.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: busyTask.id });
+    const review = room.state.tasks!.find(task => task.id === original.id)!.humanReview!;
+    for (let attempt = 0; attempt < 100 && !room.state.tasks!.some(task => task.requestId === review.revisionRequestId); attempt++) {
+      await delay(10);
+    }
+    const revision = room.state.tasks!.find(task => task.requestId === review.revisionRequestId)!;
+    assert.ok(revision);
+    teammateSession.emit({ ...event("assistant.message", { content: "The draft now lists the required environment." }),
+      taskId: revision.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: revision.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const recap = managerSession.sent.find(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT));
+    assert.ok(recap);
+    assert.match(recap, /draft now lists the required environment/i);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager can recover a requested revision when its teammate was archived", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  const manager = await createReady(room, 0);
+  const formerOwner = await createReady(room, 1);
+  const replacement = await createReady(room, 2);
+  try {
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const formerSession = adapter.sessions.get(formerOwner.sessionId)!;
+    const replacementSession = adapter.sessions.get(replacement.sessionId)!;
+    await room.setDelegationTeam(manager.id, [formerOwner.id, replacement.id]);
+    await room.send(manager.id, "Prepare the onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to draft the guide.",
+      tasks: [{ brief: "Draft the onboarding guide.", suggestedAgentId: formerOwner.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !formerSession.sent.length; attempt++) await delay(10);
+    const originalMeeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const original = room.state.tasks!.find(task => task.id === originalMeeting.owners[0]?.taskId)!;
+
+    await room.send(manager.id, "Answer a separate question while the guide is being drafted.");
+    const managerTask = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === "Answer a separate question while the guide is being drafted." && task.status === "running")!;
+    formerSession.emit({ ...event("assistant.message", { content: "The first draft is ready." }), taskId: original.id });
+    formerSession.emit({ ...event("session.idle"), taskId: original.id });
+    assert.equal(await room.archive(formerOwner.id), undefined);
+
+    const note = "Add the missing environment requirements.";
+    await room.reviewTask(original.id, "changes-requested", original.reviewCriteria?.map(() => "needs-work" as const) ?? [],
+      note, randomUUID());
+    const revisionRequestId = room.state.tasks!.find(task => task.id === original.id)!.humanReview!.revisionRequestId!;
+    managerSession.emit({ ...event("assistant.message", { content: "I answered the separate question." }), taskId: managerTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    for (let attempt = 0; attempt < 150 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const recoveryPrompt = managerSession.sent.find(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT));
+    assert.ok(recoveryPrompt, "the manager should not wait forever for a revision its archived teammate cannot start");
+    assert.match(recoveryPrompt, /teammate is archived/i, "the manager gets the reason the requested revision is blocked");
+    assert.equal(room.state.tasks!.some(task => task.requestId === revisionRequestId), false,
+      "an archived teammate's revision must not be dispatched");
+    const blockedOwner = teamUpdatesByManager(room.state).get(manager.id)?.updates
+      .flatMap(update => update.teammates ?? []).find(owner => owner.agentId === formerOwner.id);
+    assert.equal(blockedOwner?.state, "attention");
+    assert.match(blockedOwner?.detail ?? "", /teammate is archived/i);
+    assert.equal(room.state.tasks!.find(task => task.id === original.id)?.humanReview?.note, note,
+      "the saved review remains intact for inspection");
+
+    const recoveryTask = room.state.tasks!.find(task => task.goal === TEAM_RECOVERY_PROMPT &&
+      task.teamRecoverySourceTaskId === source.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Replace the blocked revision with one safe task.",
+      tasks: [{ brief: "Update the guide with the missing environment requirements.", suggestedAgentId: replacement.id }] });
+    managerSession.emit({ ...event("assistant.message", { content: "The first drafter was archived, so I assigned a replacement." }),
+      taskId: recoveryTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: recoveryTask.id });
+    for (let attempt = 0; attempt < 150 && !replacementSession.sent.length; attempt++) await delay(10);
+    const replacementMeeting = room.state.meetings!.find(item => item.sourceTaskId === recoveryTask.id)!;
+    assert.equal(replacementMeeting.owners[0]?.agentId, replacement.id);
+    const replacementTask = room.state.tasks!.find(task => task.id === replacementMeeting.owners[0]?.taskId)!;
+    replacementSession.emit({ ...event("assistant.message", { content: "The guide now lists the environment requirements." }),
+      taskId: replacementTask.id });
+    replacementSession.emit({ ...event("session.idle"), taskId: replacementTask.id });
+    for (let attempt = 0; attempt < 150 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    assert.ok(managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)),
+      "the manager gets another update after the replacement work finishes");
+    assert.equal(room.state.tasks!.filter(task => task.goal === TEAM_RECOVERY_PROMPT && task.teamRecoverySourceTaskId === source.id).length, 1,
+      "the same archived revision does not start repeated recovery turns");
+    const recap = room.state.tasks!.find(task => task.goal === TEAM_RECAP_PROMPT && task.status === "running")!;
+    managerSession.emit({ ...event("assistant.message", { content: "The replacement completed the requested guide update." }),
+      taskId: recap.id });
+    managerSession.emit({ ...event("session.idle"), taskId: recap.id });
+    await delay(30);
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+    await delay(50);
+    assert.equal(room.state.tasks!.filter(task => task.goal === TEAM_RECOVERY_PROMPT && task.teamRecoverySourceTaskId === source.id).length, 1,
+      "restart does not replay the recovery after its replacement handoff is recorded");
+    assert.equal(room.state.tasks!.some(task => task.requestId === revisionRequestId), false,
+      "restart does not launch the archived teammate's revision");
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager can recover a revision after its teammate moves to a new assignment", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  const manager = await createReady(room, 0);
+  const formerOwner = await createReady(room, 1);
+  const replacement = await createReady(room, 2);
+  try {
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const formerSession = adapter.sessions.get(formerOwner.sessionId)!;
+    const replacementSession = adapter.sessions.get(replacement.sessionId)!;
+    await room.setDelegationTeam(manager.id, [formerOwner.id, replacement.id]);
+    await room.send(manager.id, "Prepare the onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to draft the guide.",
+      tasks: [{ brief: "Draft the onboarding guide.", suggestedAgentId: formerOwner.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !formerSession.sent.length; attempt++) await delay(10);
+    const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const original = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+    await room.send(manager.id, "Answer a separate question while the guide is being drafted.");
+    const managerTask = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === "Answer a separate question while the guide is being drafted." && task.status === "running")!;
+    formerSession.emit({ ...event("assistant.message", { content: "The first draft is ready." }), taskId: original.id });
+    formerSession.emit({ ...event("session.idle"), taskId: original.id });
+
+    await room.newAssignment(formerOwner.id, "Starting a new task that is separate from the guide.");
+    const note = "Add the missing environment requirements.";
+    await room.reviewTask(original.id, "changes-requested", original.reviewCriteria?.map(() => "needs-work" as const) ?? [],
+      note, randomUUID());
+    const revisionRequestId = original.humanReview!.revisionRequestId!;
+    managerSession.emit({ ...event("assistant.message", { content: "I answered the separate question." }), taskId: managerTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    for (let attempt = 0; attempt < 150 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const recoveryPrompt = managerSession.sent.find(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT));
+    assert.ok(recoveryPrompt, "the manager should recover work the old assignment can no longer resume");
+    assert.match(recoveryPrompt, /moved to a different assignment/i);
+    assert.equal(room.state.tasks!.some(task => task.requestId === revisionRequestId), false,
+      "the revision must not be sent into the teammate's unrelated assignment");
+    const blockedOwner = teamUpdatesByManager(room.state).get(manager.id)?.updates
+      .flatMap(update => update.teammates ?? []).find(owner => owner.agentId === formerOwner.id);
+    assert.equal(blockedOwner?.state, "attention");
+    assert.match(blockedOwner?.detail ?? "", /moved to a different assignment/i);
+
+    const recoveryTask = room.state.tasks!.find(task => task.goal === TEAM_RECOVERY_PROMPT &&
+      task.teamRecoverySourceTaskId === source.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Replace the blocked revision with one safe task.",
+      tasks: [{ brief: "Update the guide with the missing environment requirements.", suggestedAgentId: replacement.id }] });
+    managerSession.emit({ ...event("assistant.message", { content: "I assigned a replacement." }), taskId: recoveryTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: recoveryTask.id });
+    for (let attempt = 0; attempt < 150 && !replacementSession.sent.length; attempt++) await delay(10);
+    const replacementMeeting = room.state.meetings!.find(item => item.sourceTaskId === recoveryTask.id)!;
+    const replacementTask = room.state.tasks!.find(task => task.id === replacementMeeting.owners[0]?.taskId)!;
+    replacementSession.emit({ ...event("assistant.message", { content: "The guide includes the missing requirements." }),
+      taskId: replacementTask.id });
+    replacementSession.emit({ ...event("session.idle"), taskId: replacementTask.id });
+    for (let attempt = 0; attempt < 150 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    assert.ok(managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)),
+      "the manager gets a final update after replacement work completes");
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+    assert.equal(room.state.tasks!.some(task => task.requestId === revisionRequestId), false,
+      "restart does not send the obsolete revision into the new assignment");
+    assert.equal(room.state.tasks!.filter(task => task.goal === TEAM_RECOVERY_PROMPT &&
+      task.teamRecoverySourceTaskId === source.id).length, 1,
+    "restart does not duplicate the saved manager recovery");
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager can recover a queued revision after the teammate loses Edit access", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-revision-access-")));
+  execFileSync("git", ["init", "-q", "-b", "main", root]);
+  await writeFile(join(root, "README.md"), "A short guide.\n");
+  execFileSync("git", ["-C", root, "add", "README.md"]);
+  execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+    "commit", "-qm", "Initial fixture"]);
+  let room = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+  try {
+    const [project] = await room.lookupProject("Fixture/revision-access");
+    await room.addProject(project, true, true);
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const replacement = await createReady(room, 2);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setPersonaProject(teammate.id, project.fullName, "write");
+    await room.setDelegationTeam(manager.id, [teammate.id, replacement.id]);
+    await room.send(manager.id, `Coordinate an onboarding edit in ${project.fullName}.`);
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to draft the guide.",
+      tasks: [{ brief: "Draft the onboarding guide.", suggestedAgentId: teammate.id, repositoryAccess: "edit" }] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const original = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+
+    await room.send(manager.id, "Answer a separate question while the guide is being drafted.");
+    const managerTask = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === "Answer a separate question while the guide is being drafted." && task.status === "running")!;
+    const taskGrant = await room.taskReviewGrant(original.id);
+    assert.ok(taskGrant?.worktree);
+    await writeFile(join(taskGrant.worktree.path, "README.md"), "A guide with one reviewed change.\n");
+    execFileSync("git", ["-C", taskGrant.worktree.path, "add", "README.md"]);
+    execFileSync("git", ["-C", taskGrant.worktree.path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Update guide"]);
+    teammateSession.emit({ ...event("assistant.message", { content: "The guide draft is ready." }), taskId: original.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: original.id });
+    await room.send(teammate.id, "Check one detail while the reviewed change waits.");
+    const busyTask = room.state.tasks!.find(task => task.agentId === teammate.id &&
+      task.goal === "Check one detail while the reviewed change waits." && task.status === "running")!;
+    const note = "Add the missing environment requirements.";
+    const visibleDiff = await readWorktreeDiff(taskGrant, original.branch!);
+    await room.reviewTask(original.id, "changes-requested", original.reviewCriteria?.map(() => "needs-work" as const) ?? [],
+      note, randomUUID(), visibleDiff);
+    const review = room.state.tasks!.find(task => task.id === original.id)!.humanReview!;
+    assert.ok(review.revisionRequestId);
+    assert.equal(room.state.tasks!.some(task => task.requestId === review.revisionRequestId), false,
+      "the revision remains queued while its teammate is busy");
+
+    await room.setPersonaProject(teammate.id, project.fullName, "read");
+    const blockedUpdate = teamUpdatesByManager(room.state).get(manager.id)?.updates
+      .flatMap(update => update.teammates ?? []).find(owner => owner.agentId === teammate.id);
+    assert.equal(blockedUpdate?.state, "attention");
+    assert.match(blockedUpdate?.detail ?? "", /no longer has Edit access/i);
+    teammateSession.emit({ ...event("assistant.message", { content: "The separate detail is checked." }), taskId: busyTask.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: busyTask.id });
+    managerSession.emit({ ...event("assistant.message", { content: "I answered the separate question." }), taskId: managerTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: managerTask.id });
+    for (let attempt = 0; attempt < 150 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const recoveryPrompt = managerSession.sent.find(prompt => prompt.startsWith(TEAM_RECOVERY_PROMPT));
+    assert.ok(recoveryPrompt, "the manager must not wait forever after edit access is revoked");
+    assert.match(recoveryPrompt, /no longer has Edit access/i);
+    assert.equal(room.state.tasks!.some(task => task.requestId === review.revisionRequestId), false,
+      "the blocked revision must not be sent to the teammate without Edit access");
+    const recoveryCount = room.state.tasks!.filter(task => task.goal === TEAM_RECOVERY_PROMPT &&
+      task.teamRecoverySourceTaskId === source.id).length;
+    assert.equal(recoveryCount, 1);
+
+    await room.close();
+    room = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    await room.connect();
+    await delay(30);
+    const restartedRecoveries = room.state.tasks!.filter(task => task.goal === TEAM_RECOVERY_PROMPT &&
+      task.teamRecoverySourceTaskId === source.id);
+    assert.equal(restartedRecoveries.length, 2,
+      "restart retries the interrupted recovery decision once without replaying the blocked teammate revision");
+    assert.equal(restartedRecoveries.filter(task => task.status === "running").length, 1,
+      "only one manager recovery decision remains active");
+    assert.equal(room.state.tasks!.some(task => task.requestId === review.revisionRequestId), false,
+      "restart does not dispatch the blocked revision");
+  } finally {
+    await room.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a saved manager review starts its teammate revision once after reconnect", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  const manager = await createReady(room, 0);
+  const teammate = await createReady(room, 1);
+  const managerSession = adapter.sessions.get(manager.sessionId)!;
+  const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+  await room.setDelegationTeam(manager.id, [teammate.id]);
+  await room.send(manager.id, "Prepare a short onboarding guide.");
+  const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+  await room.proposeTeamWork(manager.id, { rationale: "Ask for an initial outline.",
+    tasks: [{ brief: "Gather the setup steps." }] });
+  managerSession.emit({ ...event("session.idle"), taskId: source.id });
+  for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+  const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+  const original = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+  teammateSession.emit({ ...event("assistant.message", { content: "Draft is ready." }), taskId: original.id });
+  teammateSession.emit({ ...event("session.idle"), taskId: original.id });
+  await room.send(teammate.id, "Start a second task and leave it in progress.");
+  const note = "Add the missing setup prerequisites.";
+  await room.reviewTask(original.id, "changes-requested", original.reviewCriteria?.map(() => "needs-work" as const) ?? [],
+    note, randomUUID());
+  const revisionRequestId = room.state.tasks!.find(task => task.id === original.id)!.humanReview!.revisionRequestId!;
+  assert.ok(revisionRequestId);
+  assert.equal(room.state.tasks!.filter(task => task.requestId === revisionRequestId).length, 0,
+    "the revision waits while the teammate is busy");
+  await room.close();
+
+  room = await RoomController.open(adapter, store, "/dedicated");
+  await room.connect();
+  for (let attempt = 0; attempt < 100 && !room.state.tasks!.some(task => task.requestId === revisionRequestId); attempt++) {
+    await delay(10);
+  }
+  const revision = room.state.tasks!.find(task => task.requestId === revisionRequestId);
+  assert.ok(revision);
+  assert.equal(revision.status, "running", "the saved revision must reach the teammate after reconnect");
+  assert.equal(revision.retryOfTaskId, original.id);
+  assert.equal(revision.agentId, teammate.id);
+  for (let attempt = 0; attempt < 100 && !teammateSession.sent.some(prompt => prompt.includes(note)); attempt++) await delay(10);
+  assert.ok(teammateSession.sent.some(prompt => prompt.includes(note)), "the review note must be delivered after reconnect");
+  await room.connect();
+  assert.equal(room.state.tasks!.filter(task => task.requestId === revisionRequestId).length, 1,
+    "another reconnect cannot duplicate the saved revision");
+  await room.close();
+});
+
+test("automatic delegation resolves an older handoff that was cancelled or interrupted", async () => {
+  for (const priorStatus of ["cancelled", "interrupted"] as const) {
+    const adapter = new MockAdapter();
+    const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+    try {
+      const manager = await room.create(0, { name: "Manager" });
+      const teammate = await room.create(1, { name: "Teammate" });
+      for (let attempt = 0; attempt < 100 &&
+        [manager, teammate].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+      await room.setDelegationTeam(manager.id, [teammate.id]);
+      await room.send(manager.id, "Prepare a short project summary.");
+      const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+      await room.proposeTeamWork(manager.id, { rationale: "Have a teammate review the summary.",
+        tasks: [{ brief: "Review the summary for gaps." }] });
+      const priorHandoffId = randomUUID();
+      room.state.meetings!.push({
+        id: priorHandoffId, kind: "meeting", status: priorStatus, sourceTaskId: source.id, sourceAgentId: manager.id,
+        agenda: "Earlier team handoff", participantIds: [manager.id, teammate.id], sharedText: "", maxTurns: 1,
+        nextIndex: 0, turns: [], summary: "", createdAt: Date.now(), updatedAt: Date.now(),
+        owners: [{ agentId: teammate.id, assignmentId: teammate.assignmentId!, task: "Review the project summary.",
+          startApproved: true, handoffFromTaskId: source.id, status: priorStatus === "interrupted" ? "interrupted" : "cancelled" }],
+      });
+      adapter.sessions.get(manager.sessionId)!.emit(event("session.idle", { taskId: source.id }));
+      const proposal = source.delegationProposals![0];
+      for (let attempt = 0; attempt < 100 && proposal.status === "pending"; attempt++) await delay(10);
+      assert.equal(room.state.meetings!.length, 1);
+      assert.equal(proposal.meetingId, priorHandoffId);
+      if (priorStatus === "cancelled") {
+        assert.equal(proposal.status, "dismissed");
+        assert.match(proposal.waitingReason ?? "", /previous handoff.*cancelled/i);
+      } else {
+        assert.equal(proposal.status, "accepted");
+        assert.match(proposal.waitingReason ?? "", /interrupted.*resume/i);
+      }
+    } finally {
+      await room.close();
+    }
+  }
+});
+
+test("an older manager run cannot dismiss a newer run's pending team proposal", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const teammate = await room.create(1, { name: "Teammate" });
+    for (let attempt = 0; attempt < 100 &&
+      [manager, teammate].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+
+    await room.send(manager.id, "Plan the first pass.");
+    const firstRun = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    const firstProposal = await room.proposeTeamWork(manager.id, { rationale: "Ask for an initial review.",
+      tasks: [{ brief: "Review the initial plan." }] });
+    const firstProposalId = firstRun.delegationProposals!.find(proposal => proposal.status === "pending")!.id;
+    assert.match(firstProposal, /automatically/);
+    await room.dismissDelegationProposal(firstRun.id, firstProposalId);
+    adapter.sessions.get(manager.sessionId)!.emit(event("session.idle", { taskId: firstRun.id }));
+    for (let attempt = 0; attempt < 100 && firstRun.status === "running"; attempt++) await delay(10);
+    assert.equal(firstRun.status, "completed");
+
+    await room.send(manager.id, "Plan the second pass.");
+    const secondRun = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask for a fresh review.",
+      tasks: [{ brief: "Review the second plan." }] });
+    const secondProposal = secondRun.delegationProposals!.find(proposal => proposal.status === "pending")!;
+    assert.equal(secondProposal.sourceTaskId, secondRun.id);
+    delete secondProposal.sourceTaskId; // Simulate a proposal persisted before run ownership was recorded.
+    await assert.rejects(room.dismissDelegationProposal(firstRun.id, secondProposal.id), /not created by this task/);
+
+    await (room as unknown as { queuePendingTeamDelegations(): Promise<void> }).queuePendingTeamDelegations();
+    assert.equal(secondProposal.status, "pending", "an older run must not dismiss this run's proposal");
+
+    adapter.sessions.get(manager.sessionId)!.emit(event("session.idle", { taskId: secondRun.id }));
+    for (let attempt = 0; attempt < 100 && secondProposal.status === "pending"; attempt++) await delay(10);
+    assert.equal(secondProposal.status, "accepted");
+    assert.ok(room.state.meetings!.some(meeting => meeting.sourceTaskId === secondRun.id));
+  } finally {
+    await room.close();
+  }
+});
+
+test("saved delegation proposals must reference a run in their work item", async () => {
+  const store = new MemoryStore();
+  const room = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  const manager = await createReady(room, 0);
+  await room.send(manager.id, "Prepare a team plan.");
+  await room.proposeTeamWork(manager.id, { rationale: "Assign a review.",
+    tasks: [{ brief: "Review the plan." }] });
+  await room.close();
+
+  assert.ok(store.saved && "schemaVersion" in store.saved);
+  const corrupted = structuredClone(store.saved as Room);
+  corrupted.workItems![0]!.delegationProposals![0]!.sourceTaskId = randomUUID();
+  store.saved = corrupted;
+  await assert.rejects(RoomController.open(new MockAdapter(), store, "/dedicated"), /Saved work item history is invalid/);
+});
+
+test("pending manager delegation pauses while archived and resumes when the manager returns", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const teammate = await room.create(1, { name: "Teammate" });
+    for (let attempt = 0; attempt < 100 &&
+      [manager, teammate].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short project summary.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Have a teammate review the summary.",
+      tasks: [{ brief: "Review the summary for gaps." }] });
+    const proposal = source.delegationProposals![0];
+
+    await room.archive(teammate.id);
+    adapter.sessions.get(manager.sessionId)!.emit(event("session.idle", { taskId: source.id }));
+    for (let attempt = 0; attempt < 100 && !proposal.waitingReason; attempt++) await delay(10);
+    assert.match(proposal.waitingReason ?? "", /Waiting for an available teammate/);
+
+    await room.archive(manager.id);
+    await room.restore(teammate.id);
+    for (let attempt = 0; attempt < 100 && !proposal.waitingReason?.includes("manager is away"); attempt++) await delay(10);
+    assert.equal(room.state.meetings!.length, 0, "an archived manager's pending work must not start without them");
+    assert.equal(proposal.status, "pending");
+    assert.match(proposal.waitingReason ?? "", /manager is away/i);
+    assert.equal(teamUpdatesByManager(room.state).get(manager.id)?.updates[0]?.detail, proposal.waitingReason,
+      "the manager's team update should explain why assignments paused");
+
+    await room.restore(manager.id);
+    for (let attempt = 0; attempt < 100 && proposal.status === "pending"; attempt++) await delay(10);
+    assert.equal(proposal.status, "accepted");
+    assert.equal(room.state.meetings!.length, 1);
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(teammate.sessionId)?.sent.length; attempt++) await delay(10);
+    assert.match(adapter.sessions.get(teammate.sessionId)?.sent.at(-1) ?? "", /Review the summary for gaps/);
+    assert.equal(teamUpdatesByManager(room.state).get(manager.id)?.updates[0]?.state, "working");
+  } finally {
+    await room.close();
+  }
+});
+
+test("a pending manager proposal waits for the team to be restored, then dispatches once", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const teammate = await room.create(1, { name: "Teammate" });
+    for (let attempt = 0; attempt < 100 &&
+      [manager, teammate].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short project summary.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Have a teammate review the summary.",
+      tasks: [{ brief: "Review the summary for gaps." }] });
+    const proposal = source.delegationProposals![0]!;
+
+    await room.setDelegationTeam(manager.id, []);
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !proposal.waitingReason; attempt++) await delay(10);
+    assert.equal(proposal.status, "pending");
+    assert.equal(room.state.meetings!.filter(item => item.sourceTaskId === source.id).length, 0,
+      "a proposal must not create a handoff while the manager has paused team assignments");
+    assert.match(proposal.waitingReason ?? "", /choose teammates in agent settings/i);
+    assert.equal(adapter.sessions.get(teammate.sessionId)?.sent.length, 0);
+
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+    const resumedManager = room.state.agents.find(agent => agent.id === manager.id)!;
+    const resumedProposal = room.state.tasks!.find(task => task.id === source.id)!.delegationProposals![0]!;
+    assert.equal(resumedProposal.status, "pending");
+    assert.match(resumedProposal.waitingReason ?? "", /choose teammates in agent settings/i);
+
+    await room.setDelegationTeam(resumedManager.id, [teammate.id]);
+    for (let attempt = 0; attempt < 100 && resumedProposal.status === "pending"; attempt++) await delay(10);
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(teammate.sessionId)?.sent.length; attempt++) await delay(10);
+    assert.equal(resumedProposal.status, "accepted");
+    assert.equal(room.state.meetings!.filter(item => item.sourceTaskId === source.id).length, 1);
+    assert.equal(adapter.sessions.get(teammate.sessionId)?.sent.length, 1);
+    assert.match(adapter.sessions.get(teammate.sessionId)?.sent[0] ?? "", /Review the summary for gaps/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a superseded manager attempt closes its pending handoff with a clear reason", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    for (let attempt = 0; attempt < 100 && manager.sessionConnection !== "ready"; attempt++) await delay(10);
+    await room.send(manager.id, "Prepare a project summary.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Have a teammate review the summary.",
+      tasks: [{ brief: "Review the summary for gaps." }] });
+    const proposal = source.delegationProposals![0]!;
+    const workItem = room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!;
+
+    source.status = "completed";
+    workItem.activeRunId = undefined;
+    workItem.runIds.push("newer-manager-attempt");
+    await (room as unknown as { queuePendingTeamDelegations(): Promise<void> }).queuePendingTeamDelegations();
+
+    assert.equal(proposal.status, "dismissed");
+    assert.match(proposal.waitingReason ?? "", /superseded before its handoff could start/i);
+    assert.ok(source.events?.some(item => item.type === "delegation.dismissed" && /superseded/.test(item.summary)));
+    assert.equal(room.state.meetings!.length, 0);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a cancelled manager attempt closes its pending handoff instead of stranding it", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const teammate = await room.create(1, { name: "Teammate" });
+    for (let attempt = 0; attempt < 100 &&
+      [manager, teammate].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a project summary.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Have a teammate review the summary.",
+      tasks: [{ brief: "Review the summary for gaps." }] });
+    const proposal = source.delegationProposals![0]!;
+    const workItem = room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!;
+
+    source.status = "cancelled";
+    workItem.activeRunId = undefined;
+    await (room as unknown as { queuePendingTeamDelegations(): Promise<void> }).queuePendingTeamDelegations();
+
+    assert.equal(proposal.status, "dismissed");
+    assert.match(proposal.waitingReason ?? "", /manager task was cancelled/i);
+    assert.equal(room.state.meetings!.length, 0);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a completed manager handoff saved before restart starts after agents reconnect", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short summary.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask for a review.",
+      tasks: [{ brief: "Review the summary for missing points." }] });
+
+    // Model a crash after the manager turn was saved as complete, but before
+    // the automatic handoff scheduler could create its meeting.
+    source.status = "completed";
+    source.completedAt = Date.now();
+    source.updatedAt = source.completedAt;
+    const workItem = room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!;
+    workItem.activeRunId = undefined;
+    workItem.status = "completed";
+    store.saved = structuredClone(room.state);
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const handoff = room.state.meetings?.find(item => item.sourceTaskId === source.id);
+    assert.ok(handoff, "restart should queue the saved manager proposal without another user action");
+    assert.equal(handoff.owners[0]?.agentId, teammate.id);
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(teammate.sessionId)?.sent.length; attempt++) await delay(10);
+    assert.match(adapter.sessions.get(teammate.sessionId)?.sent[0] ?? "", /Review the summary for missing points/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a saved manager handoff survives manager interruption and starts once after restart", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short summary.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to review.",
+      tasks: [{ brief: "Review the summary for missing points." }] });
+
+    // Preserve the last durable snapshot from before the crash. Closing the
+    // fixture performs graceful recovery, so restore this running snapshot as
+    // if the process had exited without shutdown handling.
+    const crashSnapshot = structuredClone(room.state);
+    await room.close();
+    store.saved = crashSnapshot;
+    room = await RoomController.open(adapter, store, "/dedicated");
+    assert.equal(room.state.tasks!.find(task => task.id === source.id)?.status, "interrupted",
+      "loading the pre-crash snapshot marks the manager attempt interrupted");
+    await room.connect();
+
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const handoffs = room.state.meetings!.filter(item => item.sourceTaskId === source.id);
+    assert.equal(handoffs.length, 1, "restart creates only one handoff for the saved plan");
+    assert.equal(handoffs[0]?.owners[0]?.agentId, teammate.id);
+    for (let attempt = 0; attempt < 100 && teammateSession.sendCalls === 0; attempt++) await delay(10);
+    assert.equal(teammateSession.sendCalls, 1);
+    assert.match(teammateSession.sent[0] ?? "", /Review the summary for missing points/);
+    assert.equal(room.state.tasks!.find(task => task.id === source.id)?.status, "interrupted",
+      "the manager's uncertain turn stays interrupted; recovery does not replay it");
+    await (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps();
+    assert.equal(teammateSession.sendCalls, 1, "a later scheduling pass cannot start the saved handoff twice");
+  } finally {
+    await room.close();
+  }
+});
+
+test("simultaneous scheduler wakeups create one manager handoff and start it once", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short summary.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to review.",
+      tasks: [{ brief: "Review the summary for missing points." }] });
+
+    // Model two lifecycle events waking the same serialized scheduler at once.
+    source.status = "completed";
+    source.completedAt = Date.now();
+    const workItem = room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!;
+    workItem.activeRunId = undefined;
+    workItem.status = "completed";
+    await Promise.all([
+      (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps(),
+      (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps(),
+    ]);
+
+    assert.equal(room.state.meetings!.filter(item => item.sourceTaskId === source.id).length, 1,
+      "concurrent scheduler wakeups must keep one durable handoff for the proposal");
+    assert.equal(teammateSession.sendCalls, 1, "the teammate receives the delegated task exactly once");
+  } finally {
+    await room.close();
+  }
+});
+
+test("a waiting manager proposal survives restart and dispatches when its teammate returns", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  let manager!: Agent;
+  let teammate!: Agent;
+  let sourceTaskId!: string;
+  try {
+    manager = await createReady(room, 0);
+    teammate = await createReady(room, 1);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.archive(teammate.id);
+    await room.send(manager.id, "Prepare a recommendation with a teammate.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    sourceTaskId = source.id;
+    await room.proposeTeamWork(manager.id, { rationale: "Have a teammate review the recommendation.",
+      tasks: [{ brief: "Review the recommendation for gaps.", successCriteria: ["List three concrete gaps or confirm none remain."] }] });
+    const proposal = room.state.workItems!.find(item => item.id === source.workItemId)?.delegationProposals?.[0];
+    assert.equal(proposal?.sourceTaskId, source.id);
+    adapter.sessions.get(manager.sessionId)!.emit(event("session.idle", { taskId: source.id }));
+    for (let attempt = 0; attempt < 100 && !proposal?.waitingReason; attempt++) await delay(10);
+    assert.equal(proposal?.status, "pending");
+    assert.match(proposal?.waitingReason ?? "", /Waiting for an available teammate/);
+    await room.close();
+
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+    const restoredProposal = room.state.workItems!.find(item => item.id === source.workItemId)?.delegationProposals?.[0];
+    assert.equal(restoredProposal?.sourceTaskId, sourceTaskId);
+    assert.equal(restoredProposal?.status, "pending");
+    assert.deepEqual(restoredProposal?.tasks[0]?.successCriteria, ["List three concrete gaps or confirm none remain."]);
+
+    await room.restore(teammate.id);
+    for (let attempt = 0; attempt < 100 && restoredProposal?.status === "pending"; attempt++) await delay(10);
+    assert.equal(restoredProposal?.status, "accepted");
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === sourceTaskId);
+    assert.ok(handoff, "the saved proposal should create one handoff when the teammate returns");
+    assert.deepEqual(handoff.owners[0]?.reviewCriteria, ["List three concrete gaps or confirm none remain."]);
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(teammate.sessionId)?.sent.length; attempt++) await delay(10);
+    assert.match(adapter.sessions.get(teammate.sessionId)?.sent.at(-1) ?? "", /Review the recommendation for gaps/);
+    assert.match(adapter.sessions.get(teammate.sessionId)?.sent.at(-1) ?? "", /List three concrete gaps or confirm none remain/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager's queued dependency moves to a replacement teammate without replaying completed work", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-replace-teammate-")));
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const openOffice = () => RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "Onboarding guide.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "Initial fixture"]);
+    room = await openOffice();
+    const [project] = await room.lookupProject("Fixture/team");
+    await room.addProject(project, true, true);
+    const manager = await room.create(0, { name: "Manager" });
+    const former = await room.create(1, { name: "Researcher" });
+    const reviewer = await room.create(2, { name: "Reviewer" });
+    const replacement = await room.create(3, { name: "Analyst" });
+    for (let attempt = 0; attempt < 100 &&
+      [manager, former, reviewer, replacement].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    const session = (agent: Agent) => adapter.sessions.get(agent.sessionId)!;
+    await room.setPersonaProject(reviewer.id, project.fullName, "read");
+    await room.setPersonaProject(replacement.id, project.fullName, "read");
+    await room.setDelegationTeam(manager.id, [former.id, reviewer.id]);
+
+    await room.send(former.id, "Finish your current assignment.");
+    await room.send(manager.id, "Coordinate an onboarding edit in Fixture/team.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, {
+      rationale: "Review the findings before making a recommendation.",
+      tasks: [
+        { brief: "Edit README.md to document onboarding findings.", repositoryAccess: "edit", suggestedAgentId: former.id },
+        { brief: "Review the onboarding findings.", repositoryAccess: "read", suggestedAgentId: reviewer.id, dependsOn: [1] },
+      ],
+    });
+    session(manager).emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings!.length; attempt++) await delay(10);
+    const meeting = room.state.meetings![0];
+    assert.ok(meeting);
+    const prerequisite = meeting.owners.find(owner => owner.agentId === former.id)!;
+    const review = meeting.owners.find(owner => owner.agentId === reviewer.id)!;
+    assert.equal(prerequisite.status, "queued");
+    assert.deepEqual(review.dependsOn, [former.id]);
+    const queuedAt = prerequisite.queuedAt!;
+    review.queuedAt = queuedAt - 1;
+
+    await room.setDelegationTeam(manager.id, [reviewer.id, replacement.id]);
+    for (let attempt = 0; attempt < 100 && !prerequisite.waitingReason?.includes("rejoin"); attempt++) await delay(10);
+    assert.match(prerequisite.waitingReason ?? "", /Researcher to rejoin.*teammate with Edit access/);
+    assert.equal(prerequisite.agentId, former.id);
+    assert.equal(session(replacement).sent.length, 0);
+    await room.setPersonaProject(replacement.id, project.fullName, "write");
+    for (let attempt = 0; attempt < 500 && !session(replacement).sent.length; attempt++) await delay(10);
+    assert.equal(prerequisite.agentId, replacement.id);
+    assert.equal(prerequisite.queuedAt, queuedAt);
+    assert.deepEqual(meeting.participantIds, [manager.id, replacement.id, reviewer.id]);
+    assert.deepEqual(review.dependsOn, [replacement.id]);
+    assert.match(review.waitingReason ?? "", /Analyst/);
+    assert.equal(session(former).sent.length, 1);
+    assert.equal(session(replacement).sent.length, 1);
+    assert.equal(session(reviewer).sent.length, 0);
+    assert.match(session(replacement).sent[0], /Edit README.md to document onboarding findings/);
+    const replacementTask = room.state.tasks!.find(task => task.id === prerequisite.taskId);
+    assert.equal(replacementTask?.repositoryAccess, "edit");
+    await assert.rejects(room.proposeTeamWork(replacement.id, {
+      rationale: "Try to send the assignment back to its former owner.",
+      tasks: [{ brief: "Recheck the README edit.", suggestedAgentId: former.id }],
+    }), /active teammate/);
+    const delegated = replacementTask?.events?.find(event => event.type === "task.delegated");
+    assert.match(delegated?.summary ?? "", /Delegated by Manager/);
+    assert.doesNotMatch(session(replacement).sent[0], /Researcher/);
+    assert.equal(room.state.assignments!.find(item => item.id === former.assignmentId)?.followUps?.length, 0);
+    assert.equal(room.state.assignments!.find(item => item.id === replacement.assignmentId)?.followUps?.length, 1);
+    assert.equal(teamUpdatesByManager(room.state).get(manager.id)?.updates[0].teammates
+      ?.find(item => item.agentId === replacement.id)?.reassignedFrom, former.id);
+
+    const findings = "New coworkers need a five-minute guided tour.";
+    session(replacement).emit({ ...event("assistant.message", { content: findings }), taskId: prerequisite.taskId });
+    session(replacement).emit({ ...event("session.idle"), taskId: prerequisite.taskId });
+    const reviewerDispatchDeadline = Date.now() + 10_000;
+    while (!session(reviewer).sent.length && Date.now() < reviewerDispatchDeadline) await delay(20);
+    assert.equal(session(reviewer).sent.length, 1);
+    assert.match(session(reviewer).sent[0], new RegExp(findings));
+    session(reviewer).emit({ ...event("session.idle"), taskId: review.taskId });
+
+    await room.close();
+    room = await openOffice();
+    await room.connect();
+    assert.deepEqual(room.state.meetings![0].reassignments?.map(entry => [entry.fromAgentId, entry.toAgentId, entry.automatic]),
+      [[former.id, replacement.id, true]]);
+    assert.equal(session(replacement).sent.length, 1);
+    assert.equal(session(reviewer).sent.length, 1);
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an archived owner of queued office work is replaced without breaking the dependency chain", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const hire = async (desk: number, name: string) => {
+      const agent = await room.create(desk, { name });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const session = (agent: Agent) => adapter.sessions.get(agent.sessionId)!;
+    const manager = await hire(0, "Manager");
+    const researcher = await hire(1, "Researcher");
+    const writer = await hire(2, "Writer");
+    const reviewer = await hire(3, "Reviewer");
+    const writerSession = session(writer);
+    assert.equal(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, undefined);
+
+    await room.send(manager.id, "Prepare and review a welcome note.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await room.proposeTeamWork(manager.id, {
+      rationale: "Use the findings to draft and review the note.",
+      tasks: [
+        { brief: "Collect onboarding findings.", suggestedAgentId: researcher.id },
+        { brief: "Draft the welcome note.", suggestedAgentId: writer.id, dependsOn: [1] },
+        { brief: "Review the welcome note.", suggestedAgentId: reviewer.id, dependsOn: [2] },
+      ],
+    });
+    session(manager).emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !session(researcher).sent.length; attempt++) await delay(10);
+    const [research, draft, review] = room.state.meetings![0].owners;
+    assert.deepEqual([research.status, draft.status, review.status], ["running", "queued", "queued"]);
+    assert.equal(draft.agentId, writer.id);
+    assert.deepEqual(draft.dependsOn, [researcher.id]);
+    assert.deepEqual(review.dependsOn, [writer.id]);
+    assert.match(draft.waitingReason ?? "", /Waiting for Researcher to finish first/i);
+    assert.match(review.waitingReason ?? "", /Waiting for Writer to finish first/i);
+    const queuedAt = draft.queuedAt;
+    assert.ok(queuedAt);
+
+    await room.archive(writer.id);
+    const savedDraftOwner = () => {
+      const snapshot = store.saved;
+      return snapshot && "meetings" in snapshot ? snapshot.meetings?.[0]?.owners[1] : undefined;
+    };
+    for (let attempt = 0; attempt < 100 && !savedDraftOwner()?.waitingReason?.includes("replacement"); attempt++) await delay(10);
+    const savedDraft = savedDraftOwner();
+    assert.equal(savedDraft?.status, "queued");
+    assert.equal(savedDraft?.agentId, writer.id);
+    assert.match(savedDraft?.waitingReason ?? "", /replacement/i);
+    assert.equal(savedDraft?.taskId, undefined);
+    assert.equal(writerSession.sent.length, 0);
+    assert.equal(session(reviewer).sent.length, 0);
+
+    const replacement = await hire(2, "Editor");
+    for (let attempt = 0; attempt < 100 && draft.agentId !== replacement.id; attempt++) await delay(10);
+    assert.equal(draft.agentId, replacement.id);
+    assert.equal(draft.status, "queued");
+    assert.equal(draft.queuedAt, queuedAt);
+    assert.deepEqual(review.dependsOn, [replacement.id]);
+    assert.equal(session(replacement).sent.length, 0);
+    assert.equal(session(reviewer).sent.length, 0);
+
+    const finding = "New hires need a one-page project guide.";
+    session(researcher).emit({ ...event("assistant.message", { content: finding }), taskId: research.taskId });
+    session(researcher).emit({ ...event("session.idle"), taskId: research.taskId });
+    for (let attempt = 0; attempt < 100 && !session(replacement).sent.length; attempt++) await delay(10);
+    assert.equal(draft.status, "running");
+    assert.ok(session(replacement).sent[0]?.includes(finding));
+    assert.equal(session(reviewer).sent.length, 0);
+
+    const note = "Welcome aboard. Start with the one-page project guide.";
+    session(replacement).emit({ ...event("assistant.message", { content: note }), taskId: draft.taskId });
+    session(replacement).emit({ ...event("session.idle"), taskId: draft.taskId });
+    for (let attempt = 0; attempt < 100 && !session(reviewer).sent.length; attempt++) await delay(10);
+    assert.equal(review.status, "running");
+    assert.ok(session(reviewer).sent[0]?.includes(note));
+    assert.deepEqual([session(researcher), writerSession, session(replacement), session(reviewer)]
+      .map(worker => worker.sent.length), [1, 0, 1, 1]);
+  } finally {
+    await room.close();
+  }
+});
+
+test("manager follow-ups allow small batches and are capped at three rounds per request", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a project outline.");
+    const original = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: original.id });
+
+    await room.send(manager.id, TEAM_FOLLOWUP_PROMPT);
+    const followup = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    let rootWorkItem = room.state.workItems!.find(item => item.id === (original.workItemId ?? original.runGroupId))!;
+    let followupWorkItem = room.state.workItems!.find(item => item.id === (followup.workItemId ?? followup.runGroupId))!;
+    followupWorkItem.orchestrationRootWorkItemId = rootWorkItem.id;
+
+    await assert.rejects(room.proposeTeamWork(manager.id, { rationale: "Too many follow-ups at once.", tasks: [
+      { brief: "Check the outline for missing requirements.", suggestedAgentId: teammate.id },
+      { brief: "Add the missing setup notes.", suggestedAgentId: teammate.id },
+      { brief: "Check the finished outline against the request.", suggestedAgentId: teammate.id },
+      { brief: "Do one more unrelated check.", suggestedAgentId: teammate.id },
+    ] }), /up to 3 focused tasks/);
+    await room.proposeTeamWork(manager.id, { rationale: "Close one concrete gap in the original request.",
+      tasks: [{ brief: "Check the outline for missing requirements.", suggestedAgentId: teammate.id },
+        { brief: "Add the missing setup notes.", suggestedAgentId: teammate.id }] });
+    assert.equal(rootWorkItem.autonomousFollowUpsUsed, 1);
+    assert.equal(followupWorkItem.delegationProposals!.at(-1)!.tasks.length, 2);
+    followupWorkItem.delegationProposals!.at(-1)!.status = "dismissed";
+
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    await room.connect();
+    rootWorkItem = room.state.workItems!.find(item => item.id === rootWorkItem.id)!;
+    assert.equal(rootWorkItem.autonomousFollowUpsUsed, 1,
+      "the request's manager follow-up allowance must survive an office restart");
+    const restoredManager = room.state.agents.find(agent => agent.id === manager.id)!;
+    for (let attempt = 0; attempt < 100 && (restoredManager.sessionConnection !== "ready" || restoredManager.phase !== "idle"); attempt++) {
+      await delay(10);
+    }
+    await room.send(restoredManager.id, TEAM_FOLLOWUP_PROMPT, undefined, undefined, undefined, undefined, undefined,
+      false, false, undefined, "system", undefined, rootWorkItem.id);
+    const resumedFollowup = room.state.tasks!.find(task => task.agentId === manager.id && task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "running")!;
+    followupWorkItem = room.state.workItems!.find(item => item.id === (resumedFollowup.workItemId ?? resumedFollowup.runGroupId))!;
+    followupWorkItem.orchestrationRootWorkItemId = rootWorkItem.id;
+    await room.proposeTeamWork(manager.id, { rationale: "Close the next concrete gap.",
+      tasks: [{ brief: "Add the missing setup notes.", suggestedAgentId: teammate.id }] });
+    assert.equal(rootWorkItem.autonomousFollowUpsUsed, 2);
+    followupWorkItem.delegationProposals!.at(-1)!.status = "dismissed";
+    await room.proposeTeamWork(manager.id, { rationale: "Close the last allowed gap.",
+      tasks: [{ brief: "Check the finished outline against the request.", suggestedAgentId: teammate.id }] });
+    assert.equal(rootWorkItem.autonomousFollowUpsUsed, 3);
+    followupWorkItem.delegationProposals!.at(-1)!.status = "dismissed";
+    await assert.rejects(room.proposeTeamWork(manager.id, { rationale: "Try another follow-up.",
+      tasks: [{ brief: "Do unrelated extra work.", suggestedAgentId: teammate.id }] }), /reached its 3 autonomous follow-up limit/);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a new manager request gets a fresh autonomous follow-up allowance", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare the first project outline.");
+    const firstTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    const firstRoot = room.state.workItems!.find(item => item.id === (firstTask.workItemId ?? firstTask.runGroupId))!;
+    firstRoot.autonomousFollowUpsUsed = 3;
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: firstTask.id });
+
+    await room.send(manager.id, "Prepare a separate onboarding checklist.");
+    const secondTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    const secondRoot = room.state.workItems!.find(item => item.id === (secondTask.workItemId ?? secondTask.runGroupId))!;
+    assert.notEqual(secondRoot.id, firstRoot.id);
+    assert.equal(secondRoot.autonomousFollowUpsUsed, undefined);
+
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: secondTask.id });
+    await room.send(manager.id, TEAM_FOLLOWUP_PROMPT, undefined, undefined, undefined, undefined, undefined,
+      false, false, undefined, "system", undefined, secondRoot.id);
+    const followup = room.state.tasks!.find(task => task.agentId === manager.id && task.goal === TEAM_FOLLOWUP_PROMPT &&
+      task.status === "running")!;
+    const followupWorkItem = room.state.workItems!.find(item => item.id === (followup.workItemId ?? followup.runGroupId))!;
+    followupWorkItem.orchestrationRootWorkItemId = secondRoot.id;
+    await room.proposeTeamWork(manager.id, { rationale: "Close a gap in the new request.",
+      tasks: [{ brief: "Check the onboarding checklist for missing steps.", suggestedAgentId: teammate.id }] });
+    assert.equal(secondRoot.autonomousFollowUpsUsed, 1);
+    assert.equal(firstRoot.autonomousFollowUpsUsed, 3);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a manager can close several team-discovered gaps and report the final result", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const firstTeammate = await createReady(room, 1);
+    const followupTeammate = await createReady(room, 2);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const firstSession = adapter.sessions.get(firstTeammate.sessionId)!;
+    const followupSession = adapter.sessions.get(followupTeammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [firstTeammate.id, followupTeammate.id]);
+
+    await room.send(manager.id, "Prepare a project onboarding outline.");
+    const original = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Get the first draft from the documentation specialist.",
+      tasks: [{ brief: "Draft the onboarding outline.", suggestedAgentId: firstTeammate.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: original.id });
+    for (let attempt = 0; attempt < 100 && !firstSession.sent.length; attempt++) await delay(10);
+    const initialMeeting = room.state.meetings!.find(meeting => meeting.sourceTaskId === original.id)!;
+    const firstTask = room.state.tasks!.find(task => task.id === initialMeeting.owners[0]?.taskId)!;
+    const firstResult = "The outline is ready, but its setup prerequisites are missing.";
+    firstSession.emit({ ...event("assistant.message", { content: firstResult }), taskId: firstTask.id });
+    firstSession.emit({ ...event("session.idle"), taskId: firstTask.id });
+
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const decisionTask = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "running")!;
+    assert.ok(managerSession.sent.find(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT))?.includes(firstResult));
+    await room.proposeTeamWork(manager.id, { rationale: "Add the missing prerequisite section.",
+      tasks: [{ brief: "Add the setup prerequisites to the outline.", suggestedAgentId: followupTeammate.id }] });
+    const root = room.state.workItems!.find(item => item.id === (original.workItemId ?? original.runGroupId))!;
+    assert.equal(root.autonomousFollowUpsUsed, 1);
+    managerSession.emit({ ...event("assistant.message", { content: "I found one missing section and assigned it." }), taskId: decisionTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: decisionTask.id });
+
+    for (let attempt = 0; attempt < 100 && !followupSession.sent.length; attempt++) await delay(10);
+    const followupMeeting = room.state.meetings!.find(meeting => meeting.sourceTaskId === decisionTask.id)!;
+    const finalTask = room.state.tasks!.find(task => task.id === followupMeeting.owners[0]?.taskId)!;
+    followupSession.emit({ ...event("assistant.message", { content: "The outline now includes the setup prerequisites." }),
+      taskId: finalTask.id });
+    followupSession.emit({ ...event("session.idle"), taskId: finalTask.id });
+
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length < 2; attempt++) {
+      await delay(10);
+    }
+    const secondDecisionTask = room.state.tasks!.filter(task => task.agentId === manager.id &&
+      task.goal === TEAM_FOLLOWUP_PROMPT).at(-1)!;
+    assert.ok(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT))[1]
+      ?.includes("The outline now includes the setup prerequisites."));
+    await room.proposeTeamWork(manager.id, { rationale: "Close the two independent gaps the team identified.", tasks: [
+      { brief: "Add one worked example to the onboarding outline.", suggestedAgentId: firstTeammate.id },
+      { brief: "Add a short checklist for applying the example.", suggestedAgentId: followupTeammate.id },
+    ] });
+    assert.equal(root.autonomousFollowUpsUsed, 2);
+    managerSession.emit({ ...event("assistant.message", { content: "I assigned both independent follow-ups." }), taskId: secondDecisionTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: secondDecisionTask.id });
+
+    for (let attempt = 0; attempt < 100 && (firstSession.sent.length < 2 || followupSession.sent.length < 2); attempt++) await delay(10);
+    const secondMeeting = room.state.meetings!.find(meeting => meeting.sourceTaskId === secondDecisionTask.id)!;
+    assert.equal(secondMeeting.owners.length, 2);
+    const secondTasks = secondMeeting.owners.map(owner => room.state.tasks!.find(task => task.id === owner.taskId)!);
+    const exampleTask = secondTasks.find(task => task.agentId === firstTeammate.id)!;
+    const checklistTask = secondTasks.find(task => task.agentId === followupTeammate.id)!;
+    const exampleResult = "The outline now includes a worked example.";
+    const checklistResult = "The example now has a short application checklist.";
+    firstSession.emit({ ...event("assistant.message", { content: exampleResult }), taskId: exampleTask.id });
+    firstSession.emit({ ...event("session.idle"), taskId: exampleTask.id });
+    followupSession.emit({ ...event("assistant.message", { content: checklistResult }), taskId: checklistTask.id });
+    followupSession.emit({ ...event("session.idle"), taskId: checklistTask.id });
+
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length < 3; attempt++) {
+      await delay(10);
+    }
+    const thirdDecisionTask = room.state.tasks!.filter(task => task.agentId === manager.id &&
+      task.goal === TEAM_FOLLOWUP_PROMPT).at(-1)!;
+    const thirdDecisionPrompt = managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT))[2];
+    assert.ok(thirdDecisionPrompt?.includes(exampleResult));
+    assert.ok(thirdDecisionPrompt?.includes(checklistResult));
+    await room.proposeTeamWork(manager.id, { rationale: "Close the last important gap from the review.",
+      tasks: [{ brief: "Add a short checklist for applying the example.", suggestedAgentId: followupTeammate.id }] });
+    assert.equal(root.autonomousFollowUpsUsed, 3);
+    managerSession.emit({ ...event("assistant.message", { content: "I assigned a short checklist." }), taskId: thirdDecisionTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: thirdDecisionTask.id });
+
+    for (let attempt = 0; attempt < 100 && followupSession.sent.length < 3; attempt++) await delay(10);
+    const thirdMeeting = room.state.meetings!.find(meeting => meeting.sourceTaskId === thirdDecisionTask.id)!;
+    const thirdTask = room.state.tasks!.find(task => task.id === thirdMeeting.owners[0]?.taskId)!;
+    const thirdResult = "The checklist now explains how to apply the example.";
+    followupSession.emit({ ...event("assistant.message", { content: thirdResult }), taskId: thirdTask.id });
+    followupSession.emit({ ...event("session.idle"), taskId: thirdTask.id });
+
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    assert.ok(managerSession.sent.find(prompt => prompt.startsWith(TEAM_RECAP_PROMPT))
+      ?.includes(thirdResult));
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)).length, 3);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a newly hired teammate picks up a read-only handoff without opening an edit branch", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-new-teammate-")));
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "A local repository fixture.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Initial fixture"]);
+    room = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    const [project] = await room.lookupProject("Fixture/guide");
+    await room.addProject(project, false);
+    const [otherProject] = await room.lookupProject("Fixture/guide.tools");
+    await room.addProject(otherProject, false);
+    const lead = await room.create(0, { name: "Lead", workingStyle: "Delegate useful follow-ups.",
+      project: { fullName: project.fullName, access: "read" } });
+    for (let attempt = 0; attempt < 100 && lead.sessionConnection !== "ready"; attempt++) await delay(10);
+    assert.equal(lead.sessionConnection, "ready");
+    await room.setPersonaProject(lead.id, otherProject.fullName, "write");
+    await room.send(lead.id, "Fix the wording in this review of Fixture/guide.");
+    const sourceTask = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running");
+    assert.ok(sourceTask);
+    assert.equal(sourceTask.repository, project.fullName);
+    assert.equal(sourceTask.repositoryAccess, "read");
+    await assert.rejects(room.proposeTeamWork(lead.id, { rationale: "Try to delegate an edit.",
+      tasks: [{ brief: "Edit the README.", repositoryAccess: "edit" }] }), /working with Edit access/);
+    await room.proposeTeamWork(lead.id, { rationale: "Get a second opinion.",
+      tasks: [{ brief: "Summarize the README for new teammates." }] });
+    const proposal = sourceTask.delegationProposals![0];
+    adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: sourceTask.id });
+    for (let attempt = 0; attempt < 100 && !proposal.waitingReason; attempt++) await delay(10);
+    assert.equal(proposal.waitingReason, "Waiting for a teammate with Read access to Fixture/guide.");
+    assert.equal(room.state.meetings!.length, 0);
+    assert.equal(teamUpdatesByManager(room.state).get(lead.id)?.updates[0]?.detail, proposal.waitingReason);
+
+    const worker = await room.create(1, { name: "Teammate", workingStyle: "Summarize clearly.",
+      project: { fullName: project.fullName, access: "edit" } });
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(worker.sessionId)?.sent.length; attempt++) await delay(10);
+    assert.equal(proposal.status, "accepted");
+    assert.equal(proposal.waitingReason, undefined);
+    assert.equal(room.state.meetings!.length, 1);
+    const managerUpdate = teamUpdatesByManager(room.state).get(lead.id)?.updates[0];
+    assert.equal(managerUpdate?.meetingId, room.state.meetings![0].id);
+    assert.equal(managerUpdate?.state, "working");
+    const [owner] = room.state.meetings![0].owners;
+    assert.equal(owner.agentId, worker.id);
+    const workerTask = room.state.tasks!.find(task => task.id === owner.taskId);
+    assert.equal(workerTask?.repository, project.fullName);
+    assert.equal(workerTask?.repositoryAccess, "read");
+    assert.equal(workerTask?.branch, undefined);
+    assert.equal(adapter.sessions.get(worker.sessionId)?.sent.length, 1);
+
+    // The same teammate may already have a writable branch from earlier work.
+    // Keep it available for review while the next research handoff uses a Read session.
+    const session = adapter.sessions.get(worker.sessionId)!;
+    const workerResult = "The project guide explains the goal clearly.";
+    session.emit({ ...event("assistant.message", { content: workerResult }), taskId: workerTask!.id });
+    session.emit({ ...event("session.idle"), taskId: workerTask!.id });
+    const managerSession = adapter.sessions.get(lead.sessionId)!;
+    await room.send(lead.id, "Tell me about the office.");
+    const previousTurn = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running");
+    assert.ok(previousTurn);
+    const recapRequestId = "710835a2-dc51-4050-b4c1-ba4b2ca915e0";
+    await room.queuePrompt(lead.id, TEAM_RECAP_PROMPT, recapRequestId);
+    await room.queuePrompt(lead.id, TEAM_RECAP_PROMPT, recapRequestId);
+    assert.deepEqual(room.state.queuedPrompts?.map(item => item.requestId), [recapRequestId]);
+    assert.ok(managerSession.sent.at(-1)?.startsWith("Tell me about the office."),
+      "the manager receives the user message followed by its current delegation roster");
+    managerSession.emit({ ...event("session.idle"), taskId: previousTurn.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.at(-1)?.startsWith(TEAM_RECAP_PROMPT); attempt++) await delay(10);
+    const recap = room.state.tasks!.find(task => task.requestId === recapRequestId);
+    assert.ok(recap);
+    assert.equal(recap.status, "running");
+    assert.equal(managerSession.sent.filter(message => message.startsWith(TEAM_RECAP_PROMPT)).length, 1);
+    assert.ok(managerSession.sent.at(-1)?.includes(workerResult));
+    assert.ok(recap.contextSources?.some(source => source.label === "Team outcomes"));
+    assert.equal(recap.repositoryAccess, "read");
+    assert.equal(recap.branch, undefined);
+    assert.equal(recap.repository, undefined);
+    assert.equal(lead.messages.at(-1)?.content, TEAM_RECAP_PROMPT);
+    await assert.rejects(room.proposeTeamWork(lead.id, {
+      rationale: "Start work that the recap did not request.", tasks: [{ brief: "Write another summary." }],
+    }), /reports on existing work/);
+    managerSession.emit({ ...event("session.idle"), taskId: recap.id });
+
+    // Revoke the grant while saving the next recap's source list.
+    const save = store.write.bind(store);
+    let revokeDuringSave: Promise<void> | undefined;
+    store.write = async snapshot => {
+      await save(snapshot);
+      if (snapshot.tasks?.some(task => task.agentId === lead.id && task.status === "running" &&
+        task.contextSources?.some(source => source.label === "Team outcomes"))) {
+        store.write = save;
+        revokeDuringSave = room!.setPersonaProject(lead.id, project.fullName, "remove");
+      }
+    };
+    await room.send(lead.id, "Give me another team update.");
+    assert.ok(revokeDuringSave);
+    await revokeDuringSave;
+    assert.equal(managerSession.sent.at(-1), "Give me another team update.");
+    const blockedRecap = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running");
+    assert.ok(blockedRecap);
+    assert.equal(blockedRecap.contextSources, undefined);
+    managerSession.emit({ ...event("session.idle"), taskId: blockedRecap.id });
+    await room.setPersonaProject(lead.id, project.fullName, "read");
+
+    await room.setPersonaProject(lead.id, otherProject.fullName, "read");
+    const explainPrompt = "Explain the README in Fixture/guide.tools.";
+    const explainRequestId = randomUUID();
+    await room.queuePrompt(lead.id, explainPrompt, explainRequestId);
+    const activeManagerCue = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running" &&
+      task.requestId !== explainRequestId);
+    if (activeManagerCue) managerSession.emit({ ...event("session.idle"), taskId: activeManagerCue.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(message => message.includes(explainPrompt)); attempt++) await delay(10);
+    const otherReview = room.state.tasks!.find(task => task.requestId === explainRequestId)!;
+    assert.equal(otherReview.repository, otherProject.fullName);
+    const deliveredExplainPrompt = [...managerSession.sent].reverse().find(message => message.includes(explainPrompt));
+    assert.ok(deliveredExplainPrompt);
+    assert.ok(!deliveredExplainPrompt.includes(workerResult));
+    managerSession.emit({ ...event("session.idle"), taskId: otherReview.id });
+
+    await room.send(worker.id, "Edit Fixture/guide for the next draft.");
+    const edit = room.state.tasks!.find(task => task.agentId === worker.id && task.status === "running");
+    assert.ok(edit?.branch);
+    const editDirectory = session.directory;
+    assert.equal(editDirectory, worker.repository?.worktree?.path);
+    session.emit({ ...event("session.idle"), taskId: edit.id });
+
+    const publicReviewPrompt = "Review the README in https://github.com/Fixture/guide/tree/main.";
+    const publicReviewRequestId = randomUUID();
+    await room.queuePrompt(lead.id, publicReviewPrompt, publicReviewRequestId);
+    const activeReviewCue = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running" &&
+      task.requestId !== publicReviewRequestId);
+    if (activeReviewCue) managerSession.emit({ ...event("session.idle"), taskId: activeReviewCue.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(message => message.includes(publicReviewPrompt)); attempt++) await delay(10);
+    const review = room.state.tasks!.find(task => task.requestId === publicReviewRequestId);
+    assert.ok(review);
+    assert.equal(review.repository, project.fullName);
+    const deliveredPublicReview = [...managerSession.sent].reverse().find(message => message.includes(publicReviewPrompt));
+    assert.ok(deliveredPublicReview?.includes(workerResult));
+    assert.ok(review.contextSources?.some(source => source.label === "Team outcomes"));
+    await adapter.teamProposals.get(lead.sessionId)!({ rationale: "Review the public snapshot.",
+      tasks: [{ brief: "Check that the README explains the goal." }] });
+    adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: review.id });
+    for (let attempt = 0; attempt < 100 && session.sent.length < 3; attempt++) await delay(10);
+    assert.equal(session.sent.length, 3);
+    assert.equal(session.directory, worker.workspace);
+    assert.equal(worker.repository?.worktree?.path, editDirectory);
+    const latestHandoff = room.state.meetings!.at(-1)!;
+    assert.equal(latestHandoff.requiresRepositoryEdit, false);
+    const readTaskId = latestHandoff.owners[0].taskId;
+    const readTask = room.state.tasks!.find(task => task.id === readTaskId);
+    assert.equal(readTask?.repositoryAccess, "read");
+    assert.equal(readTask?.branch, undefined);
+    const writeRequest: AgentPermissionRequest = { kind: "write", toolCallId: "attempted-write",
+      fileName: join(editDirectory, "README.md") };
+    assert.deepEqual(await adapter.permissions.get(worker.sessionId)!(writeRequest), {
+      kind: "reject", feedback: "This task uses Read access. Use repository research to inspect files."
+    });
+    const grant = await adapter.research.get(worker.sessionId)!(project.fullName);
+    assert.equal(grant?.worktree, undefined);
+    assert.equal(grant?.scope, "session");
+    const requestedEdit = await room.requestAccess(worker.id,
+      { repoHint: project.fullName, purpose: "Make changes", scope: "edit" });
+    assert.equal(JSON.parse(requestedEdit).status, "needs_access");
+
+    await room.close();
+    const saved = store.saved as Room;
+    assert.equal(saved.meetings!.at(-1)?.requiresRepositoryEdit, false);
+    assert.equal(saved.meetings!.at(-1)?.sourceAgentId, lead.id);
+    // Recreate an older save that omitted the handoff scope and copied the earlier branch onto the Read run.
+    delete saved.meetings!.at(-1)!.requiresRepositoryEdit;
+    delete saved.meetings!.at(-1)!.sourceAgentId;
+    delete saved.meetings!.at(-1)!.automaticDelegation;
+    saved.tasks!.find(task => task.id === readTaskId)!.branch = edit.branch;
+    room = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    assert.equal(room.state.meetings!.at(-1)?.requiresRepositoryEdit, false);
+    assert.equal(room.state.tasks!.find(task => task.id === readTaskId)?.branch, undefined);
+    assert.equal(room.state.tasks!.find(task => task.id === edit.id)?.branch, edit.branch);
+    assert.equal(room.state.meetings!.at(-1)?.sourceAgentId, lead.id);
+    // The manager's durable identity is enough when both the original and worker task records age out.
+    const teamUpdate = teamUpdatesByManager({ meetings: room.state.meetings }).get(lead.id)?.updates[0];
+    assert.equal(teamUpdate?.state, "attention");
+    assert.equal(teamUpdate?.meetingId, latestHandoff.id);
+    const earlierHandoff = room.state.meetings![0];
+    const reviewableWork = { ...earlierHandoff, updatedAt: latestHandoff.updatedAt + 1,
+      owners: [{ ...earlierHandoff.owners[0], status: "completed" as const,
+        outcome: { completedAt: Date.now(), finalSummary: "Updated the project guide.",
+          diff: { files: [{ path: "README.md", status: "modified" as const, additions: 1, deletions: 0 }] } } }] };
+    const standup = teamUpdatesByManager({ meetings: [reviewableWork, room.state.meetings!.at(-1)!] }).get(lead.id);
+    assert.deepEqual(standup?.updates.map(update => update.state), ["attention", "review"]);
+    assert.equal(standup?.updates[1]?.detail, "Updated the project guide.");
+    assert.equal(standup?.updates[1]?.teammates?.[0]?.reviewTask, undefined);
+
+    await room.connect();
+    await room.setPersonaProject(lead.id, project.fullName, "remove");
+    await room.send(lead.id, "What did the team find?");
+    const leadSessionAfterReconnect = adapter.sessions.get(lead.sessionId)!;
+    const userTask = room.state.tasks!.find(task => task.agentId === lead.id && task.goal === "What did the team find?" && task.status === "running");
+    assert.ok(userTask);
+    assert.equal(room.state.tasks!.some(task => task.agentId === lead.id && task.goal === TEAM_RECAP_PROMPT && task.status === "running"), false,
+      "the team recap should wait until the manager's current user turn is complete");
+    leadSessionAfterReconnect.emit({ ...event("session.idle"), taskId: userTask.id });
+    for (let attempt = 0; attempt < 100 && !room.state.tasks!.some(task => task.agentId === lead.id &&
+      task.goal === TEAM_RECOVERY_PROMPT && task.status === "running"); attempt++) await delay(10);
+    const autoRecovery = room.state.tasks!.find(task => task.agentId === lead.id &&
+      task.goal === TEAM_RECOVERY_PROMPT && task.status === "running");
+    assert.ok(autoRecovery, "an interrupted read-only handoff asks the manager to choose safe recovery");
+    assert.ok(autoRecovery.teamRecoverySourceTaskId, "the recovery decision stays linked to the interrupted handoff");
+    leadSessionAfterReconnect.emit({ ...event("session.idle"), taskId: autoRecovery.id });
+    for (let attempt = 0; attempt < 100 && !leadSessionAfterReconnect.sent.includes("What did the team find?"); attempt++) await delay(10);
+    assert.equal(leadSessionAfterReconnect.sent.filter(message => message.includes("What did the team find?")).length, 1);
+    assert.equal(room.state.queuedPrompts?.some(item => item.agentId === lead.id), false);
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a manager's read-only handoff resumes when a teammate gets project access", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-read-handoff-access-")));
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+    join(root, "trees"), new FixtureSource(root));
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "Welcome to the project.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Initial fixture"]);
+    const [project] = await room.lookupProject("Fixture/access-wait");
+    await room.addProject(project, false);
+    const manager = await room.create(0, { name: "Manager" });
+    const teammate = await room.create(1, { name: "Researcher" });
+    for (let attempt = 0; attempt < 100 &&
+      [manager, teammate].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
+    await room.setPersonaProject(manager.id, project.fullName, "write");
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+
+    await room.send(manager.id, `Coordinate a review of ${project.fullName}.`);
+    const managerTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Get an independent read-only summary.",
+      tasks: [{ brief: "Summarize the project README.", repositoryAccess: "read" }] });
+    const proposal = managerTask.delegationProposals![0]!;
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: managerTask.id });
+    for (let attempt = 0; attempt < 100 && !proposal.waitingReason; attempt++) await delay(10);
+    assert.equal(proposal.status, "pending");
+    assert.equal(proposal.waitingReason, `Waiting for a teammate from the manager's team with Read access to ${project.fullName}.`);
+    assert.equal(room.state.meetings!.length, 0);
+    assert.equal(adapter.sessions.get(teammate.sessionId)?.sent.length, 0);
+    assert.equal(teamUpdatesByManager(room.state).get(manager.id)?.updates[0]?.detail, proposal.waitingReason);
+
+    await room.setPersonaProject(teammate.id, project.fullName, "read");
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(teammate.sessionId)?.sent.length; attempt++) await delay(10);
+    assert.equal(proposal.status, "accepted");
+    assert.equal(proposal.waitingReason, undefined);
+    assert.equal(room.state.meetings!.length, 1);
+    const managerUpdate = teamUpdatesByManager(room.state).get(manager.id)?.updates[0];
+    assert.equal(managerUpdate?.meetingId, room.state.meetings![0]!.id);
+    assert.equal(managerUpdate?.state, "working");
+    const owner = room.state.meetings![0]!.owners[0]!;
+    const task = room.state.tasks!.find(candidate => candidate.id === owner.taskId);
+    assert.equal(owner.agentId, teammate.id);
+    assert.equal(task?.repository, project.fullName);
+    assert.equal(task?.repositoryAccess, "read");
+    assert.equal(task?.branch, undefined);
+    assert.equal(adapter.sessions.get(teammate.sessionId)?.sent.length, 1);
+  } finally {
+    await room.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the combined review shows both saved branches and requires current team access", { timeout: 180000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-combined-diff-")));
+  const adapter = new MockAdapter();
+  let office: RoomController | undefined;
+  const git = (directory: string, ...args: string[]) => execFileSync("git", ["-C", directory, ...args]);
+  const commit = (directory: string, subject: string) =>
+    git(directory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", subject);
+  try {
+    git(root, "init", "-q", "-b", "main");
+    for (const file of ["guide.md", "index.md"]) await writeFile(join(root, file), "Original wording.\n");
+    git(root, "add", "guide.md", "index.md");
+    commit(root, "Initial project");
+    const room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    office = room;
+    const [project] = await room.lookupProject("Fixture/combined");
+    await room.addProject(project, true, true);
+    const writer = await createReady(room, 0);
+    const editor = await createReady(room, 1);
+    const meeting = await room.createMeeting({ kind: "meeting", participantIds: [writer.id, editor.id],
+      agenda: "Improve the guide and index", sharedText: "", repository: project.fullName, maxTurns: 1 });
+    await room.finishMeeting(meeting.id, "Make two independent documentation edits.", [
+      { agentId: writer.id, task: "Edit guide.md with the new introduction." },
+      { agentId: editor.id, task: "Edit index.md with the new index." },
+    ]);
+    const savedBranches: { branch: string; commit: string }[] = [];
+    const worktreePaths = new Map<string, string>();
+    for (const [agent, file] of [[writer, "guide.md"], [editor, "index.md"]] as const) {
+      const owner = meeting.owners.find(item => item.agentId === agent.id);
+      const task = room.state.tasks?.find(item => item.id === owner?.taskId);
+      assert.ok(task?.branch && agent.repository?.worktree?.path);
+      const path = agent.repository.worktree.path;
+      worktreePaths.set(file, path);
+      await writeFile(join(path, file), `Approved update for ${file}.\n`);
+      git(path, "add", file);
+      commit(path, `Edit ${file}`);
+      savedBranches.push({ branch: task.branch, commit: git(path, "rev-parse", "HEAD").toString().trim() });
+      adapter.sessions.get(agent.sessionId)!.emit({ ...event("session.idle"), taskId: task.id });
+      assert.equal(task.status, "completed");
+      const grant = await room.taskReviewGrant(task.id);
+      assert.ok(grant);
+      const diff = await readWorktreeDiff(grant, task.branch);
+      await room.reviewTask(task.id, "accepted", task.reviewCriteria?.map(() => "met" as const) ?? [], "", randomUUID(), diff);
+      if (agent === writer) assert.equal(meeting.integrationWorktree, undefined,
+        "Do not combine a team result while another code change still awaits review.");
+    }
+    for (let attempt = 0; attempt < 500 && !room.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree; attempt++) {
+      await delay(10);
+    }
+    assert.ok(room.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree,
+      "Prepare the combined review branch automatically after all code changes are approved.");
+    const firstIntegration = room.state.meetings!.find(item => item.id === meeting.id)!.integrationWorktree!;
+    const writerTask = room.state.tasks!.find(item => item.id === meeting.owners.find(owner => owner.agentId === writer.id)?.taskId)!;
+    const writerPath = worktreePaths.get("guide.md")!;
+    await writeFile(join(writerPath, "guide.md"), "Approved update for guide.md.\nFollow-up detail.\n");
+    git(writerPath, "add", "guide.md");
+    commit(writerPath, "Add a reviewed follow-up");
+    const writerGrant = await room.taskReviewGrant(writerTask.id, writerTask.branch);
+    assert.ok(writerGrant);
+    const updatedDiff = await readWorktreeDiff(writerGrant, writerTask.branch!);
+    await room.reviewTask(writerTask.id, "accepted", writerTask.reviewCriteria?.map(() => "met" as const) ?? [],
+      "", randomUUID(), updatedDiff);
+    for (let attempt = 0; attempt < 500 &&
+      room.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree?.branch === firstIntegration.branch; attempt++) {
+      await delay(10);
+    }
+    const refreshedIntegration = room.state.meetings!.find(item => item.id === meeting.id)!.integrationWorktree!;
+    assert.notEqual(refreshedIntegration.branch, firstIntegration.branch,
+      "A newly approved source commit should prepare a fresh combined branch.");
+    assert.equal(await readFile(join(firstIntegration.path, "guide.md"), "utf8"), "Approved update for guide.md.\n",
+      "Keep the previous local review branch intact.");
+    savedBranches[0] = { branch: writerTask.branch!, commit: updatedDiff.headCommit };
+    assert.equal(await readFile(join(refreshedIntegration.path, "guide.md"), "utf8"),
+      "Approved update for guide.md.\nFollow-up detail.\n");
+    for (const agent of [writer, editor]) {
+      await room.newAssignment(agent.id, "Documentation edit accepted.");
+      assert.equal(agent.repository, undefined);
+    }
+    const preview = await room.previewMeetingIntegration(meeting.id);
+    assert.equal(preview.integrationReady, true, preview.blockers.join(", ") || preview.detail);
+    assert.equal(preview.status, "clean");
+    assert.deepEqual(preview.branchCommits, savedBranches);
+    const integration = await room.createMeetingIntegration(meeting.id);
+    assert.ok(integration);
+    assert.equal(integration.pullRequestUrl, undefined, "Automatic preparation must not publish the team changes.");
+    assert.equal(git(integration.path, "write-tree").toString().trim(), preview.mergedTree);
+    for (const file of ["guide.md", "index.md"]) {
+      const expected = file === "guide.md"
+        ? "Approved update for guide.md.\nFollow-up detail.\n" : `Approved update for ${file}.\n`;
+      assert.equal(await readFile(join(integration.path, file), "utf8"), expected);
+    }
+    const result = await room.getMeetingIntegrationDiff(meeting.id);
+    assert.equal(result.integrationId, meeting.id);
+    assert.equal(result.headCommit, undefined);
+    assert.equal(result.branch, integration.branch);
+    assert.deepEqual(result.files.map(file => file.path), ["guide.md", "index.md"]);
+    assert.match(result.files[0].patch, /Approved update for guide.md/);
+    assert.match(result.files[1].patch, /Approved update for index.md/);
+    // Stand in for an explicitly published result with a real commit and local PR metadata.
+    commit(integration.path, "Combine reviewed edits");
+    integration.commit = git(integration.path, "rev-parse", "HEAD").toString().trim();
+    integration.pullRequestUrl = `https://github.com/${project.fullName}/pull/12`;
+    const pullRequest = { url: integration.pullRequestUrl, state: "open" as const, draft: false,
+      review: "none" as const, checks: "passing" as const, checkedAt: Date.now(), headCommit: integration.commit };
+    await room.setPersonaProject(writer.id, project.fullName, "read");
+    const restrictedPreview = await room.previewMeetingIntegration(meeting.id);
+    assert.equal(restrictedPreview.status, "unavailable");
+    assert.equal(restrictedPreview.patch, undefined);
+    assert.equal(restrictedPreview.integrationReady, false);
+    await writeFile(join(integration.path, "guide.md"), "An edit outside the saved review.\n");
+    const editorWorktreePath = worktreePaths.get("index.md");
+    assert.ok(editorWorktreePath);
+    await writeFile(join(editorWorktreePath, "index.md"), "A newer edit from the teammate.\n");
+    const publishedDiff = await room.getMeetingIntegrationDiff(meeting.id, async (repository, branch) => {
+      assert.equal(repository, project.fullName);
+      assert.equal(branch, integration.branch);
+      return pullRequest;
+    });
+    assert.deepEqual(publishedDiff.files, result.files);
+    assert.equal(publishedDiff.headCommit, integration.commit);
+    assert.equal(publishedDiff.workingTreeDirty, false);
+    assert.deepEqual(publishedDiff.pullRequest, pullRequest);
+    const unmatched = await room.getMeetingIntegrationDiff(meeting.id,
+      async () => ({ ...pullRequest, url: `https://github.com/${project.fullName}/pull/13` }));
+    assert.equal(unmatched.pullRequest, undefined);
+    assert.equal(unmatched.pullRequestUrl, integration.pullRequestUrl);
+    await assert.rejects(room.getMeetingIntegrationDiff(meeting.id, async () => {
+      await room.setPersonaProject(editor.id, project.fullName, "read");
+      return pullRequest;
+    }), /Edit access changed/);
+    await assert.rejects(room.getMeetingIntegrationDiff(meeting.id), /needs current Edit access/);
+  } finally {
+    await office?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("team restart keeps interrupted teammates stopped and resumes only the selected queued retry", { timeout: 60000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "happymachines-team-restart-"));
+  const workspace = join(dir, "workspace");
+  const worktreeRoot = join(dir, "worktrees");
+  const adapter = new MockAdapter();
+  const activeFile = join(dir, "active.json");
+  const retryFile = join(dir, "retry.json");
+  let room: RoomController | undefined;
+  try {
+    room = await RoomController.open(adapter, new FileStore(activeFile), workspace, worktreeRoot);
+    const lead = await createReady(room, 0);
+    const worker = await createReady(room, 1);
+    const reviewer = await createReady(room, 2);
+    const startupDeadline = Date.now() + 5_000;
+    while (Date.now() < startupDeadline && [lead, worker, reviewer].some(agent => agent.sessionStartup === "starting")) {
+      await delay(10);
+    }
+    assert.equal(lead.sessionConnection, "ready");
+    assert.equal(worker.sessionConnection, "ready");
+    assert.equal(reviewer.sessionConnection, "ready");
+    // Reopen the seeded office after its asynchronous startup saves finish.
+    await room.close();
+    room = await RoomController.open(adapter, new FileStore(activeFile), workspace, worktreeRoot);
+    await room.connect();
+    const session = adapter.sessions.get(worker.sessionId)!;
+    const reviewerSession = adapter.sessions.get(reviewer.sessionId)!;
+    const meeting = await room.createMeeting({ kind: "meeting", participantIds: [lead.id, worker.id, reviewer.id],
+      agenda: "Draft the team update", sharedText: "", maxTurns: 1 });
+    const owners = [{ agentId: worker.id, task: "Draft a short team update" },
+      { agentId: reviewer.id, task: "Gather independent feedback" }];
+    const summary = "The team drafts the update and gathers feedback.";
+    await room.finishMeeting(meeting.id, summary, owners);
+    const attemptId = meeting.owners[0].taskId;
+    assert.ok(attemptId);
+    assert.equal(meeting.owners[0].status, "running");
+    assert.equal(session.sent.length, 1);
+    assert.equal(reviewerSession.sent.length, 1);
+
+    // Capture the exact file written while the provider turn is open. Restore
+    // that file so graceful shutdown cannot make the crash scenario pass.
+    const inFlight = await readFile(activeFile);
+    await room.close();
+    await writeFile(activeFile, inFlight);
+    room = await RoomController.open(adapter, new FileStore(activeFile), workspace, worktreeRoot,
+      undefined, undefined, undefined, undefined, 50);
+    assert.equal(room.state.meetings![0].owners[0].status, "interrupted");
+    assert.equal(room.state.meetings![0].owners[1].status, "interrupted");
+    await room.connect();
+    await room.finishMeeting(meeting.id, summary, owners);
+    assert.equal(session.sent.length, 1);
+
+    // The operator explicitly retries, but a live chat occupies the worker.
+    // Preserve the approval and the original attempt link in the saved queue.
+    await room.send(worker.id, "Tell me how your morning is going.");
+    const retryTarget = { agentId: worker.id, taskId: attemptId };
+    const interruptedAttempt = room.state.tasks!.find(task => task.id === attemptId)!;
+    const interruptedOwner = room.state.meetings!.find(item => item.id === meeting.id)!.owners[0]!;
+    interruptedOwner.taskId = attemptId;
+    interruptedOwner.status = "interrupted";
+    const otherOwner = room.state.meetings!.find(item => item.id === meeting.id)!.owners[1]!;
+    const otherStatus = otherOwner.status;
+    otherOwner.status = "completed";
+    interruptedAttempt.recoveryAction = "fresh-worktree";
+    await assert.rejects(room.startMeetingFollowUps(meeting.id), /needs a fresh workspace/);
+    otherOwner.status = otherStatus;
+    delete interruptedAttempt.recoveryAction;
+    await assert.rejects(room.startMeetingFollowUps(meeting.id, { ...retryTarget, taskId: null }), /handoff has changed/);
+    await room.startMeetingFollowUps(meeting.id, retryTarget);
+    assert.equal(room.state.meetings![0].owners[0].status, "queued");
+    assert.equal(room.state.meetings![0].owners[0].taskId, attemptId);
+    const queuedAt = room.state.meetings![0].owners[0].queuedAt;
+    await delay(5);
+    await room.startMeetingFollowUps(meeting.id, retryTarget);
+    assert.equal(room.state.meetings![0].owners[0].queuedAt, queuedAt);
+    assert.equal(room.state.meetings![0].owners[1].status, "interrupted");
+    assert.equal(reviewerSession.sent.length, 1);
+    for (let index = 0; index < 50; index++) {
+      await room.send(lead.id, `Check in ${index + 1}.`);
+      const current = room.state.tasks!.find(task => task.agentId === lead.id && task.status === "running");
+      assert.ok(current);
+      adapter.sessions.get(lead.sessionId)!.emit({ ...event("session.idle"), taskId: current.id });
+    }
+    assert.equal(room.state.tasks!.length, 50);
+    assert.ok(room.state.tasks!.some(task => task.id === attemptId));
+    await writeFile(retryFile, await readFile(activeFile));
+    await room.close();
+    room = await RoomController.open(adapter, new FileStore(retryFile), workspace, worktreeRoot);
+    assert.equal(room.state.meetings![0].owners[0].status, "queued");
+    assert.equal(room.state.meetings![0].owners[0].taskId, attemptId);
+
+    await room.connect();
+    await room.finishMeeting(meeting.id, summary, owners);
+    const owner = room.state.meetings![0].owners[0];
+    const retry = room.state.tasks!.find(task => task.id === owner.taskId);
+    assert.equal(owner.status, "running");
+    assert.equal(retry?.retryOfTaskId, attemptId);
+    assert.equal(session.sent.length, 3, "one original, one intervening chat and one retry");
+    await assert.rejects(room.startMeetingFollowUps(meeting.id, retryTarget), /handoff has changed/);
+    await room.finishMeeting(meeting.id, summary, owners);
+    assert.equal(session.sent.length, 3);
+    assert.equal(room.state.meetings![0].owners[1].status, "interrupted");
+    assert.equal(reviewerSession.sent.length, 1);
+  } finally {
+    await room?.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("per-agent permission is one-time, rejects cross-agent decisions and denies when the browser leaves", async () => {
@@ -840,7 +4826,8 @@ test("archived sprite identity stays fixed and a conflicting restore is refused 
   await recovered.close();
 });
 
-test("desk moves and swaps persist without interrupting sessions or changing idle timers", async () => {
+test("desk moves and swaps persist and reset idle countdowns without interrupting work", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const store = new MemoryStore();
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, store, "/dedicated");
@@ -849,11 +4836,16 @@ test("desk moves and swaps persist without interrupting sessions or changing idl
   const session = adapter.sessions.get(a.sessionId)!;
   const idleSince = a.idleSince;
   const workspace = a.workspace;
+  t.mock.timers.setTime(1_001_000);
   await room.moveDesk(a.id, 7, 3, null);
   assert.equal(a.deskIndex, 7);
-  assert.equal(a.idleSince, idleSince);
+  assert.equal(idleSince, 1_000_000);
+  assert.equal(a.idleSince, 1_001_000);
   await room.send(a.id, "Keep working");
+  t.mock.timers.setTime(1_002_000);
   await room.moveDesk(a.id, 4, 7, b.id);
+  assert.equal(a.idleSince, 1_001_000);
+  assert.equal(b.idleSince, 1_002_000);
   assert.equal(a.deskIndex, 4);
   assert.equal(b.deskIndex, 7);
   assert.equal(a.sessionId, session.sessionId);
@@ -993,9 +4985,82 @@ test("an SDK identity cannot be assigned to two office agents", async () => {
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
   const first = await createReady(room, 0);
-  adapter.create = async () => adapter.sessions.get(first.sessionId)!;
-  await assert.rejects(room.create(1), /already assigned/);
-  assert.equal(room.state.agents.length, 1);
+  const duplicate = new MockSession(first.sessionId);
+  adapter.create = async () => duplicate;
+  const second = await room.create(1);
+  for (let attempt = 0; attempt < 100 && second.sessionStartup === "starting"; attempt++) await delay(10);
+  assert.equal(second.sessionConnection, "failed");
+  assert.match(second.activity, /already assigned/);
+  assert.notEqual(second.sessionId, first.sessionId);
+  assert.equal(duplicate.disconnects, 1);
+  assert.equal(adapter.sessions.get(first.sessionId)?.disconnects, 0);
+  await room.close();
+});
+
+test("agent setup interrupted by shutdown restores the saved agent and delivers its queued prompt once", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  let announceCreate!: () => void;
+  const createStarted = new Promise<void>(resolve => { announceCreate = resolve; });
+  let releaseCreate!: () => void;
+  adapter.createGate = new Promise<void>(resolve => { releaseCreate = resolve; });
+  adapter.onCreateStarted = announceCreate;
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  const creationRequestId = randomUUID();
+  const profile = { name: "Recoverable", workingStyle: "Steady", instructions: "" };
+  const agent = await room.create(0, profile, creationRequestId);
+  await createStarted;
+  const promptRequestId = randomUUID();
+  await room.queuePrompt(agent.id, "Start after setup resumes.", promptRequestId);
+
+  const closing = room.close();
+  await assert.rejects(room.queuePrompt(agent.id, "Do not queue during shutdown.", randomUUID()), /shutting down/);
+  releaseCreate();
+  await closing;
+
+  const interruptedSession = [...adapter.sessions.values()][0];
+  assert.equal(interruptedSession?.aborts, 1);
+  assert.equal(interruptedSession?.disconnects, 1);
+  assert.ok(store.saved && "schemaVersion" in store.saved);
+  const savedRoom = store.saved as Room;
+  const savedAgent = savedRoom.agents[0];
+  assert.equal(savedAgent?.id, agent.id);
+  assert.equal(savedAgent?.sessionStartup, "starting");
+  assert.equal(savedAgent?.phase, "thinking");
+  assert.equal(savedRoom.queuedPrompts?.length, 1);
+  assert.equal(savedRoom.queuedPrompts?.[0]?.requestId, promptRequestId);
+
+  const recoveredAdapter = new MockAdapter();
+  const recovered = await RoomController.open(recoveredAdapter, store, "/dedicated");
+  const retriedCreation = await recovered.create(0, profile, creationRequestId);
+  assert.equal(retriedCreation.id, agent.id, "replaying agent creation returns the saved agent");
+  assert.equal(recovered.state.agents.length, 1);
+  await recovered.connect();
+  const sessions = [...recoveredAdapter.sessions.values()];
+  assert.equal(sessions.length, 1);
+  for (let attempt = 0; attempt < 100 && sessions[0]!.sent.length === 0; attempt++) await delay(10);
+  assert.equal(sessions[0]?.sent.length, 1, "the queued prompt is delivered once");
+  assert.ok(sessions[0]?.sent[0]?.startsWith("Start after setup resumes."));
+  assert.deepEqual(recovered.state.queuedPrompts, []);
+  await recovered.close();
+});
+
+test("a real agent setup error stays visible and can be retried", async () => {
+  const adapter = new MockAdapter();
+  adapter.createError = new Error("Session construction failed: EACCES");
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  const agent = await room.create(0, { name: "Recoverable" });
+  for (let attempt = 0; attempt < 100 && agent.sessionStartup === "starting"; attempt++) await delay(10);
+  assert.equal(agent.sessionStartup, "failed");
+  assert.equal(agent.sessionConnection, "failed");
+  assert.match(agent.activity, /EACCES/);
+
+  adapter.createError = null;
+  await room.retryAgent(agent.id);
+  assert.equal(agent.sessionStartup, undefined);
+  assert.equal(agent.sessionConnection, "ready");
+  assert.equal(agent.phase, "idle");
+  assert.equal(adapter.sessions.size, 1);
   await room.close();
 });
 
@@ -1011,13 +5076,15 @@ test("one failed resume stays visible while other agents recover independently",
   adapter.failResume.add(a.sessionId);
   await recovering.connect();
   assert.equal(recovering.state.agents[0].phase, "error");
-  assert.match(recovering.state.agents[0].activity, /unavailable/);
+  assert.match(recovering.state.agents[0].activity, /reconnecting/);
+  assert.equal(recovering.state.agents[0].providerReconnect?.attempt, 1);
   assert.equal(recovering.state.agents[0].messages[0].content, "Preserve me");
   assert.equal(recovering.state.agents[1].phase, "idle");
   assert.ok(adapter.resumed.includes(b.sessionId));
   adapter.failResume.delete(a.sessionId);
-  await recovering.connect();
+  await recovering.retryAgent(a.id);
   assert.equal(recovering.state.agents[0].phase, "idle");
+  assert.equal(recovering.state.agents[0].providerReconnect, undefined);
   await recovering.close();
 });
 
@@ -1073,7 +5140,7 @@ test("real tool lifecycle events drive only the owning sprite", async () => {
   await room.send(a.id, "Inspect a file");
   adapter.sessions.get(a.sessionId)!.emit(event("tool.execution_start", { toolName: "view" }));
   assert.equal(a.phase, "working");
-  assert.equal(a.activity, "Using view");
+  assert.equal(a.activity, "Read file");
   assert.equal(b.phase, "idle");
   adapter.sessions.get(a.sessionId)!.emit(event("tool.execution_complete", {}));
   assert.equal(a.phase, "thinking");
@@ -1164,7 +5231,9 @@ test("STOP aborts only the active SDK turn, rejects pending permission and repor
   assert.equal(adapter.sessions.get(a.sessionId)?.aborts, 1);
   assert.equal(a.phase, "idle");
   assert.equal(a.activity, "Turn stopped by user · ready to chat");
-  assert.equal(a.messages.at(-1)?.content, "Turn stopped by user.");
+  assert.equal(a.messages.at(-1)?.content, "Research");
+  assert.equal(a.trace?.at(-1)?.title, "Turn stopped by user");
+  assert.equal(room.state.tasks?.at(-1)?.status, "cancelled");
   assert.equal(a.review, undefined);
   assert.equal(b.phase, "idle");
   await assert.rejects(room.stop(a.id), /No active turn/);
@@ -1175,6 +5244,37 @@ test("STOP aborts only the active SDK turn, rejects pending permission and repor
   assert.match(a.activity, /cancellation unavailable/);
   unsubscribe();
   await room.close();
+});
+
+test("retrying an older attempt cannot create a second successor after restart", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const open = () => RoomController.open(adapter, store, "/dedicated");
+  let room = await open();
+  try {
+    const agent = await createReady(room, 0);
+    const session = adapter.sessions.get(agent.sessionId)!;
+    const prompt = "Summarize the welcome guide.";
+    await room.send(agent.id, prompt);
+    const original = room.state.tasks!.at(-1)!;
+    await room.stop(agent.id);
+    const requestId = randomUUID();
+    await room.send(agent.id, prompt, undefined, requestId, original.id);
+    const retry = room.state.tasks!.at(-1)!;
+    assert.equal(retry.retryOfTaskId, original.id);
+    assert.equal(retry.attempt, 2);
+    session.emit({ ...event("session.idle"), taskId: retry.id });
+    await room.close();
+    room = await open();
+    await room.connect();
+
+    await room.send(agent.id, prompt, undefined, requestId, original.id);
+    await assert.rejects(room.send(agent.id, prompt, undefined, randomUUID(), original.id), /Open the latest attempt/);
+    assert.deepEqual(room.state.workItems![0].runIds, [original.id, retry.id]);
+    assert.equal(session.sent.length, 2);
+  } finally {
+    await room.close();
+  }
 });
 
 test("stop ignores SDK idle during abort and rejects callbacks from the stopped turn", async () => {
@@ -1210,6 +5310,8 @@ test("verified research policy authorizes only selected read-only SDK tool, neve
     const adapter = new MockAdapter();
     const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated", join(root, "trees"), new FixtureSource(root));
     const agent = await createReady(room, 0);
+    for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+    assert.equal(agent.sessionConnection, "ready");
     const attachedRequest = { kind: "custom-tool", toolCallId: "read-1",
       toolName: "research_attached_repository", toolDescription: "Read tracked files",
       args: { repository: "Fixture/fixture", action: "read", path: "README.md" } } as AgentPermissionRequest;
@@ -1236,6 +5338,37 @@ test("verified research policy authorizes only selected read-only SDK tool, neve
   }
 });
 
+test("the access tool recognizes existing Read grants without provisioning or guessing repository identity", async () => {
+  const source = new FixtureSource("/unused");
+  const room = await RoomController.open(new MockAdapter(), new MemoryStore(), "/dedicated", "/unused/trees", source);
+  try {
+    const agent = await createReady(room, 0);
+    const [publicProject] = await room.lookupProject("Fixture/widget");
+    const [otherProject] = await room.lookupProject("Another/widget");
+    await room.addProject(publicProject, false);
+    await room.addProject(otherProject, false);
+    await room.setPersonaProject(agent.id, publicProject.fullName, "read");
+    const check = async (repoHint: string, scope: "read" | "edit" = "read") =>
+      JSON.parse(await room.requestAccess(agent.id, { repoHint, purpose: "Inspect the project", scope }));
+    assert.deepEqual(await check("https://github.com/fixture/widget.git"), {
+      status: "approved", repository: publicProject.fullName,
+      message: "Read access is already granted. Use research_attached_repository with this exact repository name to inspect tracked files.",
+    });
+    assert.equal((await check("widget")).status, "needs_selection");
+    assert.equal((await check("Another/widget")).status, "needs_access");
+    assert.equal((await check("Fixture/widget-preview")).status, "needs_access");
+    assert.equal((await check("Review widget in Unknown/widget")).status, "needs_access");
+    assert.equal((await check("Fixture/widget", "edit")).status, "needs_access");
+    await room.setPersonaProject(agent.id, publicProject.fullName, "exclude");
+    assert.equal((await check("Fixture/widget")).status, "needs_access");
+    assert.equal(agent.accessRequest, undefined);
+    assert.equal(agent.repository, undefined);
+    assert.equal(source.clones, 0);
+  } finally {
+    await room.close();
+  }
+});
+
 test("two agents: request denial, task expiry, session persistence and permission boundaries", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "agentcorp-access-"));
   try {
@@ -1250,11 +5383,15 @@ test("two agents: request denial, task expiry, session persistence and permissio
     const unsubscribe = room.subscribe(() => {});
     assert.deepEqual(await adapter.permissions.get(first.sessionId)!({ kind: "custom-tool", toolCallId: "ask",
       toolName: "request_repository_access", toolDescription: "Ask", args: {} } as AgentPermissionRequest), { kind: "approve" });
-    const denied = room.requestAccess(first.id, { repoHint: "fixture", purpose: "Inspect docs", scope: "read" });
-    await ready(first);
+    const readIntent = { repoHint: "fixture", purpose: "Inspect docs", scope: "read" as const };
+    const noAccess = JSON.parse(await room.requestAccess(first.id, readIntent));
+    assert.equal(noAccess.status, "needs_access");
+    assert.equal(first.accessRequest, undefined);
+    const denied = room.guidedAccess(first.id);
+    await room.findRepository(first.id, denied.id, "fixture");
     assert.throws(() => room.decide(second.id, first.accessRequest!.id, true), /stale|another agent/);
     await room.decideAccess(first.id, first.accessRequest!.id, "deny");
-    assert.match(await denied, /denied/);
+    assert.equal(first.accessRequest, undefined);
     assert.equal(source.clones, 0, "denial never clones");
     assert.equal(first.repository, undefined);
     adapter.sessions.get(first.sessionId)!.emit(event("session.idle"));
@@ -1277,10 +5414,10 @@ test("two agents: request denial, task expiry, session persistence and permissio
     assert.equal(first.repository, undefined);
     assert.deepEqual(await adapter.permissions.get(first.sessionId)!(read),
       { kind: "reject", feedback: "No active repository research grant." });
-    const saved = room.requestAccess(first.id, { repoHint: "fixture", purpose: "Study project", scope: "read" });
-    await ready(first);
-    await room.decideAccess(first.id, first.accessRequest!.id, "session", "Fixture/fixture");
-    await saved;
+    const saved = room.guidedAccess(first.id);
+    await room.findRepository(first.id, saved.id, "fixture");
+    await room.decideAccess(first.id, saved.id, "session", "Fixture/fixture");
+    assert.equal(JSON.parse(await room.requestAccess(first.id, readIntent)).status, "approved");
     assert.equal(source.clones, 1, "fresh cache is reused for the second approval");
     assert.equal(room.state.agents[0].repository?.scope, "session");
     const shell = adapter.permissions.get(first.sessionId)!(request);
@@ -1296,10 +5433,9 @@ test("two agents: request denial, task expiry, session persistence and permissio
     await recovered.revokeRepository(first.id);
     assert.equal(recovered.state.agents[0].repository, undefined);
     const again = recovered.subscribe(() => {});
-    const pendingTask = recovered.requestAccess(first.id, { repoHint: "fixture", purpose: "Next turn", scope: "read" });
-    await ready(recovered.state.agents[0]);
-    await recovered.decideAccess(first.id, recovered.state.agents[0].accessRequest!.id, "task", "Fixture/fixture");
-    await pendingTask;
+    const pendingTask = recovered.guidedAccess(first.id);
+    await recovered.findRepository(first.id, pendingTask.id, "fixture");
+    await recovered.decideAccess(first.id, pendingTask.id, "task", "Fixture/fixture");
     await recovered.close();
     again();
     const restarted = await RoomController.open(adapter, store, "/dedicated", join(fixture, "worktrees"), source);
@@ -1376,6 +5512,34 @@ test("shared project read reaches current and future personas, exclusions overri
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("an explicitly named read-only project overrides the manager's edit project at sentence end", async () => {
+  const source = new FixtureSource("/unused");
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated", "/unused/trees", source);
+  try {
+    const manager = await createReady(room, 0);
+    const [editProject] = await room.lookupProject("Fixture/edit");
+    const [readProject] = await room.lookupProject("Fixture/research");
+    await room.addProject(editProject, false);
+    await room.addProject(readProject, false);
+    await room.setPersonaProject(manager.id, editProject.fullName, "write");
+    await room.setPersonaProject(manager.id, readProject.fullName, "read");
+    manager.repository = { path: "/unused", name: editProject.fullName, scope: "edit",
+      configuredProject: editProject.fullName };
+
+    await room.send(manager.id, `Review the code and summarize the findings in ${readProject.fullName}.`);
+
+    const task = room.state.tasks?.find(item => item.agentId === manager.id && item.status === "running");
+    assert.equal(task?.repository, readProject.fullName);
+    assert.equal(task?.repositoryAccess, "read");
+    assert.equal(task?.branch, undefined, "a Read-only task must not create an edit branch");
+    assert.equal(adapter.sessions.get(manager.sessionId)?.directory, "",
+      "a Read-only task does not switch into the edit project workspace");
+  } finally {
+    await room.close();
+  }
+});
+
 test("policy revocation during a pending research clone never yields a stale grant", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "agentcorp-policy-race-")));
   try {
@@ -1404,32 +5568,47 @@ test("policy revocation during a pending research clone never yields a stale gra
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("sharing changes cancel unresolved conversational and guided requests before stale lookup returns", async () => {
+test("revoking shared Read access invalidates a pending guided lookup", async () => {
   const source = new FixtureSource("/unused");
   const room = await RoomController.open(new MockAdapter(), new MemoryStore(), "/dedicated", "/unused/trees", source);
-  const agent = await createReady(room, 0);
-  await room.addProject((await room.lookupProject("alpha"))[0], true);
-  const unsubscribe = room.subscribe(() => {});
-  let finish!: () => void;
-  let started!: () => void;
-  const paused = new Promise<void>(resolve => { finish = resolve; });
-  const begun = new Promise<void>(resolve => { started = resolve; });
-  source.lookup = async hint => {
-    started();
-    await paused;
-    return [{ fullName: `Fixture/${hint}`, url: canonicalGitHubUrl(`Fixture/${hint}`),
-      defaultBranch: "main", privacy: "public", sizeKiB: 4 }];
-  };
-  const decision = room.requestAccess(agent.id, { repoHint: "alpha", purpose: "Read docs", scope: "read" });
-  await begun;
-  await room.shareProject("Fixture/alpha", false);
-  assert.match(await decision, /Policy for Fixture\/alpha changed/);
-  finish();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(agent.accessRequest, undefined);
-  assert.equal(room.state.projects![0].sharedRead, false);
-  unsubscribe();
-  await room.close();
+  try {
+    const agent = await createReady(room, 0);
+    await room.addProject((await room.lookupProject("alpha"))[0], true);
+    const read = { repoHint: "alpha", purpose: "Read docs", scope: "read" as const };
+    assert.equal(JSON.parse(await room.requestAccess(agent.id, read)).status, "approved");
+
+    const unsubscribe = room.subscribe(() => {});
+    try {
+      const request = room.guidedAccess(agent.id);
+      let finish!: () => void;
+      let started!: () => void;
+      const paused = new Promise<void>(resolve => { finish = resolve; });
+      const begun = new Promise<void>(resolve => { started = resolve; });
+      source.lookup = async hint => {
+        started();
+        await paused;
+        return [{ fullName: `Fixture/${hint}`, url: canonicalGitHubUrl(`Fixture/${hint}`),
+          defaultBranch: "main", privacy: "public", sizeKiB: 4 }];
+      };
+      const lookup = room.findRepository(agent.id, request.id, "alpha");
+      await begun;
+      try {
+        await room.shareProject("Fixture/alpha", false);
+        assert.match(agent.activity, /Policy for Fixture\/alpha changed/);
+        assert.equal(JSON.parse(await room.requestAccess(agent.id, read)).status, "needs_access");
+      } finally {
+        finish();
+        await lookup;
+      }
+      assert.equal(agent.accessRequest, undefined);
+      assert.equal(room.state.projects![0].sharedRead, false);
+      assert.equal(source.clones, 0);
+    } finally {
+      unsubscribe();
+    }
+  } finally {
+    await room.close();
+  }
 });
 
 test("a slower repository lookup cannot replace a newer reviewed identity", async () => {
@@ -1474,7 +5653,7 @@ test("v2 state is backed up before v3 policy migration and can be restored intac
     for (const persona of v2.personas!) delete persona.repositoryPolicies;
     await writeFile(path, JSON.stringify(v2));
     const migrated = await RoomController.open(new MockAdapter(), store, "/dedicated");
-    assert.equal(migrated.state.schemaVersion, 6);
+    assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
     assert.deepEqual(JSON.parse(await readFile(`${path}.v2.bak`, "utf8")), JSON.parse(JSON.stringify(v2)));
     assert.equal(migrated.state.personas![0].memories[0].text, "Important");
     assert.equal(migrated.state.assignments![0].sessionId, agent.sessionId);
@@ -1502,7 +5681,7 @@ test("v2 policy migration preserves sixteen distinct sessions, assignments, memo
   for (const persona of v2.personas!) delete persona.repositoryPolicies;
   store.saved = v2;
   const migrated = await RoomController.open(adapter, store, "/dedicated");
-  assert.equal(migrated.state.schemaVersion, 6);
+  assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
   assert.equal(migrated.state.projects?.length, 16);
   assert.deepEqual(migrated.state.agents.map(agent => agent.sessionId),
     v2.agents.map(agent => agent.sessionId));
@@ -1515,7 +5694,62 @@ test("v2 policy migration preserves sixteen distinct sessions, assignments, memo
   await original.close();
 });
 
-test("Stop cancels only the approving agent's clone and grants no repository access", async () => {
+test("already authorized workspace setup survives when the last browser disconnects", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-unattended-workspace-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "Workspace fixture.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "Initial fixture"]);
+    let cloneStarted!: (signal: AbortSignal | undefined) => void;
+    let releaseClone!: () => void;
+    const begun = new Promise<AbortSignal | undefined>(resolve => { cloneStarted = resolve; });
+    const paused = new Promise<void>(resolve => { releaseClone = resolve; });
+    const source = new FixtureSource(root);
+    const provision = source.provision.bind(source);
+    source.provision = async (repository, signal) => {
+      cloneStarted(signal);
+      await paused;
+      return provision(repository, signal);
+    };
+    room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"), join(root, "trees"), source);
+    const agent = await createReady(room, 0);
+    const [project] = await room.lookupProject("Fixture/docs");
+    await room.addProject(project, true, true);
+    const unsubscribe = room.subscribe(() => {});
+    const sent = room.send(agent.id, "Edit README.md in Fixture/docs.");
+    const signal = await Promise.race([begun, sent.then(() => {
+      throw new Error("Expected workspace setup to pause before the provider receives the task.");
+    })]);
+    try {
+      assert.ok(signal);
+      unsubscribe();
+      assert.equal(signal.aborted, false);
+    } finally {
+      releaseClone();
+      await sent;
+    }
+    const session = adapter.sessions.get(agent.sessionId)!;
+    assert.equal(session.sent.length, 1);
+    const worktree = agent.repository?.worktree;
+    assert.ok(worktree?.branch);
+    const decide = adapter.permissions.get(agent.sessionId)!;
+    const write = { kind: "write", toolCallId: "inside", fileName: join(worktree.path, "README.md") } as AgentPermissionRequest;
+    assert.deepEqual(await decide(write), { kind: "approve" });
+    assert.deepEqual(await decide({ ...write, fileName: join(root, "README.md") }), { kind: "unavailable" });
+    assert.deepEqual(await decide({ ...write, managedApprovalRequired: true }), { kind: "unavailable" });
+    session.emit(event("assistant.message", { content: "Workspace is ready." }));
+    session.emit(event("session.idle"));
+    assert.equal(room.state.tasks?.at(-1)?.status, "completed");
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Stop cancels only the selected agent's automatic workspace setup", async () => {
   const adapter = new MockAdapter();
   const source = new FixtureSource("/unused");
   let cloning!: () => void;
@@ -1527,22 +5761,23 @@ test("Stop cancels only the approving agent's clone and grants no repository acc
     throw new Error("Unexpected completed clone.");
   };
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated", "/unused/worktrees", source);
-  const first = await createReady(room, 0);
-  const other = await createReady(room, 1);
-  const unsubscribe = room.subscribe(() => {});
-  const decision = room.requestAccess(first.id, { repoHint: "docs", purpose: "Read docs", scope: "read" });
-  await ready(first);
-  const approval = room.decideAccess(first.id, first.accessRequest!.id, "session", "Fixture/docs");
-  await started;
-  await room.stop(first.id);
-  await assert.rejects(approval, /Clone aborted/);
-  assert.match(await decision, /denied/);
-  assert.equal(first.repository, undefined);
-  assert.equal(other.repository, undefined);
-  assert.equal(room.state.snapshots?.length, 0);
-  assert.equal(adapter.sessions.get(other.sessionId)?.aborts, 0);
-  unsubscribe();
-  await room.close();
+  try {
+    const first = await createReady(room, 0);
+    const other = await createReady(room, 1);
+    const [project] = await room.lookupProject("Fixture/docs");
+    await room.addProject(project, true, true);
+    const sendError = assert.rejects(room.send(first.id, "Edit README.md in Fixture/docs."), /Clone aborted/);
+    await started;
+    await room.stop(first.id);
+    await sendError;
+    assert.equal(room.state.tasks?.at(-1)?.status, "cancelled");
+    assert.equal(first.repository, undefined);
+    assert.equal(other.repository, undefined);
+    assert.equal(room.state.snapshots?.length, 0);
+    assert.equal(adapter.sessions.get(other.sessionId)?.aborts, 0);
+  } finally {
+    await room.close();
+  }
 });
 
 test("clone failure stays inline, leaves the prior agent grant untouched and allows denial", async () => {
@@ -1552,16 +5787,16 @@ test("clone failure stays inline, leaves the prior agent grant untouched and all
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated", "/unused/worktrees", source);
   const agent = await createReady(room, 0);
   const unsubscribe = room.subscribe(() => {});
-  const decision = room.requestAccess(agent.id, { repoHint: "docs", purpose: "Read docs", scope: "read" });
-  await ready(agent);
-  await assert.rejects(room.decideAccess(agent.id, agent.accessRequest!.id, "session", "Fixture/docs"),
+  const decision = room.guidedAccess(agent.id);
+  await room.findRepository(agent.id, decision.id, "docs");
+  await assert.rejects(room.decideAccess(agent.id, decision.id, "session", "Fixture/docs"),
     /Network unavailable/);
   assert.equal(agent.accessRequest?.status, "error");
   assert.match(agent.accessRequest.error ?? "", /Network unavailable/);
   assert.equal(agent.repository, undefined);
   assert.equal(room.state.snapshots?.length, 0);
-  await room.decideAccess(agent.id, agent.accessRequest!.id, "deny");
-  assert.match(await decision, /denied/);
+  await room.decideAccess(agent.id, decision.id, "deny");
+  assert.equal(agent.accessRequest, undefined);
   unsubscribe();
   await room.close();
 });
@@ -1581,17 +5816,20 @@ test("edit approval creates a unique worktree, persists location, and never auto
     const room = await RoomController.open(adapter, store, "/dedicated", trees, source);
     const agent = await createReady(room, 0);
     const unsubscribe = room.subscribe(() => {});
-    const access = room.requestAccess(agent.id, { repoHint: "fixture", purpose: "Make a change", scope: "edit" });
-    await ready(agent);
+    const access = room.guidedAccess(agent.id);
+    await room.findRepository(agent.id, access.id, "fixture");
     await assert.rejects(room.decideAccess(agent.id, agent.accessRequest!.id, "edit", "Fixture/other"), /not offered/);
     assert.ok(agent.accessRequest, "failed validation leaves decision available");
-    await room.decideAccess(agent.id, agent.accessRequest!.id, "edit", "Fixture/fixture");
-    assert.match(await access, /approved/);
+    await room.decideAccess(agent.id, access.id, "edit", "Fixture/fixture");
+    assert.equal(agent.accessRequest, undefined);
     assert.equal(adapter.sessions.get(agent.sessionId)?.directory, agent.repository?.worktree?.path);
     assert.match(agent.repository!.worktree!.branch, new RegExp(`^agentcorp/${agent.id}/`));
-    await validateResearchWorktree(agent.repository!);
-    await assert.rejects(validateResearchWorktree({ ...agent.repository!,
-      worktree: { ...agent.repository!.worktree!, branch: "unapproved-branch" } }), /approved repository\/branch/);
+    const grant = agent.repository!;
+    const savedBranch = grant.worktree!.branch;
+    const staleBranch = { ...grant, worktree: { ...grant.worktree!, branch: "previous-branch" } };
+    await validateResearchWorktree(staleBranch);
+    assert.equal(staleBranch.worktree.branch, savedBranch);
+    await assert.rejects(validateResearchWorktree({ ...grant, remote: { ...grant.remote!, ref: savedBranch } }), /default branch/);
     assert.equal(execFileSync("git", ["-C", repo, "status", "--porcelain"], { encoding: "utf8" }), "");
     assert.equal(await readFile(join(repo, "README.md"), "utf8"), "Original checkout\n");
     const pending = adapter.permissions.get(agent.sessionId)!(request);
@@ -1642,31 +5880,35 @@ test("Edit access auto-approves only supported worktree operations", async () =>
     assert.equal(second.repository, undefined);
     await assert.rejects(room.prepareProjectWorktree(second.id, "Fixture/fixture"), /write eligibility/);
     await room.send(first.id, "Edit this task");
+    const taskWorktree = first.repository!.worktree!;
     const permission = adapter.permissions.get(first.sessionId)!;
     const start = (toolCallId: string, toolName: string) =>
       adapter.sessions.get(first.sessionId)!.emit(event("tool.execution_start", { toolCallId, toolName }));
     const insideCall = "inside-worktree";
     start(insideCall, "bash");
     assert.deepEqual(await permission({ kind: "shell", toolCallId: insideCall, fullCommandText: "npm run build",
-      path: grant.worktree!.path } as AgentPermissionRequest), { kind: "approve" });
+      path: taskWorktree.path } as AgentPermissionRequest), { kind: "approve" });
     const outsideCall = "outside-worktree";
     start(outsideCall, "bash");
     const outside = permission({ kind: "shell", toolCallId: outsideCall, fullCommandText: "touch ../outside",
       path: fixture } as AgentPermissionRequest);
+    for (let attempt = 0; attempt < 100 && !first.review; attempt++) await delay(10);
     assert.equal(first.review?.kind, "shell", "operations outside the assigned worktree still need review");
     room.decide(first.id, first.review!.id, false);
     assert.deepEqual(await outside, { kind: "reject", feedback: "User denied this action." });
     const bypassCall = "sandbox-bypass";
     start(bypassCall, "bash");
     const bypass = permission({ kind: "shell", toolCallId: bypassCall, fullCommandText: "touch ../outside",
-      path: grant.worktree!.path, requestSandboxBypass: true } as AgentPermissionRequest);
+      path: taskWorktree.path, requestSandboxBypass: true } as AgentPermissionRequest);
+    for (let attempt = 0; attempt < 100 && !first.review; attempt++) await delay(10);
     assert.equal(first.review?.kind, "shell", "Edit access never auto-approves sandbox bypass requests");
     room.decide(first.id, first.review!.id, false);
     assert.deepEqual(await bypass, { kind: "reject", feedback: "User denied this action." });
     await room.setPersonaProject(first.id, "Fixture/fixture", "remove");
     assert.equal(first.repository, undefined);
     assert.equal(adapter.sessions.get(first.sessionId)?.directory, first.workspace);
-    assert.equal(room.state.worktrees?.length, 1, "removing Edit access preserves the worktree for inspection");
+    assert.deepEqual(new Set(room.state.worktrees?.map(tree => tree.path)),
+      new Set([grant.worktree!.path, taskWorktree.path]), "removing Edit access preserves both branches for inspection");
     await room.close();
     unsubscribe();
   } finally {
@@ -1698,10 +5940,13 @@ test("configured worktree revocation stops a pending tool and denies stale appro
     assert.notEqual(firstTree.path, secondTree.path);
     assert.notEqual(firstTree.branch, secondTree.branch);
     await room.send(first.id, "Change only this repo");
+    const taskTree = first.repository!.worktree!;
     const pending = adapter.permissions.get(first.sessionId)!({
       kind: "shell", toolCallId: "unsafe-shell", fullCommandText: `touch ${join(fixture, "outside")}`
     } as AgentPermissionRequest);
-    const reviewId = first.review!.id;
+    for (let attempt = 0; attempt < 100 && !first.review; attempt++) await delay(10);
+    assert.ok(first.review);
+    const reviewId = first.review.id;
     await room.setProjectWrite("Fixture/fixture", false);
     assert.deepEqual(await pending, { kind: "reject", feedback: "Turn stopped: project eligibility revoked." });
     assert.throws(() => room.decide(first.id, reviewId, true), /stale/);
@@ -1710,12 +5955,13 @@ test("configured worktree revocation stops a pending tool and denies stale appro
     assert.equal(second.repository, undefined);
     assert.equal(adapter.sessions.get(first.sessionId)?.directory, first.workspace);
     assert.equal(adapter.sessions.get(second.sessionId)?.directory, second.workspace);
-    assert.equal(room.state.worktrees?.length, 2);
+    const preserved = new Set([firstTree.path, secondTree.path, taskTree.path]);
+    assert.deepEqual(new Set(room.state.worktrees?.map(tree => tree.path)), preserved);
     await assert.rejects(room.prepareProjectWorktree(first.id, "Fixture/fixture"), /write eligibility/);
     await room.close();
     const restarted = await RoomController.open(adapter, store, "/dedicated", join(fixture, "trees"), new FixtureSource(repo));
     assert.equal(restarted.state.projects![0].sharedWrite, false);
-    assert.equal(restarted.state.worktrees!.length, 2);
+    assert.deepEqual(new Set(restarted.state.worktrees?.map(tree => tree.path)), preserved);
     await restarted.close();
     unsubscribe();
   } finally {
@@ -1751,7 +5997,7 @@ test("write eligibility revoked during provisioning cannot attach a stale worktr
     await started;
     await room.setProjectWrite("Fixture/fixture", false);
     finish();
-    await assert.rejects(decision, /cancelled|revoked/);
+    await assert.rejects(decision, /Edit access changed|cancelled|revoked/);
     assert.equal(agent.repository, undefined);
     assert.equal(adapter.sessions.get(agent.sessionId)?.directory, "");
     assert.equal(room.state.worktrees?.length, 0);
@@ -1784,7 +6030,8 @@ test("usage aggregates SDK session snapshots including archived agents, marks pa
 test("all sixteen legacy identities, desk positions, grants, artifacts and transcripts survive migration and restart", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
-  const original = await RoomController.open(adapter, store, "/dedicated");
+  const openOffice = () => RoomController.open(adapter, store, "/dedicated", "/dedicated/worktrees");
+  const original = await openOffice();
   for (let desk = 0; desk < MAX_AGENTS; desk++) {
     const agent = await createReady(original, desk);
     agent.messages.push({ id: `message-${desk}`, role: "user", content: `history ${desk}` });
@@ -1792,15 +6039,20 @@ test("all sixteen legacy identities, desk positions, grants, artifacts and trans
   }
   const retired = original.state.agents[0];
   await original.archive(retired.id);
-  original.state.worktrees!.push({ agentId: retired.id, repository: "repo-0", path: "/artifact", branch: "saved" });
+  const artifact = { agentId: retired.id, repository: "Fixture/repo-0",
+    path: join("/dedicated/worktrees", retired.id, "saved"), branch: "saved" };
+  original.state.snapshots!.push({ fullName: artifact.repository, path: "/repo-0",
+    url: canonicalGitHubUrl(artifact.repository), ref: "main", commit: "fixture", fetchedAt: Date.now(), privacy: "public" });
+  original.state.worktrees!.push(artifact, { ...artifact, path: "/artifact" });
   const legacy = structuredClone(original.state);
   delete legacy.schemaVersion;
   delete legacy.personas;
   delete legacy.assignments;
   for (const agent of legacy.agents) { delete agent.personaId; delete agent.assignmentId; }
+  await original.close();
   store.saved = legacy;
-  const migrated = await RoomController.open(adapter, store, "/dedicated");
-  assert.equal(migrated.state.schemaVersion, 6);
+  const migrated = await openOffice();
+  assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
   assert.equal(migrated.state.personas?.length, 16);
   assert.equal(migrated.state.assignments?.length, 16);
   assert.deepEqual(migrated.state.agents.map(agent => ({
@@ -1810,12 +6062,11 @@ test("all sixteen legacy identities, desk positions, grants, artifacts and trans
     id: agent.id, name: agent.name, sessionId: agent.sessionId, deskIndex: agent.deskIndex,
     archived: agent.archived, messages: agent.messages, repository: agent.repository,
   })));
-  assert.deepEqual(migrated.state.worktrees, legacy.worktrees);
-  const reloaded = await RoomController.open(adapter, store, "/dedicated");
+  assert.deepEqual(migrated.state.worktrees, [artifact]);
+  const reloaded = await openOffice();
   assert.deepEqual(reloaded.state.assignments?.map(item => item.sessionId), legacy.agents.map(item => item.sessionId));
   await reloaded.close();
   await migrated.close();
-  await original.close();
 });
 
 test("legacy agent timestamps become valid assignment provenance during migration", async () => {
@@ -1831,6 +6082,27 @@ test("legacy agent timestamps become valid assignment provenance during migratio
   assert.equal(room.state.assignments![0].startedAt, room.state.agents[0].createdAt);
   assert.equal(room.state.personas![0].createdAt, room.state.agents[0].createdAt);
   await room.close();
+});
+
+test("only the current assignment session can delegate during a manager's turn", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    for (let attempt = 0; attempt < 100 && manager.sessionConnection !== "ready"; attempt++) await delay(10);
+    assert.equal(manager.sessionConnection, "ready");
+    const formerProposal = adapter.teamProposals.get(manager.sessionId)!;
+    await room.newAssignment(manager.id);
+    await room.send(manager.id, "Coordinate the welcome guide.");
+    const proposal = { rationale: "Get a second opinion.", tasks: [{ brief: "Review the welcome guide." }] };
+    await assert.rejects(formerProposal(proposal), /current work session/);
+    await adapter.teamProposals.get(manager.sessionId)!(proposal);
+    const task = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.equal(task?.assignmentId, manager.assignmentId);
+    assert.equal(task?.delegationProposals?.length, 1);
+  } finally {
+    await room.close();
+  }
 });
 
 test("profile, curated memory, independent sequential assignment and permission isolation survive restart", async () => {
@@ -1903,7 +6175,7 @@ test("setup gates first chat, applies instructions to the unused SDK identity, a
   const store = new MemoryStore();
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, store, "/dedicated");
-  const agent = await room.create(0);
+  const agent = await createReady(room, 0, false);
   const originalId = agent.sessionId;
   assert.equal(room.state.personas![0].setupCompleted, false);
   await assert.rejects(room.send(agent.id, "hello"), /Complete.*setup/);
@@ -1951,7 +6223,7 @@ test("setup gates first chat, applies instructions to the unused SDK identity, a
 
 test("persona limits reject oversized fields and notes without changing persisted guidance", async () => {
   const room = await RoomController.open(new MockAdapter(), new MemoryStore(), "/dedicated");
-  const agent = await room.create(0);
+  const agent = await createReady(room, 0, false);
   const input = { name: agent.name!, artId: agent.persona!, instructions: "A", workingStyle: "",
     specialties: [] as string[], title: "", rank: "" };
   await assert.rejects(room.editPersona(agent.id, { ...input, instructions: "x".repeat(601) }), /Invalid/);
@@ -1967,7 +6239,7 @@ test("persona limits reject oversized fields and notes without changing persiste
 test("failed first-use SDK resume leaves setup incomplete and the old assignment recoverable", async () => {
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
-  const agent = await room.create(0);
+  const agent = await createReady(room, 0, false);
   const initial = room.state.assignments![0].personaGuidance;
   await room.editPersona(agent.id, { name: agent.name!, artId: agent.persona!, instructions: "Check boundaries",
     workingStyle: "", specialties: [], title: "", rank: "" });
@@ -2005,7 +6277,7 @@ test("v5 migration backs up roster and transcripts and keeps old assignment guid
     await first.close();
     await writeFile(path, JSON.stringify(old));
     const migrated = await RoomController.open(adapter, new FileStore(path), "/dedicated");
-    assert.equal(migrated.state.schemaVersion, 6);
+    assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
     assert.equal(migrated.state.personas![0].setupCompleted, true);
     assert.equal(migrated.state.assignments![0].personaGuidance, "");
     assert.equal(migrated.state.agents[0].sessionId, agent.sessionId);
@@ -2013,7 +6285,7 @@ test("v5 migration backs up roster and transcripts and keeps old assignment guid
     assert.equal(migrated.state.agents[0].repository?.path, "/old/repo");
     assert.equal(migrated.state.assignments![0].messages[0].content, "Old private transcript");
     assert.equal(migrated.state.personas![0].memories[0].text, "Remember a preference");
-    assert.deepEqual(JSON.parse(await readFile(`${path}.v5.bak`, "utf8")), old);
+    assert.deepEqual(JSON.parse(await readFile(`${path}.v5.bak`, "utf8")), JSON.parse(JSON.stringify(old)));
     await migrated.close();
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -2029,7 +6301,7 @@ test("atomic v1 backup supports rollback; unknown schema or invalid linkage cann
     await writeFile(path, JSON.stringify(legacy));
     const room = await RoomController.open(new MockAdapter(), store, "/dedicated");
     assert.deepEqual(JSON.parse(await readFile(`${path}.v1.bak`, "utf8")), legacy);
-    assert.equal(JSON.parse(await readFile(path, "utf8")).schemaVersion, 6);
+    assert.equal(JSON.parse(await readFile(path, "utf8")).schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
     await room.close();
     const damaged = { ...room.state, assignments: [{ id: "bad", personaId: "missing" }] };
     await writeFile(path, JSON.stringify(damaged));
@@ -2039,7 +6311,7 @@ test("atomic v1 backup supports rollback; unknown schema or invalid linkage cann
     await writeFile(path, JSON.stringify({ ...legacy, schemaVersion: 99 }));
     await assert.rejects(RoomController.open(new MockAdapter(), store, "/dedicated"), /Unknown state schema/);
     await writeFile(path, await readFile(`${path}.v1.bak`, "utf8"));
-    assert.equal((await RoomController.open(new MockAdapter(), store, "/dedicated")).state.schemaVersion, 6);
+    assert.equal((await RoomController.open(new MockAdapter(), store, "/dedicated")).state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

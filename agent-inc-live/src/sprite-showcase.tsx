@@ -11,8 +11,8 @@ import "../sprite-showcase.css";
 
 type GalleryMode = "proposed" | "current";
 type ManifestAsset = ApprovedSpriteAsset;
-type ReviewMetadata = ApprovedSpriteAsset & { method?: string; source?: string; anchorConvention?: string };
-type TemporarySprite = { name: string; url: string; width: number; height: number; bytes: number };
+type ReviewMetadata = ApprovedSpriteAsset;
+type TemporarySprite = { name: string; url: string; width: number; height: number; bytes: number; file: File };
 type CharacterReviewSheet = { assetId?: string; source?: string; grid: { frameWidth: number; frameHeight: number; columns: number; rows: number } };
 
 const categories = ["All", "Plants", "Characters", "Workstations", "Desk accessories", "Furniture", "Books & storage", "Architecture", "Wall decor", "Other"];
@@ -37,6 +37,15 @@ function canvasUrl(definition: PixelAssetDefinition): string {
 
 function labelFromId(id: string): string {
   return id.replace(/-\d+$/, "").replace(/-/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function imageBase64(bytes: ArrayBuffer): string {
+  const values = new Uint8Array(bytes);
+  let binary = "";
+  for (let offset = 0; offset < values.length; offset += 0x8000) {
+    binary += String.fromCharCode(...values.subarray(offset, Math.min(offset + 0x8000, values.length)));
+  }
+  return btoa(binary);
 }
 
 function categoryFor(asset: ApprovedSpriteAsset): string {
@@ -336,6 +345,8 @@ function Showcase() {
   const [selectedId, setSelectedId] = useState("office-monstera-01");
   const [folioAnchor, setFolioAnchor] = useState<[number, number]>([13, 31]);
   const [anchorCopied, setAnchorCopied] = useState(false);
+  const [genericAnchor, setGenericAnchor] = useState<[number, number]>([0, 0]);
+  const [genericApprovalCopied, setGenericApprovalCopied] = useState(false);
   const [idleFacingMap, setIdleFacingMap] = useState<IdleFacingMap>(savedTuningDraft.idleFacingMap);
   const [walkingTuning, setWalkingTuning] = useState<WalkingTuning>(savedTuningDraft.walking);
   const [activityMotion, setActivityMotion] = useState<CharacterActivityMotion>(savedTuningDraft.activityMotion);
@@ -345,6 +356,13 @@ function Showcase() {
   const [loadError, setLoadError] = useState("");
   const [temporarySprite, setTemporarySprite] = useState<TemporarySprite | null>(null);
   const [temporarySpriteError, setTemporarySpriteError] = useState("");
+  const [candidateId, setCandidateId] = useState("");
+  const [candidateCategory, setCandidateCategory] = useState("other");
+  const [candidateTool, setCandidateTool] = useState<"" | "pxl" | "Pixel Lab">("");
+  const [candidateParameters, setCandidateParameters] = useState("");
+  const [candidatePrompt, setCandidatePrompt] = useState("");
+  const [candidateJobId, setCandidateJobId] = useState("");
+  const [candidateExportError, setCandidateExportError] = useState("");
   const [reviewPack, setReviewPack] = useState<CharacterDefinitionPack | null>(null);
   const [reviewPackError, setReviewPackError] = useState("");
   const localPreviewGeneration = useRef(0);
@@ -395,7 +413,12 @@ function Showcase() {
         setTemporarySpriteError("This preview is limited to images no larger than 4096 × 4096 pixels.");
         return;
       }
-      setTemporarySprite({ name: file.name, url, width: image.naturalWidth, height: image.naturalHeight, bytes: file.size });
+      setTemporarySprite({ name: file.name, url, width: image.naturalWidth, height: image.naturalHeight, bytes: file.size, file });
+      setCandidateId(file.name.replace(/\.png$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "new-sprite");
+      setCandidateParameters("");
+      setCandidatePrompt("");
+      setCandidateJobId("");
+      setCandidateExportError("");
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
@@ -403,6 +426,26 @@ function Showcase() {
       setTemporarySpriteError("That PNG could not be opened as an image.");
     };
     image.src = url;
+  };
+
+  const downloadCandidateBundle = async () => {
+    if (!temporarySprite) return;
+    setCandidateExportError("");
+    try {
+      const bundle = { version: 1, asset: { id: candidateId, category: candidateCategory, tool: candidateTool,
+        parameters: candidateParameters, prompt: candidatePrompt,
+        ...(candidateTool === "Pixel Lab" ? { jobId: candidateJobId } : {}) },
+        imageBase64: imageBase64(await temporarySprite.file.arrayBuffer()) };
+      const blob = new Blob([JSON.stringify(bundle)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${candidateId || "sprite-candidate"}.review-candidate.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    } catch (error) {
+      setCandidateExportError(error instanceof Error ? error.message : "Candidate bundle could not be prepared.");
+    }
   };
 
   const loadReviewPack = async (file?: File) => {
@@ -463,6 +506,15 @@ function Showcase() {
   const selectedProposalName = selectedProposal ? labelFromId(selectedProposal.id) : "";
   const selectedCharacterReview = selectedProposal?.category === "characters" && selectedProposal.sceneEligible !== true;
   const selectedFolioReview = selectedProposal?.id === "task-folio-review-01";
+  const selectedGeneralCandidate = !!selectedProposal && selectedProposal.sceneEligible !== true &&
+    !selectedCharacterReview && !selectedFolioReview;
+  useEffect(() => {
+    if (!selectedGeneralCandidate || !selectedProposal) return;
+    const anchor = selectedProposal.anchorPixels;
+    setGenericAnchor(anchor ? [Number(anchor[0]) || 0, Number(anchor[1]) || 0] :
+      [Math.floor(selectedProposal.width / 2), selectedProposal.height]);
+    setGenericApprovalCopied(false);
+  }, [selectedGeneralCandidate, selectedProposal?.id]);
   useEffect(() => {
     if (!selectedFolioReview || !selectedProposal) return;
     const anchor = (selectedProposal as ReviewMetadata).anchorPixels ?? [0, 0];
@@ -534,6 +586,9 @@ function Showcase() {
   const itemUrl = (item: ApprovedSpriteAsset | PixelAssetDefinition) => mode === "proposed"
     ? approvedSpriteUrl(item as ApprovedSpriteAsset) : currentImageUrls.get(item.id) ?? "";
   const itemDimensions = (item: ApprovedSpriteAsset | PixelAssetDefinition) => `${item.width} × ${item.height}`;
+  const candidateMetadataReady = /^[a-z0-9][a-z0-9-]*$/.test(candidateId) &&
+    /^[a-z0-9][a-z0-9-]*$/.test(candidateCategory) && candidateParameters.trim().length > 0 &&
+    candidatePrompt.trim().length > 0 && (candidateTool !== "Pixel Lab" || candidateJobId.trim().length > 0);
 
   return <main className="hm-showcase">
     <header className="hm-showcase-header">
@@ -588,7 +643,7 @@ function Showcase() {
       </section>
 
       <aside className="hm-showcase-detail" aria-label="Selected sprite north star and recreation">
-        <div className="hm-showcase-detail-heading"><div><span>{reviewPack ? "CHARACTER PACK REVIEW" : temporarySprite ? "LOCAL PREVIEW" : "ASSET RECREATION"}</span><h2>{reviewPack?.id || temporarySprite?.name || selectedProposalName || selectedCurrent?.name || "Choose a sprite"}</h2></div>
+        <div className="hm-showcase-detail-heading"><div><span>{reviewPack ? "CHARACTER PACK REVIEW" : temporarySprite ? "LOCAL PREVIEW" : selectedGeneralCandidate ? "SPRITE REVIEW" : "ASSET RECREATION"}</span><h2>{reviewPack?.id || temporarySprite?.name || selectedProposalName || selectedCurrent?.name || "Choose a sprite"}</h2></div>
           {(temporarySprite || selectedProposal) && <span className="hm-showcase-dimensions">{temporarySprite
             ? `${temporarySprite.width} × ${temporarySprite.height} px` : `${selectedProposal!.width} × ${selectedProposal!.height} px`}</span>}
         </div>
@@ -611,9 +666,24 @@ function Showcase() {
           })}</div>
         </section> : temporarySprite ? <section className="hm-local-sprite-review" aria-label="Temporary local sprite preview">
           <div className="hm-character-review-notice"><strong>Temporary preview · not saved</strong>
-            <span>This image stays in this browser tab. It is not copied, uploaded, approved, or used in the live scene.</span></div>
+            <span>This image stays in this browser tab until you download a review bundle. It is never approved or used in the live scene automatically.</span></div>
           <article className="hm-local-sprite-card">
             <header><strong>{temporarySprite.name}</strong><span>{(temporarySprite.bytes / 1024).toFixed(1)} KB</span></header>
+            <div className="hm-candidate-bundle-form" aria-label="Review candidate details">
+              <label>Asset ID<Input value={candidateId} onChange={event => setCandidateId(event.target.value)} autoComplete="off" maxLength={64} /></label>
+              <label>Category ID<Input value={candidateCategory} onChange={event => setCandidateCategory(event.target.value)} autoComplete="off" maxLength={64} /></label>
+              <label>Created with<select value={candidateTool} onChange={event => setCandidateTool(event.target.value as "" | "pxl" | "Pixel Lab")}>
+                <option value="">Choose a tool…</option><option value="pxl">pxl</option><option value="Pixel Lab">Pixel Lab</option>
+              </select></label>
+              {candidateTool === "Pixel Lab" && <label>Generation job ID<Input value={candidateJobId} onChange={event => setCandidateJobId(event.target.value)} maxLength={256} /></label>}
+              <label className="is-wide">Generation settings<Input value={candidateParameters} onChange={event => setCandidateParameters(event.target.value)} placeholder="Canvas size, palette, model settings…" maxLength={2048} /></label>
+              <label className="is-wide">Exact prompt<textarea value={candidatePrompt} onChange={event => setCandidatePrompt(event.target.value)} rows={3} maxLength={8000} /></label>
+              <div className="is-wide">
+                <AppButton size="sm" onClick={() => void downloadCandidateBundle()} disabled={!candidateMetadataReady}>Download review bundle</AppButton>
+                <p>Run <code>npm run world:asset-candidate -- --bundle &lt;file&gt;</code> in the project, then reload the app. It refreshes the review catalog automatically; the image stays out of rooms until separately approved.</p>
+                {candidateExportError && <span role="alert">{candidateExportError}</span>}
+              </div>
+            </div>
             <div className="hm-local-sprite-previews">
               <figure><div className="hm-local-sprite-art is-native"><img src={temporarySprite.url} alt={`${temporarySprite.name} at its original size`} /></div><figcaption>Original size</figcaption></figure>
               <figure><div className="hm-local-sprite-art is-enlarged"><img src={temporarySprite.url} alt={`${temporarySprite.name} enlarged for pixel review`}
@@ -622,6 +692,54 @@ function Showcase() {
             </div>
             <footer><span>Use this view to inspect silhouette, palette, and transparency before staging art.</span>
               <AppButton size="sm" variant="outline" onClick={() => { localPreviewGeneration.current += 1; setTemporarySprite(null); setTemporarySpriteError(""); }}>Clear preview</AppButton></footer>
+          </article>
+        </section> : selectedGeneralCandidate && selectedProposal ? <section className="hm-local-sprite-review" aria-label="Review-only sprite candidate">
+          <div className="hm-character-review-notice"><strong>Review candidate · not in the live office</strong>
+            <span>{selectedProposal.status ?? "This sprite is not approved for scene use."} Review the pixels, then choose where it touches the ground before allowing generic room placement.</span></div>
+          <article className="hm-local-sprite-card">
+            <header><strong>{selectedProposalName}</strong><span>{selectedProposal.file}</span></header>
+            <div className="hm-local-sprite-previews">
+              <figure><div className="hm-local-sprite-art is-native"><img src={approvedSpriteUrl(selectedProposal)} alt={`${selectedProposalName} at original size`} /></div><figcaption>Original pixels</figcaption></figure>
+              <figure><div className="hm-local-sprite-art is-enlarged"><button type="button" className="hm-review-anchor-target"
+                aria-label={`Choose ground-contact point on ${selectedProposalName}`} onClick={event => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const x = Math.max(0, Math.min(selectedProposal.width, Math.round((event.clientX - rect.left) / rect.width * selectedProposal.width)));
+                  const y = Math.max(0, Math.min(selectedProposal.height, Math.round((event.clientY - rect.top) / rect.height * selectedProposal.height)));
+                  setGenericAnchor([x, y]);
+                }} style={{ width: `${selectedProposal.width * Math.max(1, Math.min(8, Math.floor(400 / Math.max(selectedProposal.width, selectedProposal.height))))}px`,
+                  height: `${selectedProposal.height * Math.max(1, Math.min(8, Math.floor(400 / Math.max(selectedProposal.width, selectedProposal.height))))}px` }}>
+                <img src={approvedSpriteUrl(selectedProposal)} alt="" />
+                <span className="hm-folio-anchor" style={{ left: `${genericAnchor[0] / selectedProposal.width * 100}%`,
+                  top: `${genericAnchor[1] / selectedProposal.height * 100}%` }} />
+              </button></div><figcaption>Click the ground-contact point · arrow keys below also work</figcaption></figure>
+            </div>
+            <div className="hm-folio-anchor-controls" aria-label="Choose generic sprite placement anchor">
+              <label>X <output>{genericAnchor[0]} px</output><input type="range" min="0" max={selectedProposal.width} value={genericAnchor[0]}
+                onChange={event => setGenericAnchor(([_, y]) => [Number(event.target.value), y])} /></label>
+              <label>Y <output>{genericAnchor[1]} px</output><input type="range" min="0" max={selectedProposal.height} value={genericAnchor[1]}
+                onChange={event => setGenericAnchor(([x]) => [x, Number(event.target.value)])} /></label>
+              <AppButton size="sm" variant="outline" onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(`npm run world:asset-approve -- --id ${selectedProposal.id} --anchor ${genericAnchor.join(",")}`);
+                  setGenericApprovalCopied(true);
+                  window.setTimeout(() => setGenericApprovalCopied(false), 1400);
+                } catch { setGenericApprovalCopied(false); }
+              }}>{genericApprovalCopied ? "Copied" : "Copy approval command"}</AppButton>
+            </div>
+            <dl className="hm-folio-review-metadata">
+              <div><dt>Dimensions</dt><dd>{selectedProposal.width} × {selectedProposal.height} px</dd></div>
+              <div><dt>Source</dt><dd>{selectedProposal.source ?? selectedProposal.provenance?.tool ?? "Not recorded"}</dd></div>
+              <div><dt>Build notes</dt><dd>{selectedProposal.method ?? "Not recorded"}</dd></div>
+              <div><dt>Anchor</dt><dd>{selectedProposal.anchorConvention ?? (selectedProposal.anchorPixels ? `${selectedProposal.anchorPixels[0]}, ${selectedProposal.anchorPixels[1]} px` : "Not set")}</dd></div>
+              {selectedProposal.provenance && <>
+                <div><dt>Tool settings</dt><dd>{selectedProposal.provenance.parameters}</dd></div>
+                {selectedProposal.provenance.jobId && <div><dt>Generation ID</dt><dd>{selectedProposal.provenance.jobId}</dd></div>}
+                <div><dt>Prompt</dt><dd>{selectedProposal.provenance.prompt}</dd></div>
+                <div><dt>Created</dt><dd>{selectedProposal.provenance.createdAt}</dd></div>
+              </>}
+              {selectedProposal.sha256 && <div><dt>SHA-256</dt><dd><code>{selectedProposal.sha256}</code></dd></div>}
+            </dl>
+            <footer className="hm-candidate-approval-note">Approval enables generic room placement after the catalog rebuild. Character sheets and special scene behaviors stay on their dedicated review path.</footer>
           </article>
         </section> : selectedFolioReview && selectedProposal ? <section className="hm-folio-review" aria-label="Task folio art review">
           <div className="hm-character-review-notice"><strong>Review candidate · not in the live office</strong>

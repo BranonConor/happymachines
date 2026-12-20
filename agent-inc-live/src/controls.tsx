@@ -44,11 +44,12 @@ export function SelectField<Value extends string | number>({
   label, options, value, onValueChange, disabled, readOnly, required, name, id,
 }: SelectFieldProps<Value>) {
   const stringValue = value === undefined ? null : String(value);
-  return <Select value={stringValue ?? ""} onValueChange={next => {
+  const items = options.map(option => ({ value: String(option.value), label: option.label }));
+  return <Select value={stringValue ?? ""} items={items} onValueChange={next => {
       if (!next) return;
       const option = options.find(item => String(item.value) === next);
       if (option) onValueChange(option.value);
-    }} disabled={disabled || readOnly} name={name} required={required}>
+    }} disabled={disabled} readOnly={readOnly} name={name} required={required}>
     <SelectTrigger id={id} aria-label={label} className="w-full" size="sm">
       <SelectValue placeholder={label} />
     </SelectTrigger>

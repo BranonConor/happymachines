@@ -37,6 +37,18 @@ free. **Fire permanently…** confirms the SDK-session retention choice but
 does **not** clean up scratch files, cloned repos, or worktrees. Permissions
 and pending turns must finish before archive or fire.
 
+## Give a manager a team
+
+Create the manager and teammates first. Give each agent its own project access;
+adding someone to a team does not grant repository access. Open the manager's
+conversation, choose **Agent settings & more options**, then set **Delegation
+team** to **Entire office** or **Selected teammates** and save. Tell the manager
+the outcome you want in chat. It can assign follow-up work to eligible teammates
+on its own; busy teammates, missing access, and task dependencies stay visible
+as waiting reasons in **Team update**. Open a teammate's row to follow their
+work, review the exact code, and request changes. Publishing code still needs
+your explicit action.
+
 ## Read a project, then maybe edit it
 
 Add a verified GitHub repository in an agent's settings, then choose **Read

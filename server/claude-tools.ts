@@ -2,7 +2,7 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { repositoryRequestTool, repositoryTool, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import type { WebSearch } from "./web-search.js";
-import type { AgentDelegationProposalInput } from "./types.js";
+import { MAX_TEAM_DELEGATION_TASKS, type AgentDelegationProposalInput } from "./types.js";
 
 type Options = {
   repository?: RepositoryGrant;
@@ -43,7 +43,7 @@ export function createHappyMachinesMcpServer(options: Options) {
     version: "1.0.0",
     alwaysLoad: true,
     timeout: 30_000,
-    instructions: "HappyMachines tools follow the user's repository grants. Repository research is read-only and limited to safe tracked files in a verified repository. Access requests only record a request for the user; they do not grant access. Web search sends its query to the configured search provider. Never include secrets in search queries.",
+    instructions: "HappyMachines tools follow the user's repository grants. Repository research is read-only and limited to safe tracked files in a verified repository. The access tool checks saved grants and prepares a workspace for authorized edits. Direct the user to agent settings when access is missing. Web search sends its query to the configured search provider. Never include secrets in search queries.",
     tools: [
       tool("research_attached_repository", research.description ?? "Read safe tracked files in a repository with a matching grant.", {
         repository: z.string().min(1).max(200),
@@ -53,7 +53,7 @@ export function createHappyMachinesMcpServer(options: Options) {
         if (!research.handler) throw new Error("Repository research is unavailable in this session.");
         return research.handler(value, invocation("research_attached_repository", value));
       }, args, options.isMeetingTurn)),
-      tool("request_repository_access", requestAccess.description ?? "Record a repository access request for the user.", {
+      tool("request_repository_access", requestAccess.description ?? "Check existing repository access.", {
         repoHint: z.string().min(1).max(150),
         purpose: z.string().min(1).max(500),
         scope: z.enum(["read", "edit"]),
@@ -61,9 +61,12 @@ export function createHappyMachinesMcpServer(options: Options) {
         if (!requestAccess.handler) throw new Error("Repository access requests are unavailable in this session.");
         return requestAccess.handler(value, invocation("request_repository_access", value));
       }, args, options.isMeetingTurn)),
-      ...(options.proposeTeamWork ? [tool("propose_team_work", "Suggest up to three small follow-up tasks for the user's team when parallel work would clearly help. Give a concise, user-facing rationale and brief task descriptions; suggested owners are hints only. This saves an unapproved proposal for the user to review and never assigns or starts work.", {
+      ...(options.proposeTeamWork ? [tool("propose_team_work", `Assign up to ${MAX_TEAM_DELEGATION_TASKS} independent workstreams to teammates as part of this task. Give a concise, user-facing rationale and brief tasks. Add successCriteria when you can state a clear deliverable or check (up to 8 per task). Use dependsOn only when a task needs another result, with one-based positions in the tasks array. For repository work, set repositoryAccess to read for research or edit for changes. Omit it to inherit the current task's access. Suggested owners are hints. HappyMachines queues eligible tasks automatically when your current turn finishes. Delegation does not need routine user approval. Each teammate keeps their own repository access, and safe scheduling can queue work until a teammate is available or bundle ordered steps when fewer teammates are available.`, {
         rationale: z.string().min(1).max(500),
-        tasks: z.array(z.object({ brief: z.string().min(1).max(500), suggestedAgentId: z.string().max(80).optional() })).min(1).max(3),
+        tasks: z.array(z.object({ brief: z.string().min(1).max(500), suggestedAgentId: z.string().max(80).optional(),
+          successCriteria: z.array(z.string().min(1).max(500)).min(1).max(8).optional(),
+          repositoryAccess: z.enum(["read", "edit"]).optional(),
+          dependsOn: z.array(z.number().int().min(1).max(MAX_TEAM_DELEGATION_TASKS)).max(MAX_TEAM_DELEGATION_TASKS - 1).optional() })).min(1).max(MAX_TEAM_DELEGATION_TASKS),
       }, args => callTool(async value => options.proposeTeamWork!(value as AgentDelegationProposalInput), args, options.isMeetingTurn))] : []),
       ...(search?.handler ? [tool("search_web", search.description ?? "Search the public web.", {
         query: z.string().min(1).max(200),

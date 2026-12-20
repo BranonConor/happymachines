@@ -14,6 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  macos-sandbox:
+    name: Verify macOS task sandbox boundaries
+    runs-on: macos-14
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use pinned npm
+        run: npm install --global npm@10.9.8
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check runtime versions
+        run: npm run node:check
+
+      - name: Verify macOS sandbox filesystem and network boundaries
+        env:
+          HM_REQUIRE_SANDBOX_NETWORK_PREFLIGHT: "1"
+        run: npm test -- tests/sandbox-runtime.test.ts
+
   validate:
     name: Validate app and world content
     runs-on: ubuntu-latest
@@ -37,11 +65,56 @@ jobs:
       - name: Check runtime versions
         run: npm run node:check
 
+      - name: Install Linux sandbox tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap iproute2
+
+      - name: Check restricted runner startup readiness
+        id: sandbox-readiness
+        run: set -o pipefail; npm run doctor -- --check-sandboxes 2>&1 | tee sandbox-readiness.txt
+
+      - name: Verify Linux sandbox filesystem and network boundaries
+        env:
+          HM_REQUIRE_SANDBOX_NETWORK_PREFLIGHT: "1"
+        run: npm test -- tests/sandbox-runtime.test.ts
+
+      - name: Add sandbox readiness to run summary
+        if: always()
+        run: |
+          {
+            echo '## Restricted runner startup readiness'
+            echo
+            echo 'The Linux restricted runners must start successfully for this workflow to pass. This does not prove filesystem or network containment; that still requires the disposable runtime scenarios in `docs/harness-release-scenarios.md`.'
+            echo
+            echo '```text'
+            if [ -f sandbox-readiness.txt ]; then
+              cat sandbox-readiness.txt
+            else
+              echo 'The readiness command did not produce output.'
+            fi
+            echo '```'
+            echo
+            echo "Doctor step outcome: ${{ steps.sandbox-readiness.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate authored world content
         run: npm run world:validate
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Verify manager and team workflows
+        run: npm test -- --test-name-pattern='manager|delegat|teammate|team scheduler|team restart|explicit meeting handoffs' tests/room.test.ts
+
+      - name: Verify chat transcript and trace rendering
+        run: npm test -- tests/conversation-transcript.test.tsx
+
+      - name: Verify live world simulation
+        run: npm test -- tests/live-office-world.test.ts
+
+      - name: Verify unsigned SDK and local Git handoffs
+        run: npm test -- tests/sdk-provider.test.ts
 
       - name: Build production app
         run: npm run build

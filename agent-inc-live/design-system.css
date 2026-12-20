@@ -636,8 +636,8 @@
   min-height: 0;
   overflow: hidden;
 }
-.live-shell .canvas-check-toolbar { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.live-shell .canvas-check-note { margin-right: auto; color: var(--muted-foreground); font-size: 12px; }
+.live-shell .canvas-check-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.live-shell .canvas-check-note { flex: 1 1 100%; color: var(--muted-foreground); font-size: 12px; }
 .live-shell .canvas-check-select { width: min(220px, 34vw); }
 .live-shell .canvas-check-output { flex: none; max-height: 180px; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .live-shell .canvas-check-output summary { cursor: pointer; font-size: .875rem; }
@@ -895,16 +895,39 @@
   padding: 2px 5px;
 }
 .live-shell .conversation-task-activity-event { width: 100%; }
-.live-shell .conversation-task-replay-controls { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; }
-.live-shell .conversation-task-replay-position { margin-left: 4px; color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; }
-.live-shell .conversation-task-activity-event.is-replay-current {
-  margin-inline: -5px;
-  padding-inline: 5px;
-  border-radius: .375rem;
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-  color: var(--foreground);
+.live-shell .conversation-team-rollup {
+  display: grid;
+  gap: 4px;
+  max-width: min(42rem, 100%);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  font-size: .8125rem;
 }
+.live-shell .conversation-team-rollup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
+.live-shell .conversation-team-rollup-item {
+  display: grid;
+  grid-template-columns: 7px minmax(3.5rem, auto) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 2px 0;
+}
+.live-shell .conversation-team-rollup-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted-foreground); }
+.live-shell .conversation-team-rollup-dot.is-running { background: #22a66f; box-shadow: 0 0 0 3px color-mix(in srgb, #22a66f 16%, transparent); }
+.live-shell .conversation-team-rollup-dot.is-completed { background: #22a66f; }
+.live-shell .conversation-team-rollup-dot.is-failed,
+.live-shell .conversation-team-rollup-dot.is-interrupted { background: var(--destructive); }
+.live-shell .conversation-team-rollup-person { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .conversation-team-rollup-status { color: var(--muted-foreground); white-space: nowrap; }
+.live-shell .conversation-team-rollup-update { min-width: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .conversation-team-rollup-item [data-slot="button"] { height: 22px; padding-inline: 6px; font-size: .75rem; }
 .live-shell .conversation-task-activity-export { align-self: flex-start; margin-top: 10px; }
+@media (max-width: 520px) {
+  .live-shell .conversation-team-rollup-item { grid-template-columns: 7px minmax(0, 1fr) auto auto; }
+  .live-shell .conversation-team-rollup-update { grid-column: 2 / 4; }
+}
 .live-shell .conversation-review-criteria-detail ul { margin: 0; padding-inline-start: 1.25rem; }
 .live-shell .conversation-review-criteria-detail li + li { margin-top: 5px; }
 
@@ -984,7 +1007,59 @@
   font-weight: 700;
 }
 .live-shell .activity-title-row h2 { font-size: 1rem; }
-.live-shell .time-preview { min-width: 126px; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.live-shell .chat-status[data-team-state="working"],
+.live-shell .activity-tag-team[data-team-state="working"],
+.live-shell .chat-status[data-team-state="result"],
+.live-shell .activity-tag-team[data-team-state="result"] {
+  border-color: color-mix(in srgb, var(--chart-2) 42%, var(--border));
+  background: color-mix(in srgb, var(--chart-2) 14%, var(--background));
+  color: var(--foreground);
+}
+.live-shell .chat-status[data-team-state="queued"],
+.live-shell .activity-tag-team[data-team-state="queued"] {
+  border-color: color-mix(in srgb, var(--chart-4) 42%, var(--border));
+  background: color-mix(in srgb, var(--chart-4) 15%, var(--background));
+  color: var(--foreground);
+}
+.live-shell .chat-status[data-team-state="attention"],
+.live-shell .activity-tag-team[data-team-state="attention"] {
+  border-color: color-mix(in srgb, var(--destructive) 42%, var(--border));
+  background: color-mix(in srgb, var(--destructive) 13%, var(--background));
+  color: var(--foreground);
+}
+.live-shell .activity-tag-team { max-width: 144px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .time-preview {
+  box-sizing: border-box;
+  display: inline-flex !important;
+  width: 126px;
+  min-width: 126px;
+  height: 28px;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.live-shell .time-preview-content {
+  display: grid !important;
+  flex: none;
+  grid-template-columns: 16px 5.25ch 16px;
+  align-items: center;
+  justify-items: center;
+  column-gap: 8px;
+  white-space: nowrap;
+}
+.live-shell .time-preview .time-icon,
+.live-shell .time-preview .time-arrow {
+  display: inline-flex !important;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.live-shell .time-preview .time-icon svg,
+.live-shell .time-preview .time-arrow svg { display: block; }
 .live-shell .time-value { display: inline-block; width: 5.25ch; text-align: center; font-variant-numeric: tabular-nums; }
 .live-shell .agent-canvas-heading { border-bottom: 1px solid var(--border); }
 .live-shell .canvas-branch-picker [data-slot="select-content"] { z-index: 60; }
@@ -1382,41 +1457,9 @@
 }
 .live-shell #system-panel .agent-actions { flex: none; }
 
-/* Layout only for the UI SDK Tabs primitives; no GlassLayer wrapper. */
+/* Keep the shadcn tab list aligned with the management drawer content. */
 .live-shell .activity-tabs-shell { display: flex; width: 100%; min-width: 0; padding: 8px 16px 12px; }
-.live-shell .activity-tabs-list {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  min-height: 36px;
-  gap: 4px;
-  padding: 3px;
-  border-radius: var(--radius-lg);
-  background: var(--muted);
-}
-.live-shell .activity-tab {
-  display: inline-flex;
-  min-width: 0;
-  min-height: 30px;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: calc(var(--radius-lg) - 2px);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-.live-shell .activity-tab[data-selected] {
-  background: var(--background);
-  color: var(--foreground);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 12%, transparent);
-}
-.live-shell .activity-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.live-shell .activity-tabs-list { width: 100%; min-width: 0; }
 
 /* Keep message groups flush with the conversation's inner edge; only the far edge
    of each bubble is inset, which preserves the alternating chat silhouette. */
@@ -1809,6 +1852,7 @@
 .live-shell .computer-preview-live-dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #25a56a; box-shadow: 0 0 0 3px color-mix(in srgb, #25a56a 16%, transparent); }
 .live-shell .computer-preview-frame { display: block; width: 100%; min-height: 0; flex: 1 1 auto; border: 0; background: var(--background); }
 .live-shell .computer-preview > .canvas-diff-empty { flex: 1 1 auto; }
+.live-shell .computer-preview-policy { width: min(560px, calc(100% - 32px)); margin: 8px auto 12px; color: var(--muted-foreground); font-size: 12px; text-align: center; }
 .live-shell .computer-preview-error { width: min(560px, calc(100% - 32px)); margin: 0 auto 12px; }
 @media (max-width: 560px) {
   .live-shell .computer-preview-toolbar { align-items: flex-start; flex-direction: column; }

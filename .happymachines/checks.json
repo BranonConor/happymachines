@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "id": "review",
+      "version": 1,
+      "label": "Review changes",
+      "checks": ["typecheck", "test", "build"]
+    },
+    {
+      "id": "quick",
+      "version": 1,
+      "label": "Quick check",
+      "checks": ["typecheck"]
+    }
+  ]
+}

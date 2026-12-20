@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { FlipHorizontal2, Minus, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2, Upload } from "lucide-react";
+import { Copy, Download, FlipHorizontal2, Minus, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2, Upload } from "lucide-react";
 import { AppButton, SelectField } from "./controls";
 import { Input } from "./components/ui/input";
 import { Checkbox } from "./components/ui/checkbox";
@@ -14,7 +14,7 @@ import { Switch } from "./components/ui/switch";
 import * as THREE from "three";
 import { approvedSpriteAssetById, approvedSpriteUrl, ENVIRONMENT_ASSET_REGISTRY, getPixelAssetDefinition, PIXEL_ASSET_REGISTRY, createPixelAsset, createPixelAssetAnimation, type ApprovedSpriteAsset } from "../../agent-inc/game/asset-registry";
 import { COWORKER_APPEARANCES, DEFAULT_CHARACTER_DEFINITION_ID } from "../../agent-inc/game/character-content";
-import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LIVE_MONITOR_SCREEN, DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, DEFAULT_WORKSTATION_ACTIVITY_PALETTE, DEFAULT_WORKSTATION_PRESENTATION, EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, MAX_WALL_STRUCTURAL_PARTS, MAX_WORKSTATION_SLOT, WALL_STRUCTURAL_SHAPES, WORKSTATION_ACTIONS, WORKSTATION_ROTATION_FIXTURE, environmentFloorObstacleBounds, geometryPlacementBounds, loadEnvironmentDefinition, normalizeEnvironmentLightingRig, plantFootprintBounds, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint, workstationFootprintBounds, type EnvironmentCharacterPlacement, type EnvironmentDaylightKeyframe, type EnvironmentGeometryPlacement, type EnvironmentLightingPalette, type EnvironmentLightingRig, type EnvironmentNavigationObstacle, type EnvironmentPointLight, type EnvironmentSpritePlacement, type EnvironmentNavigationTuning, type WallStructuralBlockDefinition, type WallStructuralShape, type WorkstationIdleContent, type WorkstationPresentationDefinition, type WorkstationRecoveryCue, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
+import { createBlankEnvironmentDefinition, DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LIVE_MONITOR_SCREEN, DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, DEFAULT_WORKSTATION_ACTIVITY_PALETTE, DEFAULT_WORKSTATION_PRESENTATION, EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, MAX_WALL_STRUCTURAL_PARTS, MAX_WORKSTATION_SLOT, WALL_STRUCTURAL_SHAPES, WORKSTATION_ACTIONS, WORKSTATION_ROTATION_FIXTURE, environmentFloorObstacleBounds, geometryPlacementBounds, loadEnvironmentDefinition, normalizeEnvironmentLightingRig, plantFootprintBounds, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint, workstationFootprintBounds, type EnvironmentCharacterPlacement, type EnvironmentDaylightKeyframe, type EnvironmentGeometryPlacement, type EnvironmentLightingPalette, type EnvironmentLightingRig, type EnvironmentNavigationObstacle, type EnvironmentPointLight, type EnvironmentSpritePlacement, type EnvironmentNavigationTuning, type WallStructuralBlockDefinition, type WallStructuralShape, type WorkstationIdleContent, type WorkstationPresentationDefinition, type WorkstationRecoveryCue, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 import type { LiveNoticeActivity } from "../../agent-inc/game/sprite-art";
 import { environmentNavigationIssues } from "../../agent-inc/game/live-layout";
 import { ACTIVE_ENVIRONMENT_KEY, ACTIVATE_ENVIRONMENT_KEY, CUSTOM_ENVIRONMENT_INDEX_KEY, ENVIRONMENT_ACTIVATION_EVENT, ENVIRONMENT_ACTIVATION_RESULT_EVENT, ENVIRONMENT_ACTIVATION_RESULT_KEY, customEnvironmentDraftKey, loadWorldEnvironmentCatalog, refreshWorldEnvironmentCatalog } from "../../agent-inc/game/environment-catalog";
@@ -34,6 +34,58 @@ type CameraMode = "front" | "isometric" | "office";
 type PlantRevision = "baseline" | "plant-floor-v01" | "plant-floor-v02";
 type PlantReviewMode = "sprite" | "stage" | "compare";
 type PlantLighting = "neutral" | "production" | "dim";
+type DraftImageAsset = { version: 1; id: string; name: string; dataUrl: string; width: number; height: number; x: number; z: number };
+const DRAFT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+async function readDraftImage(file: File, placement = { x: 0, z: 1 }): Promise<DraftImageAsset> {
+  if (!(file.type === "image/png" || file.type === "image/jpeg" || file.type === "image/webp") || file.size > DRAFT_IMAGE_MAX_BYTES || !file.size) {
+    throw new Error("Choose a PNG, JPEG, or WebP image smaller than 5 MB.");
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader(); reader.onerror = () => reject(new Error("The image could not be read."));
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("The image could not be read."));
+    reader.readAsDataURL(file);
+  });
+  const image = new Image(); image.src = dataUrl;
+  try { await image.decode(); } catch { throw new Error("The selected file is not a supported image."); }
+  if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth > 2048 || image.naturalHeight > 2048) throw new Error("Draft images must be no larger than 2048 × 2048 pixels.");
+  return { version: 1, id: `draft-image-${crypto.randomUUID()}`, name: file.name, dataUrl, width: image.naturalWidth, height: image.naturalHeight, ...placement };
+}
+function validateDraftImageBundle(value: unknown): DraftImageAsset {
+  if (!value || typeof value !== "object") throw new Error("Draft image bundle is invalid.");
+  const item = value as DraftImageAsset;
+  if (item.version !== 1 || typeof item.id !== "string" || !/^draft-image-[a-f0-9-]{36}$/.test(item.id) || typeof item.name !== "string" ||
+      typeof item.dataUrl !== "string" || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(item.dataUrl) ||
+      !Number.isInteger(item.width) || item.width < 1 || item.width > 2048 || !Number.isInteger(item.height) || item.height < 1 || item.height > 2048 ||
+      !Number.isFinite(item.x) || !Number.isFinite(item.z) || item.dataUrl.length > DRAFT_IMAGE_MAX_BYTES * 1.5) throw new Error("Draft image bundle is invalid or exceeds supported image limits.");
+  return item;
+}
+function defaultSpriteCandidateId(fileName: string): string {
+  const stem = fileName.replace(/\.[^.]+$/, "").normalize("NFKD").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "");
+  return `workbench-${stem || "sprite"}-${crypto.randomUUID().slice(0, 8)}`;
+}
+async function pngDataForCandidate(draft: DraftImageAsset): Promise<Blob> {
+  const source = await fetch(draft.dataUrl).then(response => response.blob());
+  const bitmap = await createImageBitmap(source);
+  const canvas = document.createElement("canvas");
+  canvas.width = draft.width;
+  canvas.height = draft.height;
+  const context = canvas.getContext("2d");
+  if (!context) { bitmap.close(); throw new Error("Could not prepare the image for sprite review."); }
+  context.drawImage(bitmap, 0, 0, draft.width, draft.height);
+  bitmap.close();
+  const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob
+    ? resolve(blob) : reject(new Error("Could not encode the image as a PNG.")), "image/png"));
+  if (png.size > 12 * 1024 * 1024) throw new Error("The review PNG is larger than the 12 MB asset limit.");
+  return png;
+}
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
 const groups = ["All assets", "Plants", "Workstations", "Desk accessories", "Furniture", "Books & storage", "Architecture", "Wall decor", "Characters"] as const;
 const defaultComposition: PixelAssetId[] = ["plant-floor", "monitor-live", "keyboard", "desk-mug"];
 const entryById = new Map(PIXEL_ASSET_REGISTRY.map((entry) => [entry.id, entry]));
@@ -44,6 +96,35 @@ function requiredSceneSprite(id: string): ApprovedSpriteAsset {
 }
 const hd2dFloorPlant = requiredSceneSprite("floor-plant-01");
 type FloorBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
+type SpritePlacementScope = "shared" | "classic";
+type GeometryPlacementScope = "live" | "classic";
+
+function spritePlacementsForScope(environment: WorldEnvironmentDefinition, scope: SpritePlacementScope) {
+  return scope === "shared" ? environment.spritePlacements : environment.gameScene.spritePlacements;
+}
+
+function updateSpritePlacementsForScope(environment: WorldEnvironmentDefinition, scope: SpritePlacementScope,
+  update: (placements: readonly EnvironmentSpritePlacement[]) => EnvironmentSpritePlacement[]): WorldEnvironmentDefinition {
+  return scope === "shared"
+    ? { ...environment, spritePlacements: update(environment.spritePlacements) }
+    : { ...environment, gameScene: { ...environment.gameScene, spritePlacements: update(environment.gameScene.spritePlacements) } };
+}
+
+function geometryPlacementsForScope(environment: WorldEnvironmentDefinition, scope: GeometryPlacementScope) {
+  return scope === "live" ? environment.geometryPlacements ?? [] : environment.gameScene.geometryPlacements ?? [];
+}
+
+function updateGeometryPlacementsForScope(environment: WorldEnvironmentDefinition, scope: GeometryPlacementScope,
+  update: (placements: readonly EnvironmentGeometryPlacement[]) => EnvironmentGeometryPlacement[]): WorldEnvironmentDefinition {
+  return scope === "live"
+    ? { ...environment, geometryPlacements: update(environment.geometryPlacements ?? []) }
+    : { ...environment, gameScene: { ...environment.gameScene,
+      geometryPlacements: update(environment.gameScene.geometryPlacements ?? []) } };
+}
+
+function geometryRoomForScope(environment: WorldEnvironmentDefinition, scope: GeometryPlacementScope) {
+  return scope === "live" ? environment.room : environment.gameScene.room;
+}
 
 function workstationName(recipe: WorldEnvironmentDefinition["workstation"]) {
   return recipe.name?.trim() || (recipe.id.split(".").at(-1) ?? recipe.id).replaceAll("-", " ");
@@ -68,16 +149,62 @@ function findOpenFloorPosition(environment: WorldEnvironmentDefinition, width: n
   return undefined;
 }
 
-function findOpenGeometryPosition(environment: WorldEnvironmentDefinition, pieces: EnvironmentGeometryPlacement["pieces"]) {
+function classicFloorObstacleBounds(environment: WorldEnvironmentDefinition): FloorBounds[] {
+  return [
+    ...environment.desks.map(workstationFootprintBounds),
+    ...environment.gameScene.geometryPlacements.map(geometryPlacementBounds),
+    ...environment.gameScene.plants.map(plant => ({ minX: plant.position.x - plant.size * 0.4,
+      maxX: plant.position.x + plant.size * 0.4, minZ: plant.position.z - plant.size * 0.4,
+      maxZ: plant.position.z + plant.size * 0.4 })),
+    ...environment.spritePlacements.flatMap(({ position, contact }) => contact ? [{
+      minX: position[0] - contact.size[0] / 2, maxX: position[0] + contact.size[0] / 2,
+      minZ: position[2] - contact.size[1] / 2, maxZ: position[2] + contact.size[1] / 2,
+    }] : []),
+    ...environment.gameScene.spritePlacements.flatMap(({ position, contact }) => contact ? [{
+      minX: position[0] - contact.size[0] / 2, maxX: position[0] + contact.size[0] / 2,
+      minZ: position[2] - contact.size[1] / 2, maxZ: position[2] + contact.size[1] / 2,
+    }] : []),
+    ...(environment.gameScene.core ? [{
+      minX: environment.gameScene.core.position.x - environment.gameScene.core.form.contactShadow.size[0] / 2,
+      maxX: environment.gameScene.core.position.x + environment.gameScene.core.form.contactShadow.size[0] / 2,
+      minZ: environment.gameScene.core.position.z - environment.gameScene.core.form.contactShadow.size[1] / 2,
+      maxZ: environment.gameScene.core.position.z + environment.gameScene.core.form.contactShadow.size[1] / 2,
+    }] : []),
+    ...(environment.gameScene.coffeeCounter ? [{
+      minX: environment.gameScene.coffeeCounter.position.x - environment.gameScene.coffeeCounter.contact.width / 2,
+      maxX: environment.gameScene.coffeeCounter.position.x + environment.gameScene.coffeeCounter.contact.width / 2,
+      minZ: environment.gameScene.coffeeCounter.position.z - environment.gameScene.coffeeCounter.contact.depth / 2,
+      maxZ: environment.gameScene.coffeeCounter.position.z + environment.gameScene.coffeeCounter.contact.depth / 2,
+    }] : []),
+  ];
+}
+
+function findOpenClassicFloorPosition(environment: WorldEnvironmentDefinition, width: number, depth: number) {
+  const room = environment.gameScene.room;
+  const halfWidth = width / 2;
+  const halfDepth = depth / 2;
+  const obstacles = classicFloorObstacleBounds(environment);
+  const step = Math.max(0.5, Math.min(0.9, Math.min(width, depth) * 0.7));
+  for (let z = room.back + halfDepth; z <= room.front - halfDepth; z += step) {
+    for (let x = -room.halfWidth + halfWidth; x <= room.halfWidth - halfWidth; x += step) {
+      const candidate = { minX: x - halfWidth, maxX: x + halfWidth, minZ: z - halfDepth, maxZ: z + halfDepth };
+      if (obstacles.every(obstacle => !overlapsFloor(candidate, obstacle))) return { x, z };
+    }
+  }
+  return undefined;
+}
+
+function findOpenGeometryPosition(environment: WorldEnvironmentDefinition, pieces: EnvironmentGeometryPlacement["pieces"], scope: GeometryPlacementScope = "live") {
   const relative = geometryPlacementBounds({ id: "candidate", position: [0, 0, 0], pieces });
-  const obstacles = environmentFloorObstacleBounds(environment);
+  const room = geometryRoomForScope(environment, scope);
+  const obstacles = scope === "live" ? environmentFloorObstacleBounds(environment) : classicFloorObstacleBounds(environment);
   const width = relative.maxX - relative.minX;
   const depth = relative.maxZ - relative.minZ;
   const step = Math.max(0.5, Math.min(0.9, Math.min(width, depth) * 0.7));
-  const minX = -environment.room.halfWidth - relative.minX;
-  const maxX = environment.room.halfWidth - relative.maxX;
-  const minZ = environment.room.back - relative.minZ;
-  const maxZ = environment.room.front - relative.maxZ;
+  const minX = -room.halfWidth - relative.minX;
+  const maxX = room.halfWidth - relative.maxX;
+  const minZ = room.back - relative.minZ;
+  const maxZ = room.front - relative.maxZ;
   for (let z = minZ; z <= maxZ; z += step) {
     for (let x = minX; x <= maxX; x += step) {
       const candidate = { minX: relative.minX + x, maxX: relative.maxX + x,
@@ -180,12 +307,14 @@ function readEnvironmentDraft(definition: WorldEnvironmentDefinition): WorldEnvi
       characterPlacements: candidate.characterPlacements ?? [],
       navigationObstacles: candidate.navigationObstacles ?? [],
       spritePlacements: migratePlacements(candidate.spritePlacements ?? []),
+      geometryPlacements: candidate.geometryPlacements ?? [],
       gameScene: { ...candidate.gameScene,
         floor: { ...definition.gameScene.floor, ...(candidate.gameScene?.floor ?? {}),
           planeY: candidate.gameScene?.floor?.planeY ?? definition.gameScene.floor.planeY,
           shadeY: candidate.gameScene?.floor?.shadeY ?? definition.gameScene.floor.shadeY,
           contactY: candidate.gameScene?.floor?.contactY ?? definition.gameScene.floor.contactY },
-        spritePlacements: migratePlacements(candidate.gameScene?.spritePlacements ?? []) },
+        spritePlacements: migratePlacements(candidate.gameScene?.spritePlacements ?? []),
+        geometryPlacements: candidate.gameScene?.geometryPlacements ?? [] },
     };
     // Keep an invalid-but-editable draft available after refresh so the
     // workbench can show its validation issue and the author can fix it.
@@ -275,6 +404,14 @@ function WorldEnvironmentStage({ environment, previewMinute, mode }: {
 
 function EnvironmentOverview() {
   const [environment, setEnvironment] = useState<WorldEnvironmentDefinition>(() => readEnvironmentDraft(LIVE_OFFICE_ENVIRONMENT));
+  const [draftImage, setDraftImage] = useState<DraftImageAsset | null>(null);
+  const [draftImageIssue, setDraftImageIssue] = useState<string | null>(null);
+  const [draftCandidateId, setDraftCandidateId] = useState("");
+  const [draftCandidateCategory, setDraftCandidateCategory] = useState("props");
+  const [candidateCommandCopied, setCandidateCommandCopied] = useState(false);
+  const draftImageInput = useRef<HTMLInputElement>(null);
+  const draftImageBundleInput = useRef<HTMLInputElement>(null);
+  const [draggingDraftImage, setDraggingDraftImage] = useState(false);
   const [builtInEnvironments, setBuiltInEnvironments] = useState<WorldEnvironmentDefinition[]>([LIVE_OFFICE_ENVIRONMENT]);
   const [environmentPackIssues, setEnvironmentPackIssues] = useState<{ fileName: string; message: string; path?: string }[]>([]);
   const [savingEnvironmentPack, setSavingEnvironmentPack] = useState(false);
@@ -305,9 +442,13 @@ function EnvironmentOverview() {
   const [selectedLampId, setSelectedLampId] = useState<string | null>(null);
   const [selectedRoomLightId, setSelectedRoomLightId] = useState<string | null>(null);
   const [selectedSpriteId, setSelectedSpriteId] = useState<string | null>(null);
+  const [newSpriteScope, setNewSpriteScope] = useState<SpritePlacementScope>("shared");
+  const [selectedSpriteScope, setSelectedSpriteScope] = useState<SpritePlacementScope>("shared");
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [selectedObstacleId, setSelectedObstacleId] = useState<string | null>(null);
   const [selectedGeometryId, setSelectedGeometryId] = useState<string | null>(null);
+  const [newGeometryScope, setNewGeometryScope] = useState<GeometryPlacementScope>("live");
+  const [selectedGeometryScope, setSelectedGeometryScope] = useState<GeometryPlacementScope>("live");
   const [geometryRecipeName, setGeometryRecipeName] = useState("");
 
   const flushEnvironmentDraftSave = useCallback(() => {
@@ -406,14 +547,29 @@ function EnvironmentOverview() {
   const map = { x: 34, y: 28, width: 632, height: 504 };
   const x = (worldX: number) => map.x + ((worldX + room.halfWidth) / (room.halfWidth * 2)) * map.width;
   const y = (worldZ: number) => map.y + ((worldZ - room.back) / (room.front - room.back)) * map.height;
+  const gameRoom = environment.gameScene.room;
+  const gameX = (worldX: number) => map.x + ((worldX + gameRoom.halfWidth) / (gameRoom.halfWidth * 2)) * map.width;
+  const gameY = (worldZ: number) => map.y + ((worldZ - gameRoom.back) / (gameRoom.front - gameRoom.back)) * map.height;
   const selectedDesk = environment.desks.find((desk) => desk.id === selectedDeskId);
   const selectedPlant = environment.plants.find((plant) => plant.id === selectedPlantId);
   const selectedLamp = environment.floorLamps.find((lamp) => lamp.id === selectedLampId);
   const selectedRoomLight = environment.localLights.find((light) => light.id === selectedRoomLightId);
-  const selectedSprite = environment.spritePlacements.find((sprite) => sprite.id === selectedSpriteId);
+  const selectedSprite = selectedSpriteId
+    ? spritePlacementsForScope(environment, selectedSpriteScope).find((sprite) => sprite.id === selectedSpriteId)
+    : undefined;
+  const allSpritePlacements = [
+    ...environment.spritePlacements.map(sprite => ({ sprite, scope: "shared" as const })),
+    ...environment.gameScene.spritePlacements.map(sprite => ({ sprite, scope: "classic" as const })),
+  ];
+  const allGeometryPlacements = [
+    ...geometryPlacementsForScope(environment, "live").map(item => ({ item, scope: "live" as const })),
+    ...geometryPlacementsForScope(environment, "classic").map(item => ({ item, scope: "classic" as const })),
+  ];
   const selectedCharacter = environment.characterPlacements.find((character) => character.id === selectedCharacterId);
   const selectedObstacle = environment.navigationObstacles.find((obstacle) => obstacle.id === selectedObstacleId);
-  const selectedGeometry = environment.geometryPlacements.find((item) => item.id === selectedGeometryId);
+  const selectedGeometry = selectedGeometryId
+    ? geometryPlacementsForScope(environment, selectedGeometryScope).find((item) => item.id === selectedGeometryId)
+    : undefined;
   const selectedGeometryInteraction = selectedGeometry?.interaction;
   const selectedWallBlock = (environment.wall.structuralBlocks ?? []).find((piece) => piece.id === selectedWallBlockId);
   const lightKeyframe = environment.daylight[selectedLightKeyframe] ?? environment.daylight[0];
@@ -653,7 +809,7 @@ function EnvironmentOverview() {
       ? { ...light, position: [position.x, light.position[1], position.z] }
       : light) });
   };
-  const moveSpriteToMapPoint = (spriteId: string, clientX: number, clientY: number) => {
+  const moveSpriteToMapPoint = (spriteId: string, clientX: number, clientY: number, scope = selectedSpriteScope) => {
     const svg = mapSvgRef.current;
     const matrix = svg?.getScreenCTM();
     if (!svg || !matrix) return;
@@ -662,16 +818,85 @@ function EnvironmentOverview() {
     point.y = clientY;
     const local = point.matrixTransform(matrix.inverse());
     const current = environmentRef.current;
-    const currentRoom = current.room;
-    const sprite = current.spritePlacements.find((item) => item.id === spriteId);
+    const currentScope = scope;
+    const currentRoom = currentScope === "shared" ? current.room : current.gameScene.room;
+    const placements = spritePlacementsForScope(current, currentScope);
+    const sprite = placements.find((item) => item.id === spriteId);
     if (!sprite) return;
     const position = clampSpritePosition(sprite, currentRoom, {
       x: ((local.x - map.x) / map.width) * currentRoom.halfWidth * 2 - currentRoom.halfWidth,
       z: currentRoom.back + ((local.y - map.y) / map.height) * (currentRoom.front - currentRoom.back),
     });
-    setRoom({ ...current, spritePlacements: current.spritePlacements.map((sprite) => sprite.id === spriteId
+    const next = updateSpritePlacementsForScope(current, currentScope, items => items.map((sprite) => sprite.id === spriteId
       ? { ...sprite, position: [position.x, sprite.position[1], position.z] }
-      : sprite) });
+      : sprite));
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const moveDraftImageToMapPoint = (clientX: number, clientY: number) => {
+    const svg = mapSvgRef.current;
+    const matrix = svg?.getScreenCTM();
+    if (!svg || !matrix || !draftImage) return;
+    const point = svg.createSVGPoint(); point.x = clientX; point.y = clientY;
+    const local = point.matrixTransform(matrix.inverse());
+    setDraftImage({ ...draftImage, x: Math.max(-environment.room.halfWidth, Math.min(environment.room.halfWidth, ((local.x - map.x) / map.width) * environment.room.halfWidth * 2 - environment.room.halfWidth)),
+      z: Math.max(environment.room.back, Math.min(environment.room.front, environment.room.back + ((local.y - map.y) / map.height) * (environment.room.front - environment.room.back))) });
+  };
+  const exportDraftImage = () => {
+    if (!draftImage) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(draftImage, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a"); link.href = url; link.download = `${draftImage.id}.json`; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const exportSpriteCandidate = async () => {
+    if (!draftImage) return;
+    try {
+      const id = draftCandidateId.trim();
+      const category = draftCandidateCategory.trim();
+      if (!/^[a-z0-9][a-z0-9-]*$/.test(id) || !/^[a-z0-9][a-z0-9-]*$/.test(category)) {
+        throw new Error("Asset ID and category must use lowercase letters, numbers, and hyphens.");
+      }
+      const png = await pngDataForCandidate(draftImage);
+      const bundle = {
+        version: 1,
+        asset: { id, category, manualSource: "User-supplied image imported from the HappyMachines environment workbench" },
+        imageBase64: bytesToBase64(new Uint8Array(await png.arrayBuffer())),
+      };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a"); link.href = url; link.download = `${id}.candidate.json`; link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setDraftImageIssue(null);
+    } catch (error) {
+      setDraftImageIssue(error instanceof Error ? error.message : "Review candidate could not be exported.");
+    }
+  };
+  const copyCandidateCommand = async () => {
+    if (!draftCandidateId) return;
+    try {
+      await navigator.clipboard.writeText(`npm run world:asset-candidate -- --bundle PATH_TO_${draftCandidateId.replace(/[^A-Za-z0-9]+/g, "_").toUpperCase()}_CANDIDATE_JSON`);
+      setCandidateCommandCopied(true);
+      window.setTimeout(() => setCandidateCommandCopied(false), 1400);
+    } catch {
+      setCandidateCommandCopied(false);
+    }
+  };
+  const importDraftImage = async (file?: File, bundle = false) => {
+    if (!file) return;
+    try {
+      let image: DraftImageAsset;
+      if (bundle) {
+        if (file.size > DRAFT_IMAGE_MAX_BYTES * 1.5) throw new Error("Draft image bundle exceeds the 7.5 MB limit.");
+        const parsed = validateDraftImageBundle(JSON.parse(await file.text()));
+        const decoded = await fetch(parsed.dataUrl).then(response => response.blob());
+        if (decoded.size > DRAFT_IMAGE_MAX_BYTES || decoded.type !== parsed.dataUrl.slice(5, parsed.dataUrl.indexOf(";"))) throw new Error("Draft image bundle contains an unsupported or oversized image.");
+        const checked = await readDraftImage(new File([decoded], parsed.name, { type: decoded.type }), { x: parsed.x, z: parsed.z });
+        image = { ...checked, id: parsed.id };
+      } else image = await readDraftImage(file, { x: 0, z: 1 });
+      setDraftImage(image);
+      setDraftCandidateId(defaultSpriteCandidateId(image.name));
+      setDraftImageIssue(null);
+    } catch (error) { setDraftImageIssue(error instanceof Error ? error.message : "Draft image could not be imported."); }
+    finally { if (draftImageInput.current) draftImageInput.current.value = ""; if (draftImageBundleInput.current) draftImageBundleInput.current.value = ""; }
   };
   const moveCharacterToMapPoint = (characterId: string, clientX: number, clientY: number) => {
     const svg = mapSvgRef.current;
@@ -888,6 +1113,13 @@ function EnvironmentOverview() {
     setRoom(next);
     setPreviewEnvironment(next);
   };
+  const updateCoffeeGlow = (patch: Partial<NonNullable<WorldEnvironmentDefinition["coffee"]>["glow"]>) => {
+    const current = environmentRef.current;
+    if (!current.coffee) return;
+    const next = { ...current, coffee: { ...current.coffee, glow: { ...current.coffee.glow, ...patch } } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
   const selectRoomLight = (lightId: string) => {
     setSelectedRoomLightId(lightId);
     setSelectedDeskId(""); setSelectedCoffee(false); setSelectedPlantId(null); setSelectedLampId(null);
@@ -1014,7 +1246,9 @@ function EnvironmentOverview() {
     const catalogAsset = newSpriteAssetId.startsWith("catalog:");
     const assetId = catalogAsset ? newSpriteAssetId.slice("catalog:".length) : newSpriteAssetId;
     const source = environmentRef.current;
-    const placementPoint = findOpenFloorPosition(source, 0.7, 0.45);
+    const placementPoint = newSpriteScope === "shared"
+      ? findOpenFloorPosition(source, 0.7, 0.45)
+      : findOpenClassicFloorPosition(source, 0.7, 0.45);
     if (!placementPoint) {
       setPlacementIssue("There isn’t enough clear floor space for another prop. Move an item or widen the room first.");
       return;
@@ -1028,13 +1262,15 @@ function EnvironmentOverview() {
       size: [0.7, 0.7] as [number, number],
       castsShadow: catalogAsset,
     };
-    const next = { ...source, spritePlacements: [...source.spritePlacements, placement] };
+    const next = updateSpritePlacementsForScope(source, newSpriteScope,
+      placements => [...placements, placement]);
     setPlacementIssue(null);
     setRoom(next);
     setPreviewEnvironment(next);
     setSelectedDeskId("");
     setSelectedPlantId(null);
     setSelectedSpriteId(id);
+    setSelectedSpriteScope(newSpriteScope);
   };
   const addCharacterPlacement = () => {
     if (!newCharacterAppearanceId) return;
@@ -1081,34 +1317,32 @@ function EnvironmentOverview() {
   };
   const updateSpritePlacement = (spriteId: string, patch: Partial<EnvironmentSpritePlacement>) => {
     const current = environmentRef.current;
-    const next = { ...current, spritePlacements: current.spritePlacements.map(sprite => sprite.id === spriteId
-      ? { ...sprite, ...patch }
-      : sprite) };
+    const next = updateSpritePlacementsForScope(current, selectedSpriteScope, placements => placements.map(sprite => sprite.id === spriteId
+      ? { ...sprite, ...patch } : sprite));
     setRoom(next);
     setPreviewEnvironment(next);
   };
   const resizeSprite = (spriteId: string, direction: -1 | 1) => {
     const current = environmentRef.current;
-    const next = { ...current, spritePlacements: current.spritePlacements.map((sprite) => {
+    const next = updateSpritePlacementsForScope(current, selectedSpriteScope, placements => placements.map((sprite) => {
       if (sprite.id !== spriteId) return sprite;
       const size = Math.round(Math.max(0.15, Math.min(4, sprite.size[0] + direction * 0.05)) * 100) / 100;
       const ratio = sprite.size[1] / sprite.size[0];
       return { ...sprite, size: [size, Math.round(size * ratio * 100) / 100] as [number, number] };
-    }) };
+    }));
     setRoom(next);
     setPreviewEnvironment(next);
   };
   const flipSprite = (spriteId: string) => {
     const current = environmentRef.current;
-    const next = { ...current, spritePlacements: current.spritePlacements.map((sprite) => sprite.id === spriteId
-      ? { ...sprite, flipX: !sprite.flipX }
-      : sprite) };
+    const next = updateSpritePlacementsForScope(current, selectedSpriteScope, placements => placements.map((sprite) => sprite.id === spriteId
+      ? { ...sprite, flipX: !sprite.flipX } : sprite));
     setRoom(next);
     setPreviewEnvironment(next);
   };
   const updateSpriteInteraction = (spriteId: string, action: string) => {
     const current = environmentRef.current;
-    const next = { ...current, spritePlacements: current.spritePlacements.map((sprite) => {
+    const next = updateSpritePlacementsForScope(current, selectedSpriteScope, placements => placements.map((sprite) => {
       if (sprite.id !== spriteId) return sprite;
       if (!action) return { ...sprite, interaction: undefined };
       const affordance = action as NonNullable<EnvironmentSpritePlacement["interaction"]>["affordance"];
@@ -1134,21 +1368,22 @@ function EnvironmentOverview() {
           hitArea,
         },
       };
-    }) };
+    }));
     setRoom(next);
     setPreviewEnvironment(next);
   };
   const updateSpriteInteractionDesk = (spriteId: string, deskId: string) => {
     const current = environmentRef.current;
-    const next = { ...current, spritePlacements: current.spritePlacements.map((sprite) => sprite.id === spriteId &&
+    const next = updateSpritePlacementsForScope(current, selectedSpriteScope, placements => placements.map((sprite) => sprite.id === spriteId &&
       sprite.interaction && sprite.interaction.affordance !== "inspect"
       ? { ...sprite, interaction: { ...sprite.interaction, deskId } }
-      : sprite) };
+      : sprite));
     setRoom(next);
     setPreviewEnvironment(next);
   };
   const removeSprite = (spriteId: string) => {
-    const next = { ...environmentRef.current, spritePlacements: environmentRef.current.spritePlacements.filter(sprite => sprite.id !== spriteId) };
+    const next = updateSpritePlacementsForScope(environmentRef.current, selectedSpriteScope,
+      placements => placements.filter(sprite => sprite.id !== spriteId));
     setRoom(next);
     setPreviewEnvironment(next);
     setSelectedSpriteId(null);
@@ -1204,7 +1439,9 @@ function EnvironmentOverview() {
   const addGeometryFixture = (recipe: "table" | "bench" | "display") => {
     const current = environmentRef.current;
     const footprint = recipe === "table" ? [1.35, 1.15] : recipe === "bench" ? [1.45, 0.62] : [0.9, 0.9];
-    const position = findOpenFloorPosition(current, footprint[0], footprint[1]);
+    const position = newGeometryScope === "live"
+      ? findOpenFloorPosition(current, footprint[0], footprint[1])
+      : findOpenClassicFloorPosition(current, footprint[0], footprint[1]);
     if (!position) {
       setPlacementIssue("There isn’t enough clear floor space for another fixture. Move an item or widen the room first.");
       return;
@@ -1232,16 +1469,19 @@ function EnvironmentOverview() {
         piece([0, 0.92, 0], [0.9, 0.12, 0.9], 0x80614e),
       ],
     };
-    const next = { ...current, geometryPlacements: [...current.geometryPlacements, fixture] };
+    const next = updateGeometryPlacementsForScope(current, newGeometryScope,
+      placements => [...placements, fixture]);
     setPlacementIssue(null);
     setRoom(next);
     setPreviewEnvironment(next);
     setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null); setSelectedCharacterId(null); setSelectedObstacleId(null);
     setSelectedGeometryId(id);
+    setSelectedGeometryScope(newGeometryScope);
   };
   const rotateGeometryFixture = (geometryId: string, direction: -1 | 1) => {
     const current = environmentRef.current;
-    const next = { ...current, geometryPlacements: current.geometryPlacements.map(item => {
+    const room = geometryRoomForScope(current, selectedGeometryScope);
+    const next = updateGeometryPlacementsForScope(current, selectedGeometryScope, placements => placements.map(item => {
       if (item.id !== geometryId) return item;
       const degrees = (((item.rotationDegrees ?? 0) + direction * 90 + 360) % 360) as 0 | 90 | 180 | 270;
       const rotated = { ...item, rotationDegrees: degrees };
@@ -1251,80 +1491,84 @@ function EnvironmentOverview() {
       const minZ = bounds.minZ - rotated.position[2];
       const maxZ = bounds.maxZ - rotated.position[2];
       const position: [number, number, number] = [
-        Math.max(-current.room.halfWidth - minX, Math.min(current.room.halfWidth - maxX, rotated.position[0])),
+        Math.max(-room.halfWidth - minX, Math.min(room.halfWidth - maxX, rotated.position[0])),
         rotated.position[1],
-        Math.max(current.room.back - minZ, Math.min(current.room.front - maxZ, rotated.position[2])),
+        Math.max(room.back - minZ, Math.min(room.front - maxZ, rotated.position[2])),
       ];
       return { ...rotated, position };
-    }) };
+    }));
     setRoom(next);
     setPreviewEnvironment(next);
   };
-  const moveGeometryToMapPoint = (geometryId: string, clientX: number, clientY: number) => {
+  const moveGeometryToMapPoint = (geometryId: string, clientX: number, clientY: number, scope = selectedGeometryScope) => {
     const svg = mapSvgRef.current;
     const matrix = svg?.getScreenCTM();
     if (!svg || !matrix) return;
     const point = svg.createSVGPoint(); point.x = clientX; point.y = clientY;
     const local = point.matrixTransform(matrix.inverse());
     const current = environmentRef.current;
-    const item = current.geometryPlacements.find(candidate => candidate.id === geometryId);
+    const room = geometryRoomForScope(current, scope);
+    const item = geometryPlacementsForScope(current, scope).find(candidate => candidate.id === geometryId);
     if (!item) return;
     const bounds = geometryPlacementBounds(item);
     const minX = bounds.minX - item.position[0];
     const maxX = bounds.maxX - item.position[0];
     const minZ = bounds.minZ - item.position[2];
     const maxZ = bounds.maxZ - item.position[2];
-    const worldX = ((local.x - map.x) / map.width) * current.room.halfWidth * 2 - current.room.halfWidth;
-    const worldZ = current.room.back + ((local.y - map.y) / map.height) * (current.room.front - current.room.back);
+    const worldX = ((local.x - map.x) / map.width) * room.halfWidth * 2 - room.halfWidth;
+    const worldZ = room.back + ((local.y - map.y) / map.height) * (room.front - room.back);
     const position: [number, number, number] = [
-      Math.max(-current.room.halfWidth - minX, Math.min(current.room.halfWidth - maxX, worldX)),
+      Math.max(-room.halfWidth - minX, Math.min(room.halfWidth - maxX, worldX)),
       item.position[1],
-      Math.max(current.room.back - minZ, Math.min(current.room.front - maxZ, worldZ)),
+      Math.max(room.back - minZ, Math.min(room.front - maxZ, worldZ)),
     ];
-    setRoom({ ...current, geometryPlacements: current.geometryPlacements.map(candidate => candidate.id === geometryId ? { ...candidate, position } : candidate) });
+    const next = updateGeometryPlacementsForScope(current, scope, placements => placements.map(candidate => candidate.id === geometryId ? { ...candidate, position } : candidate));
+    setRoom(next);
+    setPreviewEnvironment(next);
   };
   const removeGeometryFixture = (geometryId: string) => {
-    const next = { ...environmentRef.current, geometryPlacements: environmentRef.current.geometryPlacements.filter(item => item.id !== geometryId) };
+    const next = updateGeometryPlacementsForScope(environmentRef.current, selectedGeometryScope,
+      placements => placements.filter(item => item.id !== geometryId));
     setRoom(next); setPreviewEnvironment(next); setSelectedGeometryId(null);
   };
   const updateGeometryPiece = (geometryId: string, pieceIndex: number, update: (piece: EnvironmentGeometryPlacement["pieces"][number]) => EnvironmentGeometryPlacement["pieces"][number]) => {
     const current = environmentRef.current;
-    const next = { ...current, geometryPlacements: current.geometryPlacements.map(item => item.id === geometryId
+    const next = updateGeometryPlacementsForScope(current, selectedGeometryScope, placements => placements.map(item => item.id === geometryId
       ? (({ recipeId: _detachedRecipeId, ...detached }) => ({ ...detached,
         pieces: item.pieces.map((piece, index) => index === pieceIndex ? update(piece) : piece) }))(item)
-      : item) };
+      : item));
     setRoom(next); setPreviewEnvironment(next);
   };
   const updateGeometryInspection = (geometryId: string, update: (interaction: NonNullable<EnvironmentGeometryPlacement["interaction"]> | undefined) => EnvironmentGeometryPlacement["interaction"]) => {
     const current = environmentRef.current;
-    const next = { ...current, geometryPlacements: current.geometryPlacements.map(item => item.id === geometryId
+    const next = updateGeometryPlacementsForScope(current, selectedGeometryScope, placements => placements.map(item => item.id === geometryId
       ? { ...item, interaction: update(item.interaction) }
-      : item) };
+      : item));
     setRoom(next); setPreviewEnvironment(next);
   };
   const addGeometryPiece = (geometryId: string) => {
     const current = environmentRef.current;
-    const next = { ...current, geometryPlacements: current.geometryPlacements.map(item => item.id === geometryId
+    const next = updateGeometryPlacementsForScope(current, selectedGeometryScope, placements => placements.map(item => item.id === geometryId
       ? (({ recipeId: _detachedRecipeId, ...detached }) => ({ ...detached,
         pieces: [...item.pieces, { offset: [0, 0.25, 0] as const, size: [0.35, 0.35, 0.35] as const, color: 0x8b735d }] }))(item)
-      : item) };
+      : item));
     setRoom(next); setPreviewEnvironment(next);
   };
   const removeGeometryPiece = (geometryId: string, pieceIndex: number) => {
     const current = environmentRef.current;
-    const item = current.geometryPlacements.find(candidate => candidate.id === geometryId);
+    const item = geometryPlacementsForScope(current, selectedGeometryScope).find(candidate => candidate.id === geometryId);
     if (!item || item.pieces.length <= 1) return;
-    const next = { ...current, geometryPlacements: current.geometryPlacements.map(candidate => candidate.id === geometryId
+    const next = updateGeometryPlacementsForScope(current, selectedGeometryScope, placements => placements.map(candidate => candidate.id === geometryId
       ? (({ recipeId: _detachedRecipeId, ...detached }) => ({ ...detached,
         pieces: candidate.pieces.filter((_, index) => index !== pieceIndex) }))(candidate)
-      : candidate) };
+      : candidate));
     setRoom(next); setPreviewEnvironment(next);
   };
   const addGeometryRecipe = (recipeId: string) => {
     const current = environmentRef.current;
     const recipe = current.geometryRecipes?.find((item) => item.id === recipeId);
     if (!recipe) return;
-    const position = findOpenGeometryPosition(current, recipe.pieces);
+    const position = findOpenGeometryPosition(current, recipe.pieces, newGeometryScope);
     if (!position) {
       setPlacementIssue("There isn’t enough clear floor space for another fixture. Move an item or widen the room first.");
       return;
@@ -1333,10 +1577,11 @@ function EnvironmentOverview() {
       id: `${recipeId}-${Date.now().toString(36)}`, recipeId,
       position: [position.x, 0, position.z], rotationDegrees: 0, pieces: recipe.pieces,
     };
-    const next = { ...current, geometryPlacements: [...current.geometryPlacements, fixture] };
+    const next = updateGeometryPlacementsForScope(current, newGeometryScope, placements => [...placements, fixture]);
     setPlacementIssue(null); setRoom(next); setPreviewEnvironment(next);
     setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null);
     setSelectedCharacterId(null); setSelectedObstacleId(null); setSelectedGeometryId(fixture.id);
+    setSelectedGeometryScope(newGeometryScope);
   };
   const saveSelectedGeometryAsRecipe = () => {
     if (!selectedGeometry) return;
@@ -1351,10 +1596,12 @@ function EnvironmentOverview() {
     const nextRecipes = recipes.some((item) => item.id === id)
       ? recipes.map((item) => item.id === id ? recipe : item)
       : [...recipes, recipe];
+    const refreshRecipeInstances = (placements: readonly EnvironmentGeometryPlacement[]) => placements.map((item) => item.id === selectedGeometry.id || item.recipeId === id
+      ? { ...item, recipeId: id, pieces: recipe.pieces }
+      : item);
     const next = { ...current, geometryRecipes: nextRecipes,
-      geometryPlacements: current.geometryPlacements.map((item) => item.id === selectedGeometry.id || item.recipeId === id
-        ? { ...item, recipeId: id, pieces: recipe.pieces }
-        : item),
+      geometryPlacements: refreshRecipeInstances(current.geometryPlacements),
+      gameScene: { ...current.gameScene, geometryPlacements: refreshRecipeInstances(current.gameScene.geometryPlacements) },
       wall: { ...current.wall, structuralBlocks: (current.wall.structuralBlocks ?? []).map((item) => item.recipeId === id
         ? { ...item, shape: "custom" as const, parts: recipe.pieces, size: geometryRecipeDimensions(recipe.pieces) }
         : item) } };
@@ -1754,9 +2001,7 @@ function EnvironmentOverview() {
       setSavingEnvironmentPack(false);
     }
   };
-  const createRoomDraft = () => {
-    const source = environmentRef.current;
-    const draft = { ...source, id: `happymachines.custom-${crypto.randomUUID()}`, name: `${source.name} · new room` };
+  const openRoomDraft = (draft: WorldEnvironmentDefinition) => {
     clearRoomHistory();
     const nextCustom = [...customEnvironments, draft].slice(-24);
     setCustomEnvironments(nextCustom);
@@ -1779,6 +2024,13 @@ function EnvironmentOverview() {
     setSelectedPlantId(null);
     setSelectedSpriteId(null);
     setSelectedCharacterId(null);
+  };
+  const createRoomDraft = () => {
+    const source = environmentRef.current;
+    openRoomDraft({ ...source, id: `happymachines.custom-${crypto.randomUUID()}`, name: `${source.name} · new room` });
+  };
+  const createBlankRoomDraft = () => {
+    openRoomDraft(createBlankEnvironmentDefinition(`happymachines.custom-${crypto.randomUUID()}`, "Blank room"));
   };
   const importRoomPack = async (file?: File) => {
     if (!file) return;
@@ -1882,7 +2134,7 @@ function EnvironmentOverview() {
     setRoom(next);
     setPreviewEnvironment(next);
   };
-  const nudgeSprite = (spriteId: string, key: string, coarse = false) => {
+  const nudgeSprite = (spriteId: string, key: string, coarse = false, scope = selectedSpriteScope) => {
     if (!layoutEditing) return;
     const step = coarse ? 1 : 0.25;
     const delta = key.startsWith("Arrow") ? step : 0;
@@ -1890,12 +2142,13 @@ function EnvironmentOverview() {
     const xDelta = key === "ArrowLeft" ? -delta : key === "ArrowRight" ? delta : 0;
     const zDelta = key === "ArrowUp" ? -delta : key === "ArrowDown" ? delta : 0;
     const current = environmentRef.current;
-    const next = { ...current, spritePlacements: current.spritePlacements.map((sprite) => {
+    const currentRoom = scope === "shared" ? current.room : current.gameScene.room;
+    const next = updateSpritePlacementsForScope(current, scope, placements => placements.map((sprite) => {
       if (sprite.id !== spriteId) return sprite;
-      const position = clampSpritePosition(sprite, current.room,
+      const position = clampSpritePosition(sprite, currentRoom,
         { x: sprite.position[0] + xDelta, z: sprite.position[2] + zDelta });
       return { ...sprite, position: [position.x, sprite.position[1], position.z] as [number, number, number] };
-    }) };
+    }));
     setRoom(next);
     setPreviewEnvironment(next);
   };
@@ -1935,13 +2188,14 @@ function EnvironmentOverview() {
     setRoom(next);
     setPreviewEnvironment(next);
   };
-  const nudgeGeometryFixture = (geometryId: string, key: string, coarse = false) => {
+  const nudgeGeometryFixture = (geometryId: string, key: string, coarse = false, scope = selectedGeometryScope) => {
     if (!layoutEditing || !key.startsWith("Arrow")) return;
     const step = coarse ? 1 : 0.25;
     const xDelta = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0;
     const zDelta = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0;
     const current = environmentRef.current;
-    const next = { ...current, geometryPlacements: current.geometryPlacements.map(item => {
+    const room = geometryRoomForScope(current, scope);
+    const next = updateGeometryPlacementsForScope(current, scope, placements => placements.map(item => {
       if (item.id !== geometryId) return item;
       const bounds = geometryPlacementBounds(item);
       const minX = bounds.minX - item.position[0];
@@ -1949,12 +2203,12 @@ function EnvironmentOverview() {
       const minZ = bounds.minZ - item.position[2];
       const maxZ = bounds.maxZ - item.position[2];
       const position: [number, number, number] = [
-        Math.max(-current.room.halfWidth - minX, Math.min(current.room.halfWidth - maxX, item.position[0] + xDelta)),
+        Math.max(-room.halfWidth - minX, Math.min(room.halfWidth - maxX, item.position[0] + xDelta)),
         item.position[1],
-        Math.max(current.room.back - minZ, Math.min(current.room.front - maxZ, item.position[2] + zDelta)),
+        Math.max(room.back - minZ, Math.min(room.front - maxZ, item.position[2] + zDelta)),
       ];
       return { ...item, position };
-    }) };
+    }));
     setRoom(next); setPreviewEnvironment(next);
   };
 
@@ -1977,6 +2231,7 @@ function EnvironmentOverview() {
         { definition: WORKSTATION_ROTATION_FIXTURE, label: "Rotation fixture" },
       ].map(({ definition, label }) => <AppButton key={definition.id} role="tab" aria-selected={environment.id === definition.id} className={environment.id === definition.id ? "is-active" : ""} onClick={() => chooseEnvironment(definition)}>{environment.id === definition.id ? environment.name : label}</AppButton>)}
       <AppButton size="sm" variant="outline" onClick={createRoomDraft}><Plus aria-hidden="true" /> New room</AppButton>
+      <AppButton size="sm" variant="outline" onClick={createBlankRoomDraft}><Plus aria-hidden="true" /> Blank room</AppButton>
     </div>
     {validationIssue ? <Alert variant="destructive"><AlertTitle>Room content needs a fix</AlertTitle><AlertDescription>
       {validationIssue.path ? <><code>{validationIssue.path}</code> · </> : null}{validationIssue.message}
@@ -1989,10 +2244,24 @@ function EnvironmentOverview() {
       <div className="hm-environment-map-wrap">
         <div className="hm-environment-map-heading"><strong>Room plan</strong><div className="hm-environment-actions">
           <span>{layoutEditing ? "Drag a room item to move it · arrow keys nudge" : "Select a room item to inspect"}</span>
+          <input ref={draftImageInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => void importDraftImage(event.currentTarget.files?.[0])} />
+          <input ref={draftImageBundleInput} type="file" accept="application/json,.json" hidden onChange={event => void importDraftImage(event.currentTarget.files?.[0], true)} />
+          <AppButton size="sm" variant="outline" onClick={() => draftImageInput.current?.click()}><Upload aria-hidden="true" /> Import draft image</AppButton>
+          {draftImage ? <><AppButton size="sm" variant="outline" onClick={exportDraftImage}>Export draft image</AppButton><AppButton size="sm" variant="outline" onClick={() => draftImageBundleInput.current?.click()}>Reimport bundle</AppButton><AppButton size="sm" variant="outline" onClick={() => setDraftImage(null)}>Remove draft</AppButton></> : null}
           <AppButton size="sm" variant={layoutEditing ? "default" : "outline"} onClick={() => { setLayoutEditing(!layoutEditing); setDraggingDeskId(null); setDraggingPlantId(null); setDraggingLampId(null); setDraggingRoomLightId(null); setDraggingSpriteId(null); setDraggingCharacterId(null); setDraggingObstacleId(null); setDraggingGeometryId(null); }}>{layoutEditing ? "Done editing" : "Edit layout"}</AppButton>
         </div></div>
+        {draftImageIssue ? <Alert variant="destructive"><AlertTitle>Draft image unavailable</AlertTitle><AlertDescription>{draftImageIssue}</AlertDescription></Alert> : null}
+        {draftImage ? <p role="status">Review-only image · {draftImage.name} · {draftImage.width} × {draftImage.height}px · drag the preview to place it. This marker is local to the workbench and is excluded from room exports and production content.</p> : null}
+        {draftImage ? <div className="flex flex-wrap items-end gap-2 rounded-lg border p-3" aria-label="Stage imported art for review">
+          <label className="grid min-w-48 gap-1 text-sm">Asset ID<Input value={draftCandidateId} onChange={event => setDraftCandidateId(event.currentTarget.value)} /></label>
+          <label className="grid min-w-32 gap-1 text-sm">Category<Input value={draftCandidateCategory} onChange={event => setDraftCandidateCategory(event.currentTarget.value)} /></label>
+          <AppButton size="sm" variant="outline" onClick={() => void exportSpriteCandidate()}><Download aria-hidden="true" /> Export review bundle</AppButton>
+          <AppButton size="sm" variant="outline" onClick={() => void copyCandidateCommand()}><Copy aria-hidden="true" /> {candidateCommandCopied ? "Copied" : "Copy import command"}</AppButton>
+          <p className="basis-full text-sm text-muted-foreground">Saves a PNG candidate for the repository’s review queue. Run the copied command in the repository, replacing the path placeholder with the downloaded file’s path. It stays out of the scene until review and explicit approval.</p>
+        </div> : null}
         <svg ref={mapSvgRef} className={`hm-environment-map ${layoutEditing ? "is-editing" : ""}`} viewBox="0 0 700 560" role="group" aria-label={`${environment.name} top-down room plan`} onPointerMove={(event) => {
           if (draggingDeskId) moveDeskToMapPoint(draggingDeskId, event.clientX, event.clientY);
+          else if (draggingDraftImage) moveDraftImageToMapPoint(event.clientX, event.clientY);
           else if (draggingCoffee) moveCoffeeToMapPoint(event.clientX, event.clientY);
           else if (draggingPlantId) movePlantToMapPoint(draggingPlantId, event.clientX, event.clientY);
           else if (draggingLampId) moveLampToMapPoint(draggingLampId, event.clientX, event.clientY);
@@ -2003,6 +2272,7 @@ function EnvironmentOverview() {
           else if (draggingGeometryId) moveGeometryToMapPoint(draggingGeometryId, event.clientX, event.clientY);
         }} onPointerUp={() => {
           if (draggingDeskId || draggingCoffee || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
+          setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
           setDraggingPlantId(null);
@@ -2014,6 +2284,7 @@ function EnvironmentOverview() {
           setDraggingGeometryId(null);
         }} onPointerCancel={() => {
           if (draggingDeskId || draggingCoffee || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
+          setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
           setDraggingPlantId(null);
@@ -2025,6 +2296,7 @@ function EnvironmentOverview() {
           setDraggingGeometryId(null);
         }}>
           <rect x={map.x} y={map.y} width={map.width} height={map.height} rx="12" className="hm-room-floor" />
+          {draftImage ? <image href={draftImage.dataUrl} x={x(draftImage.x) - 27} y={y(draftImage.z) - 27} width="54" height="54" preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Review-only draft image ${draftImage.name}; draggable`} style={{ cursor: "grab", outline: "2px dashed #8b5cf6" }} onPointerDown={event => { event.preventDefault(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setDraggingDraftImage(true); moveDraftImageToMapPoint(event.clientX, event.clientY); }} /> : null}
           <path d={`M ${map.x} ${map.y + 8} H ${map.x + map.width}`} className="hm-room-back-wall" />
           <text x={map.x + 14} y={map.y + 25} className="hm-room-label">BACK WALL</text>
           {environment.loungeRugs.map((rug) => <rect key={rug.id} x={x(rug.position.x - rug.size[0] / 2)} y={y(rug.position.z - rug.size[1] / 2)} width={x(rug.position.x + rug.size[0] / 2) - x(rug.position.x - rug.size[0] / 2)} height={y(rug.position.z + rug.size[1] / 2) - y(rug.position.z - rug.size[1] / 2)} rx="8" className="hm-room-rug" />)}
@@ -2074,8 +2346,9 @@ function EnvironmentOverview() {
             <circle cx={x(plant.position.x)} cy={y(plant.position.z)} r={Math.max(4, 6 * plant.size)} className="hm-room-plant" />
             <circle cx={x(plant.position.x)} cy={y(plant.position.z)} r={Math.max(7, 9 * plant.size)} className="hm-room-plant-focus" />
           </g>)}
-          {environment.spritePlacements.map((sprite) => <g key={sprite.id} className={`hm-room-sprite-target ${selectedSpriteId === sprite.id ? "is-selected" : ""} ${draggingSpriteId === sprite.id ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selectedSpriteId === sprite.id} aria-label={`${sprite.assetId}${layoutEditing ? ", draggable prop" : ""}`} onPointerDown={(event) => {
+          {allSpritePlacements.map(({ sprite, scope }) => <g key={`${scope}:${sprite.id}`} className={`hm-room-sprite-target ${selectedSpriteId === sprite.id && selectedSpriteScope === scope ? "is-selected" : ""} ${draggingSpriteId === sprite.id ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selectedSpriteId === sprite.id && selectedSpriteScope === scope} aria-label={`${sprite.assetId}${scope === "classic" ? ", classic scene only" : ""}${layoutEditing ? ", draggable prop" : ""}`} onPointerDown={(event) => {
             setSelectedSpriteId(sprite.id);
+            setSelectedSpriteScope(scope);
             setSelectedPlantId(null);
             setSelectedLampId(null);
             setSelectedDeskId("");
@@ -2083,14 +2356,14 @@ function EnvironmentOverview() {
               event.preventDefault();
               event.currentTarget.setPointerCapture(event.pointerId);
               setDraggingSpriteId(sprite.id);
-              moveSpriteToMapPoint(sprite.id, event.clientX, event.clientY);
+              moveSpriteToMapPoint(sprite.id, event.clientX, event.clientY, scope);
             }
-          }} onClick={() => { setSelectedSpriteId(sprite.id); setSelectedPlantId(null); setSelectedLampId(null); setSelectedDeskId(""); }} onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedSpriteId(sprite.id); setSelectedPlantId(null); setSelectedLampId(null); setSelectedDeskId(""); }
-            if (layoutEditing && event.key.startsWith("Arrow")) { event.preventDefault(); setSelectedSpriteId(sprite.id); setSelectedPlantId(null); setSelectedLampId(null); setSelectedDeskId(""); nudgeSprite(sprite.id, event.key, event.shiftKey); }
+          }} onClick={() => { setSelectedSpriteId(sprite.id); setSelectedSpriteScope(scope); setSelectedPlantId(null); setSelectedLampId(null); setSelectedDeskId(""); }} onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedSpriteId(sprite.id); setSelectedSpriteScope(scope); setSelectedPlantId(null); setSelectedLampId(null); setSelectedDeskId(""); }
+            if (layoutEditing && event.key.startsWith("Arrow")) { event.preventDefault(); setSelectedSpriteId(sprite.id); setSelectedSpriteScope(scope); setSelectedPlantId(null); setSelectedLampId(null); setSelectedDeskId(""); nudgeSprite(sprite.id, event.key, event.shiftKey, scope); }
           }}>
-            <circle cx={x(sprite.position[0])} cy={y(sprite.position[2])} r="5" className="hm-room-sprite" />
-            <circle cx={x(sprite.position[0])} cy={y(sprite.position[2])} r="9" className="hm-room-sprite-focus" />
+            <circle cx={scope === "shared" ? x(sprite.position[0]) : gameX(sprite.position[0])} cy={scope === "shared" ? y(sprite.position[2]) : gameY(sprite.position[2])} r="5" className={`hm-room-sprite ${scope === "classic" ? "is-classic-only" : ""}`} />
+            <circle cx={scope === "shared" ? x(sprite.position[0]) : gameX(sprite.position[0])} cy={scope === "shared" ? y(sprite.position[2]) : gameY(sprite.position[2])} r="9" className="hm-room-sprite-focus" />
           </g>)}
           {environment.characterPlacements.map((character) => <g key={character.id} className={`hm-room-character-target ${selectedCharacterId === character.id ? "is-selected" : ""} ${draggingCharacterId === character.id ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selectedCharacterId === character.id} aria-label={`${character.id}${layoutEditing ? ", draggable character" : ""}`} onPointerDown={(event) => {
             setSelectedCharacterId(character.id);
@@ -2129,23 +2402,26 @@ function EnvironmentOverview() {
               <text x={left + rectWidth / 2} y={top + rectHeight / 2 + 3} textAnchor="middle" className="hm-room-obstacle-label">WALK BLOCKER</text>
             </g>;
           })}
-          {environment.geometryPlacements.map((item) => {
+          {allGeometryPlacements.map(({ item, scope }) => {
+            const mapX = scope === "live" ? x : gameX;
+            const mapY = scope === "live" ? y : gameY;
             const minX = Math.min(...item.pieces.map(piece => piece.offset[0] - piece.size[0] / 2));
             const maxX = Math.max(...item.pieces.map(piece => piece.offset[0] + piece.size[0] / 2));
             const minZ = Math.min(...item.pieces.map(piece => piece.offset[2] - piece.size[2] / 2));
             const maxZ = Math.max(...item.pieces.map(piece => piece.offset[2] + piece.size[2] / 2));
-            const centerX = x(item.position[0]), centerY = y(item.position[2]);
-            const left = x(item.position[0] + minX), top = y(item.position[2] + minZ);
-            const width = x(item.position[0] + maxX) - left, height = y(item.position[2] + maxZ) - top;
+            const centerX = mapX(item.position[0]), centerY = mapY(item.position[2]);
+            const left = mapX(item.position[0] + minX), top = mapY(item.position[2] + minZ);
+            const width = mapX(item.position[0] + maxX) - left, height = mapY(item.position[2] + maxZ) - top;
             const bounds = geometryPlacementBounds(item);
-            const targetLeft = x(bounds.minX), targetTop = y(bounds.minZ);
-            const targetWidth = x(bounds.maxX) - targetLeft, targetHeight = y(bounds.maxZ) - targetTop;
-            return <g key={item.id} className={`hm-room-geometry-target ${selectedGeometryId === item.id ? "is-selected" : ""} ${draggingGeometryId === item.id ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selectedGeometryId === item.id} aria-label={`${item.id}, composed fixture${layoutEditing ? ", draggable" : ""}`} onPointerDown={event => {
-              setSelectedGeometryId(item.id); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null); setSelectedCharacterId(null); setSelectedObstacleId(null);
-              if (layoutEditing && event.button === 0) { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDraggingGeometryId(item.id); moveGeometryToMapPoint(item.id, event.clientX, event.clientY); }
-            }} onClick={() => { setSelectedGeometryId(item.id); setSelectedDeskId(""); setSelectedObstacleId(null); }} onKeyDown={event => {
-              if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedGeometryId(item.id); }
-              if (layoutEditing && event.key.startsWith("Arrow")) { event.preventDefault(); setSelectedGeometryId(item.id); nudgeGeometryFixture(item.id, event.key, event.shiftKey); }
+            const targetLeft = mapX(bounds.minX), targetTop = mapY(bounds.minZ);
+            const targetWidth = mapX(bounds.maxX) - targetLeft, targetHeight = mapY(bounds.maxZ) - targetTop;
+            const selected = selectedGeometryId === item.id && selectedGeometryScope === scope;
+            return <g key={`${scope}:${item.id}`} className={`hm-room-geometry-target ${selected ? "is-selected" : ""} ${draggingGeometryId === item.id ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selected} aria-label={`${item.id}, ${scope === "classic" ? "classic scene" : "live office"} fixture${layoutEditing ? ", draggable" : ""}`} onPointerDown={event => {
+              setSelectedGeometryId(item.id); setSelectedGeometryScope(scope); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null); setSelectedCharacterId(null); setSelectedObstacleId(null);
+              if (layoutEditing && event.button === 0) { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDraggingGeometryId(item.id); moveGeometryToMapPoint(item.id, event.clientX, event.clientY, scope); }
+            }} onClick={() => { setSelectedGeometryId(item.id); setSelectedGeometryScope(scope); setSelectedDeskId(""); setSelectedObstacleId(null); }} onKeyDown={event => {
+              if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedGeometryId(item.id); setSelectedGeometryScope(scope); }
+              if (layoutEditing && event.key.startsWith("Arrow")) { event.preventDefault(); setSelectedGeometryId(item.id); setSelectedGeometryScope(scope); nudgeGeometryFixture(item.id, event.key, event.shiftKey, scope); }
             }}>
               <rect x={targetLeft} y={targetTop} width={targetWidth} height={targetHeight} fill="transparent" />
               <g transform={`rotate(${-(item.rotationDegrees ?? 0)} ${centerX} ${centerY})`}>
@@ -2279,13 +2555,14 @@ function EnvironmentOverview() {
           <div className="hm-environment-rotation" aria-label="Walk blocker size"><span>Width</span><AppButton size="icon-sm" variant="outline" aria-label="Make walk blocker narrower" disabled={selectedObstacle.size[0] <= 0.25} onClick={() => resizeNavigationObstacle(selectedObstacle.id, 0, -1)}><Minus aria-hidden="true" /></AppButton><strong>{selectedObstacle.size[0].toFixed(2)}</strong><AppButton size="icon-sm" variant="outline" aria-label="Make walk blocker wider" onClick={() => resizeNavigationObstacle(selectedObstacle.id, 0, 1)}><Plus aria-hidden="true" /></AppButton></div>
           <div className="hm-environment-rotation" aria-label="Walk blocker depth"><span>Depth</span><AppButton size="icon-sm" variant="outline" aria-label="Make walk blocker shallower" disabled={selectedObstacle.size[1] <= 0.25} onClick={() => resizeNavigationObstacle(selectedObstacle.id, 1, -1)}><Minus aria-hidden="true" /></AppButton><strong>{selectedObstacle.size[1].toFixed(2)}</strong><AppButton size="icon-sm" variant="outline" aria-label="Make walk blocker deeper" onClick={() => resizeNavigationObstacle(selectedObstacle.id, 1, 1)}><Plus aria-hidden="true" /></AppButton><AppButton size="sm" variant="destructive" onClick={() => removeNavigationObstacle(selectedObstacle.id)}><Trash2 aria-hidden="true" /> Remove</AppButton></div>
         </div> : null}
-        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Composed fixtures</strong><div className="hm-environment-inline-actions"><Badge variant="outline">{environment.geometryPlacements.length}</Badge><AppButton size="sm" variant="outline" onClick={() => addGeometryFixture("table")}><Plus aria-hidden="true" /> Table</AppButton><AppButton size="sm" variant="outline" onClick={() => addGeometryFixture("bench")}><Plus aria-hidden="true" /> Bench</AppButton><AppButton size="sm" variant="outline" onClick={() => addGeometryFixture("display")}><Plus aria-hidden="true" /> Display</AppButton></div></div>
+        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Composed fixtures</strong><div className="hm-environment-inline-actions"><Badge variant="outline">{allGeometryPlacements.length}</Badge><AppButton size="sm" variant="outline" onClick={() => addGeometryFixture("table")}><Plus aria-hidden="true" /> Table</AppButton><AppButton size="sm" variant="outline" onClick={() => addGeometryFixture("bench")}><Plus aria-hidden="true" /> Bench</AppButton><AppButton size="sm" variant="outline" onClick={() => addGeometryFixture("display")}><Plus aria-hidden="true" /> Display</AppButton></div></div>
+        <div className="hm-environment-prop-add"><SelectField label="Add fixture to" value={newGeometryScope} onValueChange={value => setNewGeometryScope(value as GeometryPlacementScope)} options={[{ value: "live", label: "Live office" }, { value: "classic", label: "Classic only" }]} /></div>
         <p className="hm-environment-props-empty">Start with a reusable shape, then move it and edit its box pieces. Drag a fixture on the room plan to place it.</p>
         {environment.geometryRecipes?.length ? <div className="hm-environment-inline-actions" aria-label="Reusable geometry recipes">{environment.geometryRecipes.map(recipe => <AppButton key={recipe.id} size="sm" variant="outline" onClick={() => addGeometryRecipe(recipe.id)}><Plus aria-hidden="true" /> {recipe.id}</AppButton>)}</div> : null}
-        {environment.geometryPlacements.length ? <div className="hm-environment-sprite-list" aria-label="Composed fixtures">{environment.geometryPlacements.map(item => <button type="button" key={item.id} className={`hm-environment-sprite-row ${selectedGeometryId === item.id ? "is-selected" : ""}`} onClick={() => { setSelectedGeometryId(item.id); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null); setSelectedCharacterId(null); setSelectedObstacleId(null); }}>
-          <span className="hm-environment-geometry-swatch" aria-hidden="true" /><span className="hm-environment-sprite-copy"><strong>{item.id}</strong><small>{item.pieces.length} box pieces · {item.rotationDegrees ?? 0}° · {item.position[0].toFixed(1)}, {item.position[2].toFixed(1)}</small></span>
+        {allGeometryPlacements.length ? <div className="hm-environment-sprite-list" aria-label="Composed fixtures">{allGeometryPlacements.map(({ item, scope }) => <button type="button" key={`${scope}:${item.id}`} className={`hm-environment-sprite-row ${selectedGeometryId === item.id && selectedGeometryScope === scope ? "is-selected" : ""}`} onClick={() => { setSelectedGeometryId(item.id); setSelectedGeometryScope(scope); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null); setSelectedCharacterId(null); setSelectedObstacleId(null); }}>
+          <span className="hm-environment-geometry-swatch" aria-hidden="true" /><span className="hm-environment-sprite-copy"><strong>{item.id}</strong><small>{scope === "classic" ? "Classic only · " : "Live office · "}{item.pieces.length} box pieces · {item.rotationDegrees ?? 0}° · {item.position[0].toFixed(1)}, {item.position[2].toFixed(1)}</small></span>
         </button>)}</div> : <p className="hm-environment-props-empty">No composed fixtures in this room yet.</p>}
-        {selectedGeometry ? <div className="hm-environment-selection"><span className="hm-eyebrow">SELECTED FIXTURE</span><strong>{selectedGeometry.id}</strong><span>{selectedGeometry.pieces.length} box pieces · {selectedGeometry.rotationDegrees ?? 0}°{selectedGeometry.recipeId ? ` · recipe ${selectedGeometry.recipeId}` : " · custom geometry"}</span>
+        {selectedGeometry ? <div className="hm-environment-selection"><span className="hm-eyebrow">SELECTED FIXTURE · {selectedGeometryScope === "classic" ? "CLASSIC ONLY" : "LIVE OFFICE"}</span><strong>{selectedGeometry.id}</strong><span>{selectedGeometry.pieces.length} box pieces · {selectedGeometry.rotationDegrees ?? 0}°{selectedGeometry.recipeId ? ` · recipe ${selectedGeometry.recipeId}` : " · custom geometry"}</span>
           <div className="hm-environment-object-fields"><label>Save as reusable recipe<Input maxLength={64} value={geometryRecipeName} placeholder={selectedGeometry.recipeId ?? selectedGeometry.id} onChange={event => setGeometryRecipeName(event.currentTarget.value)} /></label><AppButton size="sm" variant="outline" onClick={saveSelectedGeometryAsRecipe}><Save aria-hidden="true" /> Save recipe</AppButton></div>
           <details className="hm-environment-workstation-geometry">
             <summary>Interaction</summary>
@@ -2315,7 +2592,8 @@ function EnvironmentOverview() {
           <div className="hm-environment-bounds-grid">{(["X", "Y", "Z"] as const).map((axis, index) => <label key={axis}>{axis}<Input type="number" step="0.05" value={selectedGeometry.position[index]} onChange={event => {
             if (!event.currentTarget.value) return;
             const position = [...selectedGeometry.position] as [number, number, number]; position[index] = Number(event.currentTarget.value);
-            const next = { ...environmentRef.current, geometryPlacements: environmentRef.current.geometryPlacements.map(item => item.id === selectedGeometry.id ? { ...item, position } : item) };
+            const next = updateGeometryPlacementsForScope(environmentRef.current, selectedGeometryScope,
+              placements => placements.map(item => item.id === selectedGeometry.id ? { ...item, position } : item));
             setRoom(next); setPreviewEnvironment(next);
           }} /></label>)}</div>
           <div className="hm-environment-geometry-pieces" aria-label="Fixture box pieces">
@@ -2533,7 +2811,30 @@ function EnvironmentOverview() {
               disabled={environment.desks.length <= 1} onClick={() => removeWorkstation(selectedDesk.id)}><Trash2 aria-hidden="true" /> Remove</AppButton>
           </div>
         </div> : null}
-        {selectedCoffee && environment.coffee ? <div className="hm-environment-selection"><span className="hm-eyebrow">SELECTED ROOM FIXTURE</span><strong>Coffee counter</strong><span>Position {environment.coffee.position.x.toFixed(2)}, {environment.coffee.position.z.toFixed(2)}</span><small>Drag it in the room plan to move the counter and its break spots together.</small></div> : null}
+        {selectedCoffee && environment.coffee ? <div className="hm-environment-selection">
+          <span className="hm-eyebrow">SELECTED ROOM FIXTURE</span>
+          <strong>Coffee counter</strong>
+          <span>Position {environment.coffee.position.x.toFixed(2)}, {environment.coffee.position.z.toFixed(2)}</span>
+          <small>Drag it in the room plan to move the counter and its break spots together.</small>
+          <details className="hm-environment-workstation-geometry hm-environment-cues">
+            <summary>Counter glow</summary>
+            <div className="hm-environment-cue-grid">
+              <label className="hm-environment-color-control"><span>Glow color</span>
+                <Input type="color" value={colorValue(environment.coffee.glow.color)} aria-label="Coffee counter glow color"
+                  onChange={event => updateCoffeeGlow({ color: Number.parseInt(event.target.value.slice(1), 16) })} />
+              </label>
+              {([ { field: "intensity" as const, label: "Brightness", min: 0, max: 3, step: 0.01 },
+                { field: "nightBoost" as const, label: "Night boost", min: 0, max: 5, step: 0.05 },
+                { field: "distance" as const, label: "Reach", min: 0.1, max: 20, step: 0.1 },
+                { field: "decay" as const, label: "Falloff", min: 0.1, max: 8, step: 0.1 },
+              ]).map(({ field, label, min, max, step }) => <label className="hm-environment-light-control" key={field}>
+                <span>{label}<strong>{environment.coffee!.glow[field].toFixed(2)}</strong></span>
+                <Slider min={min} max={max} step={step} value={[environment.coffee!.glow[field]]} aria-label={`Coffee counter ${label.toLowerCase()}`}
+                  onValueChange={values => updateCoffeeGlow({ [field]: Number(Array.isArray(values) ? values[0] : values) })} />
+              </label>)}
+            </div>
+          </details>
+        </div> : null}
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Room characters</strong><Badge variant="outline">{environment.characterPlacements.length}</Badge></div>
         <div className="hm-environment-prop-add"><SelectField label="Choose character look" value={newCharacterAppearanceId} onValueChange={setNewCharacterAppearanceId} options={COWORKER_APPEARANCES.map((appearance) => ({ value: appearance.id, label: appearance.id.replace(/^happymachines\\.coworker\\./, "") }))} /><AppButton size="sm" onClick={addCharacterPlacement}><Plus aria-hidden="true" /> Add character</AppButton></div>
         {environment.characterPlacements.length ? <div className="hm-environment-sprite-list" aria-label="Room characters">{environment.characterPlacements.map((character) => <button type="button" key={character.id} className={`hm-environment-sprite-row ${selectedCharacterId === character.id ? "is-selected" : ""}`} onClick={() => { setSelectedCharacterId(character.id); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedSpriteId(null); setSelectedLampId(null); }}>
@@ -2788,10 +3089,10 @@ function EnvironmentOverview() {
         {selectedLamp ? <div className="hm-environment-selection"><span className="hm-eyebrow">SELECTED FLOOR LAMP</span><strong>{selectedLamp.id}</strong><span>Position {selectedLamp.position.x.toFixed(2)}, {selectedLamp.position.z.toFixed(2)}</span>
           <div className="hm-environment-rotation"><span>Placement</span><AppButton size="icon-sm" variant="destructive" aria-label="Remove floor lamp" title="Remove floor lamp" onClick={() => removeFloorLamp(selectedLamp.id)}><Trash2 aria-hidden="true" /></AppButton></div>
         </div> : null}
-        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Props</strong><Badge variant="outline">{environment.spritePlacements.length}</Badge></div>
-        <div className="hm-environment-prop-add"><SelectField label="Choose registered prop" value={newSpriteAssetId} onValueChange={setNewSpriteAssetId} options={ENVIRONMENT_ASSET_REGISTRY.map((asset) => ({ value: asset.id, label: asset.id }))} /><AppButton size="sm" onClick={addSpritePlacement}><Plus aria-hidden="true" /> Add prop</AppButton></div>
-        {environment.spritePlacements.length ? <div className="hm-environment-sprite-list" aria-label="Placed props">{environment.spritePlacements.map((sprite) => <button type="button" key={sprite.id} className={`hm-environment-sprite-row ${selectedSpriteId === sprite.id ? "is-selected" : ""}`} onClick={() => { setSelectedSpriteId(sprite.id); setSelectedDeskId(""); setSelectedPlantId(null); }}>
-          <span className="hm-environment-sprite-swatch" aria-hidden="true" /><span className="hm-environment-sprite-copy"><strong>{sprite.assetId}</strong><small>{sprite.id} · {sprite.position[0].toFixed(1)}, {sprite.position[2].toFixed(1)}</small></span><span className="hm-environment-sprite-variant">{sprite.source === "catalog" ? "Art" : `v${sprite.variant ?? 0}`}</span>
+        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Props</strong><Badge variant="outline">{allSpritePlacements.length}</Badge></div>
+        <div className="hm-environment-prop-add"><SelectField label="Choose registered prop" value={newSpriteAssetId} onValueChange={setNewSpriteAssetId} options={ENVIRONMENT_ASSET_REGISTRY.map((asset) => ({ value: asset.id, label: asset.id }))} /><SelectField label="Add to scene" value={newSpriteScope} onValueChange={value => setNewSpriteScope(value as SpritePlacementScope)} options={[{ value: "shared", label: "Both scenes" }, { value: "classic", label: "Classic only" }]} /><AppButton size="sm" onClick={addSpritePlacement}><Plus aria-hidden="true" /> Add prop</AppButton></div>
+        {allSpritePlacements.length ? <div className="hm-environment-sprite-list" aria-label="Placed props">{allSpritePlacements.map(({ sprite, scope }) => <button type="button" key={`${scope}:${sprite.id}`} className={`hm-environment-sprite-row ${selectedSpriteId === sprite.id && selectedSpriteScope === scope ? "is-selected" : ""}`} onClick={() => { setSelectedSpriteId(sprite.id); setSelectedSpriteScope(scope); setSelectedDeskId(""); setSelectedPlantId(null); }}>
+          <span className="hm-environment-sprite-swatch" aria-hidden="true" /><span className="hm-environment-sprite-copy"><strong>{sprite.assetId}</strong><small>{scope === "classic" ? "Classic only · " : "Both scenes · "}{sprite.id} · {sprite.position[0].toFixed(1)}, {sprite.position[2].toFixed(1)}</small></span><span className="hm-environment-sprite-variant">{sprite.source === "catalog" ? "Art" : `v${sprite.variant ?? 0}`}</span>
         </button>)}</div> : <p className="hm-environment-props-empty">No props in this room yet.</p>}
         {selectedSprite ? <div className="hm-environment-selection"><span className="hm-eyebrow">SELECTED PROP</span><strong>{selectedSprite.id}</strong><span>{selectedSprite.assetId}{selectedSprite.source === "catalog" ? " · catalog artwork" : " · procedural sprite"}</span><span>Position {selectedSprite.position[0].toFixed(2)}, {selectedSprite.position[2].toFixed(2)}</span>
           <div className="hm-environment-rotation" aria-label="Prop appearance">
@@ -2807,14 +3108,14 @@ function EnvironmentOverview() {
             {selectedSprite.interaction?.affordance === "inspect" ? <>
               <label className="hm-environment-prop-field">Card title<Input value={selectedSprite.interaction.title} onChange={event => {
                 const value = event.target.value;
-                const next = { ...environmentRef.current, spritePlacements: environmentRef.current.spritePlacements.map(sprite => sprite.id === selectedSprite.id &&
-                  sprite.interaction?.affordance === "inspect" ? { ...sprite, interaction: { ...sprite.interaction, title: value } } : sprite) };
+                const next = updateSpritePlacementsForScope(environmentRef.current, selectedSpriteScope, placements => placements.map(sprite => sprite.id === selectedSprite.id &&
+                  sprite.interaction?.affordance === "inspect" ? { ...sprite, interaction: { ...sprite.interaction, title: value } } : sprite));
                 setRoom(next); setPreviewEnvironment(next);
               }} /></label>
               <label className="hm-environment-prop-field">Card description<Textarea rows={3} value={selectedSprite.interaction.description} onChange={event => {
                 const value = event.target.value;
-                const next = { ...environmentRef.current, spritePlacements: environmentRef.current.spritePlacements.map(sprite => sprite.id === selectedSprite.id &&
-                  sprite.interaction?.affordance === "inspect" ? { ...sprite, interaction: { ...sprite.interaction, description: value } } : sprite) };
+                const next = updateSpritePlacementsForScope(environmentRef.current, selectedSpriteScope, placements => placements.map(sprite => sprite.id === selectedSprite.id &&
+                  sprite.interaction?.affordance === "inspect" ? { ...sprite, interaction: { ...sprite.interaction, description: value } } : sprite));
                 setRoom(next); setPreviewEnvironment(next);
               }} /></label>
             </> : selectedSprite.interaction ? <SelectField label="Connected desk" value={selectedSprite.interaction.deskId} onValueChange={(value) => updateSpriteInteractionDesk(selectedSprite.id, value)} options={environment.desks.map((desk) => ({ value: desk.id, label: `Desk ${desk.slot + 1} · ${desk.id}` }))} /> : null}
