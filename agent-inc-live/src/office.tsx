@@ -5517,7 +5517,8 @@ function LiveOffice() {
                         (sdkRoom?.agents ?? []).filter(coworker => coworker.id !== selectedAgent.id &&
                         (!coworker.archived || selectedPersona.teamMemberIds?.includes(coworker.id)))
                         .map(coworker => ({ id: coworker.id, name: agentName(sdkRoom, coworker),
-                          availability: delegationAvailability(coworker, personaFor(sdkRoom, coworker)) })),
+                          availability: coworker.archived ? "Former teammate" :
+                            delegationAvailability(coworker, personaFor(sdkRoom, coworker)) })),
                         sdkRoom?.personas ?? [])}
                       onSave={memberIds => act("persona-delegation-team", { personaId: selectedPersona.id, memberIds })} />}
                     <Disclosure.Root className="agent-settings-more panel-section">
