@@ -6568,6 +6568,7 @@ export class RoomController {
           Math.max(latest, this.latestDelegatedTeamResultAt(task)), 0);
         const alreadyRecapped = (this.state.tasks ?? []).find(task => task.agentId === agent.id &&
           task.assignmentId === agent.assignmentId && task.goal === nextPrompt &&
+          !!orchestrationRootWorkItemId && rootForTask(task) === orchestrationRootWorkItemId &&
           (nextPrompt !== TEAM_RECOVERY_PROMPT || task.teamRecoverySourceTaskId === recoverySource?.id) &&
           // Millisecond timestamps can tie when a review and recap happen in
           // the same turn. Treat an equal timestamp as ambiguous, not proof
@@ -6600,7 +6601,7 @@ export class RoomController {
       // a bounded recovery, follow-up decision, or factual recap.
       await this.send(agent.id, nextPrompt, undefined, requestId, undefined, undefined, undefined,
         false, false, undefined, "system", recoverySource?.id,
-        requestSourceTasks.length === 1 ? orchestrationRootWorkItemId : undefined);
+        orchestrationRootWorkItemId);
     }
   }
 

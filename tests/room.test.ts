@@ -2798,8 +2798,18 @@ test("one finished manager request is recapped while another request's teammate 
     for (let attempt = 0; attempt < 100 && !gammaProposal.waitingReason; attempt++) await delay(10);
     assert.equal(gammaProposal.status, "pending");
 
+    await room.send(manager.id, "Handle a quick user question before the team update.");
+    const userTurn = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === "Handle a quick user question before the team update." && task.status === "running")!;
     firstSession.emit({ ...event("assistant.message", { content: "Alpha setup notes are complete." }), taskId: alphaWorker.id });
     firstSession.emit({ ...event("session.idle"), taskId: alphaWorker.id });
+    secondSession.emit({ ...event("assistant.message", { content: "Beta setup notes are complete." }), taskId: betaWorker.id });
+    secondSession.emit({ ...event("session.idle"), taskId: betaWorker.id });
+    await delay(30);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 0,
+      "ready team updates wait while the manager answers the user's active question");
+    managerSession.emit({ ...event("assistant.message", { content: "I have answered your question." }), taskId: userTurn.id });
+    managerSession.emit({ ...event("session.idle"), taskId: userTurn.id });
     for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
       await delay(10);
     }
@@ -2808,17 +2818,21 @@ test("one finished manager request is recapped while another request's teammate 
     assert.match(firstRecapPrompt, /Alpha setup notes are complete/);
     assert.equal(alpha.teamRecapRequestId, room.state.tasks!.find(task => task.goal === TEAM_RECAP_PROMPT)?.requestId);
     assert.equal(beta.teamRecapRequestId, undefined, "beta retains its own pending report");
-    assert.equal(betaWorker.status, "running");
+    assert.equal(betaWorker.status, "completed", "beta is also ready but remains queued behind the active manager turn");
     assert.equal(gammaProposal.status, "pending", "an unavailable team on a separate root does not block alpha");
 
     const alphaRecap = room.state.tasks!.find(task => task.requestId === alpha.teamRecapRequestId)!;
+    assert.equal(alphaRecap.workItemId && room.state.workItems!.find(item => item.id === alphaRecap.workItemId)?.orchestrationRootWorkItemId,
+      room.state.workItems!.find(item => item.id === (alpha.workItemId ?? alpha.runGroupId))?.id,
+      "the recap remains attached to alpha's orchestration root");
+    assert.notEqual(alphaRecap.workItemId && room.state.workItems!.find(item => item.id === alphaRecap.workItemId)?.id,
+      room.state.workItems!.find(item => item.id === (beta.workItemId ?? beta.runGroupId))?.id,
+      "the recap is not recorded as beta's root");
     managerSession.emit({ ...event("assistant.message", { content: "Alpha is ready with clear setup steps." }), taskId: alphaRecap.id });
     managerSession.emit({ ...event("session.idle"), taskId: alphaRecap.id });
     for (let attempt = 0; attempt < 100 && room.state.agents.find(item => item.id === manager.id)?.phase !== "idle"; attempt++) {
       await delay(10);
     }
-    secondSession.emit({ ...event("assistant.message", { content: "Beta setup notes are complete." }), taskId: betaWorker.id });
-    secondSession.emit({ ...event("session.idle"), taskId: betaWorker.id });
     for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length < 2; attempt++) {
       await delay(10);
     }
@@ -2828,8 +2842,11 @@ test("one finished manager request is recapped while another request's teammate 
     assert.doesNotMatch(recapPrompts[1]!, /Alpha setup notes are complete/);
     assert.ok(beta.teamRecapRequestId);
     assert.notEqual(beta.teamRecapRequestId, alpha.teamRecapRequestId);
-
     const betaRecap = room.state.tasks!.find(task => task.requestId === beta.teamRecapRequestId)!;
+    assert.equal(betaRecap.workItemId && room.state.workItems!.find(item => item.id === betaRecap.workItemId)?.orchestrationRootWorkItemId,
+      room.state.workItems!.find(item => item.id === (beta.workItemId ?? beta.runGroupId))?.id,
+      "the second recap remains attached to beta's orchestration root");
+
     managerSession.emit({ ...event("assistant.message", { content: "Beta is ready with clear setup steps." }), taskId: betaRecap.id });
     managerSession.emit({ ...event("session.idle"), taskId: betaRecap.id });
     for (let attempt = 0; attempt < 100 && room.state.agents.find(item => item.id === manager.id)?.phase !== "idle"; attempt++) {
