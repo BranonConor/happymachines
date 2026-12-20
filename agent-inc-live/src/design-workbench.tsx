@@ -1155,6 +1155,15 @@ function EnvironmentOverview() {
     setRoom(next);
     setPreviewEnvironment(next);
   };
+  const updateGameTitleSign = (patch: Partial<NonNullable<WorldEnvironmentDefinition["gameScene"]["titleSign"]>>) => {
+    const current = environmentRef.current;
+    const defaultSign = LIVE_OFFICE_ENVIRONMENT.gameScene.titleSign;
+    if (!defaultSign) return;
+    const titleSign = { ...(current.gameScene.titleSign ?? defaultSign), ...patch };
+    const next = { ...current, gameScene: { ...current.gameScene, titleSign } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
   const selectGameCore = () => {
     setSelectedGameCore(true);
     setSelectedDeskId(""); setSelectedCoffee(false); setSelectedPlantId(null); setSelectedLampId(null);
@@ -2959,6 +2968,33 @@ function EnvironmentOverview() {
               aria-label="Classic scene Core glow color" onChange={event => updateGameCore({ glowColor: Number.parseInt(event.currentTarget.value.slice(1), 16) })} /></label>
           </div>
         </div> : null}
+        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Classic scene title sign</strong></div>
+        {environment.gameScene.titleSign ? <div className="hm-environment-selection">
+          <span className="hm-eyebrow">ROOM-BRANDED FIXTURE</span>
+          <small>Adjust this room’s sign without changing its animated mascot or the shared renderer.</small>
+          <div className="hm-environment-bounds-grid">
+            {(["X", "Y", "Z"] as const).map((axis, index) => <label key={axis}>Position {axis}
+              <Input type="number" step="0.05" value={environment.gameScene.titleSign!.position[index]}
+                onChange={event => {
+                  const value = Number(event.currentTarget.value);
+                  if (!Number.isFinite(value)) return;
+                  const position = [...(environment.gameScene.titleSign?.position ?? LIVE_OFFICE_ENVIRONMENT.gameScene.titleSign!.position)] as [number, number, number];
+                  position[index] = value;
+                  updateGameTitleSign({ position });
+                }} />
+            </label>)}
+            {(["Width", "Height"] as const).map((axis, index) => <label key={axis}>{axis}
+              <Input type="number" min="0.1" max="8" step="0.05" value={environment.gameScene.titleSign!.size[index]}
+                onChange={event => {
+                  const value = Number(event.currentTarget.value);
+                  if (!Number.isFinite(value) || value <= 0) return;
+                  const size = [...(environment.gameScene.titleSign?.size ?? LIVE_OFFICE_ENVIRONMENT.gameScene.titleSign!.size)] as [number, number];
+                  size[index] = value;
+                  updateGameTitleSign({ size });
+                }} />
+            </label>)}
+          </div>
+        </div> : <p className="hm-environment-props-empty">This room has no title sign.</p>}
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Room characters</strong><Badge variant="outline">{environment.characterPlacements.length}</Badge></div>
         <div className="hm-environment-prop-add"><SelectField label="Choose character look" value={newCharacterAppearanceId} onValueChange={setNewCharacterAppearanceId} options={COWORKER_APPEARANCES.map((appearance) => ({ value: appearance.id, label: appearance.id.replace(/^happymachines\\.coworker\\./, "") }))} /><AppButton size="sm" onClick={addCharacterPlacement}><Plus aria-hidden="true" /> Add character</AppButton></div>
         {environment.characterPlacements.length ? <div className="hm-environment-sprite-list" aria-label="Room characters">{environment.characterPlacements.map((character) => <button type="button" key={character.id} className={`hm-environment-sprite-row ${selectedCharacterId === character.id ? "is-selected" : ""}`} onClick={() => { setSelectedCharacterId(character.id); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedSpriteId(null); setSelectedLampId(null); }}>
