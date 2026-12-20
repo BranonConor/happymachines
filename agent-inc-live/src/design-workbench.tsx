@@ -1161,6 +1161,26 @@ function EnvironmentOverview() {
     setSelectedRoomLightId(null); setSelectedSpriteId(null); setSelectedCharacterId(null);
     setSelectedObstacleId(null); setSelectedGeometryId(null); setSelectedWallBlockId(null);
   };
+  const addGameCore = () => {
+    const current = environmentRef.current;
+    if (current.gameScene.core) { selectGameCore(); return; }
+    const template = LIVE_OFFICE_ENVIRONMENT.gameScene.core;
+    if (!template) return;
+    const room = current.gameScene.room;
+    const halfWidth = template.form.contactShadow.size[0] * (template.scale ?? 1) / 2;
+    const halfDepth = template.form.contactShadow.size[1] * (template.scale ?? 1) / 2;
+    const next = { ...current, gameScene: { ...current.gameScene, core: { ...template,
+      position: { x: 0, z: Math.max(room.back + halfDepth, Math.min(room.front - halfDepth, -0.5)) } } } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+    selectGameCore();
+  };
+  const removeGameCore = () => {
+    const next = { ...environmentRef.current, gameScene: { ...environmentRef.current.gameScene, core: undefined } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+    setSelectedGameCore(false);
+  };
   const selectRoomLight = (lightId: string) => {
     setSelectedRoomLightId(lightId);
     setSelectedDeskId(""); setSelectedCoffee(false); setSelectedPlantId(null); setSelectedLampId(null);
@@ -2920,6 +2940,11 @@ function EnvironmentOverview() {
             </div>
           </details>
         </div> : null}
+        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Classic scene Core</strong>
+          {environment.gameScene.core
+            ? <AppButton size="sm" variant="outline" onClick={removeGameCore}><Trash2 aria-hidden="true" /> Remove</AppButton>
+            : <AppButton size="sm" variant="outline" onClick={addGameCore}><Plus aria-hidden="true" /> Add AI Core</AppButton>}
+        </div>
         {selectedGameCore && environment.gameScene.core ? <div className="hm-environment-selection">
           <span className="hm-eyebrow">SELECTED CLASSIC SCENE FIXTURE</span>
           <strong>{environment.gameScene.core.label}</strong>
