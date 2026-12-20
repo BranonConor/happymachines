@@ -2010,6 +2010,7 @@ function LiveOffice() {
     [sdkRoom?.agents, sdkRoom?.meetings, sdkRoom?.personas, sdkRoom?.projects, sdkRoom?.tasks, sdkRoom?.workItems, teamResultsSeen],
   );
   const selectedTeamStatus = selectedAgent ? teamCoordinationByAgent.get(selectedAgent.id) : undefined;
+  const selectedTeamUpdatedAt = selectedTeamStatus?.updates.reduce((latest, update) => Math.max(latest, update.updatedAt), 0);
   const prioritizedTeamManagers = prioritizeTeamManagerUpdates(activeAgents, teamCoordinationByAgent, activeAgents.length);
   const overviewTeamManagers = prioritizedTeamManagers.slice(0, 3);
   const overflowTeamManagers = prioritizedTeamManagers.slice(3);
@@ -4429,7 +4430,13 @@ function LiveOffice() {
                 <PopoverContent align="end" className="w-[min(24rem,calc(100vw-2rem))]">
                   <PopoverHeader>
                     <PopoverTitle>Team update</PopoverTitle>
-                    <PopoverDescription>{selectedTeamStatus.detail}</PopoverDescription>
+                    <PopoverDescription>
+                      {selectedTeamStatus.detail}
+                      {selectedTeamUpdatedAt ? <time className="mt-1 block text-xs text-muted-foreground"
+                        dateTime={new Date(selectedTeamUpdatedAt).toISOString()}>
+                        {workUpdateLabel(selectedTeamUpdatedAt, recoveryNow)}
+                      </time> : null}
+                    </PopoverDescription>
                   </PopoverHeader>
                   {selectedTeamStatus.updates.some(update => update.meetingId) &&
                     <Button type="button" size="xs" variant="outline" className="self-start"
