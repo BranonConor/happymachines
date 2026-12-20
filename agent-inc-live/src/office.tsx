@@ -474,23 +474,29 @@ function DelegationTeamSettings({ manager, coworkers, onSave }: {
       {coworkers.length === 0 && <p>No coworkers yet. Add an agent to build this team.</p>}
       {coworkers.map(coworker => {
         const checked = memberIds.includes(coworker.id);
-        return <label key={coworker.id} className="flex min-w-0 items-center gap-2 text-sm">
-          <Checkbox checked={checked} disabled={saving || !checked && memberIds.length >= MAX_AGENTS - 1}
-            onCheckedChange={next => setMemberIds(ids => next ? [...ids, coworker.id] : ids.filter(id => id !== coworker.id))} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate">{coworker.name}</span>
-            {(coworker.role || coworker.specialties?.length) && <small className="block truncate text-muted-foreground">
-              {[coworker.role, ...(coworker.specialties ?? [])].filter(Boolean).join(" · ")}
-            </small>}
-          </span>
-          <span className="ml-auto flex shrink-0 flex-col items-end">
-            <small className="text-muted-foreground">{coworker.availability}</small>
-            <small className="text-muted-foreground" title={coworker.projectAccessDetail ?? "No verified project access"}
-              aria-label={`Project access: ${(coworker.projectAccessDetail ?? "No verified project access").replaceAll("\n", ", ")}`}>
-              {coworker.projectAccess ?? "No repo access"}
-            </small>
-          </span>
-        </label>;
+        return <div key={coworker.id} className="flex min-w-0 flex-col gap-0.5">
+          <label className="flex min-w-0 items-center gap-2 text-sm">
+            <Checkbox checked={checked} disabled={saving || !checked && memberIds.length >= MAX_AGENTS - 1}
+              onCheckedChange={next => setMemberIds(ids => next ? [...ids, coworker.id] : ids.filter(id => id !== coworker.id))} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{coworker.name}</span>
+              {(coworker.role || coworker.specialties?.length) && <small className="block truncate text-muted-foreground">
+                {[coworker.role, ...(coworker.specialties ?? [])].filter(Boolean).join(" · ")}
+              </small>}
+            </span>
+            <span className="ml-auto flex shrink-0 flex-col items-end">
+              <small className="text-muted-foreground">{coworker.availability}</small>
+              <small className="text-muted-foreground">{coworker.projectAccess ?? "No repo access"}</small>
+            </span>
+          </label>
+          {coworker.projectAccessDetail && coworker.projectAccessDetail !== "No verified project access" &&
+            <details className="ml-7 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">Project grants</summary>
+              <ul className="mt-1 grid gap-0.5 text-muted-foreground">
+                {coworker.projectAccessDetail.split("\n").map(entry => <li key={entry} className="break-words">{entry}</li>)}
+              </ul>
+            </details>}
+        </div>;
       })}
       {memberIds.length === 0 && <p className="text-muted-foreground">With no teammates selected, new automatic assignments pause.</p>}
     </fieldset>}
