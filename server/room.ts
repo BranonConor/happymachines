@@ -4448,9 +4448,12 @@ export class RoomController {
               const task = owner && saved?.agentId === owner.agentId && saved.sourceMeetingId === meeting.id
                 ? saved : undefined;
               const revisionParent = task?.retryOfTaskId ? tasks.get(task.retryOfTaskId) : undefined;
-              const reviewedTask = revisionParent && owner && revisionParent.agentId === owner.agentId &&
-                revisionParent.assignmentId === owner.assignmentId
-                ? revisionParent : task;
+              const currentReviewMatchesIncludedCommit = task?.humanReview?.decision === "accepted" &&
+                task.humanReview.reviewedCommit === commit && !taskReviewHasLaterCodeChanges(task);
+              const reviewedTask = currentReviewMatchesIncludedCommit ? task :
+                revisionParent && owner && revisionParent.agentId === owner.agentId &&
+                  revisionParent.assignmentId === owner.assignmentId
+                  ? revisionParent : task;
               const review = reviewedTask?.humanReview ?? owner?.outcome?.review;
               const exactAcceptedCommit = review?.decision === "accepted" && reviewedTask?.humanReview?.reviewedCommit === commit &&
                 (!reviewedTask || !taskReviewHasLaterCodeChanges(reviewedTask));

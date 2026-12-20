@@ -1888,6 +1888,33 @@ test("five approved teammate branches prepare one combined review automatically"
       "the manager should still find the saved PR after later handoffs appear");
     assert.match(staleDeliveryContext, /revision requested; saved branch is older/,
       "the delivery record should name the teammate revision missing from the saved branch");
+
+    const staleLookup = office.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === `Where's the PR for ${project.fullName}?` && task.status === "running")!;
+    managerSession.emit({ ...event("assistant.message", { content: "The current pull request needs the accepted revision." }),
+      taskId: staleLookup.id });
+    managerSession.emit({ ...event("session.idle"), taskId: staleLookup.id });
+    const acceptedAt = Date.now();
+    const acceptedCommit = "a".repeat(40);
+    const acceptedFingerprint = "b".repeat(64);
+    const acceptedRevision: AgentTask = { ...revisedTask, id: randomUUID(), retryOfTaskId: revisedTask.id,
+      status: "completed", updatedAt: acceptedAt, completedAt: acceptedAt, events: [],
+      diffSnapshot: { ...revisedTask.diffSnapshot!, headCommit: acceptedCommit,
+        contentFingerprint: acceptedFingerprint, updatedAt: acceptedAt },
+      humanReview: { decision: "accepted", criteria: revisedTask.reviewCriteria?.map(() => "met" as const) ?? [],
+        note: "The missing evidence is now included.", updatedAt: acceptedAt, reviewedCommit: acceptedCommit,
+        contentFingerprint: acceptedFingerprint } };
+    office.state.tasks!.push(acceptedRevision);
+    meeting.owners[0]!.taskId = acceptedRevision.id;
+    delete meeting.owners[0]!.outcome?.review;
+    const includedRevision = integration.branchCommits.find(item => item.branch === acceptedRevision.branch);
+    assert.ok(includedRevision);
+    includedRevision.commit = acceptedCommit;
+    integration.commit = acceptedCommit;
+    await office.send(manager.id, `Where's the PR for ${project.fullName}?`);
+    const acceptedDeliveryContext = managerSession.sent.at(-1) ?? "";
+    assert.match(acceptedDeliveryContext, /"reviewState":"accepted at included commit","current":true/,
+      "the newest accepted revision should take precedence when it is the commit in the saved combined branch");
   } finally {
     await room?.close();
     await rm(root, { recursive: true, force: true });
