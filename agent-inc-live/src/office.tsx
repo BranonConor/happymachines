@@ -4393,7 +4393,8 @@ function LiveOffice() {
                           <Button type="button" size="xs" variant="outline" className="self-start"
                             disabled={!connected || update.orchestrationStopped}
                             onClick={() => void act("/api/team-stop", { workItemId: update.orchestrationRootWorkItemId })}>
-                            {update.orchestrationStopped ? "Team request stopped" : "Stop team request"}
+                            {update.orchestrationStopped ? "Team request stopped" :
+                              update.orchestrationStopPending ? "Retry team stop" : "Stop team request"}
                           </Button>}
                         {update.teammates?.length ? <ul className="divide-y rounded-lg border">
                           {update.teammates.map(teammate => {

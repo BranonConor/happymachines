@@ -1804,6 +1804,8 @@ export class RoomController {
         !/^[0-9a-f-]{36}$/i.test(item.orchestrationRootWorkItemId)) ||
       item.orchestrationCancelledAt !== undefined && (!Number.isFinite(item.orchestrationCancelledAt) ||
         item.orchestrationCancelledAt <= 0 || !!item.orchestrationRootWorkItemId) ||
+      item.orchestrationStopPending !== undefined && (typeof item.orchestrationStopPending !== "boolean" ||
+        !!item.orchestrationRootWorkItemId || !item.orchestrationCancelledAt) ||
       item.autonomousFollowUpsUsed !== undefined && ![0, 1, 2, 3].includes(item.autonomousFollowUpsUsed) ||
       item.autonomousFollowUpsUsed !== undefined && !!item.orchestrationRootWorkItemId ||
       !["running", "completed", "cancelled", "failed", "interrupted"].includes(item.status) ||
@@ -3354,7 +3356,6 @@ export class RoomController {
     const queued = this.meetingFollowUpScheduler.then(async () => {
       const root = this.state.workItems?.find(item => item.id === rootWorkItemId);
       if (!root || root.orchestrationRootWorkItemId) throw new Error("Choose the original manager request, not a delegated task.");
-      if (root.orchestrationCancelledAt) return undefined;
       const workItems = this.state.workItems ?? [];
       const tasksById = new Map((this.state.tasks ?? []).map(task => [task.id, task]));
       const includedTasks = new Set<string>([
@@ -3386,8 +3387,10 @@ export class RoomController {
         }
         if (current && visited.has(current.id)) throw new Error("This team request has a cyclic handoff history and cannot be stopped safely.");
       }
-      root.orchestrationCancelledAt = Date.now();
-      root.updatedAt = root.orchestrationCancelledAt;
+      const cancelledAt = root.orchestrationCancelledAt ?? Date.now();
+      if (!root.orchestrationCancelledAt) root.orchestrationCancelledAt = cancelledAt;
+      root.orchestrationStopPending = true;
+      root.updatedAt = cancelledAt;
       for (const task of this.state.tasks ?? []) {
         if (!includedTasks.has(task.id)) continue;
         const item = workItems.find(candidate => candidate.id === (task.workItemId ?? task.runGroupId));
@@ -3395,7 +3398,7 @@ export class RoomController {
           if (proposal.status !== "pending") continue;
           proposal.status = "dismissed";
           proposal.waitingReason = "The user stopped this team request before the handoff started.";
-          proposal.updatedAt = root.orchestrationCancelledAt;
+          proposal.updatedAt = cancelledAt;
           task.delegationProposals = item?.delegationProposals ?? task.delegationProposals;
           this.recordTaskEvent(task, "delegation.dismissed", proposal.waitingReason);
         }
@@ -3408,7 +3411,7 @@ export class RoomController {
           owner.waitingReason = undefined;
           owner.error = undefined;
         }
-        meeting.updatedAt = root.orchestrationCancelledAt;
+        meeting.updatedAt = cancelledAt;
       }
       await this.publish();
       return [...includedTasks].map(id => tasksById.get(id)).filter((task): task is AgentTask => !!task);
@@ -3419,23 +3422,32 @@ export class RoomController {
     const activeAgentIds = [...new Set(tasks.filter(task => task.status === "running" &&
       this.activeTask(task.agentId)?.id === task.id).map(task => task.agentId))];
     const results = await Promise.allSettled(activeAgentIds.map(agentId => this.stop(agentId, "user")));
-    // Individual agent stop records an interrupted turn. At the team-request
-    // level these are deliberate cancellations, so keep the handoff projection
-    // aligned with the durable root marker after provider aborts settle.
+    const failures = results.flatMap(result => result.status === "rejected" ? [
+      result.reason instanceof Error ? result.reason.message : "A teammate could not confirm cancellation.",
+    ] : []);
+    const root = this.state.workItems?.find(item => item.id === rootWorkItemId);
+    if (root) root.orchestrationStopPending = failures.length > 0;
+    const failedAgents = new Set(activeAgentIds.filter((_, index) => results[index]?.status === "rejected"));
+    // Individual stop records an interrupted turn until the abort is confirmed.
+    // Only translate it to cancelled after the task itself is terminal; keep a
+    // failed abort visible and allow this same durable request to be retried.
     for (const meeting of this.state.meetings ?? []) {
       if (!meeting.automaticDelegation || !meeting.sourceTaskId || !includedTaskIds.has(meeting.sourceTaskId)) continue;
       for (const owner of meeting.owners) {
-        if (owner.status === "interrupted" || owner.status === "queued" || owner.status === "running") {
+        if (owner.status === "completed" || owner.status === "failed") continue;
+        const task = owner.taskId ? this.state.tasks?.find(item => item.id === owner.taskId) : undefined;
+        if (failedAgents.has(owner.agentId) && task?.status === "running") {
+          owner.status = "interrupted";
+          owner.error = "Could not confirm cancellation. Retry stopping this team request after the agent reconnects.";
+        } else if (!task || task.status === "cancelled" || task.status === "interrupted" || owner.status === "queued") {
           owner.status = "cancelled";
           owner.waitingReason = undefined;
+          owner.error = undefined;
         }
       }
       meeting.updatedAt = Date.now();
     }
     await this.publish();
-    const failures = results.flatMap(result => result.status === "rejected" ? [
-      result.reason instanceof Error ? result.reason.message : "A teammate could not confirm cancellation.",
-    ] : []);
     if (failures.length) throw new Error(`Team request stop saved, but cancellation needs attention: ${failures.join("; ")}`);
   }
 

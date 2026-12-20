@@ -61,6 +61,8 @@ export type AgentWorkItem = { id: string; agentId: string; assignmentId: string;
   orchestrationRootWorkItemId?: string;
   /** Durable user stop for this manager request and every delegated descendant. */
   orchestrationCancelledAt?: number;
+  /** True until the harness confirms every active descendant turn has stopped. */
+  orchestrationStopPending?: boolean;
   /** Number of focused manager follow-up handoffs used for this original request. */
   autonomousFollowUpsUsed?: 0 | 1 | 2 | 3 };
 export type AgentDelegationTask = { brief: string; suggestedAgentId?: string;

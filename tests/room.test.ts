@@ -1716,6 +1716,45 @@ test("stopping a manager request cancels active and queued team work durably", a
   }
 });
 
+test("a failed team stop stays visible and can be retried after the agent reconnects", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Make a small independent project improvement.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Give the change to a teammate.",
+      tasks: [{ brief: "Make the project improvement." }] });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    for (let attempt = 0; attempt < 100 && handoff.owners[0]?.status !== "running"; attempt++) await delay(10);
+    const rootWorkItemId = source.workItemId ?? source.runGroupId!;
+    const workerSession = adapter.sessions.get(teammate.sessionId)!;
+    workerSession.abortError = new Error("provider did not confirm abort");
+    await assert.rejects(room.stopOrchestration(rootWorkItemId), /cancellation needs attention/i);
+    assert.equal(room.state.tasks!.find(task => task.sourceMeetingId === handoff.id)?.status, "running");
+    assert.equal(handoff.owners[0]?.status, "interrupted");
+    assert.match(handoff.owners[0]?.error ?? "", /could not confirm cancellation/i);
+    let update = teamUpdatesByManager(room.state).get(manager.id)?.updates.find(item => item.meetingId === handoff.id);
+    assert.equal(update?.orchestrationStopPending, true);
+    assert.equal(update?.canStopOrchestration, true);
+
+    workerSession.abortError = null;
+    teammate.phase = "working";
+    teammate.activity = "Working";
+    await room.stopOrchestration(rootWorkItemId);
+    assert.equal(room.state.tasks!.find(task => task.sourceMeetingId === handoff.id)?.status, "cancelled");
+    update = teamUpdatesByManager(room.state).get(manager.id)?.updates.find(item => item.meetingId === handoff.id);
+    assert.equal(update?.orchestrationStopped, true);
+    assert.equal(update?.canStopOrchestration, false);
+  } finally {
+    await room.close();
+  }
+});
+
 test("five approved teammate branches prepare one combined review automatically", { timeout: 180000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-five-editor-team-")));
   const adapter = new MockAdapter();
