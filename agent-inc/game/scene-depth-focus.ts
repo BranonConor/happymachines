@@ -14,6 +14,7 @@ export class SceneDepthFocus {
   private readonly material: THREE.ShaderMaterial;
   private readonly quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly pixelSize = new THREE.Vector2(1, 1);
+  private unavailable = false;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, settings: SceneDepthFocusSettings) {
     this.material = new THREE.ShaderMaterial({
@@ -68,36 +69,44 @@ export class SceneDepthFocus {
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, focusPoint: THREE.Vector3, blend: number): void {
-    if (!this.renderer.capabilities.isWebGL2) {
+    if (this.unavailable || !this.renderer.capabilities.isWebGL2) {
       this.renderer.render(scene, camera);
       return;
     }
-    const width = Math.max(1, this.renderer.domElement.width);
-    const height = Math.max(1, this.renderer.domElement.height);
-    if (!this.target || this.target.width !== width || this.target.height !== height) {
+    try {
+      const width = Math.max(1, this.renderer.domElement.width);
+      const height = Math.max(1, this.renderer.domElement.height);
+      if (!this.target || this.target.width !== width || this.target.height !== height) {
+        this.target?.dispose();
+        const target = new THREE.WebGLRenderTarget(width, height, {
+          minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+          format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+        });
+        target.texture.colorSpace = THREE.NoColorSpace;
+        target.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
+        target.depthTexture.minFilter = THREE.NearestFilter;
+        target.depthTexture.magFilter = THREE.NearestFilter;
+        this.target = target;
+      }
+      this.pixelSize.set(1 / width, 1 / height);
+      camera.updateMatrixWorld();
+      const viewFocus = camera.worldToLocal(focusPoint.clone());
+      this.material.uniforms.colorMap!.value = this.target.texture;
+      this.material.uniforms.depthMap!.value = this.target.depthTexture;
+      this.material.uniforms.focusDepth!.value = Math.max(camera.near, -viewFocus.z);
+      this.material.uniforms.blend!.value = THREE.MathUtils.clamp(blend, 0, 1);
+      this.renderer.setRenderTarget(this.target);
+      this.renderer.clear();
+      this.renderer.render(scene, camera);
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.passScene, this.camera);
+    } catch {
+      this.unavailable = true;
+      this.renderer.setRenderTarget(null);
       this.target?.dispose();
-      const target = new THREE.WebGLRenderTarget(width, height, {
-        minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
-        format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
-      });
-      target.texture.colorSpace = THREE.NoColorSpace;
-      target.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
-      target.depthTexture.minFilter = THREE.NearestFilter;
-      target.depthTexture.magFilter = THREE.NearestFilter;
-      this.target = target;
+      this.target = null;
+      this.renderer.render(scene, camera);
     }
-    this.pixelSize.set(1 / width, 1 / height);
-    camera.updateMatrixWorld();
-    const viewFocus = camera.worldToLocal(focusPoint.clone());
-    this.material.uniforms.colorMap!.value = this.target.texture;
-    this.material.uniforms.depthMap!.value = this.target.depthTexture;
-    this.material.uniforms.focusDepth!.value = Math.max(camera.near, -viewFocus.z);
-    this.material.uniforms.blend!.value = THREE.MathUtils.clamp(blend, 0, 1);
-    this.renderer.setRenderTarget(this.target);
-    this.renderer.clear();
-    this.renderer.render(scene, camera);
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(this.passScene, this.camera);
   }
 
   dispose(): void {
