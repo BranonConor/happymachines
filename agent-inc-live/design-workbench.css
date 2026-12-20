@@ -141,6 +141,14 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-room-rug { fill: var(--chart-1); opacity: .13; stroke: var(--chart-1); stroke-width: 1; stroke-dasharray: 3 4; }
 .hm-room-obstacle-target { cursor: pointer; outline: none; }
 .hm-room-geometry-target { cursor: pointer; outline: none; }
+.hm-room-wall-detail { cursor: pointer; outline: none; }
+.hm-room-wall-detail-shape { fill: color-mix(in srgb, var(--chart-5) 28%, var(--background)); stroke: var(--chart-5); stroke-width: 1.5; }
+.hm-room-wall-detail-label { fill: var(--foreground); font-size: 6px; font-weight: 700; letter-spacing: .3px; pointer-events: none; }
+.hm-environment-map .hm-room-wall-detail:hover .hm-room-wall-detail-shape,
+.hm-environment-map .hm-room-wall-detail:focus-visible .hm-room-wall-detail-shape { stroke: var(--ring); stroke-width: 2.5; }
+.hm-environment-map .hm-room-wall-detail.is-selected .hm-room-wall-detail-shape { fill: color-mix(in srgb, var(--chart-5) 48%, var(--background)); stroke-width: 2.5; }
+.hm-environment-map.is-editing .hm-room-wall-detail { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-wall-detail.is-dragging { cursor: grabbing; }
 .hm-room-geometry { fill: color-mix(in srgb, var(--chart-4) 22%, transparent); stroke: var(--chart-4); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .hm-room-geometry-label { fill: var(--chart-4); font-size: 7px; font-weight: 700; letter-spacing: .4px; pointer-events: none; }
 .hm-environment-map .hm-room-geometry-target:hover .hm-room-geometry,

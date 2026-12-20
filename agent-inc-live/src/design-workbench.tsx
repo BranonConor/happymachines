@@ -496,6 +496,7 @@ function EnvironmentOverview() {
     return () => { active = false; };
   }, []);
   const [selectedWallBlockId, setSelectedWallBlockId] = useState<string | null>(null);
+  const [draggingWallBlockId, setDraggingWallBlockId] = useState<string | null>(null);
   const [newCharacterAppearanceId, setNewCharacterAppearanceId] = useState(COWORKER_APPEARANCES[0]?.id ?? "");
   const [newSpriteAssetId, setNewSpriteAssetId] = useState<string>(ENVIRONMENT_ASSET_REGISTRY[0]?.id ?? "poster");
   const [newPlantAssetId, setNewPlantAssetId] = useState<string>(LIVE_OFFICE_ENVIRONMENT.plants[0]?.assetId ?? "plant-floor");
@@ -1796,6 +1797,34 @@ function EnvironmentOverview() {
     setPreviewEnvironment(next);
     setSelectedWallBlockId(null);
   };
+  const moveWallBlockToMapPoint = (blockId: string, clientX: number) => {
+    const svg = mapSvgRef.current;
+    const matrix = svg?.getScreenCTM();
+    if (!svg || !matrix) return;
+    const point = svg.createSVGPoint(); point.x = clientX; point.y = 0;
+    const local = point.matrixTransform(matrix.inverse());
+    const current = environmentRef.current;
+    const block = (current.wall.structuralBlocks ?? []).find(item => item.id === blockId);
+    if (!block) return;
+    const halfWidth = Math.max(0, current.room.halfWidth - block.size[0] / 2);
+    const worldX = ((local.x - map.x) / map.width) * current.room.halfWidth * 2 - current.room.halfWidth;
+    const position: [number, number, number] = [
+      Math.max(-halfWidth, Math.min(halfWidth, worldX)), block.position[1], block.position[2],
+    ];
+    updateWallStructuralBlock(blockId, item => ({ ...item, position }));
+  };
+  const nudgeWallBlock = (blockId: string, direction: -1 | 1, coarse = false) => {
+    const current = environmentRef.current;
+    const block = (current.wall.structuralBlocks ?? []).find(item => item.id === blockId);
+    if (!block) return;
+    const halfWidth = Math.max(0, current.room.halfWidth - block.size[0] / 2);
+    const step = coarse ? 0.5 : 0.1;
+    const position: [number, number, number] = [
+      Math.max(-halfWidth, Math.min(halfWidth, block.position[0] + direction * step)),
+      block.position[1], block.position[2],
+    ];
+    updateWallStructuralBlock(blockId, item => ({ ...item, position }));
+  };
   const resizeNavigationObstacle = (obstacleId: string, axis: 0 | 1, direction: -1 | 1) => {
     const current = environmentRef.current;
     const next = { ...current, navigationObstacles: current.navigationObstacles.map((obstacle) => {
@@ -2381,8 +2410,9 @@ function EnvironmentOverview() {
           else if (draggingCharacterId) moveCharacterToMapPoint(draggingCharacterId, event.clientX, event.clientY);
           else if (draggingObstacleId) moveObstacleToMapPoint(draggingObstacleId, event.clientX, event.clientY);
           else if (draggingGeometryId) moveGeometryToMapPoint(draggingGeometryId, event.clientX, event.clientY);
+          else if (draggingWallBlockId) moveWallBlockToMapPoint(draggingWallBlockId, event.clientX);
         }} onPointerUp={() => {
-          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
+          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId || draggingWallBlockId) setPreviewEnvironment(environmentRef.current);
           setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
@@ -2395,8 +2425,9 @@ function EnvironmentOverview() {
           setDraggingCharacterId(null);
           setDraggingObstacleId(null);
           setDraggingGeometryId(null);
+          setDraggingWallBlockId(null);
         }} onPointerCancel={() => {
-          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
+          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId || draggingWallBlockId) setPreviewEnvironment(environmentRef.current);
           setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
@@ -2409,6 +2440,7 @@ function EnvironmentOverview() {
           setDraggingCharacterId(null);
           setDraggingObstacleId(null);
           setDraggingGeometryId(null);
+          setDraggingWallBlockId(null);
         }}>
           <rect x={map.x} y={map.y} width={map.width} height={map.height} rx="12" className="hm-room-floor" />
           {draftImage ? <image href={draftImage.dataUrl} x={x(draftImage.x) - 27} y={y(draftImage.z) - 27} width="54" height="54" preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Review-only draft image ${draftImage.name}; draggable`} style={{ cursor: "grab", outline: "2px dashed #8b5cf6" }} onPointerDown={event => { event.preventDefault(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setDraggingDraftImage(true); moveDraftImageToMapPoint(event.clientX, event.clientY); }} /> : null}
@@ -2641,6 +2673,27 @@ function EnvironmentOverview() {
             <circle cx={x(light.position[0])} cy={y(light.position[2])} r="16" className="hm-room-local-light-focus" />
           </g>)}
           {environment.divider && <line x1={x(environment.divider.x)} x2={x(environment.divider.x)} y1={y(environment.divider.startZ)} y2={y(environment.divider.endZ)} className="hm-room-divider" />}
+          {(environment.wall.structuralBlocks ?? []).map((piece) => {
+            const centerX = x(piece.position[0]);
+            const centerY = y(environment.room.back + piece.position[2]);
+            const width = Math.max(12, x(piece.position[0] + piece.size[0] / 2) - x(piece.position[0] - piece.size[0] / 2));
+            const selected = selectedWallBlockId === piece.id;
+            return <g key={`wall:${piece.id}`} className={`hm-room-wall-detail ${selected ? "is-selected" : ""} ${draggingWallBlockId === piece.id ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selected} aria-label={`${piece.id}, wall detail${layoutEditing ? ", draggable along wall" : ""}`} onPointerDown={event => {
+              setSelectedWallBlockId(piece.id); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null);
+              setSelectedCharacterId(null); setSelectedObstacleId(null); setSelectedGeometryId(null);
+              if (layoutEditing && event.button === 0) {
+                event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId);
+                setDraggingWallBlockId(piece.id); moveWallBlockToMapPoint(piece.id, event.clientX);
+              }
+            }} onClick={() => setSelectedWallBlockId(piece.id)} onKeyDown={event => {
+              if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedWallBlockId(piece.id); }
+              if (layoutEditing && event.key === "ArrowLeft") { event.preventDefault(); setSelectedWallBlockId(piece.id); nudgeWallBlock(piece.id, -1, event.shiftKey); }
+              if (layoutEditing && event.key === "ArrowRight") { event.preventDefault(); setSelectedWallBlockId(piece.id); nudgeWallBlock(piece.id, 1, event.shiftKey); }
+            }}>
+              <rect x={centerX - width / 2} y={centerY - 6} width={width} height={12} rx="4" className="hm-room-wall-detail-shape" />
+              <text x={centerX} y={centerY + 3} textAnchor="middle" className="hm-room-wall-detail-label">WALL</text>
+            </g>;
+          })}
           {environment.desks.map((desk, index) => {
             const bounds = workstationFootprintBounds(desk);
             const approach = workstationApproachPoint(desk);
