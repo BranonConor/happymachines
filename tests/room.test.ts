@@ -2785,6 +2785,19 @@ test("one finished manager request is recapped while another request's teammate 
       room.state.meetings!.find(item => item.sourceTaskId === beta.id)?.owners[0]?.taskId)!;
     assert.equal(betaWorker.status, "running");
 
+    await room.setDelegationTeam(manager.id, [secondTeammate.id]);
+    await room.send(manager.id, "Prepare the gamma onboarding guide.");
+    const gamma = room.state.tasks!.find(task => task.agentId === manager.id && task.goal ===
+      "Prepare the gamma onboarding guide." && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Wait for a teammate for gamma.",
+      tasks: [{ brief: "Collect gamma setup notes.", suggestedAgentId: secondTeammate.id }] });
+    room.state.workItems!.find(item => item.id === (gamma.workItemId ?? gamma.runGroupId))!.autonomousFollowUpsUsed = 3;
+    await room.setDelegationTeam(manager.id, []);
+    managerSession.emit({ ...event("session.idle"), taskId: gamma.id });
+    const gammaProposal = gamma.delegationProposals![0]!;
+    for (let attempt = 0; attempt < 100 && !gammaProposal.waitingReason; attempt++) await delay(10);
+    assert.equal(gammaProposal.status, "pending");
+
     firstSession.emit({ ...event("assistant.message", { content: "Alpha setup notes are complete." }), taskId: alphaWorker.id });
     firstSession.emit({ ...event("session.idle"), taskId: alphaWorker.id });
     for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
@@ -2796,6 +2809,7 @@ test("one finished manager request is recapped while another request's teammate 
     assert.equal(alpha.teamRecapRequestId, room.state.tasks!.find(task => task.goal === TEAM_RECAP_PROMPT)?.requestId);
     assert.equal(beta.teamRecapRequestId, undefined, "beta retains its own pending report");
     assert.equal(betaWorker.status, "running");
+    assert.equal(gammaProposal.status, "pending", "an unavailable team on a separate root does not block alpha");
 
     const alphaRecap = room.state.tasks!.find(task => task.requestId === alpha.teamRecapRequestId)!;
     managerSession.emit({ ...event("assistant.message", { content: "Alpha is ready with clear setup steps." }), taskId: alphaRecap.id });
@@ -2814,6 +2828,25 @@ test("one finished manager request is recapped while another request's teammate 
     assert.doesNotMatch(recapPrompts[1]!, /Alpha setup notes are complete/);
     assert.ok(beta.teamRecapRequestId);
     assert.notEqual(beta.teamRecapRequestId, alpha.teamRecapRequestId);
+
+    const betaRecap = room.state.tasks!.find(task => task.requestId === beta.teamRecapRequestId)!;
+    managerSession.emit({ ...event("assistant.message", { content: "Beta is ready with clear setup steps." }), taskId: betaRecap.id });
+    managerSession.emit({ ...event("session.idle"), taskId: betaRecap.id });
+    for (let attempt = 0; attempt < 100 && room.state.agents.find(item => item.id === manager.id)?.phase !== "idle"; attempt++) {
+      await delay(10);
+    }
+    await room.setDelegationTeam(manager.id, [secondTeammate.id]);
+    for (let attempt = 0; attempt < 100 && gammaProposal.status === "pending"; attempt++) await delay(10);
+    assert.equal(gammaProposal.status, "accepted");
+    const gammaHandoff = room.state.meetings!.find(item => item.sourceTaskId === gamma.id)!;
+    const gammaWorker = room.state.tasks!.find(task => task.id === gammaHandoff.owners[0]?.taskId)!;
+    secondSession.emit({ ...event("assistant.message", { content: "Gamma setup notes are complete." }), taskId: gammaWorker.id });
+    secondSession.emit({ ...event("session.idle"), taskId: gammaWorker.id });
+    for (let attempt = 0; attempt < 100 && managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length < 3;
+      attempt++) await delay(10);
+    assert.equal(managerSession.sent.filter(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)).length, 3);
+    assert.ok(gamma.teamRecapRequestId);
+    assert.notEqual(gamma.teamRecapRequestId, beta.teamRecapRequestId);
   } finally {
     await room.close();
   }
