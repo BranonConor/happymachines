@@ -4565,6 +4565,8 @@ function LiveOffice() {
                                       (work.verification.result === "failed" || work.verification.result === "blocked")
                                       ? work.verification.result : undefined;
                                     const nestedMeeting = meetings.find(item => item.id === work.meetingId) ?? meeting;
+                                    const nestedRetry = nestedAgent && canOpenNested && work.retry?.assignmentId === nestedAgent.assignmentId
+                                      ? work.retry : undefined;
                                     return <li key={work.taskId ?? `${work.meetingId}:${work.agentId}:${work.brief}`}
                                       style={{ marginInlineStart: `${Math.min(Math.max(work.depth - 1, 0), 4) * 0.5}rem` }}
                                       className="flex min-w-0 items-start justify-between gap-2">
@@ -4595,6 +4597,12 @@ function LiveOffice() {
                                           </ul>
                                         </details>}
                                       </div>
+                                      {nestedAgent && nestedRetry && nestedMeeting && <Button type="button" size="xs" variant="outline"
+                                        disabled={meetingBusy || !connected || retryingTeamOwner === `${nestedMeeting.id}:${nestedAgent.id}`}
+                                        aria-label={`Retry ${nestedName}'s task`}
+                                        onClick={() => void retryTeamOwner(nestedMeeting.id, nestedAgent.id, nestedRetry.taskId)}>
+                                        {retryingTeamOwner === `${nestedMeeting.id}:${nestedAgent.id}` ? "Retrying…" : "Retry task"}
+                                      </Button>}
                                       {canOpenNested && nestedMeeting && <Button type="button" size="xs" variant="outline"
                                         disabled={!connected} aria-label={canReviewNested ? nestedCheckIssue
                                           ? `Inspect ${nestedName}'s ${nestedCheckIssue} check and changes` : `Review ${nestedName}'s changes`

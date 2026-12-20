@@ -1062,3 +1062,31 @@ test("a manager's review link stays visible while delegated teammates continue w
   assert.deepEqual(blockedUpdate?.reviewTask, { taskId: managerTask.id, repository: "owner/repo", branch: "manager-update" });
   assert.match(blockedUpdate?.detail ?? "", /Delegated work: 1 need attention/);
 });
+
+test("top-level team updates expose retry only for the failed nested worker's saved assignment", () => {
+  const leadTask: AgentTask = { id: "lead-task", agentId: "lead", assignmentId: "lead-assignment",
+    userMessageId: "lead-prompt", goal: "Coordinate the docs", status: "completed", startedAt: 1_000,
+    completedAt: 4_000, updatedAt: 4_000, traceIds: [], trace: [] };
+  const managerTask: AgentTask = { id: "manager-task", agentId: "manager", assignmentId: "manager-assignment",
+    sourceMeetingId: "lead-handoff", userMessageId: "manager-prompt", goal: "Research and update the docs",
+    status: "completed", startedAt: 1_200, completedAt: 3_000, updatedAt: 3_000, traceIds: [], trace: [] };
+  const handoff = (id: string, sourceTaskId: string, sourceAgentId: string, owners: Meeting["owners"]): Meeting => ({
+    id, kind: "meeting", status: "completed", sourceTaskId, sourceAgentId,
+    participantIds: [sourceAgentId, ...owners.map(owner => owner.agentId)], agenda: "Coordinate the docs",
+    sharedText: "", summary: "", turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000,
+    updatedAt: 4_000, owners,
+  });
+  const topLevel = handoff("lead-handoff", leadTask.id, "lead", [{ agentId: "manager",
+    assignmentId: managerTask.assignmentId, task: managerTask.goal, taskId: managerTask.id, status: "completed" }]);
+  const nested = handoff("manager-handoff", managerTask.id, "manager", [
+    { agentId: "worker", assignmentId: "worker-assignment", task: "Update setup guide", taskId: "worker-task", status: "interrupted" },
+    { agentId: "sibling", assignmentId: "sibling-assignment", task: "Check links", status: "running" },
+  ]);
+  const update = teamUpdatesByManager({ tasks: [leadTask, managerTask], meetings: [topLevel, nested] })
+    .get("lead")?.updates[0]?.teammates?.[0];
+  const worker = update?.nestedWork?.find(work => work.agentId === "worker");
+  const sibling = update?.nestedWork?.find(work => work.agentId === "sibling");
+  assert.deepEqual(worker?.retry, { taskId: "worker-task", assignmentId: "worker-assignment" });
+  assert.equal(worker?.meetingId, "manager-handoff");
+  assert.equal(sibling?.retry, undefined);
+});
