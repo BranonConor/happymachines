@@ -1917,6 +1917,14 @@ function LiveOffice() {
     waiting: recentWorkItems.filter(item => item.status === "Waiting" || item.status === "Queued").length,
     review: recentWorkItems.filter(item => item.status === "Ready to review" || item.status === "Review again").length,
   }), [recentWorkItems]);
+  const waitingWorkSummary = useMemo(() => recentWorkItems
+    .filter(item => item.status === "Waiting" || item.status === "Queued")
+    .slice(0, 2)
+    .map(item => `${item.name}: ${item.detail || "Waiting for a safe work slot."}`), [recentWorkItems]);
+  const queuedPulseSummary = waitingWorkSummary.length
+    ? `${waitingWorkSummary.join(" · ")}${teamPulse.waiting > waitingWorkSummary.length
+      ? ` · +${teamPulse.waiting - waitingWorkSummary.length} more` : ""}`
+    : "A delegated task is waiting for a safe work slot.";
   const formerPersonas = useMemo(() => (sdkRoom?.personas ?? []).filter(persona =>
     !sdkRoom?.agents.some(agent => agent.personaId === persona.id)), [sdkRoom?.personas, sdkRoom?.agents]);
   const career = useMemo(() => progression(sdkRoom?.progression ?? [], (sdkRoom?.personas ?? []).map(item => item.id),
@@ -3259,11 +3267,14 @@ function LiveOffice() {
                   <div><strong>{teamPulse.review}</strong><span>Ready for you</span></div>
                 </div>
                 <p>{teamPulse.review > 0
-                  ? "Your team has finished work ready for your review."
+                  ? `Your team has finished work ready for your review.${teamPulse.waiting > 0
+                    ? ` Queued: ${queuedPulseSummary}` : ""}`
                   : teamPulse.working > 0
-                    ? "Your team is working through its current assignments. You can follow along here or open a conversation for details."
+                    ? `Your team is working through its current assignments.${teamPulse.waiting > 0
+                      ? ` Queued: ${queuedPulseSummary}`
+                      : " You can follow along here or open a conversation for details."}`
                     : teamPulse.waiting > 0
-                      ? "Queued work is waiting for a teammate or an available work slot."
+                      ? `Queued work: ${queuedPulseSummary}`
                       : "Your team is ready for its next assignment."}</p>
                 {overviewTeamManagers.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Manager team updates">
                   {overviewTeamManagers.map(({ agent, status }) => <Button key={agent.id} type="button" size="sm"
