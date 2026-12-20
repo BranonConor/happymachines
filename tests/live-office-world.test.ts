@@ -639,6 +639,49 @@ test("direct and nested team updates follow the current revision evidence and ex
 
 });
 
+test("team updates keep saved teammate results separate from current review notes", () => {
+  const fingerprint = "e".repeat(64);
+  const task = (id: string, agentId: string, goal: string, sourceMeetingId?: string): AgentTask => ({
+    id, agentId, assignmentId: `${agentId}-assignment`, userMessageId: `${id}-prompt`, goal,
+    status: "completed", startedAt: 1_000, completedAt: 3_000, updatedAt: 3_000, traceIds: [], trace: [],
+    ...(sourceMeetingId ? { sourceMeetingId } : {}), repository: "example/project", repositoryAccess: "edit",
+    branch: `agent/${id}`, finalSummary: `${id} implemented the requested change`,
+    diffSnapshot: { repository: "example/project", branch: `agent/${id}`, updatedAt: 2_900,
+      truncated: false, contentFingerprint: fingerprint,
+      files: [{ path: "README.md", status: "modified", additions: 1, deletions: 0 }] },
+    automatedReview: { outcome: "needs-attention", summary: `${id} review found one open criterion`, criteria: [],
+      findings: [], codeFingerprint: fingerprint, criteriaFingerprint: "f".repeat(64), verificationSequence: 0,
+      reviewer: "reviewer", reviewedAt: 2_950 },
+  });
+  const lead = task("lead", "lead", "Coordinate the update");
+  const manager = task("manager", "manager", "Review the update", "lead-meeting");
+  const worker = task("worker", "worker", "Edit the guide", "manager-meeting");
+  const handoff = (id: string, sourceTaskId: string, sourceAgentId: string, owner: Meeting["owners"][number]): Meeting => ({
+    id, kind: "meeting", status: "completed", sourceTaskId, sourceAgentId,
+    participantIds: [sourceAgentId, owner.agentId], agenda: "Update docs", sharedText: "", summary: "", turns: [],
+    maxTurns: 1, nextIndex: 0, createdAt: 1_000, updatedAt: 3_000, owners: [owner],
+  });
+  const meetings = [
+    handoff("lead-meeting", lead.id, "lead", { agentId: "manager", assignmentId: manager.assignmentId,
+      task: manager.goal, taskId: manager.id, status: "completed" }),
+    handoff("manager-meeting", manager.id, "manager", { agentId: "worker", assignmentId: worker.assignmentId,
+      task: worker.goal, taskId: worker.id, status: "completed" }),
+  ];
+  const updates = teamUpdatesByManager({ tasks: [lead, manager, worker], meetings });
+  const direct = updates.get("lead")?.updates[0]?.teammates?.[0];
+  const nested = direct?.nestedWork?.[0];
+  assert.equal(direct?.result, "manager implemented the requested change");
+  assert.equal(direct?.reviewAdvisory, "manager review found one open criterion");
+  assert.equal(nested?.result, "worker implemented the requested change");
+  assert.equal(nested?.reviewAdvisory, "worker review found one open criterion");
+
+  const staleWorker = { ...worker, diffSnapshot: { ...worker.diffSnapshot!, contentFingerprint: "a".repeat(64) } };
+  const stale = teamUpdatesByManager({ tasks: [lead, manager, staleWorker], meetings })
+    .get("lead")?.updates[0]?.teammates?.[0]?.nestedWork?.[0];
+  assert.equal(stale?.result, "worker implemented the requested change");
+  assert.equal(stale?.reviewAdvisory, undefined, "stale review notes must not be presented as current");
+});
+
 test("team updates follow a long revision chain to the active teammate attempt", () => {
   const root: AgentTask = { id: "manager-task", agentId: "manager", assignmentId: "manager-assignment",
     userMessageId: "manager-prompt", goal: "Update the guide", status: "completed", startedAt: 1,
