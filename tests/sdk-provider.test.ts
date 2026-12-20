@@ -633,7 +633,9 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
         const systemTurnRunning = managerTasks.some(task =>
           [TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT].includes(task.goal) && task.status === "running");
         return update?.state === "finished" || update?.state === "attention" && !systemTurnRunning
-          ? { update, managerTasks: managerTasks.map(task => ({ goal: task.goal, status: task.status, error: task.error })) }
+          ? { update, managerTasks: managerTasks.map(task => ({ id: task.id, requestId: task.requestId,
+            teamRecapRequestId: task.teamRecapRequestId, workItemId: task.workItemId, runGroupId: task.runGroupId,
+            goal: task.goal, status: task.status, error: task.error, proposalCount: task.delegationProposals?.length })) }
           : undefined;
       }, "the manager's final team follow-up to settle", 25_000);
       assert.equal(finalTeamState.update?.state, "finished", JSON.stringify(finalTeamState));
