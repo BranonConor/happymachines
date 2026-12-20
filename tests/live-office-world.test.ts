@@ -738,7 +738,7 @@ test("team updates show a running or failed autonomous follow-up decision", () =
     status: "completed", createdAt: recovered.startedAt, updatedAt: recovered.updatedAt, runIds: [recovered.id] };
   const afterRecovery = teamUpdatesByManager({ tasks: [source, decision, recovered],
     workItems: [root, decisionItem, recoveredItem] }).get("manager");
-  assert.equal(afterRecovery?.updates.some(update => update.id === `followup:${decision.id}`), false,
+  assert.ok(!afterRecovery?.updates.some(update => update.id === `followup:${decision.id}`),
     "a successful later check for the same manager request clears only the stale decision warning");
 });
 
