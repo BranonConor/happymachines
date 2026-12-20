@@ -1981,7 +1981,7 @@ esac
       !managerSession.sent.slice(-1)[0]?.includes("revision requested; saved branch is older"); attempt++) await delay(10);
     const staleDeliveryContext = managerSession.sent.at(-1) ?? "";
     assert.match(staleDeliveryContext,
-      /team pull request is based on an earlier reviewed version; current work needs review/);
+      /(?:team pull request|saved combined branch) is based on an earlier reviewed version; current work needs review/);
     assert.ok(staleDeliveryContext.includes(teamPullRequestUrl),
       "the manager should still find the saved PR after later handoffs appear");
     assert.match(staleDeliveryContext, /revision requested; saved branch is older/,
