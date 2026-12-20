@@ -17,6 +17,10 @@ The user speaks in outcomes. HappyMachines carries the operational burden: choos
 - **The scene earns its pixels.** Character animation and small ambient reactions reflect meaningful states—arriving, focused work, interruption, completion—without making the user wait or obscuring controls.
 - **Polish comes from consistency.** Use the installed shadcn components, predictable spacing, stable panel geometry, and restrained motion. Keep the pixel-art office visually distinct from the clean work surfaces inside the computer.
 
+## Office visual direction
+
+Build on the renderer we already have: layered 3D room geometry with crisp, camera-facing pixel sprites. The Stardew Valley references point to a useful treatment—upright façades, contact shadows that ground people and furniture, warm directional light, restrained bloom and light shafts, and a shallow focus that keeps the active work area clear. Keep sprite pixels at a stable scale with nearest-neighbor sampling; any soft focus should come from depth and should leave the selected coworker and their desk readable. Add these effects as optional renderer treatments that work with original HappyMachines rooms and assets, not as copied maps, sprites, or proprietary mod files. See the [SpriteCook billboard guide](https://www.spritecook.ai/blog/hd-2d-2-5d-pixel-art-billboard-sprites), the [Dynamic Shader mod](https://www.nexusmods.com/stardewvalley/mods/40775), and the [visual reference post](https://x.com/harriscainee/status/2130562396842492299?s=42).
+
 ## The core loop
 
 1. The user adds or returns to a coworker from the office.
