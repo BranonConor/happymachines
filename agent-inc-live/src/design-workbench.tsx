@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Copy, Download, FlipHorizontal2, Minus, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2, Upload } from "lucide-react";
 import { AppButton, SelectField } from "./controls";
+import { withWindowLightPoolDimension } from "./environment-edits";
 import { Input } from "./components/ui/input";
 import { Checkbox } from "./components/ui/checkbox";
 import { Textarea } from "./components/ui/textarea";
@@ -1265,6 +1266,11 @@ function EnvironmentOverview() {
     const current = environmentRef.current;
     const next = { ...current, wall: { ...current.wall, window: { ...current.wall.window,
       sunlight: { ...current.wall.window.sunlight, [field]: value } } } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const updateWindowLightPoolDimension = (axis: 0 | 1, value: number) => {
+    const next = withWindowLightPoolDimension(environmentRef.current, axis, value);
     setRoom(next);
     setPreviewEnvironment(next);
   };
@@ -3114,6 +3120,20 @@ function EnvironmentOverview() {
             <Slider min={0.5} max={5} step={0.05} value={[environment.wall.window.sunlight.floorWidth]} aria-label="Window light floor width"
               onValueChange={(values) => updateWindowSunlight("floorWidth", Number(Array.isArray(values) ? values[0] : values))} />
             <small>Sets how wide each beam spreads across the floor.</small>
+          </label>
+          <label className="hm-environment-light-control">
+            <span>Floor pool width<strong>{environment.wall.window.sunlight.poolSize[0].toFixed(2)}</strong></span>
+            <Slider min={0.25} max={Math.max(0.5, environment.room.halfWidth * 2)} step={0.05}
+              value={[environment.wall.window.sunlight.poolSize[0]]} aria-label="Window light floor pool width"
+              onValueChange={(values) => updateWindowLightPoolDimension(0, Number(Array.isArray(values) ? values[0] : values))} />
+            <small>Sets the width of the soft light patch on the floor.</small>
+          </label>
+          <label className="hm-environment-light-control">
+            <span>Floor pool depth<strong>{environment.wall.window.sunlight.poolSize[1].toFixed(2)}</strong></span>
+            <Slider min={0.25} max={Math.max(0.5, environment.room.front - environment.room.back)} step={0.05}
+              value={[environment.wall.window.sunlight.poolSize[1]]} aria-label="Window light floor pool depth"
+              onValueChange={(values) => updateWindowLightPoolDimension(1, Number(Array.isArray(values) ? values[0] : values))} />
+            <small>Sets how far the soft light patch reaches into the room.</small>
           </label>
           <label className="hm-environment-light-control hm-environment-shadow-extent">
             <span>Shadow framing<strong>{environment.camera.shadowExtent.toFixed(1)}</strong></span>
