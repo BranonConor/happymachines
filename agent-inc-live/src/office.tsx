@@ -1910,7 +1910,19 @@ function LiveOffice() {
     const matches = showAllWork && query ? recentWorkItems.filter(item =>
       `${item.name} ${item.goal} ${item.detail} ${item.status} ${item.branch ?? ""}`
         .toLocaleLowerCase().includes(query)) : recentWorkItems;
-    return showAllWork ? matches : matches.slice(0, 6);
+    if (showAllWork) return matches;
+    // Keep the compact overview focused on work that needs a decision or attention.
+    // The full list remains chronological so older work is still easy to find.
+    const attentionRank = (status: string) => {
+      if (["Failed", "Interrupted", "Changes requested"].includes(status)) return 0;
+      if (["Ready to review", "Review again"].includes(status)) return 1;
+      if (["Waiting", "Queued"].includes(status)) return 2;
+      if (status === "In progress") return 3;
+      return 4;
+    };
+    return [...matches].sort((first, second) =>
+      attentionRank(first.status) - attentionRank(second.status) || second.updatedAt - first.updatedAt
+    ).slice(0, 6);
   }, [recentWorkItems, showAllWork, workSearch]);
   const teamPulse = useMemo(() => ({
     working: recentWorkItems.filter(item => item.status === "In progress").length,
