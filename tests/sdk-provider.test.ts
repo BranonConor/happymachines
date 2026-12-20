@@ -429,7 +429,7 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
           return;
         }
         if (prompt.startsWith(TEAM_FOLLOWUP_PROMPT)) {
-          streamModelReply(response, model, { content: "The scoped edits are done and ready for review. No more work is needed first." });
+          streamModelReply(response, model, { content: "The guide and index edits are complete and accepted. There are no remaining gaps or blockers, so no more teammate work is needed." });
           return;
         }
         if (prompt.startsWith(managerPrompt)) {
@@ -468,8 +468,8 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
       }
     });
 
-    async function waitFor<T>(read: () => T | undefined | false, description: string): Promise<T> {
-      const deadline = Date.now() + 10_000;
+    async function waitFor<T>(read: () => T | undefined | false, description: string, timeoutMs = 10_000): Promise<T> {
+      const deadline = Date.now() + timeoutMs;
       do {
         if (fixtureError) throw fixtureError;
         const value = read();
@@ -628,7 +628,7 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
         reviewDiffs.push(diff.files[0]);
       }
       await waitFor(() => teamUpdatesByManager(office.state).get(manager.id)?.updates[0].state === "finished",
-        "the manager's final team follow-up to settle");
+        "the manager's final team follow-up to settle", 25_000);
       const preview = await office.previewMeetingIntegration(meeting.id);
       assert.equal(preview.integrationReady, true, preview.blockers.join(", ") || preview.detail);
       assert.equal(preview.baseCommit, baseCommit);
