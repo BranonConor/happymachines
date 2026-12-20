@@ -1281,9 +1281,23 @@ function LiveOffice() {
       setCanvasLayoutOpen(true);
       return;
     }
-    const taskRecord = document.getElementById(`task-progress-${task.id}`);
+    const taskRecord = document.getElementById(`task-progress-${task.id}`) ??
+      document.getElementById(`task-message-${task.id}`);
     taskRecord?.focus();
     taskRecord?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  const focusTaskInConversation = (taskId: string) => {
+    const focus = () => {
+      const taskRecord = document.getElementById(`task-progress-${taskId}`) ??
+        document.getElementById(`task-message-${taskId}`);
+      if (!taskRecord) return false;
+      taskRecord.focus();
+      taskRecord.scrollIntoView({ behavior: "smooth", block: "center" });
+      return true;
+    };
+    window.requestAnimationFrame(() => {
+      if (!focus()) window.setTimeout(focus, 80);
+    });
   };
 
   useEffect(() => {
@@ -2748,7 +2762,11 @@ function LiveOffice() {
     if (work) {
       reviewWorkItem({ sessionId: owner.sessionId, ...work });
       if (review) setTaskReviewId(review.taskId);
-    } else selectActor(owner.sessionId);
+    } else {
+      selectActor(owner.sessionId);
+      if (update.recoveryTaskId) window.setTimeout(() => openRecoveredTask(update.recoveryTaskId), 0);
+      else if (update.taskId) focusTaskInConversation(update.taskId);
+    }
     if (owner.id !== managerId) setTeamDrilldown({ managerId, teammateId: owner.id });
   };
   const draftMeetingTasks = () => {
@@ -4623,7 +4641,8 @@ function LiveOffice() {
                                         onClick={() => {
                                           markTeamResultsSeen(selectedAgent.id, selectedTeamStatus.newestUnseenResult);
                                           openTeamOwner(selectedAgent.id, { agentId: work.agentId, brief: work.brief,
-                                            state: work.state, ...(canReviewNested ? { reviewTask: work.reviewTask } : {}) }, nestedMeeting);
+                                            state: work.state, taskId: work.taskId,
+                                            ...(canReviewNested ? { reviewTask: work.reviewTask } : {}) }, nestedMeeting);
                                         }}>{canReviewNested ? nestedCheckIssue ? "Inspect check" : "Review" : "Open"}</Button>}
                                     </li>;
                                   })}

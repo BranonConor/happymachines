@@ -59,6 +59,8 @@ type TeamUpdate = {
 
 export type TeamOwnerUpdate = {
   agentId: string;
+  /** Exact saved teammate run represented by this row. */
+  taskId?: string;
   brief: string;
   successCriteria?: string[];
   successChecks?: TeamSuccessCheck[];
@@ -476,7 +478,7 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
         change.toAgentId === owner.agentId && change.task === owner.task);
       const visibleOutcome = { state: outcome.state, detail: outcome.detail,
         result: outcome.result, reviewAdvisory: outcome.reviewAdvisory };
-      return { agentId: owner.agentId, brief: owner.task, successCriteria: owner.reviewCriteria,
+      return { agentId: owner.agentId, taskId: task?.id, brief: owner.task, successCriteria: owner.reviewCriteria,
       successChecks: successChecksFor(owner.reviewCriteria, baseOutcome.evidenceTask,
           baseOutcome.evidenceTask === task ? owner.outcome?.review : undefined),
         verification: latestTeamVerification(baseOutcome.evidenceTask),
