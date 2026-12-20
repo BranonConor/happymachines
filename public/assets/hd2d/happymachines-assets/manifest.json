@@ -5250,6 +5250,32 @@
         "prompt": "Draw a compact horizontal desk review tray with three distinct task cards: two checked off in green, one waiting in muted purple. Use only colors sampled from approved HappyMachines office assets, transparent background, chunky crisp pixels, tinted dark outline, no text, and no baked lighting or shadows. Make its wooden base broad and low so it reads as a physical desk prop at room scale.",
         "createdAt": "2026-12-20T11:22:49.185Z"
       }
+    },
+    {
+      "id": "task-complete-pop",
+      "file": "candidates/vfx/task-complete-pop-review-01.png",
+      "category": "vfx",
+      "width": 23,
+      "height": 23,
+      "rgba": true,
+      "kind": "sprite",
+      "status": "approved for live task completion cue",
+      "sceneEligible": true,
+      "anchorConvention": "Top-left pixel origin; centered on the approved visual-effect pivot.",
+      "source": "pxl",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "bffb6ef45d984c8f7542aca3f5a7d6cd9b4a55214eaa5ec3a284971460b3fe9d",
+      "provenance": {
+        "tool": "pxl",
+        "parameters": "23x23 native canvas after tinted outline; binary alpha; indexed PNG losslessly expanded to 8-bit RGBA; palette sampled from approved task and workstation assets; pxl source commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e",
+        "prompt": "Small, cheerful pixel-art completion pop for a cozy agent office: a compact green circular badge with a pale check mark, short warm wood-colored rays, transparent background. Crisp pixel clusters, tinted charcoal outline, palette sampled from approved workstation and task assets. Designed to sit above an agent when a task completes. No text, no cast shadow, no halo, no baked lighting.",
+        "createdAt": "2026-12-20T16:21:19.370Z"
+      },
+      "anchorPixels": [
+        11,
+        11
+      ],
+      "sceneBehavior": "live-completion-notice"
     }
   ],
   "qa": {

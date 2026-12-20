@@ -10,6 +10,14 @@ Tool: `pxl` code-as-art DSL, source commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797af
 
 Exact art brief: Draw a compact horizontal desk review tray with three distinct task cards: two checked off in green, one waiting in muted purple. Use only colors sampled from approved HappyMachines office assets, transparent background, chunky crisp pixels, tinted dark outline, no text, and no baked lighting or shadows. Make its wooden base broad and low so it reads as a physical desk prop at room scale. This remains a review candidate and must not be placed in a live room without user approval.
 
+## Task complete pop — review candidate
+
+Use case: a brief visual cue paired with the agent's completion bounce. It is a standalone review-only overlay, not referenced by a room and not eligible for scene use until reviewed and approved.
+
+Tool: `pxl` code-as-art DSL, source commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`. Authored 2026-12-20. Source: `art-src/task-complete-pop.px.js`. Build parameters: `node .local/tools/pxl/bin/pxl.js build art-src/task-complete-pop.px.js --out .local/art-staging/task-complete-pop --only task-complete-pop`; lint: `node .local/tools/pxl/bin/pxl.js lint art-src/task-complete-pop.px.js task-complete-pop`; format conversion: `node scripts/pxl-png-to-rgba.mjs`. Canvas output is 23 × 23 RGBA with binary alpha. Colors are sampled from approved HappyMachines task and workstation assets. No external image reference or generative image model was used. SHA-256 is recorded beside `task-complete-pop-review-01` in `manifest.json`.
+
+Exact art brief: Small, cheerful pixel-art completion pop for a cozy agent office: a compact green circular badge with a pale check mark, short warm wood-colored rays, transparent background. Crisp pixel clusters, tinted charcoal outline, palette sampled from approved workstation and task assets. Designed to sit above an agent when a task completes. No text, no cast shadow, no halo, no baked lighting.
+
 ## Task folio — review candidate
 
 Use case: a compact desk prop that makes ongoing agent work feel present in the office. Review only; it is not referenced by a room and is not scene-eligible.

@@ -1749,6 +1749,30 @@ export const SPRITE_CATALOG = [
     "sha256": "cb62576d10c458e2239817a0bac2dc5c834a1a3e7dc60d586737f14bde64a7cf"
   },
   {
+    "id": "task-complete-pop",
+    "file": "candidates/vfx/task-complete-pop-review-01.png",
+    "width": 23,
+    "height": 23,
+    "anchorPixels": [
+      11,
+      11
+    ],
+    "category": "vfx",
+    "status": "approved for live task completion cue",
+    "source": "pxl",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "Top-left pixel origin; centered on the approved visual-effect pivot.",
+    "sceneEligible": true,
+    "sceneBehavior": "live-completion-notice",
+    "sha256": "bffb6ef45d984c8f7542aca3f5a7d6cd9b4a55214eaa5ec3a284971460b3fe9d",
+    "provenance": {
+      "tool": "pxl",
+      "parameters": "23x23 native canvas after tinted outline; binary alpha; indexed PNG losslessly expanded to 8-bit RGBA; palette sampled from approved task and workstation assets; pxl source commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e",
+      "prompt": "Small, cheerful pixel-art completion pop for a cozy agent office: a compact green circular badge with a pale check mark, short warm wood-colored rays, transparent background. Crisp pixel clusters, tinted charcoal outline, palette sampled from approved workstation and task assets. Designed to sit above an agent when a task completes. No text, no cast shadow, no halo, no baked lighting.",
+      "createdAt": "2026-12-20T16:21:19.370Z"
+    }
+  },
+  {
     "id": "task-folio-review-01",
     "file": "props/task-folio.png",
     "width": 29,

@@ -27,7 +27,7 @@ export type ApprovedSpriteAsset = {
     createdAt: string;
   };
   /** Optional renderer capability; art categories alone never enable behavior. */
-  sceneBehavior?: "live-monitor" | "floor-plant" | "character-sheet";
+  sceneBehavior?: "live-monitor" | "floor-plant" | "character-sheet" | "live-completion-notice";
   kind?: string;
   frameGrid?: { frameWidth: number; frameHeight: number; columns: number; rows: number };
   /** Explicit approval for room packs to place this PNG in a live or game scene. */

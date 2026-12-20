@@ -125,10 +125,18 @@ test("explicit sprite approval records a checked anchor and unlocks generic room
     const character = await createSpriteCandidate({ sourcePath: sourcePng, id: "person-approval-review",
       category: "characters", tool: "pxl", parameters: "canvas=94x130", prompt: "Review this character.",
       manifestFile, assetDirectory: assets });
+    const effect = await createSpriteCandidate({ sourcePath: sourcePng, id: "complete-pop-review",
+      category: "vfx", tool: "pxl", parameters: "canvas=94x130", prompt: "Review a task completion mark.",
+      manifestFile, assetDirectory: assets });
     await assert.rejects(approveSpriteCandidate({ id: candidate.id, anchorPixels: [95, 20], manifestFile,
       assetDirectory: assets, refreshCatalog: async () => undefined }), /inside the 94×130 image/);
     await assert.rejects(approveSpriteCandidate({ id: character.id, anchorPixels: [1, 1], manifestFile,
       assetDirectory: assets, refreshCatalog: async () => undefined }), /dedicated review flow/);
+    await assert.rejects(approveSpriteCandidate({ id: effect.id, anchorPixels: [47, 65], manifestFile,
+      assetDirectory: assets, refreshCatalog: async () => undefined }), /explicit supported scene behavior/);
+    await assert.rejects(approveSpriteCandidate({ id: effect.id, anchorPixels: [46, 65],
+      sceneBehavior: "live-completion-notice", manifestFile, assetDirectory: assets,
+      refreshCatalog: async () => undefined }), /center pivot/);
     await assert.rejects(approveSpriteCandidate({ id: candidate.id, anchorPixels: [47, 129], manifestFile,
       assetDirectory: assets, refreshCatalog: async () => { throw new Error("simulated catalog failure"); } }), /rolled back/);
     assert.equal(JSON.parse(await readFile(manifestFile, "utf8")).assets[0].sceneEligible, false,
@@ -146,6 +154,22 @@ test("explicit sprite approval records a checked anchor and unlocks generic room
     assert.equal(approved?.sceneEligible, true);
     assert.deepEqual(approved?.anchorPixels, [47, 129]);
     assert.equal(approved?.status, "approved for generic room placement");
+    const effectResult = await approveSpriteCandidate({ id: effect.id, anchorPixels: [47, 65],
+      sceneBehavior: "live-completion-notice", manifestFile, assetDirectory: assets,
+      refreshCatalog: async () => {
+        const generated = spawnSync(process.execPath, [path.join(scripts, "generate-sprite-catalog.mjs")],
+          { cwd: directory, encoding: "utf8" });
+        if (generated.status !== 0) throw new Error(generated.stderr || generated.stdout);
+      } });
+    assert.equal(effectResult.sceneBehavior, "live-completion-notice");
+    assert.equal(effectResult.status, "approved for live task completion cue");
+    const effectCatalogSource = await readFile(generatedCatalog, "utf8");
+    const effectCatalogJson = effectCatalogSource.match(/export const SPRITE_CATALOG = ([\s\S]*?) as const;/)?.[1];
+    assert.ok(effectCatalogJson);
+    const effectCatalog = JSON.parse(effectCatalogJson) as Array<Record<string, unknown>>;
+    const approvedEffect = effectCatalog.find(asset => asset.id === effect.id);
+    assert.equal(approvedEffect?.sceneEligible, true);
+    assert.equal(approvedEffect?.sceneBehavior, "live-completion-notice");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
