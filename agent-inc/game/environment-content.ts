@@ -1,4 +1,5 @@
 import liveOfficeContent from "./environments/happymachines.office.json";
+import workstationCatalog from "./workstations/catalog.json";
 import type { Point } from "./geometry";
 import { characterDefinitionById, hasCharacterDefinition } from "./character-definition-catalog";
 import { hasCharacterAppearance } from "./character-appearance-content";
@@ -437,6 +438,8 @@ export type WorldEnvironmentDefinition = {
   /** Optional presentation recipe for the context station in the standalone game scene. */
   contextStation?: EnvironmentContextStation;
   desks: readonly WorkstationPlacementDefinition[];
+  /** Shared namespaced recipe used when the room does not inline legacy workstation content. */
+  workstationRecipeId?: string;
   workstation: WorkstationDefinition;
   /** Additional workstation recipes used by desks with a different workstationId. */
   workstations?: readonly WorkstationDefinition[];
@@ -707,7 +710,9 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
   if (!content || typeof content !== "object" || Array.isArray(content)) {
     throw new TypeError("Environment content must be a JSON object.");
   }
-  const raw = content as Omit<WorldEnvironmentDefinition, "coffee" | "gameScene" | "lounge"> & {
+  const raw = content as Omit<WorldEnvironmentDefinition, "coffee" | "gameScene" | "lounge" | "workstation"> & {
+    workstation?: WorkstationDefinition;
+    workstationRecipeId?: string;
     /** Legacy packs grouped seats implicitly into two wings. */
     lounge?: { seatGroups?: readonly { id: string; seats: readonly EnvironmentPoint[] }[];
       seatsPerWing?: number; seats?: readonly EnvironmentPoint[]; sofas: readonly LoungeSofaDefinition[] };
@@ -726,6 +731,23 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
       } | null;
     };
   };
+  const workstationRecipes = workstationCatalog.workstations as unknown as WorkstationDefinition[];
+  const sharedMatches = typeof raw.workstationRecipeId === "string"
+    ? workstationRecipes.filter(workstation => workstation.id === raw.workstationRecipeId)
+    : [];
+  if (raw.workstationRecipeId && raw.workstation && raw.workstation.id !== raw.workstationRecipeId) {
+    invalidEnvironmentContent("workstationRecipeId", "Inline workstation ID does not match the shared recipe ID.");
+  }
+  if (sharedMatches.length > 1) {
+    invalidEnvironmentContent("workstationRecipeId", `Shared workstation recipe '${raw.workstationRecipeId}' is duplicated.`);
+  }
+  const sharedWorkstation = sharedMatches[0];
+  const authoredWorkstation = raw.workstation ?? sharedWorkstation;
+  if (!authoredWorkstation) {
+    invalidEnvironmentContent("workstationRecipeId", raw.workstationRecipeId
+      ? `Unknown shared workstation recipe '${raw.workstationRecipeId}'.`
+      : "Room needs a workstation definition or shared recipe ID.");
+  }
   const geometryRecipes = raw.geometryRecipes ?? [];
   const resolveGeometry = (value: unknown, path: string) => resolveGeometryPlacements(value, geometryRecipes, path);
   const normalizeCoffee = (): WorldEnvironmentDefinition["coffee"] => raw.coffee == null ? undefined : ({
@@ -779,6 +801,8 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     shadeY: raw.floor?.shadeY ?? DEFAULT_FLOOR_SHADE_Y,
     contactY: raw.floor?.contactY ?? DEFAULT_FLOOR_CONTACT_Y },
     desks: desksWithSlots,
+    workstation: authoredWorkstation,
+    workstationRecipeId: raw.workstationRecipeId,
     lounge: normalizeLounge(),
     loungeRugs: loungeRugsWithSurface,
     spritePlacements: raw.spritePlacements ?? [],
@@ -861,6 +885,8 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     coffee: normalizeCoffee(), gameScene: normalizeLegacyGameScene(), spritePlacements: raw.spritePlacements ?? [],
     geometryPlacements: resolveGeometry(raw.geometryPlacements ?? [], "geometryPlacements[]"), geometryRecipes,
     characterPlacements: raw.characterPlacements ?? [],
+    workstation: authoredWorkstation,
+    workstationRecipeId: raw.workstationRecipeId,
     lounge: normalizeLounge(), loungeRugs: loungeRugsWithSurface,
     desks: desksWithSlots, navigationObstacles: raw.navigationObstacles ?? [],
     navigation: { ...DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, ...(raw.navigation ?? {}) },
@@ -905,7 +931,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     };
   }),
   });
-  definition.workstation = normalizeWorkstation(definition.workstation);
+  definition.workstation = normalizeWorkstation(authoredWorkstation);
   if (definition.workstations) definition.workstations = definition.workstations.map(normalizeWorkstation);
   validateEnvironmentDefinition(definition);
   return definition;

@@ -985,7 +985,7 @@
     {
       "id": "office-desk-01",
       "slot": 0,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": -1,
         "z": 0.15
@@ -1009,7 +1009,7 @@
     {
       "id": "office-desk-02",
       "slot": 1,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": 0.85,
         "z": 0.15
@@ -1033,7 +1033,7 @@
     {
       "id": "office-desk-03",
       "slot": 2,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": -2.35,
         "z": 1.75
@@ -1057,7 +1057,7 @@
     {
       "id": "office-desk-04",
       "slot": 3,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": 2.25,
         "z": 1.75
@@ -1081,7 +1081,7 @@
     {
       "id": "office-desk-05",
       "slot": 4,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": -4.7,
         "z": -0.35
@@ -1105,7 +1105,7 @@
     {
       "id": "office-desk-06",
       "slot": 5,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": 4.7,
         "z": -0.35
@@ -1129,7 +1129,7 @@
     {
       "id": "office-desk-07",
       "slot": 6,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": -6.8,
         "z": -0.35
@@ -1153,7 +1153,7 @@
     {
       "id": "office-desk-08",
       "slot": 7,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": 6.8,
         "z": -0.35
@@ -1177,7 +1177,7 @@
     {
       "id": "office-desk-09",
       "slot": 8,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": -4.7,
         "z": 1.65
@@ -1201,7 +1201,7 @@
     {
       "id": "office-desk-10",
       "slot": 9,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": 4.7,
         "z": 1.65
@@ -1225,7 +1225,7 @@
     {
       "id": "office-desk-11",
       "slot": 10,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": -6.8,
         "z": 1.65
@@ -1249,7 +1249,7 @@
     {
       "id": "office-desk-12",
       "slot": 11,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": 6.8,
         "z": 1.65
@@ -1273,7 +1273,7 @@
     {
       "id": "office-desk-13",
       "slot": 12,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": -4.7,
         "z": 3.65
@@ -1297,7 +1297,7 @@
     {
       "id": "office-desk-14",
       "slot": 13,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": 4.7,
         "z": 3.65
@@ -1321,7 +1321,7 @@
     {
       "id": "office-desk-15",
       "slot": 14,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": -6.8,
         "z": 3.65
@@ -1345,7 +1345,7 @@
     {
       "id": "office-desk-16",
       "slot": 15,
-      "workstationId": "happymachines.standard-workstation",
+      "workstationId": "happymachines.cabin-workstation",
       "position": {
         "x": 6.8,
         "z": 3.65
@@ -1367,276 +1367,7 @@
       ]
     }
   ],
-  "workstation": {
-    "id": "happymachines.standard-workstation",
-    "decorationKinds": [
-      "plant",
-      "mug",
-      "lamp",
-      "books",
-      "notes",
-      "headphones"
-    ],
-    "decorationSlots": [
-      {
-        "offset": [
-          -0.56,
-          0.96,
-          -0.45
-        ],
-        "size": [
-          0.4,
-          0.43
-        ]
-      },
-      {
-        "offset": [
-          0.55,
-          0.96,
-          -0.45
-        ],
-        "size": [
-          0.4,
-          0.43
-        ]
-      }
-    ],
-    "decorationEffects": {
-      "mug": {
-        "steam": {
-          "offset": [
-            0,
-            0.05,
-            0.06
-          ],
-          "size": [
-            0.22,
-            0.35
-          ]
-        }
-      }
-    },
-    "objects": [
-      {
-        "id": "desk",
-        "assetId": "desk-full",
-        "offset": [
-          0,
-          0.58,
-          -0.56
-        ],
-        "size": [
-          1.55,
-          1.23
-        ],
-        "castsShadow": true,
-        "groundingShadow": {
-          "offset": [
-            0,
-            -0.56
-          ],
-          "size": [
-            1.24,
-            0.52
-          ]
-        }
-      },
-      {
-        "id": "chair",
-        "assetId": "chair-full",
-        "target": "chair",
-        "interaction": {
-          "affordance": "assign-desk",
-          "hitArea": {
-            "offset": [
-              0.35,
-              0.49,
-              0.37
-            ],
-            "size": [
-              0.66,
-              0.94
-            ]
-          }
-        },
-        "offset": [
-          0.35,
-          0.49,
-          0.37
-        ],
-        "size": [
-          0.66,
-          0.94
-        ],
-        "castsShadow": true,
-        "groundingShadow": {
-          "offset": [
-            0.35,
-            0.37
-          ],
-          "size": [
-            0.48,
-            0.32
-          ],
-          "opacity": 0.42
-        }
-      },
-      {
-        "id": "computer",
-        "assetId": "monitor-live",
-        "sceneBehavior": "live-monitor",
-        "target": "computer",
-        "interaction": {
-          "affordance": "open-agent-computer",
-          "hitArea": {
-            "offset": [
-              -0.1,
-              1.14,
-              -0.6
-            ],
-            "size": [
-              0.88,
-              0.88
-            ]
-          }
-        },
-        "offset": [
-          -0.1,
-          1.14,
-          -0.6
-        ],
-        "size": [
-          0.88,
-          0.88
-        ],
-        "screen": {
-          "idleContent": "off",
-          "offset": [
-            0,
-            0.002,
-            0.192
-          ],
-          "size": [
-            0.7333333333,
-            0.385
-          ]
-        },
-        "replacementSprite": {
-          "assetId": "catalog:modern-sleek-monitor-01",
-          "anchorOffset": [
-            0,
-            -0.42,
-            0.18
-          ],
-          "height": 0.88
-        }
-      }
-    ],
-    "presentation": {
-      "activityHalo": {
-        "offset": [
-          -0.08,
-          1.03,
-          -0.7
-        ],
-        "size": [
-          1.3,
-          1.2
-        ]
-      },
-      "screenGlow": {
-        "offset": [
-          0,
-          1.34,
-          -0.53
-        ],
-        "distance": 2.8,
-        "decay": 2
-      },
-      "statusLight": {
-        "offset": [
-          0.43,
-          0.82,
-          -0.55
-        ],
-        "size": [
-          0.18,
-          0.27
-        ]
-      },
-      "notice": {
-        "offset": [
-          0,
-          2.03,
-          -0.56
-        ],
-        "size": [
-          0.54,
-          0.54
-        ],
-        "liveSize": [
-          0.66,
-          0.66
-        ]
-      }
-    },
-    "activityPalette": {
-      "activity": {
-        "idle": 9357763,
-        "thinking": 12109551,
-        "terminal": 6341819,
-        "checks": 9557677,
-        "research": 7977169,
-        "editing": 13870303,
-        "delegating": 10136048,
-        "working": 6868407,
-        "blocked": 16750719
-      },
-      "recovery": {
-        "interrupted": 15780215,
-        "error": 16747394,
-        "disconnected": 10135995
-      }
-    },
-    "activityKeywords": {
-      "checks": [
-        "test",
-        "check",
-        "lint",
-        "typecheck",
-        "verify",
-        "build"
-      ],
-      "terminal": [
-        "terminal",
-        "shell",
-        "command",
-        "exec",
-        "bash",
-        "powershell"
-      ],
-      "editing": [
-        "edit",
-        "write",
-        "patch",
-        "create file",
-        "apply diff"
-      ],
-      "research": [
-        "search",
-        "read",
-        "inspect",
-        "research",
-        "fetch",
-        "browse"
-      ],
-      "delegating": [
-        "delegate",
-        "subagent",
-        "helper"
-      ]
-    }
-  },
+  "workstationRecipeId": "happymachines.cabin-workstation",
   "plants": [
     {
       "id": "office-plant-window-left",

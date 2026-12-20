@@ -134,8 +134,13 @@ test("every authored environment pack runs through the shared world simulation",
   })));
   const environments = loadEnvironmentPacks(sources);
   assert.equal(environments.length, fileNames.length);
+  assert.deepEqual([...new Set(environments.map(environment => environment.workstationRecipeId))].sort(), [
+    "happymachines.cabin-workstation", "happymachines.observatory-workstation", "happymachines.standard-workstation",
+  ]);
 
   for (const environment of environments) {
+    assert.equal(environment.workstation.id, environment.workstationRecipeId,
+      `${environment.name} should resolve its shared workstation recipe`);
     const slot = environment.desks[0]?.slot;
     assert.notEqual(slot, undefined, `${environment.name} needs at least one desk`);
     const scene = createLiveWorldScene(environment, 0.5);
@@ -148,6 +153,12 @@ test("every authored environment pack runs through the shared world simulation",
     assert.equal(placements.find(item => item.slot === slot)?.actor?.name, "worker");
     assert.equal(activity.get(slot!)?.presence, "working");
   }
+});
+
+test("environment loader rejects an unknown shared workstation recipe", () => {
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    workstation: undefined, workstationRecipeId: "happymachines.missing-workstation",
+  }), /Unknown shared workstation recipe 'happymachines\.missing-workstation'/);
 });
 
 test("the HappyMachines Office includes the approved manager handoff board as authored room content", async () => {
