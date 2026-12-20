@@ -195,6 +195,7 @@ This supports new environments made from existing recipes without changes to the
 - **Improved:** character contracts keep the legacy 32×40 procedural sheet, while imported sprite sheets may declare another frame size. The declared character frame must match both idle and walking grids, so new art can use the agreed 48×48 canvas without changing existing characters or adding size-specific renderer branches.
 - **Improved:** character definitions can set a separate `idle.classicBobAmplitude` for the standalone scene. The old `0.085` motion is normalized for older packs and recorded explicitly for the coworker, so the renderer no longer hardcodes the classic-scene idle amplitude.
 - **Improved:** character packs also own seated bob and sway strength and idle sway cadence. Older packs receive the former renderer values automatically, while authored characters can tune how they settle at a desk without changing renderer code.
+- **Verified:** work-state pose selection and directional authored pose clips now share one frame resolver in the scene; focused checks cover action animation, facing, reduced motion, and static-pose fallback. Character packs can animate supported work poses without provider or environment-specific renderer logic.
 
 - Add higher-level character, object, workstation, and environment definitions alongside the existing asset registry.
 - Move only current office placements and prop selection into a data definition, preserving the same positions and deterministic variations.

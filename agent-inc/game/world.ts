@@ -14,7 +14,7 @@ import {
 } from "./sprite-art";
 import type { AgentArt, CharacterAppearanceRef, Facing, LiveNoticeActivity } from "./sprite-art";
 import type { AuthoredCharacterArt } from "./authored-character-art";
-import { loadAuthoredCharacterArt } from "./authored-character-art";
+import { authoredCharacterFrameAt, loadAuthoredCharacterArt } from "./authored-character-art";
 import type { Point } from "./geometry";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
@@ -2795,18 +2795,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           agent.state === "working" ? agent.activity ?? "working" : agent.state === "idle" ? "idle" : "moving";
         const pose = characterPoseFor(motionState, seated, animationTime, index, reducedMotion, model.characterDefinition);
         const authored = model.authoredArt;
-        const authoredWalk = authored?.walking[model.facing];
-        const authoredIdle = authored?.idleClips[model.facing];
-        const authoredPoseClip = authored?.poseClips[pose]?.[model.facing];
-        const authoredPose = authored?.poses[pose]?.[model.facing];
-        const frame = authored ? motionState === "moving" && authoredWalk?.frames.length
-          ? animationFrameAt(authoredWalk, animationTime, index / Math.PI, reducedMotion)
-          : authoredPoseClip?.frames.length
-            ? animationFrameAt(authoredPoseClip, animationTime, index / Math.PI, reducedMotion)
-            : authoredPose ?? (motionState === "idle" && authoredIdle?.frames.length
-              ? animationFrameAt(authoredIdle, animationTime, index / Math.PI, reducedMotion)
-              : authored.idle[model.facing])
-          : model.frames[pose][model.facing];
+        const frame = authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
+          animationTime, index / Math.PI, reducedMotion) : model.frames[pose][model.facing];
         if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {
           (model.figure.material as THREE.MeshStandardMaterial).map = frame;
           if (model.figure.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
