@@ -1955,10 +1955,10 @@ function LiveOffice() {
   }, [recentWorkItems, showAllWork, workSearch]);
   const teamPulse = useMemo(() => summarizeTeamPulse(recentWorkItems.map(item => item.status)), [recentWorkItems]);
   const firstAttentionWorkItem = recentWorkItems.find(item => isTeamPulseAttentionStatus(item.status));
-  const firstAttentionSessionId = firstAttentionWorkItem?.sessionId;
   const firstAttentionManager = delegationManagerForMeeting(
     firstAttentionWorkItem?.meetingId, sdkRoom?.meetings ?? [], activeAgents,
   );
+  const firstAttentionSessionId = firstAttentionManager?.sessionId ?? firstAttentionWorkItem?.sessionId;
   const waitingWorkSummary = useMemo(() => recentWorkItems
     .filter(item => item.status === "Waiting" || item.status === "Queued")
     .slice(0, 2)
