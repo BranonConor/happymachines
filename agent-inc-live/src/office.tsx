@@ -45,6 +45,7 @@ import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom,
 import { findOverlappingTasks } from "./task-conflicts";
 import { advanceTeamResultReceipt, hasTeamDeskNotice, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel, teamOwnerLabel,
   teamOwnerRetry, teamUpdateCounts, teamUpdatesByManager, type TeamOwnerUpdate, type TeamResultReceipt } from "./team-updates";
+import { TeamUpdateGoal } from "./team-update-goal";
 import { currentMeetingPreview, meetingIntegrationReviewProgress, meetingPreviewTaskRevision,
   type CachedMeetingPreview } from "./meeting-preview-cache";
 import { failedMeetingDependency } from "../../server/meeting-dependencies";
@@ -4472,7 +4473,7 @@ function LiveOffice() {
                       const delivery = meeting?.integrationWorktree;
                       return <li key={update.id} className="flex min-w-0 flex-col gap-1.5">
                         {!!index && <Separator />}
-                        <p className="line-clamp-2 font-medium break-words" title={update.goal}>{update.goal}</p>
+                        <TeamUpdateGoal goal={update.goal} />
                         {update.orchestrationRootWorkItemId && (update.canStopOrchestration || update.orchestrationStopped) &&
                           <Button type="button" size="xs" variant="outline" className="self-start"
                             disabled={!connected || update.orchestrationStopped}
