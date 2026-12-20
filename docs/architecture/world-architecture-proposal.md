@@ -12,7 +12,7 @@ The desired outcome is a world in which adding a new character, room, piece of f
 
 ### Shared workstation recipes checkpoint (2026-12-20)
 
-Ten authored room files used to inline one of three workstation recipes and one identical floor-lamp recipe. These now live in `agent-inc/game/objects/catalog.json`; desk and lamp positions stay room-specific. Two lounge layouts repeated across seven rooms, one wall-sconce recipe repeated across five rooms, and three wall-trim profiles repeated across all ten rooms now use the same catalog and resolver. Three one-off lounge layouts and room-specific sconce palettes remain inline. `loadEnvironmentDefinition` resolves shared recipes before running the existing environment and asset validators; legacy room packs with inline objects remain supported. Other room prop recipes remain future work.
+Ten authored room files used to inline one of three workstation recipes and one identical floor-lamp recipe. These now live in `agent-inc/game/objects/catalog.json`; desk and lamp positions stay room-specific. Two lounge layouts repeated across seven rooms, one wall-sconce recipe repeated across five rooms, three wall-trim profiles repeated across all ten rooms, and two floor materials now use the same catalog and resolver. Three one-off lounge layouts and room-specific sconce palettes remain inline. `loadEnvironmentDefinition` resolves shared recipes before running the existing environment and asset validators; legacy room packs with inline objects remain supported. Other room prop recipes remain future work.
 
 ### Implementation progress
 

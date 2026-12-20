@@ -409,6 +409,8 @@ export type WorldEnvironmentDefinition = {
   localLights: readonly EnvironmentPointLight[];
   lightingResponse: EnvironmentLightingResponse;
   floor: FloorSurfaceRecipe;
+  /** Shared namespaced floor material recipe. */
+  floorRecipeId?: string;
   daylight: readonly EnvironmentDaylightKeyframe[];
   daylightMotion: EnvironmentDaylightMotion;
   camera: EnvironmentCamera;
@@ -718,7 +720,9 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
   if (!content || typeof content !== "object" || Array.isArray(content)) {
     throw new TypeError("Environment content must be a JSON object.");
   }
-  const raw = content as Omit<WorldEnvironmentDefinition, "coffee" | "gameScene" | "lounge" | "workstation" | "floorLamp" | "wall"> & {
+  const raw = content as Omit<WorldEnvironmentDefinition, "coffee" | "gameScene" | "lounge" | "workstation" | "floorLamp" | "wall" | "floor"> & {
+    floor?: FloorSurfaceRecipe;
+    floorRecipeId?: string;
     wall: Omit<WorldEnvironmentDefinition["wall"], "sconce" | "trim"> & {
       sconce?: WallSconceDefinition; trim?: readonly WallTrimDefinition[];
     };
@@ -818,6 +822,24 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
       ? `Unknown shared wall-trim recipe '${raw.wallTrimRecipeId}'.`
       : "Room needs a wall-trim definition or shared recipe ID.");
   }
+  const floorRecipes = worldObjectCatalog.floors as unknown as {
+    id: string; definition: FloorSurfaceRecipe;
+  }[];
+  const floorMatches = typeof raw.floorRecipeId === "string"
+    ? floorRecipes.filter(recipe => recipe.id === raw.floorRecipeId)
+    : [];
+  if (raw.floorRecipeId && raw.floor && !floorMatches.length) {
+    invalidEnvironmentContent("floorRecipeId", `Unknown shared floor recipe '${raw.floorRecipeId}'.`);
+  }
+  if (floorMatches.length > 1) {
+    invalidEnvironmentContent("floorRecipeId", `Shared floor recipe '${raw.floorRecipeId}' is duplicated.`);
+  }
+  const authoredFloor = raw.floor ?? floorMatches[0]?.definition;
+  if (!authoredFloor) {
+    invalidEnvironmentContent("floorRecipeId", raw.floorRecipeId
+      ? `Unknown shared floor recipe '${raw.floorRecipeId}'.`
+      : "Room needs a floor definition or shared recipe ID.");
+  }
   type LoungeContentInput = NonNullable<WorldEnvironmentDefinition["lounge"]> | {
     seatGroups?: readonly { id: string; seats: readonly EnvironmentPoint[] }[];
     seatsPerWing?: number; seats?: readonly EnvironmentPoint[]; sofas: readonly LoungeSofaDefinition[];
@@ -889,12 +911,13 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     ...raw,
     surfaces: { ...raw.surfaces,
       loungeRug: { ...DEFAULT_LOUNGE_RUG_PALETTE, ...(raw.surfaces?.loungeRug ?? {}) } },
-    floor: { ...raw.floor, planeY: raw.floor?.planeY ?? DEFAULT_FLOOR_PLANE_Y,
-    shadeY: raw.floor?.shadeY ?? DEFAULT_FLOOR_SHADE_Y,
-    contactY: raw.floor?.contactY ?? DEFAULT_FLOOR_CONTACT_Y },
+    floor: { ...authoredFloor, planeY: authoredFloor.planeY ?? DEFAULT_FLOOR_PLANE_Y,
+    shadeY: authoredFloor.shadeY ?? DEFAULT_FLOOR_SHADE_Y,
+    contactY: authoredFloor.contactY ?? DEFAULT_FLOOR_CONTACT_Y },
     desks: desksWithSlots,
     workstation: authoredWorkstation,
     workstationRecipeId: raw.workstationRecipeId,
+    floorRecipeId: raw.floorRecipeId,
     wallSconceRecipeId: raw.wallSconceRecipeId,
     wallTrimRecipeId: raw.wallTrimRecipeId,
     floorLamp: authoredFloorLamp,
@@ -977,14 +1000,15 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
       structuralBlocks: resolveWallStructuralBlocks(raw.wall.structuralBlocks, geometryRecipes) } : raw.wall,
     surfaces: { ...raw.surfaces,
       loungeRug: { ...DEFAULT_LOUNGE_RUG_PALETTE, ...(raw.surfaces?.loungeRug ?? {}) } },
-    floor: { ...raw.floor, planeY: raw.floor?.planeY ?? DEFAULT_FLOOR_PLANE_Y,
-    shadeY: raw.floor?.shadeY ?? DEFAULT_FLOOR_SHADE_Y,
-    contactY: raw.floor?.contactY ?? DEFAULT_FLOOR_CONTACT_Y },
+    floor: { ...authoredFloor, planeY: authoredFloor.planeY ?? DEFAULT_FLOOR_PLANE_Y,
+    shadeY: authoredFloor.shadeY ?? DEFAULT_FLOOR_SHADE_Y,
+    contactY: authoredFloor.contactY ?? DEFAULT_FLOOR_CONTACT_Y },
     coffee: normalizeCoffee(), gameScene: normalizeLegacyGameScene(), spritePlacements: raw.spritePlacements ?? [],
     geometryPlacements: resolveGeometry(raw.geometryPlacements ?? [], "geometryPlacements[]"), geometryRecipes,
     characterPlacements: raw.characterPlacements ?? [],
     workstation: authoredWorkstation,
     workstationRecipeId: raw.workstationRecipeId,
+    floorRecipeId: raw.floorRecipeId,
     wallSconceRecipeId: raw.wallSconceRecipeId,
     wallTrimRecipeId: raw.wallTrimRecipeId,
     floorLamp: authoredFloorLamp,

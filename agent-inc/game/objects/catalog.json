@@ -1249,5 +1249,55 @@
         }
       ]
     }
+  ],
+  "floors": [
+    {
+      "id": "happymachines.wood-plank-floor",
+      "definition": {
+        "textureSize": [
+          1024,
+          768
+        ],
+        "rowHeight": 64,
+        "rowStartOffsets": [
+          -20,
+          -116
+        ],
+        "plankWidthMin": 188,
+        "plankWidthVariation": 53,
+        "planeInset": 0.18,
+        "edgeHeight": 0.55,
+        "shadeY": 0.047,
+        "contactY": 0.065,
+        "planeY": 0.028
+      }
+    },
+    {
+      "id": "happymachines.moonwell-tile-floor",
+      "definition": {
+        "pattern": "square-tile",
+        "tileSize": [
+          96,
+          96
+        ],
+        "groutWidth": 6,
+        "textureSize": [
+          1024,
+          768
+        ],
+        "rowHeight": 64,
+        "rowStartOffsets": [
+          -20,
+          -116
+        ],
+        "plankWidthMin": 188,
+        "plankWidthVariation": 53,
+        "planeInset": 0.18,
+        "edgeHeight": 0.55,
+        "shadeY": 0.047,
+        "contactY": 0.065,
+        "planeY": 0.028
+      }
+    }
   ]
 }

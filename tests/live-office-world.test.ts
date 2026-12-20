@@ -146,6 +146,9 @@ test("every authored environment pack runs through the shared world simulation",
   assert.deepEqual([...new Set(environments.map(environment => environment.wallTrimRecipeId).filter(Boolean))].sort(), [
     "happymachines.mist-wall-trim", "happymachines.pine-wall-trim", "happymachines.warm-wall-trim",
   ]);
+  assert.deepEqual([...new Set(environments.map(environment => environment.floorRecipeId).filter(Boolean))].sort(), [
+    "happymachines.moonwell-tile-floor", "happymachines.wood-plank-floor",
+  ]);
 
   for (const environment of environments) {
     assert.equal(environment.workstation.id, environment.workstationRecipeId,
@@ -153,6 +156,8 @@ test("every authored environment pack runs through the shared world simulation",
     assert.ok(environment.floorLampRecipeId, `${environment.name} should resolve its shared floor lamp`);
     assert.ok(environment.wall.sconce, `${environment.name} should resolve its wall light`);
     assert.ok(environment.wall.trim.length, `${environment.name} should resolve its wall trim`);
+    assert.ok(environment.floorRecipeId, `${environment.name} should resolve its shared floor material`);
+    assert.equal(environment.floor.textureSize.length, 2, `${environment.name} should retain floor texture dimensions`);
     if (environment.loungeRecipeId) {
       assert.ok(environment.lounge?.seatGroups.length, `${environment.name} should resolve its shared lounge layout`);
     }
@@ -186,6 +191,9 @@ test("environment loader rejects an unknown shared workstation recipe", () => {
   assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
     wall: { ...LIVE_OFFICE_ENVIRONMENT.wall, trim: undefined }, wallTrimRecipeId: "happymachines.missing-wall-trim",
   }), /Unknown shared wall-trim recipe 'happymachines\.missing-wall-trim'/);
+  assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    floor: undefined, floorRecipeId: "happymachines.missing-floor",
+  }), /Unknown shared floor recipe 'happymachines\.missing-floor'/);
 });
 
 test("the HappyMachines Office includes the approved manager handoff board as authored room content", async () => {
