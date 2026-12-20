@@ -45,7 +45,7 @@
 .live-shell .overview-team-pulse .activity-row-heading { align-items: center; }
 .live-shell .overview-team-pulse-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 .live-shell .overview-team-pulse-stats > div {
@@ -319,6 +319,9 @@
 .live-shell .agent-guidance-preview p { margin: 3px 0 10px; }
 @media (max-width: 540px) {
   .live-shell .overview-list, .live-shell .agent-setup { padding-bottom: 24px; }
+}
+@media (max-width: 420px) {
+  .live-shell .overview-team-pulse-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 360px) {
   .live-shell .overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--ui-space-3); }
