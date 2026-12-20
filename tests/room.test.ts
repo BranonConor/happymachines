@@ -1932,6 +1932,42 @@ esac
       const published = await office.publishMeetingIntegration(leadMeeting.id);
       assert.equal(published?.pullRequestUrl, `https://github.com/${project.fullName}/pull/42`);
       assert.deepEqual((await readdir(join(published!.path, "docs"))).sort(), ["manager-note.md", "worker-note.md"]);
+
+      const leadSession = adapter.sessions.get(lead.sessionId)!;
+      const askLeadForDelivery = async () => {
+        for (let attempt = 0; attempt < 300; attempt++) {
+          const active = office.state.tasks!.find(task => task.agentId === lead.id && task.status === "running");
+          if (!active && office.state.agents.find(agent => agent.id === lead.id)?.phase === "idle") break;
+          if (active) {
+            leadSession.emit({ ...event("assistant.message", { content: "The latest team status is clear." }), taskId: active.id });
+            leadSession.emit({ ...event("session.idle"), taskId: active.id });
+          }
+          await delay(10);
+        }
+        const before = leadSession.sent.filter(prompt => prompt.includes('"includedBranches"')).length;
+        await office.send(lead.id, `Where's the PR for ${project.fullName}?`);
+        for (let attempt = 0; attempt < 300 &&
+          leadSession.sent.filter(prompt => prompt.includes('"includedBranches"')).length === before; attempt++) await delay(10);
+        return leadSession.sent.filter(prompt => prompt.includes('"includedBranches"')).at(-1) ?? "";
+      };
+      const currentDeliveryContext = await askLeadForDelivery();
+      assert.equal((currentDeliveryContext.match(/"reviewState":"accepted at included commit"/g) ?? []).length, 2,
+        `the lead should see exact accepted reviews for both the manager and nested worker branches: ${currentDeliveryContext}`);
+      assert.match(currentDeliveryContext, /"status":"team pull request opened"/);
+
+      await writeFile(join(workerGrant.worktree.path, "docs/worker-followup.md"), "A later nested-worker change.\n");
+      git(workerGrant.worktree.path, "add", "docs/worker-followup.md");
+      commit(workerGrant.worktree.path, "Add later worker change");
+      const refreshTaskDiff = (office as unknown as { refreshTaskDiff: (taskId: string) => Promise<void> })
+        .refreshTaskDiff.bind(office);
+      await refreshTaskDiff(workerTask.id);
+      const staleDeliveryContext = await askLeadForDelivery();
+      assert.match(staleDeliveryContext,
+        /"status":"team pull request is based on an earlier reviewed version; current work needs review"/,
+        "a changed nested worker branch must make the root PR stale");
+      assert.match(staleDeliveryContext, /"reviewState":"branch changed after review"/,
+        "the changed nested branch must be identified against its own review");
+
       await office.close();
       office = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
       room = office;
