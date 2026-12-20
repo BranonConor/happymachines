@@ -5350,7 +5350,7 @@ export class RoomController {
 
   private async resolveMeetingIntegration(id: string): Promise<{ repository: string; branches: string[];
     status: "clean" | "conflicts" | "uncommitted" | "unavailable"; conflicts: string[]; detail?: string;
-    integrationReady: boolean; blockers: string[]; baseCommit?: string;
+    integrationReady: boolean; preparable: boolean; blockers: string[]; baseCommit?: string;
     verificationEvidence: { agentName: string; status: "current" | "stale" | "failed" | "blocked" | "running" | "missing";
       summary: string }[];
     earlierPrerequisiteReviews?: string[];
@@ -5386,7 +5386,10 @@ export class RoomController {
         summary: safeSummary(latestHarnessCheck.summary) };
     });
     const evidence = { verificationEvidence };
-    const reviewBlockers = () => ownerTasks.flatMap(({ owner, task, name }) => {
+    const reviewBlockers = (requireAcceptance = true) => ownerTasks.flatMap(({ owner, task, name }) => {
+      if (task && owner.repositoryAccess && task.repositoryAccess && owner.repositoryAccess !== task.repositoryAccess) {
+        return [`${name}'s saved repository access no longer matches the task. Check the current team work again.`];
+      }
       if (owner.repositoryAccess === "read" || task?.repositoryAccess === "read") {
         if (owner.status !== "completed") return [`${name}'s review task is ${owner.status ?? "queued"}.`];
         const review = task?.humanReview ?? owner.outcome?.review;
@@ -5398,8 +5401,8 @@ export class RoomController {
       if (task.humanReview?.decision !== "accepted") return [
         task.humanReview?.decision === "changes-requested"
           ? `${name}'s result has requested changes.`
-          : `${name}'s result is awaiting your review.`,
-      ];
+          : requireAcceptance ? `${name}'s result is awaiting your review.` : undefined,
+      ].filter((blocker): blocker is string => !!blocker);
       if (taskReviewHasLaterCodeChanges(task)) return [`${name}'s branch changed after review. Review the latest code before integrating it.`];
       return [];
     });
@@ -5408,17 +5411,17 @@ export class RoomController {
       item.owner.repositoryAccess !== "read" && !!item.task && item.task.repositoryAccess !== "read" &&
       item.task.status === "completed" && !!item.task.repository && !!item.task.branch);
     if (!tasks.length) return { repository: meeting.repository ?? "", branches: [], status: "unavailable", conflicts: [],
-      detail: "A completed code task needs a saved branch before checking the team changes.", integrationReady: false,
+      detail: "A completed code task needs a saved branch before checking the team changes.", integrationReady: false, preparable: false,
       blockers: [...blockers, "A completed code task needs a saved branch before checking the team changes."], ...evidence };
     const repository = tasks[0].task.repository!;
     if (tasks.some(({ task }) => task.repository?.toLowerCase() !== repository.toLowerCase())) {
       const detail = "This handoff used more than one repository. Compare branches within one repository at a time.";
       return { repository, branches: tasks.map(({ task }) => task.branch!), status: "unavailable", conflicts: [],
-        detail, integrationReady: false, blockers: [...blockers, detail], ...evidence };
+        detail, integrationReady: false, preparable: false, blockers: [...blockers, detail], ...evidence };
     }
     const branches = tasks.map(({ task }) => task.branch!);
     if (tasks.length > MAX_TEAM_DELEGATION_TASKS) return { repository, branches, status: "unavailable", conflicts: [],
-      detail: `Combined previews support up to ${MAX_TEAM_DELEGATION_TASKS} completed teammate branches.`, integrationReady: false,
+      detail: `Combined previews support up to ${MAX_TEAM_DELEGATION_TASKS} completed teammate branches.`, integrationReady: false, preparable: false,
       blockers: [...blockers, `Combined previews support up to ${MAX_TEAM_DELEGATION_TASKS} teammate branches.`], ...evidence };
     const grants = await Promise.all(tasks.map(({ owner, task }) =>
       owner.agentId === task.agentId
@@ -5426,7 +5429,7 @@ export class RoomController {
         : null));
     const branchGrants = grants.filter(grant => grant !== null);
     if (branchGrants.length !== tasks.length) return { repository, branches, status: "unavailable", conflicts: [],
-      detail: "A saved, approved branch worktree is unavailable.", integrationReady: false,
+      detail: "A saved, approved branch worktree is unavailable.", integrationReady: false, preparable: false,
       blockers: [...blockers, "A saved, approved branch worktree is unavailable."], ...evidence };
     try {
       const preview = await previewBranchSetIntegration(branchGrants);
@@ -5438,7 +5441,7 @@ export class RoomController {
       if (changedOwner) {
         const detail = `${changedOwner.name}'s assigned branch or Edit access changed. Check the current team work again.`;
         return { repository, branches, status: "unavailable", conflicts: [], detail,
-          integrationReady: false, blockers: [...reviewBlockers(), detail], ...evidence };
+          integrationReady: false, preparable: false, blockers: [...reviewBlockers(), detail], ...evidence };
       }
       const previewBlockers = preview.status === "conflicts" ? ["Resolve the branch conflicts before combining this work."]
         : preview.status === "uncommitted" ? ["Commit each branch before combining; uncommitted changes are not included."]
@@ -5455,6 +5458,8 @@ export class RoomController {
         ? this.integrationMatchesPreview(meeting.integrationWorktree, { repository, ...preview }) ? "current" as const : "outdated" as const
         : undefined;
       const currentBlockers = [...reviewBlockers(), ...approvalBlockers, ...previewBlockers];
+      const currentPreparationBlockers = [...reviewBlockers(false), ...previewBlockers];
+      const preparable = preview.status === "clean" && !currentPreparationBlockers.length;
       const integrationReady = preview.status === "clean" && !currentBlockers.length;
       const commitsByBranch = new Map(preview.branchCommits?.map(({ branch, commit }) => [branch, commit]));
       const currentCommits = new Map(tasks.flatMap(({ task }) => {
@@ -5467,17 +5472,19 @@ export class RoomController {
       return { repository, branches, ...preview,
         ...(preview.status === "uncommitted"
           ? { detail: "Commit all branches first. The preview does not include uncommitted files." } : {}),
-        integrationReady, grant: integrationReady ? branchGrants[0] : undefined, earlierPrerequisiteReviews,
+        integrationReady, preparable, grant: preparable ? branchGrants[0] : undefined, earlierPrerequisiteReviews,
         blockers: currentBlockers, ...evidence, savedBranchStatus };
     } catch (error) {
       return { repository, branches, status: "unavailable", conflicts: [],
         detail: error instanceof Error ? error.message : "Git could not preview these branches together.",
-        integrationReady: false, blockers: [...blockers, "Git could not preview these branches together."], ...evidence };
+        integrationReady: false, preparable: false,
+        blockers: [...blockers, "Git could not preview these branches together."], ...evidence };
     }
   }
 
   /** Create a separate, app-managed review branch from the latest clean preview. */
   async createMeetingIntegration(id: string): Promise<Meeting["integrationWorktree"]> {
+    if (this.shuttingDown) throw new Error("The local office is shutting down; try again after it restarts.");
     const pending = this.meetingIntegrationCreates.get(id);
     if (pending) return pending;
     if (this.meetingIntegrationPublishes.has(id)) throw new Error("Wait for the current publish to finish.");
@@ -5494,7 +5501,8 @@ export class RoomController {
     const meeting = this.meeting(id);
     const existing = meeting.integrationWorktree;
     const preview = await this.resolveMeetingIntegration(id);
-    if (preview.status !== "clean" || !preview.integrationReady || !preview.mergedTree || !preview.baseCommit || !preview.grant) {
+    const mayPrepare = preview.integrationReady || meeting.automaticDelegation && preview.preparable;
+    if (preview.status !== "clean" || !mayPrepare || !preview.mergedTree || !preview.baseCommit || !preview.grant) {
       throw new Error("The handoff is not ready to create a review branch. Check the branch status and resolve its blockers first.");
     }
     if (existing && this.integrationMatchesPreview(existing, preview)) {
@@ -5522,6 +5530,7 @@ export class RoomController {
 
   /** Publish only the exact combined result after every task is accepted and rechecked. */
   async publishMeetingIntegration(id: string): Promise<Meeting["integrationWorktree"]> {
+    if (this.shuttingDown) throw new Error("The local office is shutting down; try again after it restarts.");
     const pending = this.meetingIntegrationPublishes.get(id);
     if (pending) return pending;
     if (this.meetingIntegrationCreates.has(id)) throw new Error("Wait for the combined review branch to finish preparing.");
@@ -6250,43 +6259,26 @@ export class RoomController {
     }
   }
 
-  /** Prepare the combined review branch after every code result has human approval.
-   * Publishing remains a separate, explicit user action. */
+  /** Prepare a manager-led combined branch as soon as its completed work is clean.
+   * Publishing still waits for current human approval of every code branch. */
   private async prepareReadyMeetingIntegrations(): Promise<void> {
     if (this.shuttingDown) return;
     for (const meeting of this.state.meetings ?? []) {
       if (this.meetingOrchestrationStopped(meeting)) continue;
       if (meeting.status !== "completed" || !meeting.owners.length ||
         this.meetingIntegrationCreates.has(meeting.id) || this.meetingIntegrationPublishes.has(meeting.id)) continue;
-      let hasCodeBranch = false;
-      let ready = true;
-      const approvedBranches = new Map<string, string>();
-      for (const owner of meeting.owners) {
-        const saved = owner.taskId ? this.state.tasks?.find(item => item.id === owner.taskId) : undefined;
-        const task = saved?.agentId === owner.agentId && saved.sourceMeetingId === meeting.id ? saved : undefined;
-        const readOnly = owner.repositoryAccess === "read" || task?.repositoryAccess === "read";
-        if (readOnly) {
-          if (owner.status !== "completed") ready = false;
-          continue;
-        }
-        if (!task || task.status !== "completed" || !task.repository || !task.branch ||
-          task.humanReview?.decision !== "accepted" || !task.humanReview.reviewedCommit) {
-          ready = false;
-          continue;
-        }
-        hasCodeBranch = true;
-        approvedBranches.set(task.branch, task.humanReview.reviewedCommit);
-      }
-      if (!ready || !hasCodeBranch) continue;
-      const existingBranches = meeting.integrationWorktree?.branchCommits ?? [];
-      if (existingBranches.length === approvedBranches.size && existingBranches.every(({ branch, commit }) =>
-        approvedBranches.get(branch) === commit)) continue;
-      const currentBranches = [...approvedBranches].map(([branch, commit]) => ({ branch, commit }))
-        .sort((left, right) => left.branch.localeCompare(right.branch));
+      const preview = await this.resolveMeetingIntegration(meeting.id).catch(() => undefined);
+      if (this.shuttingDown) return;
+      if (!preview || !(meeting.automaticDelegation ? preview.preparable : preview.integrationReady)) continue;
+      const currentBranches = preview.branchCommits ?? [];
+      if (meeting.integrationWorktree && this.integrationMatchesPreview(meeting.integrationWorktree, {
+        repository: preview.repository, baseCommit: preview.baseCommit, mergedTree: preview.mergedTree,
+        branchCommits: preview.branchCommits,
+      })) continue;
       const failedPreparation = meeting.integrationPreparation;
       if (failedPreparation && failedPreparation.branchCommits.length === currentBranches.length &&
-        failedPreparation.branchCommits.every((item, index) =>
-          item.branch === currentBranches[index]?.branch && item.commit === currentBranches[index]?.commit)) continue;
+        failedPreparation.branchCommits.every((item, index) => item.branch === currentBranches[index]?.branch &&
+          item.commit === currentBranches[index]?.commit)) continue;
       try {
         // This creates only the app-managed local review branch. The publish
         // path still checks current review versions and requires a user action.
@@ -9093,6 +9085,14 @@ ${delegationTeam}
       const failure = results.find(result => result.status === "rejected");
       if (failure?.status === "rejected") throw failure.reason;
     } finally {
+      // A final session event may have queued a handoff pass just before
+      // disconnect completed. Drain it and any local review/publish operation
+      // before callers remove or reopen the workspace tree.
+      await Promise.allSettled([
+        this.meetingFollowUpScheduler,
+        ...this.meetingIntegrationCreates.values(),
+        ...this.meetingIntegrationPublishes.values(),
+      ]);
       await this.adapter.stop();
       await this.economyQueue;
       await this.flushStreamSave();

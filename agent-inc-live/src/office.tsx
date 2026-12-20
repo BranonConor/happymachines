@@ -45,6 +45,8 @@ import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom,
 import { findOverlappingTasks } from "./task-conflicts";
 import { advanceTeamResultReceipt, hasTeamDeskNotice, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel, teamOwnerLabel,
   teamOwnerRetry, teamUpdateCounts, teamUpdatesByManager, type TeamOwnerUpdate, type TeamResultReceipt } from "./team-updates";
+import { currentMeetingPreview, meetingIntegrationReviewProgress, meetingPreviewTaskRevision,
+  type CachedMeetingPreview } from "./meeting-preview-cache";
 import { failedMeetingDependency } from "../../server/meeting-dependencies";
 import { TEAM_RECAP_PROMPT } from "../../shared/team-recap";
 import { hasAvailableTeamDelegate, teamSuccessCheckLabel, teamSuccessCheckSummary } from "../../shared/team-delegation";
@@ -197,7 +199,7 @@ type Meeting = ServerMeeting;
 type HandoffRoute = { meetingId: string; managerId?: string };
 type MeetingIntegrationPreview = { repository: string; branches: string[];
   status: "clean" | "conflicts" | "uncommitted" | "unavailable"; conflicts: string[]; detail?: string;
-  integrationReady: boolean; blockers: string[];
+  integrationReady: boolean; preparable: boolean; blockers: string[];
   savedBranchStatus?: "current" | "outdated";
   verificationEvidence: { agentName: string; status: "current" | "stale" | "failed" | "blocked" | "running" | "missing";
     summary: string }[];
@@ -583,7 +585,7 @@ function LiveOffice() {
   const [meetingPublishFailure, setMeetingPublishFailure] = useState<{
     meetingId: string; branch: string; message: string;
   } | null>(null);
-  const [meetingPreviewResult, setMeetingPreview] = useState<{ meetingId: string; preview: MeetingIntegrationPreview } | null>(null);
+  const [meetingPreviewResult, setMeetingPreview] = useState<CachedMeetingPreview<MeetingIntegrationPreview> | null>(null);
   const [timeSettingsOpen, setTimeSettingsOpen] = useState(false);
   const [timeSliderValue, setTimeSliderValue] = useState<number[]>([480]);
   const [timeLocked, setTimeLocked] = useState(false);
@@ -982,17 +984,21 @@ function LiveOffice() {
   };
   const previewMeetingBranches = async () => {
     if (!currentMeeting || meetingPreviewBusy) return;
+    const checkedMeeting = currentMeeting;
+    const checkedTasks = sdkRoom?.tasks ?? [];
+    const checkedTaskRevision = meetingPreviewTaskRevision(checkedMeeting, checkedTasks);
     setMeetingPreviewBusy(true);
     setMeetingPreview(null);
     setActionError("");
     try {
       const response = await apiFetch("/api/meeting-integration-preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ meetingId: currentMeeting.id }),
+        body: JSON.stringify({ meetingId: checkedMeeting.id }),
       });
       const data = await response.json() as MeetingIntegrationPreview & { error?: string };
       if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
-      setMeetingPreview({ meetingId: currentMeeting.id, preview: data });
+      setMeetingPreview({ meetingId: checkedMeeting.id, meetingUpdatedAt: checkedMeeting.updatedAt,
+        taskRevision: checkedTaskRevision, preview: data });
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -2477,7 +2483,8 @@ function LiveOffice() {
       handoffHeading.current?.focus({ preventScroll: true });
     }
   }, [viewingHandoff, focusedHandoff?.id]);
-  const meetingPreview = meetingPreviewResult?.meetingId === currentMeeting?.id ? meetingPreviewResult?.preview : undefined;
+  const meetingPreview = currentMeetingPreview(meetingPreviewResult, currentMeeting, sdkRoom?.tasks ?? []);
+  const meetingIntegrationReviews = meetingIntegrationReviewProgress(currentMeeting, sdkRoom?.tasks ?? []);
   const meetingPublishError = meetingPublishFailure && currentMeeting?.integrationWorktree &&
     meetingPublishFailure.meetingId === currentMeeting.id &&
     meetingPublishFailure.branch === currentMeeting.integrationWorktree.branch &&
@@ -3289,14 +3296,27 @@ function LiveOffice() {
                       ? `Queued work: ${queuedPulseSummary}`
                       : "Your team is ready for its next assignment."}</p>
                 {overviewTeamManagers.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Manager team updates">
-                  {overviewTeamManagers.map(({ agent, status }) => <Button key={agent.id} type="button" size="sm"
-                    variant={status.tone === "attention" ? "destructive" : "outline"}
-                    title={status.updates.find(update => update.detail)?.detail ?? status.detail}
-                    aria-label={`Open ${agentName(sdkRoom, agent)} team update: ${status.detail}`}
-                    onClick={() => selectActor(agent.sessionId, { openTeamUpdate: true })}>
-                    <span className="max-w-36 truncate">{agentName(sdkRoom, agent)}</span>
-                    <span className="max-w-32 truncate text-muted-foreground">{status.shortLabel}</span>
-                  </Button>)}
+                  {overviewTeamManagers.map(({ agent, status }) => {
+                    const deliveryMeeting = status.updates.flatMap(update => {
+                      const meeting = update.meetingId ? meetings.find(item => item.id === update.meetingId) : undefined;
+                      return meeting?.integrationWorktree ? [meeting] : [];
+                    }).sort((left, right) => right.createdAt - left.createdAt)[0];
+                    return <div key={agent.id} className="flex flex-wrap items-center gap-1.5">
+                      <Button type="button" size="sm"
+                        variant={status.tone === "attention" ? "destructive" : "outline"}
+                        title={status.updates.find(update => update.detail)?.detail ?? status.detail}
+                        aria-label={`Open ${agentName(sdkRoom, agent)} team update: ${status.detail}`}
+                        onClick={() => selectActor(agent.sessionId, { openTeamUpdate: true })}>
+                        <span className="max-w-36 truncate">{agentName(sdkRoom, agent)}</span>
+                        <span className="max-w-32 truncate text-muted-foreground">{status.shortLabel}</span>
+                      </Button>
+                      {deliveryMeeting && <Button type="button" size="sm" variant="ghost"
+                        aria-label={`Open combined changes for ${agentName(sdkRoom, agent)}'s team`}
+                        onClick={() => openCombinedChanges(deliveryMeeting, { managerId: agent.id })}>
+                        Review changes <ArrowUpRightIcon data-icon="inline-end" aria-hidden="true" />
+                      </Button>}
+                    </div>;
+                  })}
                 </div>}
               </section>}
               {recoveryItems.length > 0 && <div className="activity-row overview-recovery-section">
@@ -4962,6 +4982,7 @@ function LiveOffice() {
                           ? <a href={currentMeeting.integrationWorktree.pullRequestUrl} target="_blank" rel="noreferrer">Open team pull request</a>
                           : <Button type="button" size="sm" variant="outline"
                             disabled={meetingIntegrationPublishBusy || meetingIntegrationBusy || meetingPreviewBusy ||
+                              !meetingIntegrationReviews.ready ||
                               !!meetingPreview && (!meetingPreview.integrationReady || meetingPreview.savedBranchStatus !== "current")}
                             onClick={() => void publishMeetingPullRequest()}>
                             {meetingIntegrationPublishBusy ? "Publishing reviewed team result…" :
@@ -4969,6 +4990,8 @@ function LiveOffice() {
                                 currentMeeting.integrationHistory?.some(item => item.pullRequestUrl)
                                   ? "Publish revised team pull request" : "Publish team pull request"}
                           </Button>}
+                        {!currentMeeting.integrationWorktree.pullRequestUrl && !meetingIntegrationReviews.ready &&
+                          <small>{meetingIntegrationReviews.accepted} of {meetingIntegrationReviews.total} teammate code changes approved. Review the current versions before publishing.</small>}
                         <Button type="button" size="sm" variant="outline"
                           onClick={() => openCombinedChanges(currentMeeting, handoffRoute ?? { meetingId: currentMeeting.id })}>
                           {singleBranchReview ? "Open team changes" : "Open combined changes"}
@@ -4993,7 +5016,12 @@ function LiveOffice() {
                           <div className="meeting-owner-heading">
                             <strong>{meetingPreview.branches.length} {meetingPreview.branches.length === 1 ? "branch" : "branches"}</strong>
                             <Badge variant={meetingPreview.integrationReady ? "default" : meetingPreview.status === "conflicts" ? "destructive" : "secondary"}>
-                              {meetingPreview.integrationReady ? "Ready for review branch" : meetingPreview.status === "clean" ? "Preview clean" : meetingPreview.status === "conflicts" ? "Conflicts" :
+                              {meetingPreview.integrationReady && meetingPreview.savedBranchStatus === "current" ? "Ready to publish" :
+                                currentMeeting.automaticDelegation && meetingPreview.preparable && meetingPreview.savedBranchStatus === "current"
+                                  ? "Ready to inspect" :
+                                  currentMeeting.automaticDelegation && meetingPreview.preparable ? "Preparing review branch" :
+                                    meetingPreview.integrationReady ? "Review branch needed" :
+                                      meetingPreview.status === "clean" ? "Preview clean" : meetingPreview.status === "conflicts" ? "Conflicts" :
                                 meetingPreview.status === "uncommitted" ? "Needs commit" : "Unavailable"}
                             </Badge>
                           </div>
@@ -5026,7 +5054,7 @@ function LiveOffice() {
                           {meetingPreview.detail && <small>{meetingPreview.detail}</small>}
                           {!!meetingPreview.conflicts.length && <small>Conflicting files · {meetingPreview.conflicts.join(", ")}</small>}
                           {meetingPreview.status === "clean" && <>
-                            {meetingPreview.integrationReady &&
+                            {(meetingPreview.integrationReady || currentMeeting.automaticDelegation && meetingPreview.preparable) &&
                               (!currentMeeting.integrationWorktree || meetingPreview.savedBranchStatus === "outdated") && <Button type="button" size="sm"
                               disabled={meetingIntegrationBusy || meetingIntegrationPublishBusy} onClick={() => void createMeetingReviewBranch()}>
                               {meetingIntegrationBusy ? "Preparing review branch…" : currentMeeting.integrationWorktree
