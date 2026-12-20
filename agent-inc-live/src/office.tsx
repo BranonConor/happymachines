@@ -4499,13 +4499,16 @@ function LiveOffice() {
                                     teammate.verification.result === "running" ? "Checks running" :
                                       teammate.verification.result === "failed" ? "Check needs attention" : "Check is blocked"}
                               </Badge>}
-                              {(teammate.verification || teammate.successCriteria?.length || teammate.usedEarlierCode || teammate.reassignedFrom) &&
+                              {(teammate.brief || teammate.detail || teammate.verification || teammate.successCriteria?.length ||
+                                teammate.usedEarlierCode || teammate.reassignedFrom) &&
                                 <details className="text-xs">
                                   <summary className="cursor-pointer text-muted-foreground">
-                                    Work details{teammate.successCriteria?.length
+                                    {teammate.detail || teammate.brief ? "Full task and result" : "Work details"}{teammate.successCriteria?.length
                                       ? ` · ${teamSuccessCheckSummary(teammate.successChecks, teammate.successCriteria.length)}` : ""}
                                   </summary>
                                   <div className="mt-1 grid gap-1.5 text-muted-foreground">
+                                    {teammate.brief && <p className="break-words text-foreground">Task: {teammate.brief}</p>}
+                                    {teammate.detail && <p className="break-words">Result: {teammate.detail}</p>}
                                     {teammate.verification && <p className={currentCheckIssue ? "text-destructive" : undefined}>
                                       {teammate.verification.source} check · {teammate.verification.result} · {teammate.verification.current ? "current code" : "stale"}
                                       {teammate.verification.summary ? ` · ${teammate.verification.summary}` : ""}
@@ -4549,8 +4552,8 @@ function LiveOffice() {
                                             {teamOwnerBadgeLabel(work.state, !!work.newResult)}
                                           </Badge>
                                         </div>
-                                        <p className="line-clamp-2 text-xs break-words" title={work.brief}>{work.brief}</p>
-                                        {work.detail && <p className="line-clamp-2 text-xs break-words text-muted-foreground">{work.detail}</p>}
+                                        <p className="text-xs break-words">{work.brief}</p>
+                                        {work.detail && <p className="text-xs break-words text-muted-foreground">{work.detail}</p>}
                                         {work.verification && <p className={`text-xs break-words ${nestedCheckIssue
                                           ? "text-destructive" : "text-muted-foreground"}`}>
                                           {work.verification.source} check · {work.verification.result} · {work.verification.current ? "current code" : "stale"}
