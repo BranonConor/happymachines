@@ -2,6 +2,14 @@
 
 Mode: built-in image_gen for both generative edits; no CLI/API fallback.
 
+## Team review tray — review candidate
+
+Use case: a physical summary of team work for the manager's desk. The tray shows completed cards and one waiting card. Review only; it is not referenced by a room and is not scene-eligible.
+
+Tool: `pxl` code-as-art DSL, source commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`. Authored 2026-12-20. Source: `art-src/team-review-tray.px.js`. Build parameters: `node .local/tools/pxl/bin/pxl.js build art-src/team-review-tray.px.js --out .local/art-staging/team-review-tray --only team-review-tray`; lint: `node .local/tools/pxl/bin/pxl.js lint art-src/team-review-tray.px.js team-review-tray`; format conversion: `node scripts/pxl-png-to-rgba.mjs`. Canvas output: 36 × 29 RGBA, binary alpha, provisional bottom-center anchor [18, 25]. The indexed PNG is losslessly expanded to RGBA without changing any pixels. Colors are sampled from approved HappyMachines assets; no outside image reference or generative image model was used. SHA-256 is recorded beside `team-review-tray-review-01` in `manifest.json`.
+
+Exact art brief: Draw a compact horizontal desk review tray with three distinct task cards: two checked off in green, one waiting in muted purple. Use only colors sampled from approved HappyMachines office assets, transparent background, chunky crisp pixels, tinted dark outline, no text, and no baked lighting or shadows. Make its wooden base broad and low so it reads as a physical desk prop at room scale. This remains a review candidate and must not be placed in a live room without user approval.
+
 ## Task folio — review candidate
 
 Use case: a compact desk prop that makes ongoing agent work feel present in the office. Review only; it is not referenced by a room and is not scene-eligible.

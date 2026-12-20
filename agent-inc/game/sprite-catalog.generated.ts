@@ -1788,6 +1788,28 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "team-review-tray-review-01",
+    "file": "candidates/props/team-review-tray-review-01.png",
+    "width": 36,
+    "height": 29,
+    "anchorPixels": [
+      18,
+      25
+    ],
+    "category": "props",
+    "status": "review candidate; not approved for scene use",
+    "source": "pxl",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "provisional bottom-center between the tray feet; review-only and not calibrated in scene",
+    "sha256": "817d3e11d7292708d9564abc5c2657ca68ef3cfbe376759e97d3ffe77a0c021b",
+    "provenance": {
+      "tool": "pxl",
+      "parameters": "Source art-src/team-review-tray.px.js; pxl commit c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; build 34x27 sprite, 16x preview; converted indexed PNG to 8-bit RGBA with scripts/pxl-png-to-rgba.mjs; lint clean",
+      "prompt": "Draw a compact horizontal desk review tray with three distinct task cards: two checked off in green, one waiting in muted purple. Use only colors sampled from approved HappyMachines office assets, transparent background, chunky crisp pixels, tinted dark outline, no text, and no baked lighting or shadows. Make its wooden base broad and low so it reads as a physical desk prop at room scale.",
+      "createdAt": "2026-12-20T11:22:49.185Z"
+    }
+  },
+  {
     "id": "terminal-icon",
     "file": "branding/terminal-icon.png",
     "width": 93,
