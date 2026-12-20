@@ -73,6 +73,7 @@ const defaultActivityMotion: CharacterActivityMotion = {
   thinking: { bobAmplitude: 0.018, swayAmplitude: 0.012, speed: 1.15, tiltAmplitude: 0.006 },
   working: { bobAmplitude: 0.01, swayAmplitude: 0.006, speed: 1.55, tiltAmplitude: 0.002 },
   blocked: { bobAmplitude: 0, swayAmplitude: 0.008, speed: 0.72, tiltAmplitude: 0.022 },
+  celebrating: { bobAmplitude: 0.09, speed: 6.5 },
 };
 const defaultIdleMotion: IdleMotionTuning = { bobAmplitude: 0.025, swayAmplitude: 0.01, speed: 1.4,
   classicBobAmplitude: DEFAULT_CLASSIC_BOB_AMPLITUDE, seatedBobAmplitude: DEFAULT_SEATED_BOB_AMPLITUDE,
@@ -105,7 +106,9 @@ function loadCharacterTuningDraft(): CharacterTuningDraft {
         Number.isFinite(item.swayAmplitude) && item.swayAmplitude >= 0 && item.swayAmplitude <= 0.05 &&
         Number.isFinite(item.speed) && item.speed >= 0 && item.speed <= 3 &&
         Number.isFinite(item.tiltAmplitude) && item.tiltAmplitude >= 0 && item.tiltAmplitude <= 0.04;
-    });
+    }) && (!motion.celebrating || Number.isFinite(motion.celebrating.bobAmplitude) &&
+      motion.celebrating.bobAmplitude >= 0 && motion.celebrating.bobAmplitude <= 0.2 &&
+      Number.isFinite(motion.celebrating.speed) && motion.celebrating.speed >= 0 && motion.celebrating.speed <= 8);
     const validIdleMotion = Number.isFinite(idleMotion.bobAmplitude) && idleMotion.bobAmplitude >= 0 && idleMotion.bobAmplitude <= 0.2 &&
       Number.isFinite(idleMotion.swayAmplitude) && idleMotion.swayAmplitude >= 0 && idleMotion.swayAmplitude <= 0.15 &&
       Number.isFinite(idleMotion.speed) && idleMotion.speed >= 0 && idleMotion.speed <= 8 &&
@@ -114,8 +117,10 @@ function loadCharacterTuningDraft(): CharacterTuningDraft {
       Number.isFinite(idleMotion.seatedSwayAmplitude) && idleMotion.seatedSwayAmplitude! >= 0 && idleMotion.seatedSwayAmplitude! <= 0.15 &&
       Number.isFinite(idleMotion.swaySpeed) && idleMotion.swaySpeed! >= 0 && idleMotion.swaySpeed! <= 8;
     if (draft.version !== 1 || !validIdle || !validWalk || !validMotion || !validIdleMotion) return fallback();
+    const activityMotion = Object.fromEntries((["thinking", "working", "blocked"] as const)
+      .map(state => [state, { ...motion[state] }])) as Pick<CharacterActivityMotion, "thinking" | "working" | "blocked">;
     return { version: 1, idleFacingMap: { ...idle }, walking: { ...walking, rows: { ...walking.rows } },
-      activityMotion: Object.fromEntries((["thinking", "working", "blocked"] as const).map(state => [state, { ...motion[state] }])) as CharacterActivityMotion,
+      activityMotion: { ...activityMotion, celebrating: motion.celebrating ? { ...motion.celebrating } : undefined },
       idleMotion };
   } catch {
     return fallback();
@@ -125,6 +130,7 @@ function loadCharacterTuningDraft(): CharacterTuningDraft {
 function ActivityMotionTuner({ motion, onChange }: {
   motion: CharacterActivityMotion; onChange: (next: CharacterActivityMotion) => void;
 }) {
+  const celebration = motion.celebrating ?? { bobAmplitude: 0.09, speed: 6.5 };
   const controls = [
     { key: "bobAmplitude", label: "Bob", max: 0.08, step: 0.002, suffix: "m" },
     { key: "swayAmplitude", label: "Sway", max: 0.05, step: 0.002, suffix: "m" },
@@ -142,6 +148,17 @@ function ActivityMotionTuner({ motion, onChange }: {
           onChange={(event) => onChange({ ...motion, [state]: { ...motion[state], [key]: Number(event.target.value) } })} />
       </label>)}
     </fieldset>)}
+    <fieldset className="hm-activity-motion-state">
+      <legend>Celebrating</legend>
+      <label className="hm-clip-tuner-control"><span>Bounce</span><strong>{celebration.bobAmplitude} m</strong>
+        <input type="range" min="0" max="0.2" step="0.002" value={celebration.bobAmplitude}
+          onChange={(event) => onChange({ ...motion, celebrating: { ...celebration, bobAmplitude: Number(event.target.value) } })} />
+      </label>
+      <label className="hm-clip-tuner-control"><span>Speed</span><strong>{celebration.speed} ×</strong>
+        <input type="range" min="0" max="8" step="0.05" value={celebration.speed}
+          onChange={(event) => onChange({ ...motion, celebrating: { ...celebration, speed: Number(event.target.value) } })} />
+      </label>
+    </fieldset>
   </section>;
 }
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { authoredCharacterFrameAt, type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
-import { characterDefinitionById, characterPoseFor } from "../agent-inc/game/character-content.js";
+import { characterCelebrationMotionFor, characterDefinitionById, characterPoseFor,
+  validateCharacterDefinition } from "../agent-inc/game/character-content.js";
 import type { CharacterPose, Facing } from "../agent-inc/game/sprite-art.js";
 
 const art: CharacterArtworkFrames<string> = {
@@ -48,4 +49,18 @@ test("reduced motion holds the first authored action frame", () => {
 
 test("an authored idle clip takes priority over its still pose", () => {
   assert.equal(authoredCharacterFrameAt(art, "idle", "idle", "left", 0.6, 0, false), "idle-left-2");
+});
+
+test("celebration motion is character-authored and older packs keep the established fallback", () => {
+  const character = characterDefinitionById("happymachines.coworker");
+  assert.deepEqual(characterCelebrationMotionFor(character), { bobAmplitude: 0.09, speed: 6.5 });
+  const customCharacter = { ...character, activityMotion: { ...character.activityMotion!,
+    celebrating: { bobAmplitude: 0.16, speed: 3.1 } } };
+  assert.deepEqual(characterCelebrationMotionFor(customCharacter), { bobAmplitude: 0.16, speed: 3.1 });
+  const legacyCharacter = { ...character, activityMotion: { thinking: character.activityMotion!.thinking,
+    working: character.activityMotion!.working, blocked: character.activityMotion!.blocked } };
+  assert.deepEqual(characterCelebrationMotionFor(legacyCharacter), { bobAmplitude: 0.09, speed: 6.5 });
+  validateCharacterDefinition(legacyCharacter);
+  assert.throws(() => validateCharacterDefinition({ ...character,
+    activityMotion: { ...character.activityMotion!, celebrating: { bobAmplitude: 0.21, speed: 6.5 } } }), /invalid sprite or animation contract/);
 });

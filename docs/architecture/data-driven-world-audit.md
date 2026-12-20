@@ -12,6 +12,8 @@ The first vertical slice is in place and has grown into a content pipeline. The 
 
 **Lighting increment:** window-sourced sun and moon beams now use a small room-authored recipe for their source width, floor width, vertical offsets, and floor-pool size. The shared renderer still calculates their projection and follows the existing light cycle; the workbench can preview and tune the two visible widths. Older packs receive dimensions matching the former fixed renderer values, so adding the schema does not change existing rooms.
 
+**Character motion increment:** completion celebration bounce speed and height now live in each character definition and can be tuned in the sprite showcase alongside thinking, working, and blocked motion. Older character packs inherit the established celebration values, reduced-motion behavior is unchanged, and invalid values are rejected by the shared character validator.
+
 This is an audit and implementation proposal, not a recommendation to replace the current scene, harness, or renderer.
 
 ## First implementation slice

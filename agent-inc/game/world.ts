@@ -23,7 +23,7 @@ import {
   type EnvironmentCharacterPlacement, type EnvironmentGeometryPlacement, type EnvironmentIdleMotion, type EnvironmentSurfacePalette, type FloorSurfaceRecipe, type SpriteInteractionDefinition, type WorkstationActivityPalette, type WorkstationAffordance, type WorkstationDefinition, type WorkstationObjectDefinition,
   type WorkstationTargetKind, type WorldEnvironmentDefinition,
 } from "./environment-content";
-import { characterAppearanceById, characterDefinitionById, characterPoseFor, DEFAULT_CHARACTER_ACTIVITY_MOTION,
+import { characterAppearanceById, characterCelebrationMotionFor, characterDefinitionById, characterPoseFor, DEFAULT_CHARACTER_ACTIVITY_MOTION,
   DEFAULT_CHARACTER_DEFINITION_ID, DEFAULT_CLASSIC_BOB_AMPLITUDE, DEFAULT_SEATED_BOB_AMPLITUDE,
   DEFAULT_SEATED_SWAY_AMPLITUDE, DEFAULT_IDLE_SWAY_SPEED,
   type CharacterDefinition } from "./character-content";
@@ -2744,8 +2744,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const activityMotion = isLive && agent.state === "working" && agent.activity !== "celebrating"
           ? (model.characterDefinition.activityMotion ?? DEFAULT_CHARACTER_ACTIVITY_MOTION)[agent.activity ?? "working"] : undefined;
         const activityBlend = activityMotion ? 1 - model.idleBlend : 0;
+        const celebrationMotion = characterCelebrationMotionFor(model.characterDefinition);
         const celebrationBounce = isLive && agent.activity === "celebrating" && !reducedMotion
-          ? Math.max(0, Math.sin(animationTime * 6.5 + index)) * 0.09 : 0;
+          ? Math.max(0, Math.sin(animationTime * celebrationMotion.speed + index)) * celebrationMotion.bobAmplitude : 0;
         const idleBob = Math.sin(animationTime * model.characterDefinition.idle.speed + index) *
           (seated ? model.characterDefinition.idle.seatedBobAmplitude ?? DEFAULT_SEATED_BOB_AMPLITUDE : isLive ? model.characterDefinition.idle.bobAmplitude :
             model.characterDefinition.idle.classicBobAmplitude ?? DEFAULT_CLASSIC_BOB_AMPLITUDE) * model.idleBlend;
