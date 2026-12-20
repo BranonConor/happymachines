@@ -347,7 +347,7 @@ On macOS, the restricted check and preview commands now run under a small superv
 
 ## Execution checkpoint
 
-**Goal.** On `feat/personified-agent-workspace`, ship a reliable local office where a user can describe a result to a persistent manager, watch coworkers work, and review or recover the deliverable from the same conversation. Routine delegation runs under standing team and repository grants. Humans can inspect individual work or intervene when needed. The office still works as a conversation app if its scene fails.
+**Goal.** On `feat/happymachines-harness-next`, continue toward a reliable local office where a user can describe a result to a persistent manager, watch coworkers work, and review or recover the deliverable from the same conversation. Routine delegation runs under standing team and repository grants. Humans can inspect individual work or intervene when needed. The office still works as a conversation app if its scene fails. Checkpoint `c8d890b` is pushed to `main`; active work continues from that commit.
 
 | Capability | Evidence and remaining release work |
 | --- | --- |
