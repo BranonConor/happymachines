@@ -1690,6 +1690,9 @@ test("stopping a manager request cancels active and queued team work durably", a
     for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
     const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
     for (let attempt = 0; attempt < 100 && handoff.owners.filter(owner => owner.status === "running").length < 3; attempt++) await delay(10);
+    const activeOwner = handoff.owners.find(owner => owner.status === "running")!;
+    const laterUserRequestId = randomUUID();
+    await room.queuePrompt(activeOwner.agentId, "After the team request stops, handle this separate user request.", laterUserRequestId);
     const rootWorkItemId = source.workItemId ?? source.runGroupId!;
     await room.stopOrchestration(rootWorkItemId);
     assert.ok(room.state.workItems!.find(item => item.id === rootWorkItemId)?.orchestrationCancelledAt);
@@ -1704,6 +1707,9 @@ test("stopping a manager request cancels active and queued team work durably", a
     await (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps();
     assert.equal(room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length, taskCount,
       "the scheduler must not restart cancelled queued work");
+    for (let attempt = 0; attempt < 100 && !room.state.tasks?.some(task => task.requestId === laterUserRequestId); attempt++) await delay(10);
+    assert.ok(room.state.tasks?.some(task => task.requestId === laterUserRequestId),
+      "a separately queued user message must survive team cancellation and run as its own request");
     await room.stopOrchestration(rootWorkItemId);
   } finally {
     await room.close();
