@@ -2131,7 +2131,7 @@ test("team scheduler waits on overlapping files but starts independent work", as
   }
 });
 
-test("a manager can delegate a long ordered plan to a smaller team", async () => {
+test("a manager keeps a bundled ordered plan with one teammate when the team is smaller than the plan", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, store, "/dedicated");
@@ -2144,6 +2144,7 @@ test("a manager can delegate a long ordered plan to a smaller team", async () =>
     };
     const manager = await hire(0, "Manager");
     const teammate = await hire(1, "Researcher");
+    const otherTeammate = await hire(2, "Writer");
     await room.send(manager.id, "Prepare an onboarding recommendation.");
     const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
     assert.ok(source);
@@ -2154,10 +2155,9 @@ test("a manager can delegate a long ordered plan to a smaller team", async () =>
     await room.proposeTeamWork(manager.id, {
       rationale: "Complete the research and recommendation in sequence.",
       tasks: [
-        { brief: "Collect onboarding findings.", suggestedAgentId: teammate.id },
+        { brief: "Collect onboarding findings." },
         { brief: "Review the findings for gaps.", dependsOn: [1] },
         { brief: "Draft the recommendation.", dependsOn: [2] },
-        { brief: "Prepare a concise handoff.", dependsOn: [3] },
       ],
     });
     adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
@@ -2168,7 +2168,14 @@ test("a manager can delegate a long ordered plan to a smaller team", async () =>
     assert.equal(meeting.owners.length, 1);
     assert.equal(meeting.owners[0]?.agentId, teammate.id);
     assert.equal(meeting.owners[0]?.status, "running");
-    assert.match(adapter.sessions.get(teammate.sessionId)?.sent[0] ?? "", /Prepare a concise handoff/);
+    const bundledPrompt = adapter.sessions.get(teammate.sessionId)?.sent[0] ?? "";
+    const stepOne = bundledPrompt.indexOf("Collect onboarding findings.");
+    const stepTwo = bundledPrompt.indexOf("Review the findings for gaps.");
+    const stepThree = bundledPrompt.indexOf("Draft the recommendation.");
+    assert.ok(stepOne >= 0 && stepOne < stepTwo && stepTwo < stepThree,
+      "one teammate must receive each dependent step in order");
+    assert.equal(adapter.sessions.get(otherTeammate.sessionId)?.sent.length, 0,
+      "the second eligible teammate must not start an out-of-order part of the bundle");
     assert.equal(source.delegationProposals?.[0]?.waitingReason, undefined);
   } finally {
     await room.close();
