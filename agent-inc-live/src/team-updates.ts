@@ -95,6 +95,7 @@ export type NestedTeamWork = {
   resultId?: string;
   newResult?: boolean;
   reviewTask?: { taskId: string; repository: string; branch: string };
+  retry?: TeamOwnerUpdate["retry"];
 };
 
 export type TeamVerificationUpdate = { source: "HappyMachines" | "Agent-reported";
@@ -365,7 +366,7 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
           state: pendingProposal ? "queued" : outcome.state,
           detail: pendingProposal?.waitingReason ?? outcome.detail,
           resultAt, resultId, newResult,
-          reviewTask: reviewTarget });
+          reviewTask: reviewTarget, retry: teamOwnerRetry(owner, childTask) });
         if (nested?.work.length) work.push(...nested.work);
         if (pendingProposal) {
           states.push("queued");
