@@ -49,6 +49,10 @@ function summarize(room) {
 
   const terminalItems = room.workItems.filter(item => item && isTerminal(item.status));
   const completedItems = terminalItems.filter(item => item.status === "completed");
+  const checkedTeamReviews = (Array.isArray(room.meetings) ? room.meetings : [])
+    .filter(meeting => validTimestamp(meeting?.integrationPreviewObservedAt));
+  const conflictingTeamReviews = checkedTeamReviews.filter(meeting =>
+    validTimestamp(meeting.integrationConflictObservedAt));
   const reviewTimes = [];
   const reviewableCompletionTimes = [];
   const reviewedTasks = [];
@@ -93,6 +97,7 @@ function summarize(room) {
   console.log(`Tasks recovered after failure/interruption: ${percent(recoveredItems, recoverableItems)}`);
   console.log(`Reported verification pass rate: ${percent(verificationPassed, verificationTotal)}`);
   console.log(`Work items with an observed parallel-edit overlap: ${percent(overlappingItems, completedItems.length)} of completed items`);
+  console.log(`Team reviews with an observed merge conflict: ${percent(conflictingTeamReviews.length, checkedTeamReviews.length)} of checked team reviews`);
   console.log(`Median wait for human review: ${minutes(median(reviewTimes))}`);
   console.log(`Reviewed latest results that requested changes: ${percent(changesRequested, reviewedTasks.length)}`);
   console.log("\nThis summarizes retained local records only. Missing/aged-out history is not inferred, and reported checks are not independently verified by this report.");

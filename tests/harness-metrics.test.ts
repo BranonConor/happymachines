@@ -14,6 +14,11 @@ test("local quality metrics aggregate task outcomes without exposing private tas
         { id: "SECRET_ITEM_ID_A", status: "completed" },
         { id: "SECRET_ITEM_ID_B", status: "failed" },
       ],
+      meetings: [
+        { id: "SECRET_CLEAN_REVIEW", integrationPreviewObservedAt: 10_000 },
+        { id: "SECRET_CONFLICTING_REVIEW", integrationPreviewObservedAt: 20_000,
+          integrationConflictObservedAt: 21_000 },
+      ],
       tasks: [
         { id: "SECRET_TASK_OLD", workItemId: "SECRET_ITEM_ID_A", attempt: 1, status: "failed",
           goal: "SECRET_PROMPT", repository: "SECRET_REPOSITORY", error: "Private failure detail" },
@@ -32,6 +37,7 @@ test("local quality metrics aggregate task outcomes without exposing private tas
     assert.match(output, /Tasks recovered after failure\/interruption: 50% \(1\/2\)/);
     assert.match(output, /Reported verification pass rate: 50% \(1\/2\)/);
     assert.match(output, /Work items with an observed parallel-edit overlap: 100% \(1\/1\) of completed items/);
+    assert.match(output, /Team reviews with an observed merge conflict: 50% \(1\/2\) of checked team reviews/);
     assert.match(output, /Median wait for human review: 1\.0 min/);
     assert.match(output, /Reviewed latest results that requested changes: 100% \(1\/1\)/);
     assert.doesNotMatch(output, /SECRET_|Private failure detail|private-fixture-state/);
