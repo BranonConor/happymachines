@@ -1464,6 +1464,7 @@ export class RoomController {
     if (state.schemaVersion === 33) state.schemaVersion = 34;
     if (state.schemaVersion === 34) state.schemaVersion = 35;
     if (state.schemaVersion === 35) state.schemaVersion = 36;
+    if (state.schemaVersion === 36) state.schemaVersion = 37;
     if (state.schemaVersion !== undefined) state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
     // Shared by the saved task, meeting, and assignment integrity checks below.
     // The map is built after migrations so old persisted states have normalized arrays.
@@ -1910,6 +1911,9 @@ export class RoomController {
         turn.requestFingerprint !== undefined && (typeof turn.requestFingerprint !== "string" || !/^[0-9a-f]{64}$/i.test(turn.requestFingerprint))) ||
       typeof meeting.summary !== "string" || meeting.summary.length > 4000 ||
       meeting.integrationWorktree !== undefined && !isMeetingIntegrationWorktree(meeting.integrationWorktree) ||
+      meeting.integrationPreviewObservedAt !== undefined && !Number.isFinite(meeting.integrationPreviewObservedAt) ||
+      meeting.integrationConflictObservedAt !== undefined && (!Number.isFinite(meeting.integrationConflictObservedAt) ||
+        meeting.integrationPreviewObservedAt === undefined) ||
       meeting.integrationHistory !== undefined && (!Array.isArray(meeting.integrationHistory) ||
         meeting.integrationHistory.length > MAX_MEETING_INTEGRATION_HISTORY || meeting.integrationHistory.some(item =>
           !isMeetingIntegrationWorktree(item)) ||
@@ -5345,6 +5349,15 @@ export class RoomController {
   /** Preview a combined merge of completed task branches in a team handoff. */
   async previewMeetingIntegration(id: string) {
     const { grant: _grant, ...preview } = await this.resolveMeetingIntegration(id);
+    if (preview.status === "clean" || preview.status === "conflicts") {
+      const meeting = this.meeting(id);
+      const observedAt = Date.now();
+      const firstPreview = meeting.integrationPreviewObservedAt === undefined;
+      const firstConflict = preview.status === "conflicts" && meeting.integrationConflictObservedAt === undefined;
+      if (firstPreview) meeting.integrationPreviewObservedAt = observedAt;
+      if (firstConflict) meeting.integrationConflictObservedAt = observedAt;
+      if (firstPreview || firstConflict) await this.publish();
+    }
     return preview;
   }
 

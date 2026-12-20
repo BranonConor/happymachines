@@ -279,6 +279,42 @@ test("meeting cancellation, failure, restart and archived participants preserve 
   await recovered.close();
 });
 
+test("combined branch preview records conflict presence once without retaining file paths", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const meeting = await room.createMeeting({ kind: "review", participantIds: [manager.id, teammate.id],
+      agenda: "Review the team result", sharedText: "A small change", maxTurns: 1 });
+    meeting.status = "completed";
+    type StubPreview = { grant?: unknown; status: "clean" | "conflicts" | "uncommitted" | "unavailable";
+      conflicts?: string[] };
+    const previewStates: StubPreview[] = [
+      { status: "clean", conflicts: [] },
+      { status: "conflicts", conflicts: ["private/path/to/file.ts"] },
+      { status: "conflicts", conflicts: ["private/path/to/file.ts"] },
+    ];
+    const controller = room as unknown as { resolveMeetingIntegration: (id: string) => Promise<StubPreview> };
+    controller.resolveMeetingIntegration = async () => previewStates.shift()!;
+
+    await room.previewMeetingIntegration(meeting.id);
+    const firstPreviewAt = meeting.integrationPreviewObservedAt;
+    assert.ok(firstPreviewAt);
+    assert.equal(meeting.integrationConflictObservedAt, undefined);
+    await room.previewMeetingIntegration(meeting.id);
+    const conflictAt = meeting.integrationConflictObservedAt;
+    assert.ok(conflictAt);
+    await room.previewMeetingIntegration(meeting.id);
+    assert.equal(meeting.integrationConflictObservedAt, conflictAt, "reopening the same conflict must not double count it");
+    assert.equal(JSON.stringify(store.saved).includes("private/path/to/file.ts"), false,
+      "only timestamps are retained; conflict paths stay out of quality metrics state");
+  } finally {
+    await room.close();
+  }
+});
+
 test("v3 state is backed up during migration and running meetings interrupt on restart", async () => {
   const dir = await mkdtemp(join(tmpdir(), "agentcorp-meeting-"));
   try {
