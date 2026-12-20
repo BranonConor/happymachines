@@ -627,7 +627,8 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
         assert.equal(task.humanReview?.contentFingerprint, diff.contentFingerprint);
         reviewDiffs.push(diff.files[0]);
       }
-      assert.equal(teamUpdatesByManager(office.state).get(manager.id)?.updates[0].state, "finished");
+      await waitFor(() => teamUpdatesByManager(office.state).get(manager.id)?.updates[0].state === "finished",
+        "the manager's final team follow-up to settle");
       const preview = await office.previewMeetingIntegration(meeting.id);
       assert.equal(preview.integrationReady, true, preview.blockers.join(", ") || preview.detail);
       assert.equal(preview.baseCommit, baseCommit);
