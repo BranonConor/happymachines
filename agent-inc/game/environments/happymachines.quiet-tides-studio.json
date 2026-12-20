@@ -726,26 +726,6 @@
       "height": 0.17,
       "depth": 0.3
     },
-    "trim": [
-      {
-        "id": "lower-wall-trim",
-        "centerY": 0.38,
-        "zOffset": 0.12,
-        "widthInset": 0.2,
-        "height": 0.55,
-        "depth": 0.06,
-        "color": 4016469
-      },
-      {
-        "id": "upper-wall-trim",
-        "centerY": 0.74,
-        "zOffset": 0.16,
-        "widthInset": 0.1,
-        "height": 0.08,
-        "depth": 0.1,
-        "color": 9280670
-      }
-    ],
     "structuralBlocks": [
       {
         "id": "observatory-wall-inlay",
@@ -1770,5 +1750,6 @@
     "characterClearance": 0.18,
     "waypointInset": 0.015
   },
-  "wallSconceRecipeId": "happymachines.classic-wall-sconce"
+  "wallSconceRecipeId": "happymachines.classic-wall-sconce",
+  "wallTrimRecipeId": "happymachines.warm-wall-trim"
 }

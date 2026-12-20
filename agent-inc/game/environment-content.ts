@@ -443,6 +443,8 @@ export type WorldEnvironmentDefinition = {
   workstation: WorkstationDefinition;
   /** Shared wall-mounted light recipe; the room still owns its placement and theme palette. */
   wallSconceRecipeId?: string;
+  /** Shared trim profile; the room still owns its window, seam and sconce layout. */
+  wallTrimRecipeId?: string;
   /** Additional workstation recipes used by desks with a different workstationId. */
   workstations?: readonly WorkstationDefinition[];
   plants: readonly PlantPlacementDefinition[];
@@ -717,10 +719,13 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     throw new TypeError("Environment content must be a JSON object.");
   }
   const raw = content as Omit<WorldEnvironmentDefinition, "coffee" | "gameScene" | "lounge" | "workstation" | "floorLamp" | "wall"> & {
-    wall: Omit<WorldEnvironmentDefinition["wall"], "sconce"> & { sconce?: WallSconceDefinition };
+    wall: Omit<WorldEnvironmentDefinition["wall"], "sconce" | "trim"> & {
+      sconce?: WallSconceDefinition; trim?: readonly WallTrimDefinition[];
+    };
     workstation?: WorkstationDefinition;
     workstationRecipeId?: string;
     wallSconceRecipeId?: string;
+    wallTrimRecipeId?: string;
     floorLamp?: FloorLampStructureDefinition;
     floorLampRecipeId?: string;
     loungeRecipeId?: string;
@@ -794,6 +799,24 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     invalidEnvironmentContent("wallSconceRecipeId", raw.wallSconceRecipeId
       ? `Unknown shared wall-sconce recipe '${raw.wallSconceRecipeId}'.`
       : "Room needs a wall-sconce definition or shared recipe ID.");
+  }
+  const wallTrimRecipes = worldObjectCatalog.wallTrims as unknown as {
+    id: string; definition: readonly WallTrimDefinition[];
+  }[];
+  const wallTrimMatches = typeof raw.wallTrimRecipeId === "string"
+    ? wallTrimRecipes.filter(recipe => recipe.id === raw.wallTrimRecipeId)
+    : [];
+  if (raw.wallTrimRecipeId && raw.wall.trim && !wallTrimMatches.length) {
+    invalidEnvironmentContent("wallTrimRecipeId", `Unknown shared wall-trim recipe '${raw.wallTrimRecipeId}'.`);
+  }
+  if (wallTrimMatches.length > 1) {
+    invalidEnvironmentContent("wallTrimRecipeId", `Shared wall-trim recipe '${raw.wallTrimRecipeId}' is duplicated.`);
+  }
+  const authoredWallTrim = raw.wall.trim ?? wallTrimMatches[0]?.definition;
+  if (!authoredWallTrim) {
+    invalidEnvironmentContent("wallTrimRecipeId", raw.wallTrimRecipeId
+      ? `Unknown shared wall-trim recipe '${raw.wallTrimRecipeId}'.`
+      : "Room needs a wall-trim definition or shared recipe ID.");
   }
   type LoungeContentInput = NonNullable<WorldEnvironmentDefinition["lounge"]> | {
     seatGroups?: readonly { id: string; seats: readonly EnvironmentPoint[] }[];
@@ -873,6 +896,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     workstation: authoredWorkstation,
     workstationRecipeId: raw.workstationRecipeId,
     wallSconceRecipeId: raw.wallSconceRecipeId,
+    wallTrimRecipeId: raw.wallTrimRecipeId,
     floorLamp: authoredFloorLamp,
     floorLampRecipeId: raw.floorLampRecipeId,
     loungeRecipeId: raw.loungeRecipeId,
@@ -930,7 +954,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
       materials: (raw.contextStation.materials ?? DEFAULT_CONTEXT_STATION.materials).map((material, index) => ({
         ...DEFAULT_CONTEXT_STATION.materials[index % DEFAULT_CONTEXT_STATION.materials.length], ...material,
       })) } : DEFAULT_CONTEXT_STATION,
-    wall: { ...raw.wall, sconce: authoredWallSconce,
+    wall: { ...raw.wall, sconce: authoredWallSconce, trim: authoredWallTrim,
       structuralBlocks: resolveWallStructuralBlocks(raw.wall.structuralBlocks, geometryRecipes),
       window: { ...raw.wall.window, exterior: raw.wall.window.exterior ?? DEFAULT_WINDOW_EXTERIOR,
         sunlight: { ...DEFAULT_WINDOW_SUNLIGHT, ...(raw.wall.window.sunlight ?? {}),
@@ -949,7 +973,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     } } : {}),
     } : raw.sign,
   } : { ...raw,
-    wall: raw.wall ? { ...raw.wall, sconce: authoredWallSconce,
+    wall: raw.wall ? { ...raw.wall, sconce: authoredWallSconce, trim: authoredWallTrim,
       structuralBlocks: resolveWallStructuralBlocks(raw.wall.structuralBlocks, geometryRecipes) } : raw.wall,
     surfaces: { ...raw.surfaces,
       loungeRug: { ...DEFAULT_LOUNGE_RUG_PALETTE, ...(raw.surfaces?.loungeRug ?? {}) } },
@@ -962,6 +986,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
     workstation: authoredWorkstation,
     workstationRecipeId: raw.workstationRecipeId,
     wallSconceRecipeId: raw.wallSconceRecipeId,
+    wallTrimRecipeId: raw.wallTrimRecipeId,
     floorLamp: authoredFloorLamp,
     floorLampRecipeId: raw.floorLampRecipeId,
     loungeRecipeId: raw.loungeRecipeId,

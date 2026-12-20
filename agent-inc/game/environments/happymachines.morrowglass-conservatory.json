@@ -279,26 +279,6 @@
       "height": 0.17,
       "depth": 0.3
     },
-    "trim": [
-      {
-        "id": "lower-wall-trim",
-        "centerY": 0.38,
-        "zOffset": 0.12,
-        "widthInset": 0.2,
-        "height": 0.55,
-        "depth": 0.06,
-        "color": 6835262
-      },
-      {
-        "id": "upper-wall-trim",
-        "centerY": 0.74,
-        "zOffset": 0.16,
-        "widthInset": 0.1,
-        "height": 0.08,
-        "depth": 0.1,
-        "color": 13015650
-      }
-    ],
     "bookcases": [
       {
         "id": "morrowglass-bookcase-left",
@@ -984,5 +964,6 @@
       "decay": 2,
       "nightBoost": 1.25
     }
-  ]
+  ],
+  "wallTrimRecipeId": "happymachines.mist-wall-trim"
 }

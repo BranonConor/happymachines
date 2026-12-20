@@ -1,7 +1,7 @@
 {
   "id": "happymachines.moonwell-cafe",
   "version": 1,
-  "name": "Moonwell Caf\u00e9",
+  "name": "Moonwell Café",
   "room": {
     "halfWidth": 9.4,
     "back": -6.4,
@@ -292,26 +292,6 @@
       "height": 0.17,
       "depth": 0.3
     },
-    "trim": [
-      {
-        "id": "lower-wall-trim",
-        "centerY": 0.38,
-        "zOffset": 0.12,
-        "widthInset": 0.2,
-        "height": 0.55,
-        "depth": 0.06,
-        "color": 6835262
-      },
-      {
-        "id": "upper-wall-trim",
-        "centerY": 0.74,
-        "zOffset": 0.16,
-        "widthInset": 0.1,
-        "height": 0.08,
-        "depth": 0.1,
-        "color": 13015650
-      }
-    ],
     "bookcases": [
       {
         "id": "moonwell-bookcase-left",
@@ -1217,5 +1197,6 @@
         }
       ]
     }
-  ]
+  ],
+  "wallTrimRecipeId": "happymachines.mist-wall-trim"
 }
