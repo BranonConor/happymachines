@@ -37,7 +37,8 @@ export function teamAllowsDelegationTo(teamMemberIds: readonly string[] | undefi
   return teamMemberIds === undefined || teamMemberIds.includes(agentId);
 }
 
-export type DelegationTeamOption = { id: string; name: string; availability: string };
+export type DelegationTeamOption = { id: string; name: string; availability: string; role?: string; specialties?: string[];
+  projectAccess?: string; projectAccessDetail?: string };
 
 /** Keep removed-but-selected teammates visible so a manager can clean up its saved roster. */
 export function delegationTeamOptions(selectedIds: readonly string[] | undefined,
