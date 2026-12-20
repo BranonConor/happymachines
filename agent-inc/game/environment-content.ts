@@ -2665,6 +2665,84 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
   }
 }
 
+/** Validate every shared world-object recipe, including entries no room currently uses. */
+export function validateWorldObjectCatalog(catalog: unknown = worldObjectCatalog): void {
+  if (!catalog || typeof catalog !== "object" || Array.isArray(catalog)) {
+    invalidEnvironmentContent("$", "World object catalog must be a JSON object.");
+  }
+  const raw = catalog as Record<string, unknown>;
+  if (raw.version !== 1) invalidEnvironmentContent("version", "World object catalog version must be 1.");
+  const sections = ["workstations", "floorLamps", "lounges", "wallSconces", "wallTrims", "floors"] as const;
+  const bySection = new Map<typeof sections[number], Record<string, unknown>[]>();
+  for (const section of sections) {
+    const entries = raw[section];
+    if (!Array.isArray(entries)) invalidEnvironmentContent(section, `World object catalog ${section} must be an array.`);
+    const seen = new Set<string>();
+    const normalized: Record<string, unknown>[] = [];
+    for (const [index, entry] of entries.entries()) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        invalidEnvironmentContent(`${section}[${index}]`, "World object recipes must be JSON objects.");
+      }
+      const recipe = entry as Record<string, unknown>;
+      if (typeof recipe.id !== "string" || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(recipe.id)) {
+        invalidEnvironmentContent(`${section}[${index}].id`, "World object recipe IDs must be stable, namespaced IDs.");
+      }
+      if (seen.has(recipe.id)) invalidEnvironmentContent(`${section}[${recipe.id}].id`, `Duplicate ${section} recipe ID '${recipe.id}'.`);
+      seen.add(recipe.id);
+      normalized.push(recipe);
+    }
+    bySection.set(section, normalized);
+  }
+
+  // Reuse the room validator as the single source of truth for each recipe's
+  // geometry, semantic slots, activity cues, and placement constraints.
+  const base = LIVE_OFFICE_ENVIRONMENT;
+  const check = (section: string, id: string, definition: Partial<WorldEnvironmentDefinition>) => {
+    try { validateEnvironmentDefinition({ ...base, ...definition }); }
+    catch (error) {
+      const path = error instanceof EnvironmentContentValidationError ? error.path : "definition";
+      invalidEnvironmentContent(`${section}[${id}].${path}`, error instanceof Error ? error.message : "Invalid world object recipe.");
+    }
+  };
+  for (const item of bySection.get("workstations")!) {
+    const source = item as unknown as WorkstationDefinition;
+    const workstation: WorkstationDefinition = { ...base.workstation, ...source,
+      activityPalette: {
+        activity: { ...base.workstation.activityPalette!.activity, ...(source.activityPalette?.activity ?? {}) },
+        recovery: { ...base.workstation.activityPalette!.recovery, ...(source.activityPalette?.recovery ?? {}) },
+      },
+      activityKeywords: { ...base.workstation.activityKeywords!, ...(source.activityKeywords ?? {}) },
+      presentation: {
+        activityHalo: { ...base.workstation.presentation!.activityHalo, ...source.presentation?.activityHalo },
+        screenGlow: { ...base.workstation.presentation!.screenGlow, ...source.presentation?.screenGlow },
+        statusLight: { ...base.workstation.presentation!.statusLight, ...source.presentation?.statusLight },
+        notice: { ...base.workstation.presentation!.notice, ...source.presentation?.notice },
+      } };
+    check("workstations", workstation.id, { workstation, workstations: [],
+      desks: base.desks.map(desk => ({ ...desk, workstationId: workstation.id })) });
+  }
+  for (const item of bySection.get("floorLamps")!) {
+    const recipe = item as { id: string; structure: FloorLampStructureDefinition };
+    check("floorLamps", recipe.id, { floorLamp: recipe.structure });
+  }
+  for (const item of bySection.get("lounges")!) {
+    const recipe = item as { id: string; definition: NonNullable<WorldEnvironmentDefinition["lounge"]> };
+    check("lounges", recipe.id, { lounge: recipe.definition });
+  }
+  for (const item of bySection.get("wallSconces")!) {
+    const recipe = item as { id: string; definition: WallSconceDefinition };
+    check("wallSconces", recipe.id, { wall: { ...base.wall, sconce: recipe.definition } });
+  }
+  for (const item of bySection.get("wallTrims")!) {
+    const recipe = item as { id: string; definition: readonly WallTrimDefinition[] };
+    check("wallTrims", recipe.id, { wall: { ...base.wall, trim: recipe.definition } });
+  }
+  for (const item of bySection.get("floors")!) {
+    const recipe = item as { id: string; definition: FloorSurfaceRecipe };
+    check("floors", recipe.id, { floor: recipe.definition });
+  }
+}
+
 /** Validate higher-level content against the renderer's registered low-level assets. */
 export function validateEnvironmentAssetReferences(
   environment: WorldEnvironmentDefinition,

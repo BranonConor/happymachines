@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
-  workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
+  validateWorldObjectCatalog, workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
@@ -194,6 +194,25 @@ test("environment loader rejects an unknown shared workstation recipe", () => {
   assert.throws(() => loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
     floor: undefined, floorRecipeId: "happymachines.missing-floor",
   }), /Unknown shared floor recipe 'happymachines\.missing-floor'/);
+});
+
+test("world object catalog validation checks unused recipes and duplicate IDs", async () => {
+  const source = await readFile(new URL("../agent-inc/game/objects/catalog.json", import.meta.url), "utf8");
+  const catalog = JSON.parse(source) as Record<string, unknown>;
+  assert.doesNotThrow(() => validateWorldObjectCatalog(catalog));
+
+  const duplicate = structuredClone(catalog) as typeof catalog;
+  const workstations = duplicate.workstations as Array<Record<string, unknown>>;
+  workstations.push(structuredClone(workstations[0]!));
+  assert.throws(() => validateWorldObjectCatalog(duplicate), /Duplicate workstations recipe ID/);
+
+  const malformedUnused = structuredClone(catalog) as typeof catalog;
+  const floors = malformedUnused.floors as Array<Record<string, unknown>>;
+  floors.push({ id: "happymachines.unused-broken-floor", definition: { textureSize: [0, 1] } });
+  assert.throws(() => validateWorldObjectCatalog(malformedUnused), error =>
+    error instanceof Error && "path" in error && String(error.path).startsWith("floors[happymachines.unused-broken-floor]"));
+
+  assert.throws(() => validateWorldObjectCatalog({ ...catalog, version: 2 }), /version must be 1/);
 });
 
 test("the HappyMachines Office includes the approved manager handoff board as authored room content", async () => {
