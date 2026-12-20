@@ -37,6 +37,21 @@ export function teamAllowsDelegationTo(teamMemberIds: readonly string[] | undefi
   return teamMemberIds === undefined || teamMemberIds.includes(agentId);
 }
 
+export type DelegationTeamOption = { id: string; name: string; availability: string };
+
+/** Keep removed-but-selected teammates visible so a manager can clean up its saved roster. */
+export function delegationTeamOptions(selectedIds: readonly string[] | undefined,
+  activeOptions: readonly DelegationTeamOption[], savedPersonas: readonly { id: string; name: string }[]): DelegationTeamOption[] {
+  const activeIds = new Set(activeOptions.map(option => option.id));
+  const personaNames = new Map(savedPersonas.map(persona => [persona.id, persona.name]));
+  const formerOptions = [...new Set(selectedIds ?? [])].filter(id => !activeIds.has(id)).map(id => ({
+    id,
+    name: personaNames.get(id) ?? "Former teammate",
+    availability: "Former teammate",
+  }));
+  return [...activeOptions, ...formerOptions];
+}
+
 /** Whether this manager currently has at least one available teammate to delegate to. */
 export function hasAvailableTeamDelegate(managerId: string, teamMemberIds: readonly string[] | undefined,
   availableAgentIds: readonly string[]): boolean {

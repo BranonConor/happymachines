@@ -49,7 +49,7 @@ import { currentMeetingPreview, meetingIntegrationReviewProgress, meetingPreview
   type CachedMeetingPreview } from "./meeting-preview-cache";
 import { failedMeetingDependency } from "../../server/meeting-dependencies";
 import { TEAM_RECAP_PROMPT } from "../../shared/team-recap";
-import { hasAvailableTeamDelegate, teamSuccessCheckLabel, teamSuccessCheckSummary } from "../../shared/team-delegation";
+import { delegationTeamOptions, hasAvailableTeamDelegate, teamSuccessCheckLabel, teamSuccessCheckSummary } from "../../shared/team-delegation";
 import { isTaskReviewVersion, pullRequestEvidenceScope, taskHasReviewableChanges, taskReviewHasLaterCodeChanges, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
 import { subscribeToOfficeRoom } from "./office-room-feed";
 import type { CodeDiffFile } from "./code-diff-workspace";
@@ -467,6 +467,8 @@ function DelegationTeamSettings({ manager, coworkers, onSave }: {
       ]} />
     {scope === "team" && <fieldset className="flex flex-col gap-2" disabled={saving}>
       <legend className="mb-2 text-sm font-medium">Teammates</legend>
+      {coworkers.some(coworker => coworker.availability === "Former teammate") &&
+        <p className="text-muted-foreground">Former teammates stay selected until you remove them here.</p>}
       {coworkers.length === 0 && <p>No coworkers yet. Add an agent to build this team.</p>}
       {coworkers.map(coworker => {
         const checked = memberIds.includes(coworker.id);
@@ -5511,10 +5513,13 @@ function LiveOffice() {
                     </div>
                     {selectedPersona && !selectedAgent.archived && <DelegationTeamSettings
                       key={selectedPersona.id} manager={selectedPersona}
-                      coworkers={(sdkRoom?.agents ?? []).filter(coworker => coworker.id !== selectedAgent.id &&
+                      coworkers={delegationTeamOptions(selectedPersona.teamMemberIds,
+                        (sdkRoom?.agents ?? []).filter(coworker => coworker.id !== selectedAgent.id &&
                         (!coworker.archived || selectedPersona.teamMemberIds?.includes(coworker.id)))
                         .map(coworker => ({ id: coworker.id, name: agentName(sdkRoom, coworker),
-                          availability: delegationAvailability(coworker, personaFor(sdkRoom, coworker)) }))}
+                          availability: coworker.archived ? "Former teammate" :
+                            delegationAvailability(coworker, personaFor(sdkRoom, coworker)) })),
+                        sdkRoom?.personas ?? [])}
                       onSave={memberIds => act("persona-delegation-team", { personaId: selectedPersona.id, memberIds })} />}
                     <Disclosure.Root className="agent-settings-more panel-section">
                       <Disclosure.Trigger>More options · notes, career, projects & assignments</Disclosure.Trigger>

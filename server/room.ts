@@ -3799,8 +3799,9 @@ export class RoomController {
       // sequence if access is consistent and any owner hints agree.
       const suggestedOwnerIds = new Set(proposal.tasks.flatMap(item => item.suggestedAgentId ? [item.suggestedAgentId] : []));
       const suggestedOwnerId = [...suggestedOwnerIds][0];
+      const bundledOwnerCandidates = editCount > 0 ? eligible.filter(agent => editors.has(agent.id)) : eligible;
       const bundleOrderedWork = orderedWork && eligible.length < proposal.tasks.length && new Set(scopes).size === 1 &&
-        suggestedOwnerIds.size <= 1 && (!suggestedOwnerId || eligible.some(agent => agent.id === suggestedOwnerId));
+        bundledOwnerCandidates.length > 0 && suggestedOwnerIds.size <= 1;
       const requiredTeammates = orderedWork && !bundleOrderedWork ? proposal.tasks.length : mixedAccess ? 2 : 1;
       const requiredEditors = orderedWork && !bundleOrderedWork ? editCount : Math.min(1, editCount);
 
@@ -3833,6 +3834,12 @@ export class RoomController {
       const loadByAgent = new Map(eligible.map(agent => [agent.id,
         (this.state.tasks ?? []).filter(item => item.agentId === agent.id && item.status === "running").length +
         this.state.meetings!.flatMap(meeting => meeting.owners).filter(owner => owner.agentId === agent.id && owner.status === "queued").length]));
+      const bundledOwner = bundleOrderedWork
+        ? bundledOwnerCandidates.find(agent => agent.id === suggestedOwnerId) ?? [...bundledOwnerCandidates].sort((left, right) =>
+          (loadByAgent.get(left.id) ?? 0) - (loadByAgent.get(right.id) ?? 0) ||
+          (left.deskIndex ?? Number.MAX_SAFE_INTEGER) - (right.deskIndex ?? Number.MAX_SAFE_INTEGER) ||
+          (left.name ?? "").localeCompare(right.name ?? ""))[0]
+        : undefined;
       const assigned = new Map<string, { briefs: string[]; criteria: string[]; scope: AgentTask["repositoryAccess"] }>();
       const ownerByTaskPosition: string[] = [];
       // Reserve scarce Edit grants first. Positions remain in proposal order
@@ -3841,6 +3848,7 @@ export class RoomController {
         .sort((left, right) => Number(right.scope === "edit") - Number(left.scope === "edit"));
       for (const { proposed, index, scope } of proposals) {
         const available = eligible.filter(agent => {
+          if (bundleOrderedWork && agent.id !== bundledOwner?.id) return false;
           if (scope === "edit" && !editors.has(agent.id)) return false;
           const current = assigned.get(agent.id);
           if (current) return (!orderedWork || bundleOrderedWork) && current.scope === scope;
