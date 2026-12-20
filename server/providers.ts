@@ -110,7 +110,8 @@ export function sessionModel(profile: ModelProfile, env: NodeJS.ProcessEnv = pro
 export function safeProviderError(error: unknown, env: NodeJS.ProcessEnv = process.env, credentialNames: string[] = []): string {
   let message = error instanceof Error ? error.message : String(error);
   for (const [name, secret] of Object.entries(env)) {
-    if (secret && (secret.length >= 12 || credentialNames.includes(name))) {
+    const secretName = /(?:token|secret|password|passwd|credential|api[_-]?key|authorization|private[_-]?key)/i.test(name);
+    if (secret && (secretName || credentialNames.includes(name))) {
       message = message.replaceAll(secret, "[redacted]");
     }
   }

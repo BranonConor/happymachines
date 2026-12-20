@@ -62,6 +62,9 @@ test("invalid or unavailable providers fail explicitly and never include credent
   }
   assert.throws(() => validateProfile({ ...profile, apiKey: "secret" }), /Invalid model profile/);
   assert.throws(() => validateProfile({ ...profile, credentialEnv: "literal-value" }), /environment variable/);
-  assert.equal(safeProviderError(new Error("oops mock-provider-secret"), { EXTERNAL_CREDENTIAL: "mock-provider-secret" }),
+  assert.equal(safeProviderError(new Error("oops mock-provider-secret"), { EXTERNAL_CREDENTIAL: "mock-provider-secret" },
+    ["EXTERNAL_CREDENTIAL"]),
     "oops [redacted]");
+  assert.equal(safeProviderError(new Error("Review https://github.com/Fixture/guide/tree/main."),
+    { GITHUB_SERVER_URL: "https://github.com" }), "Review https://github.com/Fixture/guide/tree/main.");
 });
