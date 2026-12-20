@@ -17,7 +17,7 @@ import { restrictToolsDuringMeeting, SdkAdapter } from "../server/sdk.js";
 import { FileStore } from "../server/storage.js";
 import type { Agent, AgentTask, Meeting } from "../server/types.js";
 import { WebSearch } from "../server/web-search.js";
-import { TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
+import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
 
 test("meeting guard blocks even permission-free custom tools before external calls", async () => {
   let called = 0;
@@ -234,6 +234,11 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
           assert.ok(prompt.includes(`Worker's final summary: ${researcherSummary}`));
           assert.ok(!prompt.includes(partialResearch));
           streamModelReply(response, model, { content: reviewerSummary });
+        } else if (prompt.startsWith(TEAM_FOLLOWUP_PROMPT)) {
+          turns.push("followup");
+          assert.ok(prompt.includes(researcherSummary));
+          assert.ok(prompt.includes(reviewerSummary));
+          streamModelReply(response, model, { content: recapSummary });
         } else if (prompt.startsWith(TEAM_RECAP_PROMPT)) {
           turns.push("recap");
           const evidence = prompt.match(/<HappyMachinesTeamOutcomes>\n[^\n]+\n([^\n]+)\n<\/HappyMachinesTeamOutcomes>/);
@@ -361,13 +366,12 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
       const reviewTask = restarted.state.tasks?.find(task => task.id === savedReviewOwner.taskId);
       assert.ok(reviewTask?.contextSources?.some(source => source.label === "Completed prerequisites"));
 
-      const recapId = randomUUID();
-      await restarted.queuePrompt(manager.id, TEAM_RECAP_PROMPT, recapId);
-      const recap = await waitFor(() => restarted.state.tasks?.find(task => task.requestId === recapId && task.status === "completed"),
-        "the manager's recap to complete in its resumed session");
-      assert.equal(recap.finalSummary, recapSummary);
-      assert.ok(recap.contextSources?.some(source => source.label === "Team outcomes"));
-      assert.deepEqual(turns, ["manager proposed", "manager continued", "researcher", "researcher retry", "reviewer", "recap"]);
+      const followup = await waitFor(() => restarted.state.tasks?.find(task => task.agentId === manager.id &&
+        task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "completed"),
+      "the manager's autonomous team update to complete after the teammate retry");
+      assert.equal(followup.finalSummary, recapSummary);
+      assert.ok(followup.contextSources?.some(source => source.label === "Team outcomes"));
+      assert.deepEqual(turns, ["manager proposed", "manager continued", "researcher", "researcher retry", "reviewer", "followup"]);
       assert.equal(restarted.state.meetings?.length, 1);
     } finally {
       try {
@@ -428,6 +432,10 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
           streamModelReply(response, model, { content: "" });
           return;
         }
+        if (prompt.startsWith(TEAM_FOLLOWUP_PROMPT)) {
+          streamModelReply(response, model, { content: "The guide and index edits are complete and accepted. There are no remaining gaps or blockers, so no more teammate work is needed." });
+          return;
+        }
         if (prompt.startsWith(managerPrompt)) {
           const result = input.messages.find(message => message.role === "tool" && message.tool_call_id === toolCallId);
           if (managerRequests++ === 0) {
@@ -464,8 +472,8 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
       }
     });
 
-    async function waitFor<T>(read: () => T | undefined | false, description: string): Promise<T> {
-      const deadline = Date.now() + 10_000;
+    async function waitFor<T>(read: () => T | undefined | false, description: string, timeoutMs = 10_000): Promise<T> {
+      const deadline = Date.now() + timeoutMs;
       do {
         if (fixtureError) throw fixtureError;
         const value = read();
@@ -623,7 +631,18 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
         assert.equal(task.humanReview?.contentFingerprint, diff.contentFingerprint);
         reviewDiffs.push(diff.files[0]);
       }
-      assert.equal(teamUpdatesByManager(office.state).get(manager.id)?.updates[0].state, "finished");
+      const finalTeamState = await waitFor(() => {
+        const update = teamUpdatesByManager(office.state).get(manager.id)?.updates[0];
+        const managerTasks = office.state.tasks?.filter(task => task.agentId === manager.id) ?? [];
+        const systemTurnRunning = managerTasks.some(task =>
+          [TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT].includes(task.goal) && task.status === "running");
+        return update?.state === "finished" || update?.state === "attention" && !systemTurnRunning
+          ? { update, managerTasks: managerTasks.map(task => ({ id: task.id, requestId: task.requestId,
+            teamRecapRequestId: task.teamRecapRequestId, workItemId: task.workItemId, runGroupId: task.runGroupId,
+            goal: task.goal, status: task.status, error: task.error, proposalCount: task.delegationProposals?.length })) }
+          : undefined;
+      }, "the manager's final team follow-up to settle", 25_000);
+      assert.equal(finalTeamState.update?.state, "finished", JSON.stringify(finalTeamState));
       const preview = await office.previewMeetingIntegration(meeting.id);
       assert.equal(preview.integrationReady, true, preview.blockers.join(", ") || preview.detail);
       assert.equal(preview.baseCommit, baseCommit);

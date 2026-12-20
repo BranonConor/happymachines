@@ -526,6 +526,14 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
     if (task.goal !== TEAM_FOLLOWUP_PROMPT || !["running", "failed", "interrupted", "cancelled"].includes(task.status)) continue;
     const item = items.get(task.workItemId ?? task.runGroupId ?? task.id);
     if (!item?.orchestrationRootWorkItemId) continue;
+    const rootId = item.orchestrationRootWorkItemId;
+    const supersededBySuccessfulCheck = ["failed", "interrupted"].includes(task.status) && tasks.some(candidate => {
+      if (candidate.id === task.id || candidate.agentId !== task.agentId || candidate.assignmentId !== task.assignmentId ||
+        candidate.goal !== TEAM_FOLLOWUP_PROMPT || candidate.status !== "completed" || candidate.startedAt <= task.startedAt) return false;
+      const candidateItem = items.get(candidate.workItemId ?? candidate.runGroupId ?? candidate.id);
+      return candidateItem?.orchestrationRootWorkItemId === rootId;
+    });
+    if (supersededBySuccessfulCheck) continue;
     const proposal = (item.delegationProposals ?? task.delegationProposals ?? []).find(candidate =>
       candidate.status === "pending" || candidate.status === "accepted" && !!candidate.meetingId);
     const handoff = room?.meetings?.some(meeting => meeting.sourceTaskId === task.id);

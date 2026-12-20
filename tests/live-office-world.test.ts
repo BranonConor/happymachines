@@ -730,6 +730,16 @@ test("team updates show a running or failed autonomous follow-up decision", () =
   assert.equal(failed?.goal, "Follow-up decision");
   assert.equal(failed?.state, "attention");
   assert.match(failed?.detail ?? "", /team results are still saved/i);
+
+  const recovered = { ...decision, id: "recovered-decision", requestId: "recovered-request", status: "completed" as const,
+    startedAt: 5_000, updatedAt: 6_000, finalSummary: "The saved work is complete; nothing more needs delegation." };
+  source.teamRecapRequestId = recovered.requestId;
+  const recoveredItem: AgentWorkItem = { ...decisionItem, id: "recovered-decision-item", goal: TEAM_FOLLOWUP_PROMPT,
+    status: "completed", createdAt: recovered.startedAt, updatedAt: recovered.updatedAt, runIds: [recovered.id] };
+  const afterRecovery = teamUpdatesByManager({ tasks: [source, decision, recovered],
+    workItems: [root, decisionItem, recoveredItem] }).get("manager");
+  assert.ok(!afterRecovery?.updates.some(update => update.id === `followup:${decision.id}`),
+    "a successful later check for the same manager request clears only the stale decision warning");
 });
 
 test("the manager desk shows its own task first, then returns to the team's signal", () => {
