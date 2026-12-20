@@ -111,7 +111,7 @@ const assets = manifest.assets
     if (sceneEligible !== undefined && typeof sceneEligible !== "boolean") {
       throw new Error(`Sprite ${id} has an invalid scene eligibility flag.`);
     }
-    if (sceneBehavior !== undefined && !["live-monitor", "floor-plant", "character-sheet"].includes(sceneBehavior)) {
+    if (sceneBehavior !== undefined && !["live-monitor", "floor-plant", "character-sheet", "live-completion-notice"].includes(sceneBehavior)) {
       throw new Error(`Sprite ${id} has an unsupported scene behavior: ${String(sceneBehavior)}.`);
     }
     if (sceneBehavior !== undefined && sceneEligible !== true) {

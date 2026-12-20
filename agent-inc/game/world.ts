@@ -1772,7 +1772,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     complete: [track(stationNoticeArt("complete"))],
     failed: [track(stationNoticeArt("failed"))],
   };
-  const liveNoticeFrames: Record<LiveNoticeActivity, THREE.CanvasTexture> | null = isLive ? {
+  const liveNoticeFrames: Record<LiveNoticeActivity, THREE.Texture> | null = isLive ? {
     idle: track(liveNoticeArt("idle")),
     thinking: track(liveNoticeArt("thinking")),
     terminal: track(liveNoticeArt("terminal")),
@@ -2413,6 +2413,18 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let lastShadowUpdate = -Infinity;
   let lastLightingUpdate = -Infinity;
   let lastDiscreteRefresh = -Infinity;
+  if (liveNoticeFrames) {
+    void loadCatalogSprite("task-complete-pop").then(({ asset, texture }) => {
+      if (worldDisposed || asset.sceneBehavior !== "live-completion-notice") {
+        texture.dispose();
+        return;
+      }
+      track(texture);
+      liveNoticeFrames.complete = texture;
+      // Re-project once the approved pixel art is ready so an active cue updates promptly.
+      lastDiscreteRefresh = -Infinity;
+    }).catch((error: unknown) => console.warn("Could not load task completion cue:", error));
+  }
   let lastDarkTheme: boolean | null = null;
   let lastVisibleDesks = -1;
   let light = sampleDaylight(0, environment.daylight, environment.daylightMotion);
