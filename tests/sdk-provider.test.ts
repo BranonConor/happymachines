@@ -17,7 +17,7 @@ import { restrictToolsDuringMeeting, SdkAdapter } from "../server/sdk.js";
 import { FileStore } from "../server/storage.js";
 import type { Agent, AgentTask, Meeting } from "../server/types.js";
 import { WebSearch } from "../server/web-search.js";
-import { TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
+import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
 
 test("meeting guard blocks even permission-free custom tools before external calls", async () => {
   let called = 0;
@@ -426,6 +426,10 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
           // between an agent workspace and its task worktree. Acknowledge it
           // without treating it as another user task.
           streamModelReply(response, model, { content: "" });
+          return;
+        }
+        if (prompt.startsWith(TEAM_FOLLOWUP_PROMPT)) {
+          streamModelReply(response, model, { content: "The scoped edits are done and ready for review. No more work is needed first." });
           return;
         }
         if (prompt.startsWith(managerPrompt)) {
