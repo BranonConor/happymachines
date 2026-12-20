@@ -2,7 +2,7 @@ import type { Point } from "./geometry";
 
 /** Renderable actor states shared by the game and the live agent office. */
 export type SceneAgentState = "idle" | "walking" | "working" | "returning";
-export type SceneAgentActivity = "thinking" | "working" | "blocked";
+export type SceneAgentActivity = "thinking" | "working" | "blocked" | "celebrating";
 
 /** Mutable movement/presentation data consumed by the world renderer. */
 export type SceneAgent = {

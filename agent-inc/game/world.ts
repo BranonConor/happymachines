@@ -2741,16 +2741,18 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const seated = isLive && agent.state === "idle" &&
           (atDesk || !defaultDeskSlots.has(index) && isLoungeSeat(agent.target, environment));
         model.idleBlend = THREE.MathUtils.damp(model.idleBlend, agent.state === "idle" ? 1 : 0, 5, frameDelta);
-        const activityMotion = isLive && agent.state === "working"
+        const activityMotion = isLive && agent.state === "working" && agent.activity !== "celebrating"
           ? (model.characterDefinition.activityMotion ?? DEFAULT_CHARACTER_ACTIVITY_MOTION)[agent.activity ?? "working"] : undefined;
         const activityBlend = activityMotion ? 1 - model.idleBlend : 0;
+        const celebrationBounce = isLive && agent.activity === "celebrating" && !reducedMotion
+          ? Math.max(0, Math.sin(animationTime * 6.5 + index)) * 0.09 : 0;
         const idleBob = Math.sin(animationTime * model.characterDefinition.idle.speed + index) *
           (seated ? model.characterDefinition.idle.seatedBobAmplitude ?? DEFAULT_SEATED_BOB_AMPLITUDE : isLive ? model.characterDefinition.idle.bobAmplitude :
             model.characterDefinition.idle.classicBobAmplitude ?? DEFAULT_CLASSIC_BOB_AMPLITUDE) * model.idleBlend;
         const activityBob = activityMotion
           ? Math.sin(animationTime * activityMotion.speed + index) * activityMotion.bobAmplitude * activityBlend : 0;
         model.group.position.set(position.x,
-          (seated ? 0.14 : 0) + (reducedMotion ? 0 : idleBob + activityBob),
+          (seated ? 0.14 : 0) + (reducedMotion ? 0 : idleBob + activityBob + celebrationBounce),
           position.z);
         const idleSway = Math.sin(animationTime * (model.characterDefinition.idle.swaySpeed ?? DEFAULT_IDLE_SWAY_SPEED) + index) *
           (seated ? model.characterDefinition.idle.seatedSwayAmplitude ?? DEFAULT_SEATED_SWAY_AMPLITUDE :
@@ -2789,7 +2791,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           model.mugSteam.visible = isSlotActive(index) && agent.state === "idle" && !seated;
           model.mugSteam.position.x = model.facing === "left" ? -0.35 : 0.35;
         }
-        const motionState = agent.state === "working" ? agent.activity ?? "working" : agent.state === "idle" ? "idle" : "moving";
+        const motionState = agent.activity === "celebrating" ? "idle" :
+          agent.state === "working" ? agent.activity ?? "working" : agent.state === "idle" ? "idle" : "moving";
         const pose = characterPoseFor(motionState, seated, animationTime, index, reducedMotion, model.characterDefinition);
         const authored = model.authoredArt;
         const authoredWalk = authored?.walking[model.facing];

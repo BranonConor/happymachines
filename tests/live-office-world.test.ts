@@ -364,9 +364,12 @@ test("the completion placard expires from the recorded finish time without anoth
   const occupied: boolean[] = [];
   const completed = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 7_999);
   assert.equal(completed.get(0)?.workstationNotice, "complete");
+  assert.equal(completed.get(0)?.characterCue, "celebrating");
+  assert.equal(scene.agents[0]?.activity, "celebrating");
   assert.equal(completed.get(0)?.refreshAt, 8_000);
   const after = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 8_000);
   assert.equal(after.get(0)?.workstationNotice, null);
+  assert.equal(scene.agents[0]?.activity, undefined);
   assert.equal(after.get(0)?.refreshAt, undefined);
 });
 

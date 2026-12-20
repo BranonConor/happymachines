@@ -182,7 +182,8 @@ export function projectWorldActivity(actor: WorldActorActivitySnapshot,
         }
         const expiresAt = endedAt === undefined ? undefined : endedAt + 6_000;
         if (endedAt !== undefined && expiresAt !== undefined && now >= endedAt && now < expiresAt) {
-          return { presence: "waiting", workstationNotice: "complete", recoveryCue: null, refreshAt: expiresAt };
+          return { presence: "waiting", workstationNotice: "complete", recoveryCue: null,
+            characterCue: "celebrating", refreshAt: expiresAt };
         }
         return { presence: "waiting", workstationNotice: task.needsHumanAttention ? "review" : teamNotice, recoveryCue: null };
       }

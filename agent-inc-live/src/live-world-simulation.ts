@@ -66,8 +66,9 @@ export function reconcileLiveWorldScene(
       return;
     }
     const projectedPresence = activity[workstationIndex]?.presence;
-    agent.activity = projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked"
-      ? projectedPresence : undefined;
+    agent.activity = activity[workstationIndex]?.characterCue === "celebrating" ? "celebrating" :
+      projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked"
+        ? projectedPresence : undefined;
     const busy = projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
     const destination = presence[workstationIndex] !== "break" ? deskDestination :
       workstationIndex < minimumDesks
