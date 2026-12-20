@@ -429,6 +429,7 @@ function EnvironmentOverview() {
   const [layoutEditing, setLayoutEditing] = useState(false);
   const [draggingDeskId, setDraggingDeskId] = useState<string | null>(null);
   const [draggingCoffee, setDraggingCoffee] = useState(false);
+  const [draggingGameCore, setDraggingGameCore] = useState(false);
   const [draggingPlantId, setDraggingPlantId] = useState<string | null>(null);
   const [draggingLampId, setDraggingLampId] = useState<string | null>(null);
   const [draggingRoomLightId, setDraggingRoomLightId] = useState<string | null>(null);
@@ -438,6 +439,7 @@ function EnvironmentOverview() {
   const [draggingGeometryId, setDraggingGeometryId] = useState<string | null>(null);
   const [selectedDeskId, setSelectedDeskId] = useState(LIVE_OFFICE_ENVIRONMENT.desks[0]?.id ?? "");
   const [selectedCoffee, setSelectedCoffee] = useState(false);
+  const [selectedGameCore, setSelectedGameCore] = useState(false);
   const [selectedPlantId, setSelectedPlantId] = useState<string | null>(null);
   const [selectedLampId, setSelectedLampId] = useState<string | null>(null);
   const [selectedRoomLightId, setSelectedRoomLightId] = useState<string | null>(null);
@@ -543,6 +545,11 @@ function EnvironmentOverview() {
   useEffect(() => {
     if (selectedDeskId && !environment.desks.some((desk) => desk.id === selectedDeskId)) setSelectedDeskId(environment.desks[0]?.id ?? "");
   }, [environment, selectedDeskId]);
+  useEffect(() => {
+    if (selectedGameCore && (selectedDeskId || selectedCoffee || selectedPlantId || selectedLampId || selectedRoomLightId || selectedSpriteId || selectedCharacterId || selectedObstacleId || selectedGeometryId)) {
+      setSelectedGameCore(false);
+    }
+  }, [selectedCharacterId, selectedCoffee, selectedDeskId, selectedGameCore, selectedGeometryId, selectedLampId, selectedObstacleId, selectedPlantId, selectedRoomLightId, selectedSpriteId]);
   const room = environment.room;
   const map = { x: 34, y: 28, width: 632, height: 504 };
   const x = (worldX: number) => map.x + ((worldX + room.halfWidth) / (room.halfWidth * 2)) * map.width;
@@ -752,6 +759,27 @@ function EnvironmentOverview() {
       position: { x: nextX, z: nextZ },
       breakSpots: current.coffee.breakSpots.map((spot) => ({ x: spot.x + dx, z: spot.z + dz })),
     } });
+  };
+  const moveGameCoreToMapPoint = (clientX: number, clientY: number) => {
+    const svg = mapSvgRef.current;
+    const matrix = svg?.getScreenCTM();
+    const current = environmentRef.current;
+    const core = current.gameScene.core;
+    if (!svg || !matrix || !core) return;
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    const local = point.matrixTransform(matrix.inverse());
+    const room = current.gameScene.room;
+    const scale = core.scale ?? 1;
+    const halfWidth = core.form.contactShadow.size[0] * scale / 2;
+    const halfDepth = core.form.contactShadow.size[1] * scale / 2;
+    const nextX = Math.max(-room.halfWidth + halfWidth, Math.min(room.halfWidth - halfWidth,
+      ((local.x - map.x) / map.width) * room.halfWidth * 2 - room.halfWidth));
+    const nextZ = Math.max(room.back + halfDepth, Math.min(room.front - halfDepth,
+      room.back + ((local.y - map.y) / map.height) * (room.front - room.back)));
+    const next = { ...current, gameScene: { ...current.gameScene, core: { ...core, position: { x: nextX, z: nextZ } } } };
+    setRoom(next);
   };
   const movePlantToMapPoint = (plantId: string, clientX: number, clientY: number) => {
     const svg = mapSvgRef.current;
@@ -1119,6 +1147,19 @@ function EnvironmentOverview() {
     const next = { ...current, coffee: { ...current.coffee, glow: { ...current.coffee.glow, ...patch } } };
     setRoom(next);
     setPreviewEnvironment(next);
+  };
+  const updateGameCore = (patch: Partial<NonNullable<WorldEnvironmentDefinition["gameScene"]["core"]>>) => {
+    const current = environmentRef.current;
+    if (!current.gameScene.core) return;
+    const next = { ...current, gameScene: { ...current.gameScene, core: { ...current.gameScene.core, ...patch } } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const selectGameCore = () => {
+    setSelectedGameCore(true);
+    setSelectedDeskId(""); setSelectedCoffee(false); setSelectedPlantId(null); setSelectedLampId(null);
+    setSelectedRoomLightId(null); setSelectedSpriteId(null); setSelectedCharacterId(null);
+    setSelectedObstacleId(null); setSelectedGeometryId(null); setSelectedWallBlockId(null);
   };
   const selectRoomLight = (lightId: string) => {
     setSelectedRoomLightId(lightId);
@@ -2263,6 +2304,7 @@ function EnvironmentOverview() {
           if (draggingDeskId) moveDeskToMapPoint(draggingDeskId, event.clientX, event.clientY);
           else if (draggingDraftImage) moveDraftImageToMapPoint(event.clientX, event.clientY);
           else if (draggingCoffee) moveCoffeeToMapPoint(event.clientX, event.clientY);
+          else if (draggingGameCore) moveGameCoreToMapPoint(event.clientX, event.clientY);
           else if (draggingPlantId) movePlantToMapPoint(draggingPlantId, event.clientX, event.clientY);
           else if (draggingLampId) moveLampToMapPoint(draggingLampId, event.clientX, event.clientY);
           else if (draggingRoomLightId) moveRoomLightToMapPoint(draggingRoomLightId, event.clientX, event.clientY);
@@ -2271,10 +2313,11 @@ function EnvironmentOverview() {
           else if (draggingObstacleId) moveObstacleToMapPoint(draggingObstacleId, event.clientX, event.clientY);
           else if (draggingGeometryId) moveGeometryToMapPoint(draggingGeometryId, event.clientX, event.clientY);
         }} onPointerUp={() => {
-          if (draggingDeskId || draggingCoffee || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
+          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
           setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
+          setDraggingGameCore(false);
           setDraggingPlantId(null);
           setDraggingLampId(null);
           setDraggingRoomLightId(null);
@@ -2287,6 +2330,7 @@ function EnvironmentOverview() {
           setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
+          setDraggingGameCore(false);
           setDraggingPlantId(null);
           setDraggingLampId(null);
           setDraggingRoomLightId(null);
@@ -2327,6 +2371,47 @@ function EnvironmentOverview() {
             <rect x={x(environment.coffee.position.x - environment.coffee.counter.width / 2)} y={y(environment.coffee.position.z + 0.5)} width={x(environment.coffee.position.x + environment.coffee.counter.width / 2) - x(environment.coffee.position.x - environment.coffee.counter.width / 2)} height={Math.max(8, y(environment.coffee.position.z - 0.5) - y(environment.coffee.position.z + 0.5))} rx="5" className="hm-room-counter" />
             {environment.coffee.breakSpots.map((spot, index) => <circle key={`break-${index}`} cx={x(spot.x)} cy={y(spot.z)} r="3" className="hm-room-break-spot" />)}
           </g> : null}
+          {environment.gameScene.core ? (() => {
+            const core = environment.gameScene.core;
+            const halfWidth = core.form.contactShadow.size[0] * (core.scale ?? 1) / 2;
+            const halfDepth = core.form.contactShadow.size[1] * (core.scale ?? 1) / 2;
+            const left = gameX(core.position.x - halfWidth);
+            const right = gameX(core.position.x + halfWidth);
+            const top = gameY(core.position.z - halfDepth);
+            const bottom = gameY(core.position.z + halfDepth);
+            return <g className={`hm-room-geometry-target ${selectedGameCore ? "is-selected" : ""} ${draggingGameCore ? "is-dragging" : ""}`}
+              role="button" tabIndex={0} aria-pressed={selectedGameCore}
+              aria-label={`Classic scene ${core.label}${layoutEditing ? ", draggable" : ""}`}
+              onPointerDown={event => {
+                selectGameCore();
+                if (layoutEditing && event.button === 0) { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDraggingGameCore(true); moveGameCoreToMapPoint(event.clientX, event.clientY); }
+              }}
+              onClick={selectGameCore}
+              onKeyDown={event => {
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectGameCore(); }
+                if (layoutEditing && event.key.startsWith("Arrow")) {
+                  event.preventDefault();
+                  const current = environmentRef.current;
+                  const activeCore = current.gameScene.core;
+                  if (!activeCore) return;
+                  const step = event.shiftKey ? 1 : 0.25;
+                  const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+                  const dz = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+                  const room = current.gameScene.room;
+                  const halfWidth = activeCore.form.contactShadow.size[0] * (activeCore.scale ?? 1) / 2;
+                  const halfDepth = activeCore.form.contactShadow.size[1] * (activeCore.scale ?? 1) / 2;
+                  const next = { ...current, gameScene: { ...current.gameScene, core: { ...activeCore, position: {
+                    x: Math.max(-room.halfWidth + halfWidth, Math.min(room.halfWidth - halfWidth, activeCore.position.x + dx)),
+                    z: Math.max(room.back + halfDepth, Math.min(room.front - halfDepth, activeCore.position.z + dz)),
+                  } } } };
+                  setRoom(next);
+                  setPreviewEnvironment(next);
+                }
+              }}>
+              <rect x={left} y={top} width={right - left} height={bottom - top} rx="6" className="hm-room-geometry" />
+              <text x={(left + right) / 2} y={(top + bottom) / 2 + 3} textAnchor="middle" className="hm-room-geometry-label">CORE</text>
+            </g>;
+          })() : null}
           {(environment.lounge?.seatGroups ?? []).flatMap(group => group.seats).map((seat, index) => <rect key={`seat-${index}`} x={x(seat.x) - 5} y={y(seat.z) - 4} width="10" height="8" rx="2" className="hm-room-seat" />)}
           {environment.plants.map((plant) => <g key={plant.id} className={`hm-room-plant-target ${selectedPlantId === plant.id ? "is-selected" : ""} ${draggingPlantId === plant.id ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selectedPlantId === plant.id} aria-label={`${plant.id}${layoutEditing ? ", draggable plant" : ""}`} onPointerDown={(event) => {
             setSelectedPlantId(plant.id);
@@ -2834,6 +2919,20 @@ function EnvironmentOverview() {
               </label>)}
             </div>
           </details>
+        </div> : null}
+        {selectedGameCore && environment.gameScene.core ? <div className="hm-environment-selection">
+          <span className="hm-eyebrow">SELECTED CLASSIC SCENE FIXTURE</span>
+          <strong>{environment.gameScene.core.label}</strong>
+          <span>Position {environment.gameScene.core.position.x.toFixed(2)}, {environment.gameScene.core.position.z.toFixed(2)}</span>
+          <small>Drag the Core marker in the room plan. This edits only the classic scene pack.</small>
+          <label>Label<Input maxLength={48} value={environment.gameScene.core.label}
+            onChange={event => updateGameCore({ label: event.currentTarget.value })} /></label>
+          <div className="hm-environment-bounds-grid">
+            <label>Scale<Input type="number" min="0.5" max="1.5" step="0.05" value={environment.gameScene.core.scale ?? 1}
+              onChange={event => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateGameCore({ scale: Math.max(0.5, Math.min(1.5, value)) }); }} /></label>
+            <label className="hm-environment-color-control"><span>Glow color</span><Input type="color" value={colorValue(environment.gameScene.core.glowColor)}
+              aria-label="Classic scene Core glow color" onChange={event => updateGameCore({ glowColor: Number.parseInt(event.currentTarget.value.slice(1), 16) })} /></label>
+          </div>
         </div> : null}
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Room characters</strong><Badge variant="outline">{environment.characterPlacements.length}</Badge></div>
         <div className="hm-environment-prop-add"><SelectField label="Choose character look" value={newCharacterAppearanceId} onValueChange={setNewCharacterAppearanceId} options={COWORKER_APPEARANCES.map((appearance) => ({ value: appearance.id, label: appearance.id.replace(/^happymachines\\.coworker\\./, "") }))} /><AppButton size="sm" onClick={addCharacterPlacement}><Plus aria-hidden="true" /> Add character</AppButton></div>
