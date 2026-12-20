@@ -176,6 +176,12 @@ Continue incrementally:
 
 `agent-inc/game/environment-content.ts` owns the typed environment contract. `agent-inc/game/environments/` and `agent-inc/game/characters/` hold versioned packs; generator scripts build shared catalogs. `agent-inc/game/asset-registry.ts` and the reviewed asset manifest define the available production visuals. `agent-inc-live/src/world-projection.ts` and `world-activity.ts` map persisted work state into transient scene intent. `agent-inc/game/world.ts` remains the renderer and interaction implementation.
 
+### HD-2D art direction: keep the office, deepen the stage
+
+Use the recent Stardew HD-2D experiments as rendering references, not as source maps or asset packs. The transferable recipe is to preserve readable pixel-art shapes, place them in a dimensional lit environment, and let grounded shadows and restrained atmosphere explain depth. For HappyMachines, keep the authored office layout, object silhouettes, palette, and pixel scale. Prioritize stable feet-level anchors, crisp nearest-filtered sprites, consistent apparent sprite size, warm local lighting, and soft contact shadows. Any camera tilt, depth of field, glow, or volumetric-style effect must remain subtle and optional so textural pixel edges stay sharp and workstation interactions remain legible. Do not import third-party art or reproduce the Stardew map.
+
+References: [Harris Caine's Stardew post](https://x.com/harriscainee/status/2130562396842492299?s=42), [HD-2D billboard sprites, shadows, and tilt-shift](https://www.spritecook.ai/blog/hd-2d-2-5d-pixel-art-billboard-sprites), and the [Dynamic Shaders mod](https://www.nexusmods.com/stardewvalley/mods/40775) shared by the product owner. The SpriteCook article describes camera-facing sprite cards, stable pixel sizing, silhouette shadows, and nearest-neighbor art. As a related implementation reference, the [SDV-HD2D mod](https://www.nexusmods.com/stardewvalley/mods/54161) puts existing pixel art on a lit 3D stage and documents compatibility and performance tradeoffs. These references inspire rendering choices only; HappyMachines continues using its current Three.js renderer and approved original assets.
+
 This supports new environments made from existing recipes without changes to the agent harness. A new kind of structural object, interaction, or animation still needs an engine capability before authored content can use it.
 
 ## Phased migration
