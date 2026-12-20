@@ -5,7 +5,8 @@ import { sampleDaylight } from "./lighting";
 import { animationFrameAt, interpolatePosition } from "./animation";
 import { approvedSpriteAssetById, createPixelAsset, ENVIRONMENT_ASSET_REGISTRY, getPixelAssetDefinition, loadApprovedSpriteTexture, PIXEL_ASSET_REGISTRY, type PixelAssetId } from "./asset-registry";
 import { HD2DProp } from "./hd2d-prop";
-import { createNormalizedSpriteDepthMaterial, createNormalizedSpriteMaterial, createSpriteNormalMap } from "./sprite-normalization";
+import { createNormalizedSpriteDepthMaterial, createNormalizedSpriteMaterial, createSpriteNormalMap,
+  setNormalizedSpriteFrame } from "./sprite-normalization";
 import {
   agentArt,
   coffeeCounterArt, deskDetailArt,
@@ -589,7 +590,7 @@ function workstationArt(assetId: string, index: number, variant: "game" | "live"
   return definition.create(artVariant);
 }
 
-function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt) {
+function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt, normalMap: THREE.Texture | null) {
   const frameImage = frames.idle.away.image;
   if (frameImage instanceof HTMLCanvasElement && (frameImage.width !== liveCoworkerCharacter.frame.width ||
       frameImage.height !== liveCoworkerCharacter.frame.height)) {
@@ -605,6 +606,8 @@ function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt)
   backing.receiveShadow = false;
   const figure = cutout(group, frames.idle.away, 0, character.render.y, character.render.z,
     character.render.width, character.render.height, true);
+  setNormalizedSpriteFrame(figure.material as THREE.MeshStandardMaterial, frames.idle.away, normalMap);
+  setNormalizedSpriteFrame(backing.material as THREE.MeshStandardMaterial, frames.idle.away, normalMap);
   backing.rotation.y = 0;
   figure.rotation.y = 0;
   group.rotation.y = cutoutYaw;
@@ -715,6 +718,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const scene = new THREE.Scene();
   const artTextures: THREE.Texture[] = [];
   const trackedTextures = new Set<THREE.Texture>();
+  const spriteNormalMaps = new WeakMap<THREE.Texture, THREE.Texture | null>();
   const catalogSpriteLoads = new Map<string, ReturnType<typeof loadApprovedSpriteTexture>>();
   const ambientCharacterMotions: { figure: THREE.Mesh; baseY: number; baseRotation: number;
     motion: EnvironmentIdleMotion }[] = [];
@@ -727,6 +731,16 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       artTextures.push(art);
     }
     return art;
+  };
+  const normalMapForSprite = (texture: THREE.Texture): THREE.Texture | null => {
+    if (spriteNormalMaps.has(texture)) return spriteNormalMaps.get(texture) ?? null;
+    const normalMap = createSpriteNormalMap(texture);
+    if (normalMap) track(normalMap);
+    spriteNormalMaps.set(texture, normalMap);
+    return normalMap;
+  };
+  const setSpriteFrame = (material: THREE.MeshStandardMaterial, texture: THREE.Texture) => {
+    setNormalizedSpriteFrame(material, texture, normalMapForSprite(texture));
   };
   const loadCatalogSprite = (id: string) => {
     let load = catalogSpriteLoads.get(id);
@@ -1384,8 +1398,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         }
         track(authoredFrame);
         const spriteMaterial = figure.material as THREE.MeshStandardMaterial;
-        spriteMaterial.map = authoredFrame;
-        spriteMaterial.needsUpdate = true;
+        setSpriteFrame(spriteMaterial, authoredFrame);
         if (figure.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
           figure.customDepthMaterial.map = authoredFrame;
           figure.customDepthMaterial.needsUpdate = true;
@@ -1398,7 +1411,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const makeAgentModel = (id: number) => {
     const frames = agentArt(id);
     Object.values(frames).flatMap((directions) => Object.values(directions)).forEach(track);
-    const model = createAgent(id, shadowTexture, frames);
+    const model = createAgent(id, shadowTexture, frames, normalMapForSprite(frames.idle.away));
     const mugSteam = steamMap ? addSteam(model.group, 0.35, 0.62, 0.12, 0.24, 0.38) : null;
     if (mugSteam) mugSteam.visible = false;
     const halo = isLive ? new THREE.Mesh(
@@ -1461,12 +1474,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       model.backing.position.y = art.render.y + 0.01;
       model.backing.position.z = -0.065;
       const frame = art.idle[model.facing];
-      (model.figure.material as THREE.MeshStandardMaterial).map = frame;
+      setSpriteFrame(model.figure.material as THREE.MeshStandardMaterial, frame);
       if (model.figure.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
         model.figure.customDepthMaterial.map = frame;
         model.figure.customDepthMaterial.needsUpdate = true;
       }
-      (model.backing.material as THREE.MeshStandardMaterial).map = frame;
+      setSpriteFrame(model.backing.material as THREE.MeshStandardMaterial, frame);
     } else {
       const character = model.characterDefinition;
       model.figure.geometry.dispose();
@@ -1481,12 +1494,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       // Drop disposed authored textures immediately instead of waiting for the
       // next animation tick to replace the material maps.
       const frame = model.frames.idle[model.facing];
-      (model.figure.material as THREE.MeshStandardMaterial).map = frame;
+      setSpriteFrame(model.figure.material as THREE.MeshStandardMaterial, frame);
       if (model.figure.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
         model.figure.customDepthMaterial.map = frame;
         model.figure.customDepthMaterial.needsUpdate = true;
       }
-      (model.backing.material as THREE.MeshStandardMaterial).map = frame;
+      setSpriteFrame(model.backing.material as THREE.MeshStandardMaterial, frame);
     }
   };
   const setAgentCharacterDefinition = async (index: number, characterId: string) => {
@@ -2811,12 +2824,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const frame = authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
           animationTime, index / Math.PI, reducedMotion) : model.frames[pose][model.facing];
         if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {
-          (model.figure.material as THREE.MeshStandardMaterial).map = frame;
+          setSpriteFrame(model.figure.material as THREE.MeshStandardMaterial, frame);
           if (model.figure.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
             model.figure.customDepthMaterial.map = frame;
             model.figure.customDepthMaterial.needsUpdate = true;
           }
-          (model.backing.material as THREE.MeshStandardMaterial).map = frame;
+          setSpriteFrame(model.backing.material as THREE.MeshStandardMaterial, frame);
         }
       });
       specks.forEach((speck, i) => {

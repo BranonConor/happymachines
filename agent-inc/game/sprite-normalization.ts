@@ -85,6 +85,19 @@ export function createNormalizedSpriteMaterial(
   });
 }
 
+/** Rebinds an animated billboard frame and its matching light response together. */
+export function setNormalizedSpriteFrame(
+  material: THREE.MeshStandardMaterial,
+  texture: THREE.Texture,
+  normalMap: THREE.Texture | null,
+): void {
+  const normalMapPresenceChanged = (material.normalMap === null) !== (normalMap === null);
+  normalizeSpriteTexture(texture);
+  material.map = texture;
+  material.normalMap = normalMap;
+  if (normalMapPresenceChanged) material.needsUpdate = true;
+}
+
 /** Makes cutout shadows follow only the visible pixels in the RGBA sprite. */
 export function createNormalizedSpriteDepthMaterial(
   texture: THREE.Texture,
