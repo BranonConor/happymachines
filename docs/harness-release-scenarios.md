@@ -18,7 +18,7 @@ For scenarios 7a and 8c, a signed-in provider run remains **not run**. The works
 
 ### One manager-led follow-up
 
-In a disposable room, have a manager assign an initial task to one teammate. After the saved result arrives, confirm the manager gets a focused decision turn with that result and can delegate one concrete missing piece to another teammate without user approval. Confirm the second task is dispatched once, its result returns to the manager, and the user receives a final update. Verify the original request's follow-up allowance survives restart and blocks another follow-up in the same request chain; a new user request gets its own allowance. Cancel a teammate task and confirm cancellation is reported without autonomous replay. A focused room fixture now covers the successful two-teammate flow, the one-task cap, cancellation, and final recap. Real signed-in provider behavior remains **not run**.
+In a disposable room, have a manager assign an initial task to one teammate. After the saved result arrives, confirm the manager gets a focused decision turn with that result and can delegate concrete missing pieces to teammates without user approval. Confirm each follow-up batch is limited to three focused tasks, dispatches once, returns results to the manager, and ends with a user-facing update. Verify the original request's allowance of three follow-up rounds survives restart and is not exceeded; a new user request gets its own allowance. Cancel a teammate task and confirm cancellation is reported without autonomous replay. Focused room fixtures cover the multi-teammate flow, per-round and total caps, cancellation, and final recap. Real signed-in provider behavior remains **not run**.
 
 ## Local app and single-agent work
 
