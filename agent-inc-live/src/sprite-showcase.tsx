@@ -5,6 +5,11 @@ import { Input } from "./components/ui/input";
 import { DEFAULT_CLASSIC_BOB_AMPLITUDE, DEFAULT_IDLE_SWAY_SPEED, DEFAULT_SEATED_BOB_AMPLITUDE,
   DEFAULT_SEATED_SWAY_AMPLITUDE, loadCharacterDefinitionPack, type CharacterActivityMotion,
   type CharacterDefinition, type CharacterDefinitionPack } from "../../agent-inc/game/character-content";
+import { loadAuthoredCharacterArt, type AuthoredCharacterArtDefinition } from "../../agent-inc/game/authored-character-art";
+import { createWorld } from "../../agent-inc/game/world";
+import { LIVE_OFFICE_ENVIRONMENT } from "../../agent-inc/game/environment-content";
+import { DAY_LENGTH_SECONDS } from "../../agent-inc/game/lighting";
+import type { WorldSceneState } from "../../agent-inc/game/scene-state";
 import { approvedSpriteUrl, createPixelAsset, loadApprovedSpriteManifest, PIXEL_ASSET_REGISTRY,
   type ApprovedSpriteAsset, type PixelAssetDefinition, type PixelAssetId } from "../../agent-inc/game/asset-registry";
 import "../sprite-showcase.css";
@@ -46,6 +51,95 @@ function imageBase64(bytes: ArrayBuffer): string {
     binary += String.fromCharCode(...values.subarray(offset, Math.min(offset + 0x8000, values.length)));
   }
   return btoa(binary);
+}
+
+const copperCardiganSceneArt: AuthoredCharacterArtDefinition = {
+  render: { width: 0.95, height: 1.32, y: 0.67, z: 0 },
+  idle: {
+    source: "/assets/hd2d/happymachines-assets/candidates/characters/teammate-copper-cardigan-8dir-review-01.png",
+    grid: { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 },
+    frames: {
+      left: { row: 0, column: 3 },
+      right: { row: 0, column: 1 },
+      away: { row: 0, column: 2 },
+    },
+  },
+  walking: {
+    source: "/assets/hd2d/happymachines-assets/candidates/characters/teammate-copper-cardigan-8dir-review-01.png",
+    grid: { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 },
+    rows: { left: 0, right: 0, away: 0 },
+    columns: [1], framesPerSecond: 1, loop: true,
+  },
+};
+
+function CharacterSceneReview() {
+  const host = useRef<HTMLDivElement>(null);
+  const [timeOfDay, setTimeOfDay] = useState<"morning" | "evening">("morning");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const scene: WorldSceneState = {
+      mode: "live", time: 0,
+      agents: [{ id: 1, state: "idle", x: 0, z: 0, target: { x: 0, z: 0 }, route: [],
+        workLeft: 0, workTotal: 0, visitedContext: false }],
+      activeAgentSlots: [0], workflowIndicators: false,
+    };
+    let world: ReturnType<typeof createWorld> | null = null;
+    let frame = 0;
+    let disposed = false;
+    const minute = timeOfDay === "morning" ? 9 * 60 : 18 * 60;
+    scene.time = minute / 1440 * DAY_LENGTH_SECONDS;
+    try {
+      world = createWorld(element, scene, LIVE_OFFICE_ENVIRONMENT, {
+        onAgentHover: () => undefined, onAgentSelect: () => undefined,
+        noticeActivityForStation: () => null,
+      });
+      world.capturePositions();
+      const activeWorld = world;
+      void loadAuthoredCharacterArt(copperCardiganSceneArt).then((art) => {
+        if (disposed) { art.dispose(); return; }
+        activeWorld.setAgentCharacterArt(0, art);
+        const draw = (time: number) => {
+          if (disposed) return;
+          try {
+            activeWorld.render(time / 1000, 0, 1, true, false);
+            frame = window.requestAnimationFrame(draw);
+          } catch (cause) {
+            disposed = true;
+            window.cancelAnimationFrame(frame);
+            activeWorld.dispose();
+            const message = cause instanceof Error ? cause.message : "The character scene preview stopped.";
+            setError(message);
+          }
+        };
+        frame = window.requestAnimationFrame(draw);
+      }).catch((cause: unknown) => {
+        if (disposed) return;
+        world?.dispose();
+        world = null;
+        setError(cause instanceof Error ? cause.message : "The character scene preview could not load.");
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The character scene preview could not load.");
+    }
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(frame);
+      world?.dispose();
+    };
+  }, [timeOfDay]);
+
+  return <section className="hm-character-scene-review" aria-label="Copper cardigan candidate in the office scene">
+    <header><div><strong>Room-scale preview</strong><span>Actual office renderer · candidate only · not assigned to an agent</span></div>
+      <div className="hm-character-scene-times" aria-label="Preview lighting">
+        <AppButton size="sm" variant={timeOfDay === "morning" ? "default" : "outline"} aria-pressed={timeOfDay === "morning"} onClick={() => setTimeOfDay("morning")}>Morning</AppButton>
+        <AppButton size="sm" variant={timeOfDay === "evening" ? "default" : "outline"} aria-pressed={timeOfDay === "evening"} onClick={() => setTimeOfDay("evening")}>Evening</AppButton>
+      </div>
+    </header>
+    {error ? <p className="hm-character-scene-error" role="status">Scene preview unavailable: {error}</p> :
+      <div ref={host} className="hm-character-scene-stage" aria-label={`Candidate shown in the office in ${timeOfDay} light`} />}
+  </section>;
 }
 
 function categoryFor(asset: ApprovedSpriteAsset): string {
@@ -796,6 +890,7 @@ function Showcase() {
         </section> : selectedCharacterReview ? <section className="hm-character-review" aria-label="Character art review candidates">
           <div className="hm-character-review-notice"><strong>Review candidates · not in the live office</strong>
             <span>These PixelLab exports are kept separate from production characters until reviewed and approved.</span></div>
+          {characterReviewAssets.some(asset => asset.id === "teammate-copper-cardigan-8dir-review-01") && <CharacterSceneReview />}
           <div className="hm-character-review-grid">{characterReviewAssets.map((asset) => <article className={`hm-character-review-card ${asset.id.includes("directions-review") ? "is-sprite-sheet" : ""} ${asset.id.startsWith("mara-alternate-") ? "is-48px-character" : ""}`} key={asset.id}>
             <header><strong>{labelFromId(asset.id)}</strong><span>{asset.width} × {asset.height} px</span></header>
             <div className="hm-character-review-art"><img src={approvedSpriteUrl(asset)} alt={`${labelFromId(asset.id)} review candidate`} /></div>
