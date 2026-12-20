@@ -4274,6 +4274,29 @@ export class RoomController {
       return !scopedRepositories.size ? !requestedProjects.size :
         [...scopedRepositories].every(projectVisible);
     };
+    const savedOwnerTask = (meeting: Meeting, owner: Meeting["owners"][number]) => {
+      const saved = owner.taskId ? tasks.get(owner.taskId) : undefined;
+      return saved?.agentId === owner.agentId && saved.sourceMeetingId === meeting.id ? saved : undefined;
+    };
+    const findDeliveryBranchOwner = (meeting: Meeting, repository: string, branch: string,
+      visited = new Set<string>()): { owner: Meeting["owners"][number]; task: AgentTask } | undefined => {
+      if (visited.has(meeting.id)) return undefined;
+      const nextVisited = new Set(visited).add(meeting.id);
+      for (const owner of meeting.owners) {
+        const task = savedOwnerTask(meeting, owner);
+        if (!task) continue;
+        if (task.repository?.toLowerCase() === repository.toLowerCase() && task.branch === branch) return { owner, task };
+        if (!meeting.automaticDelegation) continue;
+        const nested = (this.state.meetings ?? []).filter(child => child.automaticDelegation &&
+          child.sourceTaskId === task.id && child.sourceAgentId === owner.agentId && child.status !== "cancelled" &&
+          child.owners.length > 0 && canShowHandoff(child));
+        for (const child of nested) {
+          const found = findDeliveryBranchOwner(child, repository, branch, nextVisited);
+          if (found) return found;
+        }
+      }
+      return undefined;
+    };
     const nestedTeamOutcomes = (sourceTaskId: string, sourceAgentId: string,
       seen = new Set<string>()): { goal?: string; workers: Record<string, unknown>[]; additionalWorkers: number;
         additionalHandoffs: number }[] => {
@@ -4405,18 +4428,14 @@ export class RoomController {
         const integration = meeting.integrationWorktree;
         const delivery = integration && this.canRead(agent, integration.repository) &&
           (!requestedProjects.size || requestedProjects.has(integration.repository.toLowerCase())) ? integration : undefined;
-        const deliveryIsCurrent = delivery && meeting.owners.every(owner => {
-          if ((owner.status ?? "queued") !== "completed") return false;
-          const savedTask = owner.taskId ? tasks.get(owner.taskId) : undefined;
-          const task = savedTask?.agentId === owner.agentId && savedTask.sourceMeetingId === meeting.id ? savedTask : undefined;
-          if (!task || task.status !== "completed") return false;
+        const deliveryIsCurrent = !!delivery && delivery.branchCommits.every(({ branch, commit }) => {
+          const source = findDeliveryBranchOwner(meeting, delivery.repository, branch);
+          if (!source || (source.owner.status ?? "queued") !== "completed" || source.task.status !== "completed") return false;
+          const { owner, task } = source;
           const review = task.humanReview;
           if (review?.decision === "changes-requested" || owner.outcome?.review?.decision === "changes-requested" ||
             owner.outcome?.review?.stale) return false;
-          if (owner.repositoryAccess === "read" || task.repositoryAccess === "read" || !task.repository || !task.branch) return true;
-          if (review?.decision !== "accepted" || taskReviewHasLaterCodeChanges(task)) return false;
-          const reviewedBranch = delivery.branchCommits.find(item => item.branch === task.branch);
-          return !!review.reviewedCommit && reviewedBranch?.commit === review.reviewedCommit;
+          return review?.decision === "accepted" && review.reviewedCommit === commit && !taskReviewHasLaterCodeChanges(task);
         });
         if (delivery) repositories.add(delivery.repository);
         const workers = meeting.owners.flatMap((owner): Record<string, unknown>[] => {
@@ -4472,14 +4491,9 @@ export class RoomController {
             // below; a large team must still be able to account for every
             // branch that went into this saved review.
             includedBranches: delivery.branchCommits.map(({ branch, commit }) => {
-              const owner = meeting.owners.find(item => {
-                const saved = item.taskId ? tasks.get(item.taskId) : undefined;
-                return saved?.agentId === item.agentId && saved.sourceMeetingId === meeting.id &&
-                  saved.branch === branch;
-              });
-              const saved = owner?.taskId ? tasks.get(owner.taskId) : undefined;
-              const task = owner && saved?.agentId === owner.agentId && saved.sourceMeetingId === meeting.id
-                ? saved : undefined;
+              const source = findDeliveryBranchOwner(meeting, delivery.repository, branch);
+              const owner = source?.owner;
+              const task = source?.task;
               const revisionParent = task?.retryOfTaskId ? tasks.get(task.retryOfTaskId) : undefined;
               const currentReviewMatchesIncludedCommit = task?.humanReview?.decision === "accepted" &&
                 task.humanReview.reviewedCommit === commit && !taskReviewHasLaterCodeChanges(task);
