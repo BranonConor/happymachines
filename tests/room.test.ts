@@ -2182,6 +2182,56 @@ test("a manager keeps a bundled ordered plan with one teammate when the team is 
   }
 });
 
+test("ordered edit work falls back to an editor when its suggested owner is read-only", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-ordered-edit-owner-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "Fixture project.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Initial fixture"]);
+    room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"), join(root, "trees"),
+      new FixtureSource(root));
+    const [project] = await room.lookupProject("Fixture/team");
+    await room.addProject(project, true, true);
+    const hire = async (desk: number, name: string) => {
+      const agent = await room!.create(desk, { name, workingStyle: "Keep handoffs concise." });
+      for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+      assert.equal(agent.sessionConnection, "ready");
+      return agent;
+    };
+    const manager = await hire(0, "Manager");
+    const reader = await hire(1, "Reader");
+    const editor = await hire(2, "Editor");
+    await room.setPersonaProject(reader.id, project.fullName, "read");
+    await room.setDelegationTeam(manager.id, [reader.id, editor.id]);
+    await room.send(manager.id, `Coordinate an edit in ${project.fullName}.`);
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(source);
+    await room.proposeTeamWork(manager.id, {
+      rationale: "Complete these edits in order with the available editor.",
+      tasks: [
+        { brief: "Add the first project note.", repositoryAccess: "edit", suggestedAgentId: reader.id },
+        { brief: "Add the second project note.", repositoryAccess: "edit", dependsOn: [1] },
+        { brief: "Check the finished notes.", repositoryAccess: "edit", dependsOn: [2] },
+      ],
+    });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const meeting = room.state.meetings?.[0];
+    assert.ok(meeting);
+    assert.deepEqual(meeting.owners.map(owner => owner.agentId), [editor.id]);
+    assert.equal(adapter.sessions.get(reader.sessionId)?.sent.length, 0);
+    for (let attempt = 0; attempt < 100 && !adapter.sessions.get(editor.sessionId)?.sent.length; attempt++) await delay(10);
+    assert.ok(adapter.sessions.get(editor.sessionId)?.sent[0]?.includes("Step 1"));
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a manager delegates only to saved teammates and queued work honors membership changes", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();

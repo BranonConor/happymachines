@@ -3799,8 +3799,9 @@ export class RoomController {
       // sequence if access is consistent and any owner hints agree.
       const suggestedOwnerIds = new Set(proposal.tasks.flatMap(item => item.suggestedAgentId ? [item.suggestedAgentId] : []));
       const suggestedOwnerId = [...suggestedOwnerIds][0];
+      const bundledOwnerCandidates = editCount > 0 ? eligible.filter(agent => editors.has(agent.id)) : eligible;
       const bundleOrderedWork = orderedWork && eligible.length < proposal.tasks.length && new Set(scopes).size === 1 &&
-        suggestedOwnerIds.size <= 1 && (!suggestedOwnerId || eligible.some(agent => agent.id === suggestedOwnerId));
+        bundledOwnerCandidates.length > 0 && suggestedOwnerIds.size <= 1;
       const requiredTeammates = orderedWork && !bundleOrderedWork ? proposal.tasks.length : mixedAccess ? 2 : 1;
       const requiredEditors = orderedWork && !bundleOrderedWork ? editCount : Math.min(1, editCount);
 
@@ -3834,7 +3835,7 @@ export class RoomController {
         (this.state.tasks ?? []).filter(item => item.agentId === agent.id && item.status === "running").length +
         this.state.meetings!.flatMap(meeting => meeting.owners).filter(owner => owner.agentId === agent.id && owner.status === "queued").length]));
       const bundledOwner = bundleOrderedWork
-        ? eligible.find(agent => agent.id === suggestedOwnerId) ?? [...eligible].sort((left, right) =>
+        ? bundledOwnerCandidates.find(agent => agent.id === suggestedOwnerId) ?? [...bundledOwnerCandidates].sort((left, right) =>
           (loadByAgent.get(left.id) ?? 0) - (loadByAgent.get(right.id) ?? 0) ||
           (left.deskIndex ?? Number.MAX_SAFE_INTEGER) - (right.deskIndex ?? Number.MAX_SAFE_INTEGER) ||
           (left.name ?? "").localeCompare(right.name ?? ""))[0]
