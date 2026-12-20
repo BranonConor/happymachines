@@ -54,7 +54,7 @@ import { isTaskReviewVersion, pullRequestEvidenceScope, taskHasReviewableChanges
 import { subscribeToOfficeRoom } from "./office-room-feed";
 import type { CodeDiffFile } from "./code-diff-workspace";
 import { greetingForPersona } from "./greeting";
-import { isTeamPulseAttentionStatus, summarizeTeamPulse } from "./work-pulse";
+import { delegationManagerForMeeting, isTeamPulseAttentionStatus, summarizeTeamPulse } from "./work-pulse";
 import type { ModelProfile } from "../../server/providers";
 import type { RemoteRepository } from "../../server/github-repositories";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
@@ -1909,7 +1909,8 @@ function LiveOffice() {
         !["thinking", "working", "permission"].includes(activeAgent.phase);
       const detail = task?.error || (task?.status === "completed" && task.finalSummary) ||
         task?.checkpoint?.summary || task?.goal || workItem.goal;
-        return { id: workItem.id, taskId: task?.id, meetingId: undefined, name: agent ? agentName(sdkRoom!, agent) : "Agent", sessionId: agent?.sessionId,
+        return { id: workItem.id, taskId: task?.id, meetingId: workItem.sourceMeetingId,
+        name: agent ? agentName(sdkRoom!, agent) : "Agent", sessionId: agent?.sessionId,
         goal: workItem.goal, detail, status, updatedAt: workItem.updatedAt,
         attempt: task?.attempt, branch: task?.branch, repository: task?.repository, files: diff?.files.length ?? 0,
         additions, deletions, checks: task?.verifications?.length ?? 0,
@@ -1955,6 +1956,9 @@ function LiveOffice() {
   const teamPulse = useMemo(() => summarizeTeamPulse(recentWorkItems.map(item => item.status)), [recentWorkItems]);
   const firstAttentionWorkItem = recentWorkItems.find(item => isTeamPulseAttentionStatus(item.status));
   const firstAttentionSessionId = firstAttentionWorkItem?.sessionId;
+  const firstAttentionManager = delegationManagerForMeeting(
+    firstAttentionWorkItem?.meetingId, sdkRoom?.meetings ?? [], activeAgents,
+  );
   const waitingWorkSummary = useMemo(() => recentWorkItems
     .filter(item => item.status === "Waiting" || item.status === "Queued")
     .slice(0, 2)
@@ -3323,8 +3327,12 @@ function LiveOffice() {
                       ? `Queued work: ${queuedPulseSummary}`
                       : "Your team is ready for its next assignment."}</p>
                 {firstAttentionWorkItem && firstAttentionSessionId && <Button type="button" size="sm" variant="destructive"
-                  onClick={() => selectActor(firstAttentionSessionId)}>
-                  Open {firstAttentionWorkItem.name}'s chat
+                  onClick={() => firstAttentionManager
+                    ? selectActor(firstAttentionManager.sessionId, { openTeamUpdate: true })
+                    : selectActor(firstAttentionSessionId)}>
+                  {firstAttentionManager
+                    ? `Open ${agentName(sdkRoom, firstAttentionManager)}'s team update`
+                    : `Open ${firstAttentionWorkItem.name}'s chat`}
                 </Button>}
                 {overviewTeamManagers.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Manager team updates">
                   {overviewTeamManagers.map(({ agent, status }) => {
