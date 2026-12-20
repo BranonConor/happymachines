@@ -1834,6 +1834,32 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "teammate-copper-cardigan-8dir-review-01",
+    "file": "candidates/characters/teammate-copper-cardigan-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "category": "characters",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "69a7f061f007146a822d5c3093161e7d2b0d777328c0b13f3331743c2c5b78d4",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "mode=v3; size=48; low top-down; eight directions; medium detail; selective outline; basic shading; transparent background",
+      "jobId": "3bf84602-469c-4b76-8ac8-066f7ddf3df2",
+      "prompt": "Exactly one complete standing humanoid person in this single 48×48 pixel-art image. One figure only, centered, full body, upright, feet at bottom-center, head above torso. No second figure, no duplicate, no lineup, no turnaround chart, no collage. The character is a friendly thoughtful office teammate with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, small muted gold collar pin, charcoal trousers, and dark shoes. Compact GBA-era chibi proportions, large readable head, simple limbs, crisp chunky pixel clusters, selective dark outline tinted from the fills, cozy restrained colors. Transparent background, no cast shadow, no lighting halo, no floor, no text, no props. PixelLab will create each view separately; each view must show only that one person facing its named direction.",
+      "createdAt": "2026-12-20T19:26:31.304Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "terminal-icon",
     "file": "branding/terminal-icon.png",
     "width": 93,
