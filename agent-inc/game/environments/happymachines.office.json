@@ -560,6 +560,11 @@
       0
     ],
     "fieldOfView": 28,
+    "backgroundFocus": {
+      "range": 2.4,
+      "falloff": 4.5,
+      "maxBlurPixels": 1.15
+    },
     "interaction": {
       "zoom": {
         "minimum": 0.74,
