@@ -54,6 +54,7 @@ import { isTaskReviewVersion, pullRequestEvidenceScope, taskHasReviewableChanges
 import { subscribeToOfficeRoom } from "./office-room-feed";
 import type { CodeDiffFile } from "./code-diff-workspace";
 import { greetingForPersona } from "./greeting";
+import { isTeamPulseAttentionStatus, summarizeTeamPulse } from "./work-pulse";
 import type { ModelProfile } from "../../server/providers";
 import type { RemoteRepository } from "../../server/github-repositories";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
@@ -1951,11 +1952,9 @@ function LiveOffice() {
       attentionRank(first.status) - attentionRank(second.status) || second.updatedAt - first.updatedAt
     ).slice(0, 6);
   }, [recentWorkItems, showAllWork, workSearch]);
-  const teamPulse = useMemo(() => ({
-    working: recentWorkItems.filter(item => item.status === "In progress").length,
-    waiting: recentWorkItems.filter(item => item.status === "Waiting" || item.status === "Queued").length,
-    review: recentWorkItems.filter(item => item.status === "Ready to review" || item.status === "Review again").length,
-  }), [recentWorkItems]);
+  const teamPulse = useMemo(() => summarizeTeamPulse(recentWorkItems.map(item => item.status)), [recentWorkItems]);
+  const firstAttentionWorkItem = recentWorkItems.find(item => isTeamPulseAttentionStatus(item.status));
+  const firstAttentionSessionId = firstAttentionWorkItem?.sessionId;
   const waitingWorkSummary = useMemo(() => recentWorkItems
     .filter(item => item.status === "Waiting" || item.status === "Queued")
     .slice(0, 2)
@@ -3305,11 +3304,15 @@ function LiveOffice() {
                   <span className="text-muted-foreground">Live work status</span>
                 </div>
                 <div className="overview-team-pulse-stats">
+                  <div><strong className={teamPulse.attention > 0 ? "text-destructive" : undefined}>{teamPulse.attention}</strong><span>Attention</span></div>
                   <div><strong>{teamPulse.working}</strong><span>In motion</span></div>
                   <div><strong>{teamPulse.waiting}</strong><span>In the queue</span></div>
                   <div><strong>{teamPulse.review}</strong><span>Ready for you</span></div>
                 </div>
-                <p>{teamPulse.review > 0
+                <p>{teamPulse.attention > 0
+                  ? `${teamPulse.attention} ${teamPulse.attention === 1 ? "item needs" : "items need"} attention.${teamPulse.waiting > 0
+                    ? ` Queued: ${queuedPulseSummary}` : ""}`
+                  : teamPulse.review > 0
                   ? `Your team has finished work ready for your review.${teamPulse.waiting > 0
                     ? ` Queued: ${queuedPulseSummary}` : ""}`
                   : teamPulse.working > 0
@@ -3319,6 +3322,10 @@ function LiveOffice() {
                     : teamPulse.waiting > 0
                       ? `Queued work: ${queuedPulseSummary}`
                       : "Your team is ready for its next assignment."}</p>
+                {firstAttentionWorkItem && firstAttentionSessionId && <Button type="button" size="sm" variant="destructive"
+                  onClick={() => selectActor(firstAttentionSessionId)}>
+                  Open {firstAttentionWorkItem.name}'s chat
+                </Button>}
                 {overviewTeamManagers.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Manager team updates">
                   {overviewTeamManagers.map(({ agent, status }) => {
                     const deliveryMeeting = status.updates.flatMap(update => {
