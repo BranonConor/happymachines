@@ -196,6 +196,14 @@ test("environment loader rejects an unknown shared workstation recipe", () => {
   }), /Unknown shared floor recipe 'happymachines\.missing-floor'/);
 });
 
+test("classic scene title sign can be deliberately omitted from a room pack", () => {
+  const environment = loadEnvironmentDefinition({ ...LIVE_OFFICE_ENVIRONMENT,
+    gameScene: { ...LIVE_OFFICE_ENVIRONMENT.gameScene, titleSign: null },
+  });
+  assert.equal(environment.gameScene.titleSign, null);
+  assert.doesNotThrow(() => validateEnvironmentDefinition(environment));
+});
+
 test("world object catalog validation checks unused recipes and duplicate IDs", async () => {
   const source = await readFile(new URL("../agent-inc/game/objects/catalog.json", import.meta.url), "utf8");
   const catalog = JSON.parse(source) as Record<string, unknown>;

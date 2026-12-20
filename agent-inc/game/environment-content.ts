@@ -31,7 +31,7 @@ export type EnvironmentGameScene = {
   /** Colors for structural details unique to the standalone game presentation. */
   surfaces: { floorBase: number; floorBoards: readonly number[]; floorEdge: number; trim: number };
   /** Optional standalone title-sign placement; omitted rooms can use their own identity. */
-  titleSign?: { position: readonly [number, number, number]; size: readonly [number, number] };
+  titleSign?: { position: readonly [number, number, number]; size: readonly [number, number] } | null;
   /** Optional standalone-game focal prop. The renderer supplies its shared pixel-art form. */
   core?: { assetId: string; source?: "procedural" | "catalog"; variant?: number;
     position: EnvironmentPoint; label: string; glowColor: number; scale: number;
@@ -948,7 +948,7 @@ export function loadEnvironmentDefinition(content: unknown): WorldEnvironmentDef
           contactShadow: { ...DEFAULT_GAME_CORE.form.contactShadow, ...(raw.gameScene?.core?.form?.contactShadow ?? {}) },
           specks: { ...DEFAULT_GAME_CORE.form.specks, ...(raw.gameScene?.core?.form?.specks ?? {}) } },
       },
-      titleSign: raw.gameScene?.titleSign === null ? undefined : raw.gameScene?.titleSign === undefined
+      titleSign: raw.gameScene?.titleSign === null ? null : raw.gameScene?.titleSign === undefined
         ? DEFAULT_GAME_SCENE.titleSign : { ...DEFAULT_GAME_SCENE.titleSign, ...raw.gameScene.titleSign },
       coffeeCounter: raw.gameScene?.coffeeCounter === null ? undefined : {
         ...DEFAULT_GAME_COFFEE_COUNTER, ...(raw.gameScene?.coffeeCounter ?? {}),
@@ -1890,7 +1890,7 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
   if (!gameScene.room || !finite(gameScene.room.halfWidth) || gameScene.room.halfWidth <= 0 ||
       !finite(gameScene.room.back) || !finite(gameScene.room.front) || gameScene.room.front <= gameScene.room.back ||
       !finite(gameScene.room.windowY) ||
-      (gameScene.titleSign !== undefined && (!Array.isArray(gameScene.titleSign.position) || gameScene.titleSign.position.length !== 3 ||
+      (gameScene.titleSign !== undefined && gameScene.titleSign !== null && (!Array.isArray(gameScene.titleSign.position) || gameScene.titleSign.position.length !== 3 ||
       !gameScene.titleSign.position.every(finite) || !Array.isArray(gameScene.titleSign.size) ||
       gameScene.titleSign.size.length !== 2 || !gameScene.titleSign.size.every((value: number) => finite(value) && value > 0) ||
       Math.abs(gameScene.titleSign.position[0]) + gameScene.titleSign.size[0] / 2 > gameScene.room.halfWidth)) ||

@@ -1164,6 +1164,22 @@ function EnvironmentOverview() {
     setRoom(next);
     setPreviewEnvironment(next);
   };
+  const addGameTitleSign = () => {
+    const current = environmentRef.current;
+    const template = LIVE_OFFICE_ENVIRONMENT.gameScene.titleSign;
+    if (!template) return;
+    const next = { ...current, gameScene: { ...current.gameScene,
+      titleSign: current.gameScene.titleSign ?? { position: [...template.position] as [number, number, number],
+        size: [...template.size] as [number, number] } } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const removeGameTitleSign = () => {
+    const current = environmentRef.current;
+    const next = { ...current, gameScene: { ...current.gameScene, titleSign: null } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
   const selectGameCore = () => {
     setSelectedGameCore(true);
     setSelectedDeskId(""); setSelectedCoffee(false); setSelectedPlantId(null); setSelectedLampId(null);
@@ -2968,7 +2984,11 @@ function EnvironmentOverview() {
               aria-label="Classic scene Core glow color" onChange={event => updateGameCore({ glowColor: Number.parseInt(event.currentTarget.value.slice(1), 16) })} /></label>
           </div>
         </div> : null}
-        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Classic scene title sign</strong></div>
+        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Classic scene title sign</strong>
+          {environment.gameScene.titleSign
+            ? <AppButton size="sm" variant="outline" onClick={removeGameTitleSign}><Trash2 aria-hidden="true" /> Remove</AppButton>
+            : <AppButton size="sm" variant="outline" onClick={addGameTitleSign}><Plus aria-hidden="true" /> Add sign</AppButton>}
+        </div>
         {environment.gameScene.titleSign ? <div className="hm-environment-selection">
           <span className="hm-eyebrow">ROOM-BRANDED FIXTURE</span>
           <small>Adjust this room’s sign without changing its animated mascot or the shared renderer.</small>

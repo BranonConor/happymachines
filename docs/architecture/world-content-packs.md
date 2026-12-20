@@ -186,7 +186,7 @@ The room, character, and sprite catalogs are bundled with the app, while the loc
 
 The central sign is selected by each room pack. Procedural assets use a registered pixel asset ID and optional variant; reviewed PNGs use `source: "catalog"` and an approved catalog asset ID. A room can therefore supply its own sign without changing the scene builder. Sign animation is opt-in: the HappyMachines Office pack authors its renderer-owned mascot animation, while alternate rooms remain static unless they explicitly choose a supported animation. Timing, gesture offsets, transition keyframes, and blink/star behavior stay under `sign.animation`. Catalog signs load asynchronously and use the same approval and disposal rules as other authored room sprites.
 
-The Room layout workbench can tune the standalone scene title sign's X/Y/Z position and width/height in the room draft. It updates the production-renderer preview immediately and stores only the selected room's `gameScene.titleSign` values; it does not alter mascot animation or the default scene.
+The Room layout workbench can add or remove the standalone scene title sign, and tune its X/Y/Z position and width/height in the room draft. A missing field keeps the legacy default; `null` means the room intentionally has no sign. It updates the production-renderer preview immediately and does not alter mascot animation or the default scene.
 
 Compound wall details can use up to 32 authored cuboid pieces each. Every piece must stay within its detail's declared bounds. The shared limits apply in both the room workbench and pack validation, so preview cost stays bounded and saved JSON cannot bypass the authoring rules.
 
