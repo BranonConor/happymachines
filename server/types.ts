@@ -59,6 +59,10 @@ export type AgentWorkItem = { id: string; agentId: string; assignmentId: string;
   activeRunId?: string; runIds: string[]; delegationProposals?: AgentDelegationProposal[];
   /** Original user work item that bounds an autonomous manager follow-up chain. */
   orchestrationRootWorkItemId?: string;
+  /** Durable user stop for this manager request and every delegated descendant. */
+  orchestrationCancelledAt?: number;
+  /** True until the harness confirms every active descendant turn has stopped. */
+  orchestrationStopPending?: boolean;
   /** Number of focused manager follow-up handoffs used for this original request. */
   autonomousFollowUpsUsed?: 0 | 1 | 2 | 3 };
 export type AgentDelegationTask = { brief: string; suggestedAgentId?: string;
@@ -182,6 +186,9 @@ export type Assignment = {
   retention?: "keep" | "delete-sdk";
   followUps?: { meetingId: string; task: string }[];
 };
+export type MeetingIntegrationWorktree = { repository: string; path: string; branch: string; baseCommit: string; mergedTree?: string;
+  branchCommits: { branch: string; commit: string }[]; createdAt: number; commit?: string;
+  pullRequestUrl?: string; publishedAt?: number };
 export type Meeting = {
   id: string; kind: "meeting" | "review";
   status: "open" | "running" | "completed" | "cancelled" | "interrupted";
@@ -226,9 +233,9 @@ export type Meeting = {
         additions: number; deletions: number }[]; truncated?: boolean; fileListTruncated?: boolean } } }[];
   createdAt: number; updatedAt: number; error?: string;
   /** App-managed combined review branch; worker branches remain untouched. */
-  integrationWorktree?: { repository: string; path: string; branch: string; baseCommit: string; mergedTree?: string;
-    branchCommits: { branch: string; commit: string }[]; createdAt: number; commit?: string;
-    pullRequestUrl?: string; publishedAt?: number };
+  integrationWorktree?: MeetingIntegrationWorktree;
+  /** Earlier local branches and PRs kept when a newly accepted revision makes another delivery current. */
+  integrationHistory?: MeetingIntegrationWorktree[];
   /** A failed automatic preparation stays visible and is retried only when approved source commits change. */
   integrationPreparation?: { branchCommits: { branch: string; commit: string }[]; error: string; updatedAt: number };
 };

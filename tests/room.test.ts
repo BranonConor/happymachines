@@ -905,6 +905,12 @@ test("a manager delegates editing and Read-only review with committed changes as
     assert.ok(meeting);
     assert.equal(meeting.owners[0].repositoryAccess, "edit");
     assert.equal(meeting.owners[1].repositoryAccess, "read");
+    const prepareReviewBranch = office.createMeetingIntegration.bind(office);
+    let failedPreparationAttempts = 0;
+    office.createMeetingIntegration = async () => {
+      failedPreparationAttempts++;
+      throw new Error("Fixture could not prepare the combined branch.");
+    };
     const branch = writer.repository?.worktree?.path;
     assert.ok(branch);
     const committedLine = "Committed onboarding handoff evidence.";
@@ -987,12 +993,6 @@ test("a manager delegates editing and Read-only review with committed changes as
     assert.equal(unapproved.integrationReady, false);
     assert.equal(writerTask.diffSnapshot?.headCommit, head);
     assert.deepEqual(unapproved.earlierPrerequisiteReviews, ["Reviewer"]);
-    const prepareReviewBranch = office.createMeetingIntegration.bind(office);
-    let failedPreparationAttempts = 0;
-    office.createMeetingIntegration = async () => {
-      failedPreparationAttempts++;
-      throw new Error("Fixture could not prepare the combined branch.");
-    };
     await office.reviewTask(writerTaskId, "accepted", criteria, "", randomUUID(), finalDiff);
     for (let attempt = 0; attempt < 200 && !office.state.meetings!.find(item => item.id === meeting.id)?.integrationPreparation; attempt++) {
       await delay(10);
@@ -1675,7 +1675,108 @@ test("automatic delegation persists a handoff to the full fifteen-teammate team"
   }
 });
 
-test("five approved teammate branches prepare one combined review automatically", { timeout: 180000 }, async () => {
+test("stopping a manager request cancels active and queued team work durably", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammates = [await createReady(room, 1), await createReady(room, 2), await createReady(room, 3), await createReady(room, 4)];
+    await room.setDelegationTeam(manager.id, teammates.map(agent => agent.id));
+    await room.send(manager.id, "Prepare independent project notes.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Split the research into small pieces.",
+      tasks: teammates.map((_, index) => ({ brief: `Prepare project note ${index + 1}.` })) });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    for (let attempt = 0; attempt < 100 && handoff.owners.filter(owner => owner.status === "running").length < 3; attempt++) await delay(10);
+    const activeOwner = handoff.owners.find(owner => owner.status === "running")!;
+    await room.send(manager.id, "Handle another standalone request.");
+    const standaloneTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    const managerRecapRequestId = randomUUID();
+    source.teamRecapRequestId = managerRecapRequestId;
+    await room.queuePrompt(manager.id, TEAM_RECAP_PROMPT, managerRecapRequestId);
+    assert.ok(room.state.queuedPrompts?.some(item => item.requestId === managerRecapRequestId));
+    const descendant = room.state.tasks!.find(task => task.id === activeOwner.taskId)!;
+    const queuedRecapRequestId = randomUUID();
+    descendant.teamRecapRequestId = queuedRecapRequestId;
+    await room.queuePrompt(activeOwner.agentId, TEAM_RECAP_PROMPT, queuedRecapRequestId);
+    assert.ok(room.state.queuedPrompts?.some(item => item.requestId === queuedRecapRequestId));
+    const laterUserRequestId = randomUUID();
+    await room.queuePrompt(activeOwner.agentId, "After the team request stops, handle this separate user request.", laterUserRequestId);
+    const rootWorkItemId = source.workItemId ?? source.runGroupId!;
+    await room.stopOrchestration(rootWorkItemId);
+    assert.ok(room.state.workItems!.find(item => item.id === rootWorkItemId)?.orchestrationCancelledAt);
+    const teamUpdate = teamUpdatesByManager(room.state).get(manager.id)?.updates.find(update => update.meetingId === handoff.id);
+    assert.equal(teamUpdate?.orchestrationRootWorkItemId, rootWorkItemId);
+    assert.equal(teamUpdate?.orchestrationStopped, true);
+    assert.equal(teamUpdate?.canStopOrchestration, false);
+    assert.deepEqual(room.state.meetings!.find(item => item.id === handoff.id)!.owners.map(owner => owner.status),
+      handoff.owners.map(() => "cancelled"));
+    const taskCount = room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length;
+    await assert.rejects(room.startMeetingFollowUps(handoff.id), /team request was stopped/i);
+    await (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps();
+    assert.equal(room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length, taskCount,
+      "the scheduler must not restart cancelled queued work");
+    for (let attempt = 0; attempt < 100 && !room.state.tasks?.some(task => task.requestId === laterUserRequestId); attempt++) await delay(10);
+    assert.ok(room.state.tasks?.some(task => task.requestId === laterUserRequestId),
+      "a separately queued user message must survive team cancellation and run as its own request");
+    assert.equal(room.state.queuedPrompts?.some(item => item.requestId === queuedRecapRequestId), false);
+    assert.equal(room.state.tasks?.some(task => task.requestId === queuedRecapRequestId), false,
+      "a queued recap linked to cancelled descendant work must never create a new task");
+    assert.equal(standaloneTask.status, "running", "stopping the team does not stop the manager's later request");
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: standaloneTask.id });
+    for (let attempt = 0; attempt < 100 && manager.phase !== "idle"; attempt++) await delay(10);
+    await (room as unknown as { dispatchQueuedPrompt(agentId: string): Promise<void> }).dispatchQueuedPrompt(manager.id);
+    assert.equal(room.state.queuedPrompts?.some(item => item.requestId === managerRecapRequestId), false);
+    assert.equal(room.state.tasks?.some(task => task.requestId === managerRecapRequestId), false,
+      "a manager recap queued behind unrelated work cannot restart a stopped request");
+    await room.stopOrchestration(rootWorkItemId);
+  } finally {
+    await room.close();
+  }
+});
+
+test("a failed team stop stays visible and can be retried after the agent reconnects", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Make a small independent project improvement.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Give the change to a teammate.",
+      tasks: [{ brief: "Make the project improvement." }] });
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    for (let attempt = 0; attempt < 100 && handoff.owners[0]?.status !== "running"; attempt++) await delay(10);
+    const rootWorkItemId = source.workItemId ?? source.runGroupId!;
+    const workerSession = adapter.sessions.get(teammate.sessionId)!;
+    workerSession.abortError = new Error("provider did not confirm abort");
+    await assert.rejects(room.stopOrchestration(rootWorkItemId), /cancellation needs attention/i);
+    assert.equal(room.state.tasks!.find(task => task.sourceMeetingId === handoff.id)?.status, "running");
+    assert.equal(handoff.owners[0]?.status, "interrupted");
+    assert.match(handoff.owners[0]?.error ?? "", /could not confirm cancellation/i);
+    let update = teamUpdatesByManager(room.state).get(manager.id)?.updates.find(item => item.meetingId === handoff.id);
+    assert.equal(update?.orchestrationStopPending, true);
+    assert.equal(update?.canStopOrchestration, true);
+
+    workerSession.abortError = null;
+    teammate.phase = "working";
+    teammate.activity = "Working";
+    await room.stopOrchestration(rootWorkItemId);
+    assert.equal(room.state.tasks!.find(task => task.sourceMeetingId === handoff.id)?.status, "cancelled");
+    update = teamUpdatesByManager(room.state).get(manager.id)?.updates.find(item => item.meetingId === handoff.id);
+    assert.equal(update?.orchestrationStopped, true);
+    assert.equal(update?.canStopOrchestration, false);
+  } finally {
+    await room.close();
+  }
+});
+
+test("five teammate branches prepare early and publish only the exact accepted combined review", { timeout: 180000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-five-editor-team-")));
   const adapter = new MockAdapter();
   let room: RoomController | undefined;
@@ -1691,6 +1792,7 @@ test("five approved teammate branches prepare one combined review automatically"
       join(root, "trees"), new FixtureSource(root));
     room = office;
     const [project] = await office.lookupProject("Fixture/five-team");
+    git(root, "remote", "add", "origin", canonicalGitHubUrl(project.fullName));
     const manager = await createReady(office, 0);
     const teammates: Agent[] = [];
     for (let index = 0; index < 5; index++) teammates.push(await createReady(office, index + 1));
@@ -1734,17 +1836,78 @@ test("five approved teammate branches prepare one combined review automatically"
       session.emit({ ...event("session.idle"), taskId: task.id });
       assert.equal(task.status, "completed");
       for (let attempt = 0; attempt < 300 && !task.diffSnapshot?.files.length; attempt++) await delay(10);
-      const diff = await readWorktreeDiff(grant, task.branch);
-      await office.reviewTask(task.id, "accepted", task.reviewCriteria?.map(() => "met" as const) ?? [],
-        "The requested note is present.", randomUUID(), diff);
     }
     for (let attempt = 0; attempt < 500 && !office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree; attempt++) await delay(10);
     const integration = office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree;
-    assert.ok(integration, "all five reviewed branches should form a combined local review");
+    assert.ok(integration, "a manager-led team should prepare clean combined work before per-branch acceptance");
     assert.equal(integration.branchCommits.length, 5);
     assert.deepEqual((await readdir(join(integration.path, "docs"))).sort(),
       ["result-1.md", "result-2.md", "result-3.md", "result-4.md", "result-5.md"]);
-    integration.pullRequestUrl = `https://github.com/${project.fullName}/pull/41`;
+    await assert.rejects(office.publishMeetingIntegration(meeting.id), /no longer ready to publish/,
+      "the prepared local branch must not bypass the user's review of each code result");
+    for (const owner of meeting.owners) {
+      const task = office.state.tasks!.find(item => item.id === owner.taskId)!;
+      const grant = await office.taskReviewGrant(task.id, task.branch);
+      assert.ok(grant);
+      const diff = await readWorktreeDiff(grant, task.branch!);
+      await office.reviewTask(task.id, "accepted", task.reviewCriteria?.map(() => "met" as const) ?? [],
+        "The requested note is present.", randomUUID(), diff);
+    }
+    assert.ok(meeting.owners.every(owner => office.state.tasks!.find(item => item.id === owner.taskId)?.humanReview?.decision === "accepted"),
+      "all source branches should have a saved acceptance before the review branch is published");
+    assert.equal(office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree?.branch,
+      integration.branch, "accepting unchanged reviewed commits should keep the prepared branch");
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await writeFile(join(bin, "git"), `#!/bin/sh
+if [ "$1" = "-C" ] && [ "$3" = "push" ]; then exit 0; fi
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+    await writeFile(join(bin, "gh"), `#!/bin/sh
+case "$2" in
+  list)
+    if [ -f "$(dirname "$0")/created" ]; then
+      head=$("${realGit}" -C "$PWD" rev-parse HEAD) || exit 1
+      printf '[{"url":"https://github.com/${project.fullName}/pull/41","headRefOid":"%s","isCrossRepository":false}]' "$head"
+    else
+      printf '[]'
+    fi
+    ;;
+  create) touch "$(dirname "$0")/created" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    let teamPullRequestUrl = "";
+    const previousPath = process.env.PATH;
+    process.env.PATH = `${bin}:${previousPath ?? ""}`;
+    try {
+      const published = await office.publishMeetingIntegration(meeting.id);
+      assert.ok(published);
+      assert.ok(published.pullRequestUrl);
+      teamPullRequestUrl = published.pullRequestUrl;
+      assert.equal(teamPullRequestUrl, `https://github.com/${project.fullName}/pull/41`);
+      assert.ok(published.commit);
+      assert.equal(git(published.path, "rev-parse", "HEAD"), published.commit,
+        "the published commit should be saved on the combined review branch");
+      assert.equal(git(published.path, "rev-parse", "HEAD^{tree}"), integration.mergedTree,
+        "publishing should commit only the reviewed combined tree");
+      assert.equal(office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree?.pullRequestUrl,
+        teamPullRequestUrl, "the room should persist the verified pull request after publish");
+      const retried = await office.publishMeetingIntegration(meeting.id);
+      assert.equal(retried?.pullRequestUrl, teamPullRequestUrl,
+        "retry after a successful publish should return the saved PR instead of creating another one");
+      assert.equal(retried?.commit, published.commit,
+        "retry should preserve the exact combined commit already published");
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+    }
+    const earlierPullRequestUrl = `https://github.com/${project.fullName}/pull/40`;
+    const earlierBranch = `agentcorp/integration/${meeting.id}-earlier`;
+    meeting.integrationHistory = [{ ...integration, branch: earlierBranch,
+      path: join(root, "trees", "integrations", meeting.id, `${meeting.id}-earlier`),
+      pullRequestUrl: earlierPullRequestUrl, publishedAt: Date.now() - 1 }];
     for (let index = 0; index < 2; index++) {
       const laterHandoff = structuredClone(meeting);
       laterHandoff.id = randomUUID();
@@ -1756,7 +1919,18 @@ test("five approved teammate branches prepare one combined review automatically"
         outcome: { completedAt: Date.now() + index + 1, repository: project.fullName, finalSummary: "Newer team work." } }));
       office.state.meetings!.push(laterHandoff);
     }
+    assert.ok(meeting.owners.every(owner => {
+      const task = office.state.tasks!.find(item => item.id === owner.taskId);
+      const review = task?.humanReview;
+      return !!task && review?.decision === "accepted" &&
+        integration.branchCommits.some(item => item.branch === task.branch && item.commit === review.reviewedCommit);
+    }), `accepted review evidence should match saved branches: ${JSON.stringify(meeting.owners.map(owner => {
+      const task = office.state.tasks!.find(item => item.id === owner.taskId);
+      return { taskId: owner.taskId, decision: task?.humanReview?.decision, reviewedCommit: task?.humanReview?.reviewedCommit,
+        branch: task?.branch, included: integration.branchCommits.find(item => item.branch === task?.branch) };
+    }))}`);
     const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const deliveryLookupsBeforeSend = managerSession.sent.filter(prompt => prompt.includes('"includedBranches"')).length;
     for (let attempt = 0; attempt < 100; attempt++) {
       const active = office.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
       if (!active && office.state.agents.find(agent => agent.id === manager.id)?.phase === "idle") break;
@@ -1768,11 +1942,15 @@ test("five approved teammate branches prepare one combined review automatically"
     }
     await office.send(manager.id, `Where's the PR for ${project.fullName}?`);
     for (let attempt = 0; attempt < 300 &&
-      !managerSession.sent.some(prompt => prompt.includes('"includedBranches"')); attempt++) await delay(10);
-    const deliveryContext = managerSession.sent.find(prompt => prompt.includes('"includedBranches"')) ?? "";
+      managerSession.sent.filter(prompt => prompt.includes('"includedBranches"')).length === deliveryLookupsBeforeSend; attempt++) await delay(10);
+    const deliveryContext = managerSession.sent.filter(prompt => prompt.includes('"includedBranches"')).at(-1) ?? "";
     assert.ok(deliveryContext, "manager delivery lookup should include exact saved branch membership");
-    assert.ok(deliveryContext.includes(integration.pullRequestUrl),
-      "a newer handoff without a saved PR should not hide an older team's open PR");
+    assert.ok(deliveryContext.includes(teamPullRequestUrl),
+      `a newer handoff without a saved PR should not hide an older team's open PR; context=${deliveryContext}`);
+    assert.ok(deliveryContext.includes(earlierPullRequestUrl),
+      "the manager should be able to find an earlier PR after a revised team branch exists");
+    assert.match(deliveryContext, /previousPullRequests/,
+      "earlier PRs should be clearly labeled as prior deliveries in the manager context");
     for (const owner of meeting.owners) {
       const task = office.state.tasks!.find(item => item.id === owner.taskId)!;
       const included = integration.branchCommits.find(item => item.branch === task.branch);
@@ -1803,11 +1981,38 @@ test("five approved teammate branches prepare one combined review automatically"
       !managerSession.sent.slice(-1)[0]?.includes("revision requested; saved branch is older"); attempt++) await delay(10);
     const staleDeliveryContext = managerSession.sent.at(-1) ?? "";
     assert.match(staleDeliveryContext,
-      /team pull request is based on an earlier reviewed version; current work needs review/);
-    assert.ok(staleDeliveryContext.includes(integration.pullRequestUrl),
+      /(?:team pull request|saved combined branch) is based on an earlier reviewed version; current work needs review/);
+    assert.ok(staleDeliveryContext.includes(teamPullRequestUrl),
       "the manager should still find the saved PR after later handoffs appear");
     assert.match(staleDeliveryContext, /revision requested; saved branch is older/,
       "the delivery record should name the teammate revision missing from the saved branch");
+
+    const staleLookup = office.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === `Where's the PR for ${project.fullName}?` && task.status === "running")!;
+    managerSession.emit({ ...event("assistant.message", { content: "The current pull request needs the accepted revision." }),
+      taskId: staleLookup.id });
+    managerSession.emit({ ...event("session.idle"), taskId: staleLookup.id });
+    const acceptedAt = Date.now();
+    const acceptedCommit = "a".repeat(40);
+    const acceptedFingerprint = "b".repeat(64);
+    const acceptedRevision: AgentTask = { ...revisedTask, id: randomUUID(), retryOfTaskId: revisedTask.id,
+      status: "completed", updatedAt: acceptedAt, completedAt: acceptedAt, events: [],
+      diffSnapshot: { ...revisedTask.diffSnapshot!, headCommit: acceptedCommit,
+        contentFingerprint: acceptedFingerprint, updatedAt: acceptedAt },
+      humanReview: { decision: "accepted", criteria: revisedTask.reviewCriteria?.map(() => "met" as const) ?? [],
+        note: "The missing evidence is now included.", updatedAt: acceptedAt, reviewedCommit: acceptedCommit,
+        contentFingerprint: acceptedFingerprint } };
+    office.state.tasks!.push(acceptedRevision);
+    meeting.owners[0]!.taskId = acceptedRevision.id;
+    delete meeting.owners[0]!.outcome?.review;
+    const includedRevision = integration.branchCommits.find(item => item.branch === acceptedRevision.branch);
+    assert.ok(includedRevision);
+    includedRevision.commit = acceptedCommit;
+    integration.commit = acceptedCommit;
+    await office.send(manager.id, `Where's the PR for ${project.fullName}?`);
+    const acceptedDeliveryContext = managerSession.sent.at(-1) ?? "";
+    assert.match(acceptedDeliveryContext, /"reviewState":"accepted at included commit","current":true/,
+      "the newest accepted revision should take precedence when it is the commit in the saved combined branch");
   } finally {
     await room?.close();
     await rm(root, { recursive: true, force: true });
@@ -4472,7 +4677,8 @@ test("the combined review shows both saved branches and requires current team ac
     for (const file of ["guide.md", "index.md"]) await writeFile(join(root, file), "Original wording.\n");
     git(root, "add", "guide.md", "index.md");
     commit(root, "Initial project");
-    const room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    const store = new MemoryStore();
+    const room = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
     office = room;
     const [project] = await room.lookupProject("Fixture/combined");
     await room.addProject(project, true, true);
@@ -4503,14 +4709,27 @@ test("the combined review shows both saved branches and requires current team ac
       const diff = await readWorktreeDiff(grant, task.branch);
       await room.reviewTask(task.id, "accepted", task.reviewCriteria?.map(() => "met" as const) ?? [], "", randomUUID(), diff);
       if (agent === writer) assert.equal(meeting.integrationWorktree, undefined,
-        "Do not combine a team result while another code change still awaits review.");
+        "Do not combine a manual handoff while another code change still awaits review.");
     }
     for (let attempt = 0; attempt < 500 && !room.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree; attempt++) {
       await delay(10);
     }
     assert.ok(room.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree,
-      "Prepare the combined review branch automatically after all code changes are approved.");
+      "Prepare the combined review branch automatically after all manual handoff code changes are approved.");
     const firstIntegration = room.state.meetings!.find(item => item.id === meeting.id)!.integrationWorktree!;
+    const writerOwner = meeting.owners.find(owner => owner.agentId === writer.id)!;
+    const savedWriterAccess = writerOwner.repositoryAccess;
+    writerOwner.repositoryAccess = "read";
+    const mismatchedAccess = await room.previewMeetingIntegration(meeting.id);
+    assert.equal(mismatchedAccess.integrationReady, false);
+    assert.ok(mismatchedAccess.blockers.some(blocker => blocker.includes("saved repository access no longer matches")));
+    await assert.rejects(room.publishMeetingIntegration(meeting.id), /no longer ready to publish/,
+      "conflicting handoff and task permissions must not downgrade a code contribution to read-only work");
+    writerOwner.repositoryAccess = savedWriterAccess;
+    commit(firstIntegration.path, "Publish the first combined review");
+    firstIntegration.commit = git(firstIntegration.path, "rev-parse", "HEAD").toString().trim();
+    firstIntegration.pullRequestUrl = `https://github.com/${project.fullName}/pull/11`;
+    firstIntegration.publishedAt = Date.now();
     const writerTask = room.state.tasks!.find(item => item.id === meeting.owners.find(owner => owner.agentId === writer.id)?.taskId)!;
     const writerPath = worktreePaths.get("guide.md")!;
     await writeFile(join(writerPath, "guide.md"), "Approved update for guide.md.\nFollow-up detail.\n");
@@ -4527,7 +4746,13 @@ test("the combined review shows both saved branches and requires current team ac
     }
     const refreshedIntegration = room.state.meetings!.find(item => item.id === meeting.id)!.integrationWorktree!;
     assert.notEqual(refreshedIntegration.branch, firstIntegration.branch,
-      "A newly approved source commit should prepare a fresh combined branch.");
+      "A newly approved source commit should prepare a fresh combined branch even after the older version was published.");
+    assert.equal(refreshedIntegration.pullRequestUrl, undefined,
+      "A revised combined branch must not claim that the older pull request contains the new version.");
+    assert.deepEqual(room.state.meetings!.find(item => item.id === meeting.id)?.integrationHistory?.map(item => ({
+      branch: item.branch, commit: item.commit, pullRequestUrl: item.pullRequestUrl,
+    })), [{ branch: firstIntegration.branch, commit: firstIntegration.commit, pullRequestUrl: firstIntegration.pullRequestUrl }],
+    "Keep the earlier published branch and pull request available after preparing the revision.");
     assert.equal(await readFile(join(firstIntegration.path, "guide.md"), "utf8"), "Approved update for guide.md.\n",
       "Keep the previous local review branch intact.");
     savedBranches[0] = { branch: writerTask.branch!, commit: updatedDiff.headCommit };
@@ -4590,6 +4815,14 @@ test("the combined review shows both saved branches and requires current team ac
       return pullRequest;
     }), /Edit access changed/);
     await assert.rejects(room.getMeetingIntegrationDiff(meeting.id), /needs current Edit access/);
+    await room.close();
+    office = undefined;
+    const restored = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    assert.deepEqual(restored.state.meetings!.find(item => item.id === meeting.id)?.integrationHistory?.map(item => ({
+      branch: item.branch, pullRequestUrl: item.pullRequestUrl,
+    })), [{ branch: firstIntegration.branch, pullRequestUrl: firstIntegration.pullRequestUrl }],
+    "Retain the earlier published delivery through restart.");
+    await restored.close();
   } finally {
     await office?.close();
     await rm(root, { recursive: true, force: true });
@@ -5043,6 +5276,34 @@ test("agent setup interrupted by shutdown restores the saved agent and delivers 
   assert.ok(sessions[0]?.sent[0]?.startsWith("Start after setup resumes."));
   assert.deepEqual(recovered.state.queuedPrompts, []);
   await recovered.close();
+});
+
+test("room shutdown waits for an in-flight combined branch preparation", async () => {
+  const room = await RoomController.open(new MockAdapter(), new MemoryStore(), "/dedicated");
+  let announcePreparation!: () => void;
+  const preparationStarted = new Promise<void>(resolve => { announcePreparation = resolve; });
+  let finishPreparation!: () => void;
+  const preparationGate = new Promise<void>(resolve => { finishPreparation = resolve; });
+  const internal = room as unknown as {
+    createMeetingIntegrationOnce: (meetingId: string) => Promise<Meeting["integrationWorktree"]>;
+  };
+  internal.createMeetingIntegrationOnce = async () => {
+    announcePreparation();
+    await preparationGate;
+    return undefined;
+  };
+
+  const preparation = room.createMeetingIntegration("handoff");
+  await preparationStarted;
+  let closed = false;
+  const closing = room.close().then(() => { closed = true; });
+  await delay(10);
+  assert.equal(closed, false, "close must not return while a branch preparation can still write to the workspace");
+  finishPreparation();
+  await Promise.all([preparation, closing]);
+  assert.equal(closed, true);
+  await assert.rejects(room.createMeetingIntegration("handoff"), /shutting down/);
+  await assert.rejects(room.publishMeetingIntegration("handoff"), /shutting down/);
 });
 
 test("a real agent setup error stays visible and can be retried", async () => {
