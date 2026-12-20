@@ -430,6 +430,7 @@ function EnvironmentOverview() {
   const [draggingDeskId, setDraggingDeskId] = useState<string | null>(null);
   const [draggingCoffee, setDraggingCoffee] = useState(false);
   const [draggingGameCore, setDraggingGameCore] = useState(false);
+  const [draggingGameTitleSign, setDraggingGameTitleSign] = useState(false);
   const [draggingPlantId, setDraggingPlantId] = useState<string | null>(null);
   const [draggingLampId, setDraggingLampId] = useState<string | null>(null);
   const [draggingRoomLightId, setDraggingRoomLightId] = useState<string | null>(null);
@@ -780,6 +781,22 @@ function EnvironmentOverview() {
       room.back + ((local.y - map.y) / map.height) * (room.front - room.back)));
     const next = { ...current, gameScene: { ...current.gameScene, core: { ...core, position: { x: nextX, z: nextZ } } } };
     setRoom(next);
+  };
+  const moveGameTitleSignToMapPoint = (clientX: number) => {
+    const svg = mapSvgRef.current;
+    const matrix = svg?.getScreenCTM();
+    const current = environmentRef.current;
+    const titleSign = current.gameScene.titleSign;
+    if (!svg || !matrix || !titleSign) return;
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = 0;
+    const local = point.matrixTransform(matrix.inverse());
+    const room = current.gameScene.room;
+    const xPosition = Math.max(-room.halfWidth + titleSign.size[0] / 2,
+      Math.min(room.halfWidth - titleSign.size[0] / 2,
+        ((local.x - map.x) / map.width) * room.halfWidth * 2 - room.halfWidth));
+    updateGameTitleSign({ position: [xPosition, titleSign.position[1], titleSign.position[2]] });
   };
   const movePlantToMapPoint = (plantId: string, clientX: number, clientY: number) => {
     const svg = mapSvgRef.current;
@@ -2350,6 +2367,7 @@ function EnvironmentOverview() {
           else if (draggingDraftImage) moveDraftImageToMapPoint(event.clientX, event.clientY);
           else if (draggingCoffee) moveCoffeeToMapPoint(event.clientX, event.clientY);
           else if (draggingGameCore) moveGameCoreToMapPoint(event.clientX, event.clientY);
+          else if (draggingGameTitleSign) moveGameTitleSignToMapPoint(event.clientX);
           else if (draggingPlantId) movePlantToMapPoint(draggingPlantId, event.clientX, event.clientY);
           else if (draggingLampId) moveLampToMapPoint(draggingLampId, event.clientX, event.clientY);
           else if (draggingRoomLightId) moveRoomLightToMapPoint(draggingRoomLightId, event.clientX, event.clientY);
@@ -2358,11 +2376,12 @@ function EnvironmentOverview() {
           else if (draggingObstacleId) moveObstacleToMapPoint(draggingObstacleId, event.clientX, event.clientY);
           else if (draggingGeometryId) moveGeometryToMapPoint(draggingGeometryId, event.clientX, event.clientY);
         }} onPointerUp={() => {
-          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
+          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
           setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
           setDraggingGameCore(false);
+          setDraggingGameTitleSign(false);
           setDraggingPlantId(null);
           setDraggingLampId(null);
           setDraggingRoomLightId(null);
@@ -2371,11 +2390,12 @@ function EnvironmentOverview() {
           setDraggingObstacleId(null);
           setDraggingGeometryId(null);
         }} onPointerCancel={() => {
-          if (draggingDeskId || draggingCoffee || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
+          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId) setPreviewEnvironment(environmentRef.current);
           setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
           setDraggingGameCore(false);
+          setDraggingGameTitleSign(false);
           setDraggingPlantId(null);
           setDraggingLampId(null);
           setDraggingRoomLightId(null);
@@ -2388,6 +2408,30 @@ function EnvironmentOverview() {
           {draftImage ? <image href={draftImage.dataUrl} x={x(draftImage.x) - 27} y={y(draftImage.z) - 27} width="54" height="54" preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Review-only draft image ${draftImage.name}; draggable`} style={{ cursor: "grab", outline: "2px dashed #8b5cf6" }} onPointerDown={event => { event.preventDefault(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setDraggingDraftImage(true); moveDraftImageToMapPoint(event.clientX, event.clientY); }} /> : null}
           <path d={`M ${map.x} ${map.y + 8} H ${map.x + map.width}`} className="hm-room-back-wall" />
           <text x={map.x + 14} y={map.y + 25} className="hm-room-label">BACK WALL</text>
+          {environment.gameScene.titleSign ? <g className={`hm-room-geometry-target ${draggingGameTitleSign ? "is-dragging" : ""}`}
+            role={layoutEditing ? "button" : "img"} tabIndex={layoutEditing ? 0 : undefined}
+            aria-label={`Classic scene title sign${layoutEditing ? ", draggable along back wall" : ""}`}
+            onPointerDown={event => {
+              if (!layoutEditing || event.button !== 0) return;
+              event.preventDefault(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
+              setDraggingGameTitleSign(true); moveGameTitleSignToMapPoint(event.clientX);
+            }}
+            onKeyDown={event => {
+              if (!layoutEditing || !event.key.startsWith("Arrow")) return;
+              event.preventDefault();
+              const sign = environmentRef.current.gameScene.titleSign;
+              if (!sign) return;
+              const step = event.shiftKey ? 1 : 0.25;
+              const delta = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+              const halfWidth = sign.size[0] / 2;
+              updateGameTitleSign({ position: [Math.max(-gameRoom.halfWidth + halfWidth,
+                Math.min(gameRoom.halfWidth - halfWidth, sign.position[0] + delta)), sign.position[1], sign.position[2]] });
+            }}>
+            <rect x={gameX(environment.gameScene.titleSign.position[0] - environment.gameScene.titleSign.size[0] / 2)}
+              y={map.y + 22} width={gameX(environment.gameScene.titleSign.position[0] + environment.gameScene.titleSign.size[0] / 2) - gameX(environment.gameScene.titleSign.position[0] - environment.gameScene.titleSign.size[0] / 2)}
+              height="12" rx="3" className="hm-room-geometry" />
+            <text x={gameX(environment.gameScene.titleSign.position[0])} y={map.y + 31} textAnchor="middle" className="hm-room-geometry-label">SIGN</text>
+          </g> : null}
           {environment.loungeRugs.map((rug) => <rect key={rug.id} x={x(rug.position.x - rug.size[0] / 2)} y={y(rug.position.z - rug.size[1] / 2)} width={x(rug.position.x + rug.size[0] / 2) - x(rug.position.x - rug.size[0] / 2)} height={y(rug.position.z + rug.size[1] / 2) - y(rug.position.z - rug.size[1] / 2)} rx="8" className="hm-room-rug" />)}
           {environment.coffee ? <g className={`hm-room-coffee hm-room-coffee-target ${selectedCoffee ? "is-selected" : ""} ${draggingCoffee ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selectedCoffee} aria-label={`Coffee counter${layoutEditing ? ", draggable fixture" : ""}`} onPointerDown={(event) => {
             setSelectedCoffee(true); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null); setSelectedCharacterId(null);
