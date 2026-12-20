@@ -1440,71 +1440,7 @@
       }
     }
   ],
-  "floorLamp": {
-    "base": {
-      "centerY": 0.07,
-      "size": [
-        0.55,
-        0.14,
-        0.55
-      ],
-      "color": 6969705
-    },
-    "pole": {
-      "centerY": 0.98,
-      "size": [
-        0.1,
-        1.74,
-        0.1
-      ],
-      "color": 12093040
-    },
-    "shade": {
-      "centerY": 2,
-      "size": [
-        0.65,
-        0.48,
-        0.58
-      ],
-      "color": 16172942,
-      "emissive": 16756083,
-      "intensity": 0.25
-    },
-    "shadeCap": {
-      "centerY": 2.27,
-      "size": [
-        0.69,
-        0.07,
-        0.62
-      ],
-      "color": 6442592
-    },
-    "pool": {
-      "size": [
-        2.9,
-        2
-      ],
-      "y": 0.073,
-      "zOffset": 0.2,
-      "color": 16759930
-    },
-    "halo": {
-      "size": [
-        1.95,
-        1.75
-      ],
-      "y": 2.02,
-      "zOffset": 0.38,
-      "color": 16756072
-    },
-    "light": {
-      "y": 2.02,
-      "zOffset": 0.16,
-      "color": 16759174,
-      "distance": 5,
-      "decay": 2
-    }
-  },
+  "floorLampRecipeId": "happymachines.floor-lamp",
   "loungeRugs": [
     {
       "id": "office-lounge-rug-left",
