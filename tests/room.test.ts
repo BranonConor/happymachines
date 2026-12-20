@@ -1691,6 +1691,17 @@ test("stopping a manager request cancels active and queued team work durably", a
     const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
     for (let attempt = 0; attempt < 100 && handoff.owners.filter(owner => owner.status === "running").length < 3; attempt++) await delay(10);
     const activeOwner = handoff.owners.find(owner => owner.status === "running")!;
+    await room.send(manager.id, "Handle another standalone request.");
+    const standaloneTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    const managerRecapRequestId = randomUUID();
+    source.teamRecapRequestId = managerRecapRequestId;
+    await room.queuePrompt(manager.id, TEAM_RECAP_PROMPT, managerRecapRequestId);
+    assert.ok(room.state.queuedPrompts?.some(item => item.requestId === managerRecapRequestId));
+    const descendant = room.state.tasks!.find(task => task.id === activeOwner.taskId)!;
+    const queuedRecapRequestId = randomUUID();
+    descendant.teamRecapRequestId = queuedRecapRequestId;
+    await room.queuePrompt(activeOwner.agentId, TEAM_RECAP_PROMPT, queuedRecapRequestId);
+    assert.ok(room.state.queuedPrompts?.some(item => item.requestId === queuedRecapRequestId));
     const laterUserRequestId = randomUUID();
     await room.queuePrompt(activeOwner.agentId, "After the team request stops, handle this separate user request.", laterUserRequestId);
     const rootWorkItemId = source.workItemId ?? source.runGroupId!;
@@ -1710,6 +1721,16 @@ test("stopping a manager request cancels active and queued team work durably", a
     for (let attempt = 0; attempt < 100 && !room.state.tasks?.some(task => task.requestId === laterUserRequestId); attempt++) await delay(10);
     assert.ok(room.state.tasks?.some(task => task.requestId === laterUserRequestId),
       "a separately queued user message must survive team cancellation and run as its own request");
+    assert.equal(room.state.queuedPrompts?.some(item => item.requestId === queuedRecapRequestId), false);
+    assert.equal(room.state.tasks?.some(task => task.requestId === queuedRecapRequestId), false,
+      "a queued recap linked to cancelled descendant work must never create a new task");
+    assert.equal(standaloneTask.status, "running", "stopping the team does not stop the manager's later request");
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: standaloneTask.id });
+    for (let attempt = 0; attempt < 100 && manager.phase !== "idle"; attempt++) await delay(10);
+    await (room as unknown as { dispatchQueuedPrompt(agentId: string): Promise<void> }).dispatchQueuedPrompt(manager.id);
+    assert.equal(room.state.queuedPrompts?.some(item => item.requestId === managerRecapRequestId), false);
+    assert.equal(room.state.tasks?.some(task => task.requestId === managerRecapRequestId), false,
+      "a manager recap queued behind unrelated work cannot restart a stopped request");
     await room.stopOrchestration(rootWorkItemId);
   } finally {
     await room.close();

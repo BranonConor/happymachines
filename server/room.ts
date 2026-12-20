@@ -3092,6 +3092,12 @@ export class RoomController {
       !this.sessions.has(agentId) || agent.phase !== "idle" || this.lifecycle.has(agentId)) return;
     const queued = this.state.queuedPrompts?.find(item => item.agentId === agentId && item.assignmentId === agent.assignmentId);
     if (!queued) return;
+    if (this.queuedTeamPromptStopped(queued)) {
+      this.state.queuedPrompts = (this.state.queuedPrompts ?? []).filter(item => item.requestId !== queued.requestId);
+      await this.publish();
+      await this.dispatchQueuedPrompt(agentId);
+      return;
+    }
     // Preserve ordering. A possibly delivered prompt must be reviewed before
     // any later message can be dispatched.
     if (queued.deliveryState === "needs-review") return;
@@ -3338,6 +3344,13 @@ export class RoomController {
     return undefined;
   }
 
+  private queuedTeamPromptStopped(queued: QueuedPrompt): boolean {
+    if (![TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT, TEAM_FOLLOWUP_PROMPT].includes(queued.prompt)) return false;
+    const sources = (this.state.tasks ?? []).filter(task => task.agentId === queued.agentId &&
+      task.assignmentId === queued.assignmentId && task.teamRecapRequestId === queued.requestId);
+    return sources.length > 0 && sources.every(task => !!this.cancelledOrchestrationRoot(task));
+  }
+
   private meetingOrchestrationStopped(meeting: Meeting): boolean {
     const source = meeting.sourceTaskId ? this.state.tasks?.find(task => task.id === meeting.sourceTaskId) : undefined;
     return !!source && !!this.cancelledOrchestrationRoot(source);
@@ -3399,6 +3412,8 @@ export class RoomController {
       if (!root.orchestrationCancelledAt) root.orchestrationCancelledAt = cancelledAt;
       root.orchestrationStopPending = true;
       root.updatedAt = cancelledAt;
+      this.state.queuedPrompts = (this.state.queuedPrompts ?? []).filter(queued =>
+        this.queuedPromptDispatches.get(queued.agentId) === queued.requestId || !this.queuedTeamPromptStopped(queued));
       for (const task of this.state.tasks ?? []) {
         if (!includedTasks.has(task.id)) continue;
         const item = workItems.find(candidate => candidate.id === (task.workItemId ?? task.runGroupId));
