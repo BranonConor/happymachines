@@ -2749,6 +2749,60 @@ test("a manager automatically recaps finished team work exactly once", async () 
   }
 });
 
+test("a user message queued during an automatic team recap gets its own reply", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+
+    await room.send(manager.id, "Prepare a short onboarding guide.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask a teammate to gather the key points.",
+      tasks: [{ brief: "Gather the key onboarding points." }] });
+    room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!.autonomousFollowUpsUsed = 3;
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !teammateSession.sent.length; attempt++) await delay(10);
+    const meeting = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const child = room.state.tasks!.find(task => task.id === meeting.owners[0]?.taskId)!;
+    teammateSession.emit({ ...event("assistant.message", { content: "The guide needs a setup checklist." }), taskId: child.id });
+    teammateSession.emit({ ...event("session.idle"), taskId: child.id });
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_RECAP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const recap = room.state.tasks!.find(task => task.requestId === source.teamRecapRequestId)!;
+    assert.equal(recap.status, "running");
+
+    const userRequestId = "8556d6e0-e335-4a75-98c2-fca6b6b4a810";
+    const userPrompt = "What did the team conclude?";
+    await room.queuePrompt(manager.id, userPrompt, userRequestId);
+    assert.deepEqual(room.state.queuedPrompts?.map(item => item.requestId), [userRequestId]);
+
+    managerSession.emit({ ...event("assistant.message", { content: "The team recommends adding a setup checklist." }), taskId: recap.id });
+    managerSession.emit({ ...event("session.idle"), taskId: recap.id });
+    for (let attempt = 0; attempt < 100 && !room.state.tasks?.some(task => task.requestId === userRequestId); attempt++) {
+      await delay(10);
+    }
+    const userTask = room.state.tasks!.find(task => task.requestId === userRequestId)!;
+    assert.equal(userTask.goal, userPrompt);
+    assert.equal(userTask.status, "running");
+    assert.notEqual(userTask.id, recap.id, "the user's turn must not be attached to the automatic recap task");
+    assert.equal(room.state.queuedPrompts?.some(item => item.requestId === userRequestId), false);
+
+    managerSession.emit({ ...event("assistant.message", { content: "They recommend a setup checklist." }), taskId: userTask.id });
+    managerSession.emit({ ...event("session.idle"), taskId: userTask.id });
+    for (let attempt = 0; attempt < 100 && userTask.status === "running"; attempt++) await delay(10);
+    assert.equal(userTask.status, "completed");
+    assert.equal(userTask.finalSummary, "They recommend a setup checklist.");
+    assert.equal(recap.finalSummary, "The team recommends adding a setup checklist.");
+  } finally {
+    await room.close();
+  }
+});
+
 test("a failed manager follow-up retries once only when no reply was shown", async () => {
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
