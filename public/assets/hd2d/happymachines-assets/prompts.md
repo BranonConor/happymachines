@@ -825,3 +825,184 @@ Durable review captures (screen crops in the lighting comparison are enlarged
 The finding remains approval of the standing sheet only, not a completed,
 selectable or animated Rose character. The earlier generation receipt and
 balance above are unchanged; the follow-up used zero subscription units.
+
+## Milestone 5 bounded appearance batch: Gold, 2026-12-21
+
+Gold is an original adult man as explicitly stated in the prompt; the Gold
+slot label is not evidence of gender. After the documented QA, the sheet was
+approved through the dedicated character-sheet gate. It is standing art only,
+not a selectable pack: no Gold definition, walking or working clips, random
+assignment, or persona changes are included.
+
+One successful PixelLab `create_character_pro_flash` request used Pro Flash,
+48 x 48, eight directions, low top-down, mannequin, seed `2026122110`, and
+`color_palette=false`, `detail=true`, `outline=true`, `shading=true`. The
+approved Mint south style reference was character
+`8d27aac1-76ce-476f-889b-f0fe3eba2fcf`, SHA-256
+`8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274`; it
+guided pixel density and rendering discipline, not the person or outfit.
+The explicit adult-man description and exact generation prompt are in the
+Gold manifest record. PixelLab character ID
+`d3297e60-6e69-44cd-be14-1e7b1ad46a31`, outer job
+`291ddf68-d260-4907-a8f9-5cd842cebeb4`, first-image stage
+`e700188e-c456-424c-9afa-b4f60448493e`, and reported additional child stage
+`17191bc0-9add-49aa-b230-c1ae4ff9d042`. The eight raw rotation hashes,
+south/east/north/west/south-east/north-east/north-west/south-west:
+
+`b9e8069a1654cd243928031965a8cb54485c76951cf4ef9d2189ee986dda0e38`,
+`2c5d601e4baf1243e3c6b90d8b0386fe5454dd1efae3de91cde4141e6adfd28c`,
+`46eb7e10af7b5bfd64de9a1d1c00ded354a638a232e403329c99ca0b4632e18b`,
+`4b542e16aae16d7eea0f27f8b706fb0ca83a6d51d2872667d69a9c6396230096`,
+`5eb461a4df9e9daf0938cf47086cd67f527836ee847fcd8b153d9ee137673504`,
+`d9e52fea497d3da2da9439580573b1721fcdc0f2c54b381021497f0a7c593c36`,
+`0e212d8ec0732c83673b8d3d086a6e5c1d788dd149e8c4984ed09284daee5974`,
+`251ae1a795698e1e09ee5a9c9c93da81cc3fb68a75c96c57a644e4f3158663e5`.
+
+The deterministic packer kept native 48 x 48 pixels and snapped to the
+83-color union of approved Copper, the approved file cabinet and Gold's
+configured palette: 4,776 pixels changed, zero isolated alpha pixels removed,
+and zero visible pixels remain off-palette. Alpha is binary. Per-frame
+ground-contact shifts in the same direction order were `3, 2, 4, 2, 2, 3, 3,
+2`; every frame's lowest opaque row is y=47 and its fixed bottom-center anchor
+is `[24,48]`. The packed 192 x 96 sheet hash is
+`d1c8050a1e90f799abcb489ec214f8071f72fdbd0b7306a9ab84f742422f8b5a`.
+This alignment is deterministic post-processing; the original rotations are
+preserved in local staging.
+
+`pxl trace --colors 256` rebuilt all 192 x 96 RGBA pixels exactly (zero
+differing pixels). Trace fidelity was mean error 0/255 and 100.0% of pixels
+within 16; the traced result used 35 colors. Lint reported **170 orphan
+findings and 2 jaggies**; no pillow-shading, near-duplicate-color, or
+excessive-color finding. The findings were inspected on the annotated
+eight-view sheet against approved coworkers. They are real heuristic lint
+findings, not a clean result or a zero-lint claim; no exterior silhouette
+break or room-scale readability defect was observed.
+
+The actual Office renderer displayed native candidate and approved Copper,
+Mint, Lilac and Rose standing-sheet references together. The room contained
+the selectable Copper, Mint and Lilac references plus review-only Gold; Rose
+was a sheet reference only because its approved standing art has no runtime
+mapping. Candidate side views were checked right-facing in the normal Office
+renderer at 09:00 and 18:00, and both right- and left-facing in a controlled
+ambient-only neutral fixture. The latter sets ambient and daylight colors to
+white and disables direct sun, hemisphere, local and workstation lights; it
+is a review fixture, not a production lighting preset. The native sheet,
+consistent silhouette and feet, apparent density, no visible baked shadow or
+fringe, and lighting legibility passed this review. No animation, animation
+mapping or full roster coverage was reviewed or implied.
+
+Durable renderer captures (SHA-256):
+
+- [Ambient-only neutral, Gold right-facing](../../../../docs/asset-reviews/milestone5-gold-render-neutral.png):
+  `2ecd46d5e94c8f825c6e275bc078e4b7d0962bd71d6d805793603257b7642c65`.
+- [Ambient-only neutral, Gold left-facing](../../../../docs/asset-reviews/milestone5-gold-render-neutral-left.png):
+  `96ed5b02a58501cf2c881880e7ba9719886038d5a2723f336ca4546ecf9a2ea6`.
+- [Office at 09:00](../../../../docs/asset-reviews/milestone5-gold-render-09.png):
+  `95b6a70c996e4db19cc8d0e19ac54bcd610c3a43c755486860b53a2e0e43bffa`.
+- [Office at 18:00](../../../../docs/asset-reviews/milestone5-gold-render-18.png):
+  `39e22ad121605f3f7a1136f78b3a38107fe4c55edc16fdd5243887ce602bad75`.
+- [Additional Office capture at noon](../../../../docs/asset-reviews/milestone5-gold-render-noon.png):
+  `a14f6a6d89426926fff46175738b9a38b575e6132e3522d31cd128f1eb508d3b`.
+
+Gold cost 6 subscription generations (5 for the first image and 1 for eight
+rotations), with no failed paid request. The account moved from 1,860.2
+remaining / 139.8 used to 1,854.2 remaining / 145.8 used of 2,000. No dollar
+credits were spent and the subscription was not changed. See the next
+Milestone 5 entry for Blue, the combined batch balance, and the promotion
+decision.
+
+## Milestone 5 bounded appearance batch: Blue, 2026-12-21
+
+Blue is an original adult woman as explicitly stated in the prompt; the Blue
+slot label is not gender evidence. The distinct high braided bun, indigo
+jacket, olive skin and terracotta collar detail read separately from Copper,
+Mint, Lilac, Rose and Gold in the native sheet and the actual room renderer.
+This is a standing sheet only, not a selectable pack: no Blue definition,
+walking or working clips, random assignment, or persona changes are included.
+
+One initial request attempt supplied a character ID where the endpoint
+required an image input. It was rejected before job creation and charged zero
+generations. The single successful `create_character_pro_flash` request used
+Pro Flash, 48 x 48, eight directions, low top-down, mannequin, seed
+`2026122111`, `color_palette=false`, `detail=true`, `outline=true`, and
+`shading=true`. Its style input was the approved Mint south cell, cropped to
+native 48 x 48 from `teammate-mint-cardigan-8dir-review-01.png`; crop SHA-256
+`3fb460057a62d830a75c13e6b45171f63b08ba846a67af8919f0bee491fce6ef`. It
+guided pixel density, outlines and shading only. PixelLab character ID
+`8b48ee8f-04d4-467c-8a8b-7b2ef9d9bfa1`, outer job
+`89272eb7-16ac-491e-ad81-8c08c13634f0`, first-image stage
+`a09d8bb8-0f39-4bb6-abbe-5c0f6c9c10c3`, rotation stage
+`9c464891-5ba7-451f-bb9d-8f56801b9aa8`. The export was created at
+`2026-12-21T19:08:27.307057Z`, exported at
+`2026-12-21T19:14:35.572577Z`, as version 3.1. The ZIP hash is
+`30537b3bd48e789bf52632f520375a969e9b00e075e708f311d248009556b810`.
+
+The exact generation prompt:
+
+> Blue is the canonical appearance-slot label only; do not infer this character's gender from that name. Create an original adult woman as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom; keep the same identity and outfit across all eight directions. Medium olive skin; deep midnight-blue hair with a distinct high rounded braided bun, short neat fringe, and two compact curls framing the temples, creating a silhouette unlike the approved short-wavy Copper, short side-part Mint, shoulder-length Lilac, short-curly Rose, and close-cropped Gold. Wear a tailored muted indigo-blue jacket over a warm cream blouse, dark charcoal trousers, simple dark shoes, and one small pale terracotta collar pin. Friendly, confident expression; compact chibi proportions, large readable head, sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicates, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the approved Mint reference only for 48x48 density, outline, shading, and pixel discipline, not its person or outfit.
+
+The preserved raw rotation SHA-256 values, in the packer's south/east/north/
+west/south-east/north-east/north-west/south-west order:
+
+`cdfc7caa109f04a3f7bb30168706e8b28dd14a772cf1ebea5fe5580c943fa3ce`,
+`8396d5aae5db29893ed98fefc0b8201de6da398f2b4a7ae00c6f15109f54eb82`,
+`1ca7b48f44a505fa2d54ee0b4b1b33eb1967e464dd410d8f487e3b19585a265a`,
+`4aed9410ac27e4621255f071dfe6f244bd35af9d9c9b09c40afe0d86af898c15`,
+`757e367ed9834cc1f2f3971d0bcfbd65eca76cb2a02c340356db75e8fe956b54`,
+`fb953bc53ce4cbdc032431c3cff3b459a42e1645de7f44ec863d07618b10632d`,
+`04d52b1dfb9c978200df0fad482803f14b59bbe86d9215d4dfbb5587aeb61476`,
+`95f6b51d2cbd01e117beafe2f70088a841e7130f78035b4671d578e2b142f4a9`.
+
+The deterministic packer kept all frames at native 48 x 48, used the
+83-color union of approved Copper, the approved file cabinet and Blue's
+configured palette, snapped 5,065 pixels, removed zero isolated pixels, and
+left zero visible pixels off-palette. The final alpha values are `{0,255}`;
+the sheet has 37 visible RGB colors. Per-frame ground-contact shifts in the
+same direction order were `1, 1, 2, 1, 1, 1, 1, 1`. Each frame's lowest
+visible row is y=47 and the fixed bottom-center anchor is `[24,48]`. The packed
+192 x 96 candidate SHA-256 is
+`fc75bb436043cc547bc42f8a10e389947eab9f63f85a99c1d7058a0683503520`.
+Deterministic palette snapping and ground alignment used
+`scripts/pack-character-appearance.py --appearance-id happymachines.coworker.blue
+--align-ground-contact`; original rotations remain in local staging.
+
+`pxl trace --colors 256` rebuilt all 192 x 96 RGBA pixels exactly: zero
+differing pixels, mean error 0/255, 100% within 16, and 37 traced colors.
+`pxl lint` reported **292 orphan findings and 6 jaggies**, with no pillow
+shading, near-duplicate-color or excessive-color finding. The annotation
+marks cluster mainly on the high hair outline and sparse clothing/foot
+clusters; inspection of the marked sheet and actual renderer did not show a
+separate object, broken outer contour or room-scale readability defect. These
+remain heuristic findings, not a clean result or a zero-lint claim. Under the
+same trace-and-lint procedure, approved Lilac measured 287 orphan findings /
+3 jaggies and approved Rose 254 / 7. Blue is close to those measured
+references, but its higher orphan count remains explicitly recorded rather
+than dismissed or treated as a pass threshold.
+
+The actual Office renderer showed the native Blue sheet beside approved
+Copper, Mint, Lilac and Rose references. The room showed the review-only Blue
+side-by-side with selectable Copper, Mint and Lilac; Rose remains sheet-only
+because it has no runtime mapping. Both Blue side facings were checked in an
+ambient-only neutral fixture. The regular Office renderer was checked at
+09:00 and 18:00; Blue remained legible at native room scale, visually
+distinct, and without visible baked shadow or fringe. The neutral fixture
+disables direct sun, hemisphere, local and workstation lights; it is review
+evidence, not a production lighting preset. These captures do not evidence a
+Blue animation or mapped/selectable pack.
+
+Durable renderer captures (SHA-256):
+
+- [Ambient-only neutral, Blue right-facing](../../../../docs/asset-reviews/milestone5-blue-render-neutral.png):
+  `cfe577a8014339b052db717bbb0328896f4dc560835d4e767b92d8a459adf162`.
+- [Ambient-only neutral, Blue left-facing](../../../../docs/asset-reviews/milestone5-blue-render-neutral-left.png):
+  `0737154b775ff2f44f7ccbbb3b8c527e9cb8a50dd4686e6870cadb22243cf479`.
+- [Office at 09:00](../../../../docs/asset-reviews/milestone5-blue-render-09.png):
+  `f18daf9bf7beedb674380e3dc2525eb805d2b3104a7b8b8e45b97970ea3a2515`.
+- [Office at 18:00](../../../../docs/asset-reviews/milestone5-blue-render-18.png):
+  `2f75b60eafe7caaea879544c6291f00c2e703484f96c472ff1e3c048931690a4`.
+
+Blue cost 6 subscription generations (5 for the first image and 1 for the
+eight rotations); the rejected attempt cost zero. Across Gold and Blue the
+batch used 12 generations total. The account moved from 1,860.2 remaining /
+139.8 used to 1,848.2 remaining / 151.8 used of 2,000. No dollar credits
+were spent and the subscription was not changed.

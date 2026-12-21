@@ -329,3 +329,32 @@ approved. Findings and request details are in
 These are the three selectable authored identities, not the 16
 palette/silhouette settings. Meeting/talking also needs a truthful speaking
 cue; a running meeting alone does not establish that a participant is talking.
+
+## Milestone 5 appearance batch follow-up
+
+The earlier “Milestone 5 next-batch decision” records the state before this
+bounded follow-up. Gold and Blue have since passed written pixel and actual
+Office-renderer review and are approved standing sheets. Together with the
+existing Copper, Mint, Lilac and Rose sheets, that is **six distinct authored
+standing designs**. Ten additional standing designs would be needed to reach
+the requested 16 if all four prior sheets count. This is not a claim that the
+16 procedural appearance choices are 16 authored identities.
+
+Gender evidence is limited to explicit prompt descriptions: Gold is described
+as an adult man; Rose and Blue are described as adult women. Copper, Mint and
+Lilac's appearance prompts do not specify gender, so their names and visual
+appearance are not used to classify them. This two-appearance batch therefore
+adds one explicitly described man and one explicitly described woman; the
+overall 8/8 target remains unverified.
+
+Gold and Blue are approved only as standing sheets for future authored-pack
+assembly. Neither has a runtime definition, walking or working clips, or a
+selectable pack mapping. Random, duplicate-free assignment at agent creation
+is a separate outstanding integration task; no existing user assignment or
+persona behavior was changed. The exact prompts, PixelLab receipts, raw and
+packed hashes, palette/anchor/trace/lint findings, balance, renderer captures
+and limitations are in the [provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
+The two candidates used 12 PixelLab subscription generations total, including
+no charge for Blue's rejected pre-job attempt; the final account check showed
+1,848.2 of 2,000 generations remaining. No dollar credits were spent and the
+subscription was not changed.
