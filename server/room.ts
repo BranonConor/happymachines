@@ -5396,6 +5396,24 @@ export class RoomController {
     if (meeting.status !== "completed") throw new Error("Finish the team handoff before checking its branches.");
     const tasksById = new Map((this.state.tasks ?? []).map(task => [task.id, task]));
     const meetingsById = new Map((this.state.meetings ?? []).map(item => [item.id, item]));
+    const workItemsById = new Map((this.state.workItems ?? []).map(item => [item.id, item]));
+    const orchestrationRootForMeeting = (candidate: Meeting) => {
+      let current = candidate;
+      const visited = new Set<string>();
+      while (!visited.has(current.id)) {
+        visited.add(current.id);
+        const sourceTask = current.sourceTaskId ? tasksById.get(current.sourceTaskId) : undefined;
+        const workItem = sourceTask ? workItemsById.get(sourceTask.workItemId ?? sourceTask.runGroupId ?? "") : undefined;
+        if (workItem?.orchestrationRootWorkItemId) return workItem.orchestrationRootWorkItemId;
+        const parent = sourceTask?.sourceMeetingId ? meetingsById.get(sourceTask.sourceMeetingId) : undefined;
+        if (parent?.automaticDelegation) {
+          current = parent;
+          continue;
+        }
+        return workItem?.id;
+      }
+      return undefined;
+    };
     const meetingTreeContains = (root: Meeting, candidate: Meeting): boolean => {
       let current = candidate;
       const visited = new Set<string>();
@@ -5410,8 +5428,12 @@ export class RoomController {
       }
       return false;
     };
+    const orchestrationRootWorkItemId = meeting.automaticDelegation ? orchestrationRootForMeeting(meeting) : undefined;
     const scopedMeetings = meeting.automaticDelegation
-      ? (this.state.meetings ?? []).filter(candidate => candidate.automaticDelegation && meetingTreeContains(meeting, candidate))
+      ? (this.state.meetings ?? []).filter(candidate => candidate.automaticDelegation &&
+        (orchestrationRootWorkItemId
+          ? orchestrationRootForMeeting(candidate) === orchestrationRootWorkItemId
+          : meetingTreeContains(meeting, candidate)))
       : [meeting];
     const scopedMeetingIds = new Set(scopedMeetings.map(item => item.id));
     const ownerTasks = scopedMeetings.flatMap(sourceMeeting => sourceMeeting.owners.filter(owner => owner.task.trim()).map(owner => {
@@ -6329,7 +6351,10 @@ export class RoomController {
         this.meetingIntegrationCreates.has(meeting.id) || this.meetingIntegrationPublishes.has(meeting.id)) continue;
       const sourceTask = meeting.sourceTaskId ? tasksById.get(meeting.sourceTaskId) : undefined;
       const parentMeeting = sourceTask?.sourceMeetingId ? meetingsById.get(sourceTask.sourceMeetingId) : undefined;
-      if (meeting.automaticDelegation && parentMeeting?.automaticDelegation) continue;
+      const sourceWorkItem = sourceTask ? this.state.workItems?.find(item =>
+        item.id === (sourceTask.workItemId ?? sourceTask.runGroupId)) : undefined;
+      if (meeting.automaticDelegation &&
+        (parentMeeting?.automaticDelegation || sourceWorkItem?.orchestrationRootWorkItemId)) continue;
       const preview = await this.resolveMeetingIntegration(meeting.id).catch(() => undefined);
       if (this.shuttingDown) return;
       if (!preview || !(meeting.automaticDelegation ? preview.preparable : preview.integrationReady)) continue;

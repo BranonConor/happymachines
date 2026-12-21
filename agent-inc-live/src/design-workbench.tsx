@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Copy, Download, FlipHorizontal2, Minus, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2, Upload } from "lucide-react";
 import { AppButton, SelectField } from "./controls";
-import { withWindowLightPoolDimension } from "./environment-edits";
+import { addEnvironmentWindow, moveEnvironmentWindow, removeEnvironmentWindow, withWindowLightPoolDimension,
+  type EnvironmentWindowScope } from "./environment-edits";
 import { Input } from "./components/ui/input";
 import { Checkbox } from "./components/ui/checkbox";
 import { Textarea } from "./components/ui/textarea";
@@ -436,7 +437,9 @@ function EnvironmentOverview() {
   const [draggingCoffee, setDraggingCoffee] = useState(false);
   const [draggingGameCore, setDraggingGameCore] = useState(false);
   const [draggingGameTitleSign, setDraggingGameTitleSign] = useState(false);
+  const [draggingWallPosterId, setDraggingWallPosterId] = useState<string | null>(null);
   const [draggingPlantId, setDraggingPlantId] = useState<string | null>(null);
+  const [draggingRugId, setDraggingRugId] = useState<string | null>(null);
   const [draggingLampId, setDraggingLampId] = useState<string | null>(null);
   const [draggingRoomLightId, setDraggingRoomLightId] = useState<string | null>(null);
   const [draggingSpriteId, setDraggingSpriteId] = useState<string | null>(null);
@@ -500,6 +503,7 @@ function EnvironmentOverview() {
     return () => { active = false; };
   }, []);
   const [selectedWallBlockId, setSelectedWallBlockId] = useState<string | null>(null);
+  const [selectedWallPosterId, setSelectedWallPosterId] = useState<string | null>(null);
   const [draggingWallBlockId, setDraggingWallBlockId] = useState<string | null>(null);
   const [newCharacterAppearanceId, setNewCharacterAppearanceId] = useState(COWORKER_APPEARANCES[0]?.id ?? "");
   const [newSpriteAssetId, setNewSpriteAssetId] = useState<string>(ENVIRONMENT_ASSET_REGISTRY[0]?.id ?? "poster");
@@ -804,6 +808,24 @@ function EnvironmentOverview() {
         ((local.x - map.x) / map.width) * room.halfWidth * 2 - room.halfWidth));
     updateGameTitleSign({ position: [xPosition, titleSign.position[1], titleSign.position[2]] });
   };
+  const moveWallPosterToMapPoint = (posterId: string, clientX: number) => {
+    const svg = mapSvgRef.current;
+    const matrix = svg?.getScreenCTM();
+    if (!svg || !matrix) return;
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = 0;
+    const local = point.matrixTransform(matrix.inverse());
+    const current = environmentRef.current;
+    const nextPosters = current.wall.posters.map(poster => {
+      if (poster.id !== posterId) return poster;
+      const half = poster.size[0] / 2;
+      const xPosition = Math.max(-current.room.halfWidth + half, Math.min(current.room.halfWidth - half,
+        ((local.x - map.x) / map.width) * current.room.halfWidth * 2 - current.room.halfWidth));
+      return { ...poster, position: [xPosition, poster.position[1], poster.position[2]] as const };
+    });
+    setRoom({ ...current, wall: { ...current.wall, posters: nextPosters } });
+  };
   const movePlantToMapPoint = (plantId: string, clientX: number, clientY: number) => {
     const svg = mapSvgRef.current;
     const matrix = svg?.getScreenCTM();
@@ -823,6 +845,25 @@ function EnvironmentOverview() {
     setRoom({ ...current, plants: current.plants.map((plant) => plant.id === plantId
       ? { ...plant, position }
       : plant) });
+  };
+  const moveRugToMapPoint = (rugId: string, clientX: number, clientY: number) => {
+    const svg = mapSvgRef.current;
+    const matrix = svg?.getScreenCTM();
+    if (!svg || !matrix) return;
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    const local = point.matrixTransform(matrix.inverse());
+    const current = environmentRef.current;
+    const rug = current.loungeRugs.find(item => item.id === rugId);
+    if (!rug) return;
+    const position = {
+      x: Math.max(-current.room.halfWidth + rug.size[0] / 2, Math.min(current.room.halfWidth - rug.size[0] / 2,
+        ((local.x - map.x) / map.width) * current.room.halfWidth * 2 - current.room.halfWidth)),
+      z: Math.max(current.room.back + rug.size[1] / 2, Math.min(current.room.front - rug.size[1] / 2,
+        current.room.back + ((local.y - map.y) / map.height) * (current.room.front - current.room.back))),
+    };
+    setRoom({ ...current, loungeRugs: current.loungeRugs.map(item => item.id === rugId ? { ...item, position } : item) });
   };
   const moveLampToMapPoint = (lampId: string, clientX: number, clientY: number) => {
     const svg = mapSvgRef.current;
@@ -1279,6 +1320,38 @@ function EnvironmentOverview() {
     setRoom(next);
     setPreviewEnvironment(next);
   };
+  const windowCentersFor = (scope: EnvironmentWindowScope) => scope === "live"
+    ? environment.wall.windowCenters : environment.gameScene.wall.windowCenters;
+  const addWallWindow = (scope: EnvironmentWindowScope) => {
+    const current = environmentRef.current;
+    const next = addEnvironmentWindow(current, scope);
+    if (next === current) {
+      setPlacementIssue("There isn’t enough clear wall space for another window.");
+      return;
+    }
+    setPlacementIssue(null);
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const moveWallWindow = (scope: EnvironmentWindowScope, index: number, direction: -1 | 1) => {
+    const current = environmentRef.current;
+    const center = windowCentersFor(scope)[index];
+    if (center === undefined) return;
+    const next = moveEnvironmentWindow(current, scope, index, center + direction * 0.25);
+    if (next === current) {
+      setPlacementIssue("That window cannot move there; keep it inside the wall and clear of the other openings.");
+      return;
+    }
+    setPlacementIssue(null);
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const removeWallWindow = (scope: EnvironmentWindowScope, index: number) => {
+    const next = removeEnvironmentWindow(environmentRef.current, scope, index);
+    setPlacementIssue(null);
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
   const updateRoomBounds = (field: "halfWidth" | "back" | "front", value: number) => {
     if (!Number.isFinite(value)) return;
     const current = environmentRef.current;
@@ -1524,6 +1597,84 @@ function EnvironmentOverview() {
     setRoom(next);
     setPreviewEnvironment(next);
     setSelectedLampId(null);
+  };
+  const addLoungeRug = () => {
+    const current = environmentRef.current;
+    const size: readonly [number, number] = [2.4, 1.6];
+    const position = findOpenFloorPosition(current, size[0], size[1]);
+    if (!position) {
+      setPlacementIssue("There isn’t enough clear floor space for another rug. Move an item or widen the room first.");
+      return;
+    }
+    const rug = { id: `lounge-rug-${Date.now().toString(36)}`, position, size };
+    const next = { ...current, loungeRugs: [...current.loungeRugs, rug] };
+    setPlacementIssue(null);
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const removeLoungeRug = (rugId: string) => {
+    const next = { ...environmentRef.current, loungeRugs: environmentRef.current.loungeRugs.filter(rug => rug.id !== rugId) };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const resizeLoungeRug = (rugId: string, axis: 0 | 1, amount: number) => {
+    const current = environmentRef.current;
+    const nextRugs = current.loungeRugs.map(rug => {
+      if (rug.id !== rugId) return rug;
+      const size: [number, number] = [...rug.size];
+      size[axis] = Math.max(axis === 0 ? 0.8 : 0.6, Math.min(axis === 0 ? 8 : 6, size[axis] + amount));
+      const position = {
+        x: Math.max(-current.room.halfWidth + size[0] / 2, Math.min(current.room.halfWidth - size[0] / 2, rug.position.x)),
+        z: Math.max(current.room.back + size[1] / 2, Math.min(current.room.front - size[1] / 2, rug.position.z)),
+      };
+      return { ...rug, size, position };
+    });
+    const next = { ...current, loungeRugs: nextRugs };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const addWallPoster = () => {
+    const current = environmentRef.current;
+    const size: readonly [number, number] = [0.66, 0.81];
+    const edge = size[0] / 2;
+    const candidates = Array.from({ length: Math.ceil(current.room.halfWidth * 5) * 2 + 1 }, (_, index) =>
+      Math.max(-current.room.halfWidth + edge, Math.min(current.room.halfWidth - edge, (index - Math.ceil(current.room.halfWidth * 5)) * 0.2)))
+      .sort((a, b) => Math.abs(a) - Math.abs(b));
+    const xPosition = candidates.find(x =>
+      current.wall.posters.every(poster => Math.abs(poster.position[0] - x) >= (poster.size[0] + size[0]) / 2 + 0.12) &&
+      current.wall.bookcases.every(bookcase => Math.abs(bookcase.position[0] - x) >= (bookcase.size[0] + size[0]) / 2 + 0.12) &&
+      current.wall.windowCenters.every(center => Math.abs(center - x) >= current.wall.window.openingHalfWidth + edge + 0.12) &&
+      current.wall.sconceCenters.every(center => Math.abs(center - x) >= edge + 0.2));
+    if (xPosition === undefined) {
+      setPlacementIssue("There isn’t enough clear wall space for another poster. Move or resize a wall item first.");
+      return;
+    }
+    const poster = { id: `wall-poster-${Date.now().toString(36)}`, assetId: "poster", variant: 0,
+      position: [xPosition, 1.65, current.room.back + 0.27] as const, size };
+    const next = { ...current, wall: { ...current.wall, posters: [...current.wall.posters, poster] } };
+    setPlacementIssue(null);
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const resizeWallPoster = (posterId: string, axis: 0 | 1, amount: number) => {
+    const current = environmentRef.current;
+    const nextPosters = current.wall.posters.map(poster => {
+      if (poster.id !== posterId) return poster;
+      const size: [number, number] = [...poster.size];
+      size[axis] = Math.max(0.25, Math.min(axis === 0 ? 4 : 5, size[axis] + amount));
+      const xPosition = Math.max(-current.room.halfWidth + size[0] / 2,
+        Math.min(current.room.halfWidth - size[0] / 2, poster.position[0]));
+      return { ...poster, size, position: [xPosition, poster.position[1], poster.position[2]] as const };
+    });
+    const next = { ...current, wall: { ...current.wall, posters: nextPosters } };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const removeWallPoster = (posterId: string) => {
+    const next = { ...environmentRef.current, wall: { ...environmentRef.current.wall,
+      posters: environmentRef.current.wall.posters.filter(poster => poster.id !== posterId) } };
+    setRoom(next);
+    setPreviewEnvironment(next);
   };
   const addNavigationObstacle = () => {
     const current = environmentRef.current;
@@ -2390,7 +2541,7 @@ function EnvironmentOverview() {
           <input ref={draftImageBundleInput} type="file" accept="application/json,.json" hidden onChange={event => void importDraftImage(event.currentTarget.files?.[0], true)} />
           <AppButton size="sm" variant="outline" onClick={() => draftImageInput.current?.click()}><Upload aria-hidden="true" /> Import draft image</AppButton>
           {draftImage ? <><AppButton size="sm" variant="outline" onClick={exportDraftImage}>Export draft image</AppButton><AppButton size="sm" variant="outline" onClick={() => draftImageBundleInput.current?.click()}>Reimport bundle</AppButton><AppButton size="sm" variant="outline" onClick={() => setDraftImage(null)}>Remove draft</AppButton></> : null}
-          <AppButton size="sm" variant={layoutEditing ? "default" : "outline"} onClick={() => { setLayoutEditing(!layoutEditing); setDraggingDeskId(null); setDraggingPlantId(null); setDraggingLampId(null); setDraggingRoomLightId(null); setDraggingSpriteId(null); setDraggingCharacterId(null); setDraggingObstacleId(null); setDraggingGeometryId(null); }}>{layoutEditing ? "Done editing" : "Edit layout"}</AppButton>
+          <AppButton size="sm" variant={layoutEditing ? "default" : "outline"} onClick={() => { setLayoutEditing(!layoutEditing); setDraggingDeskId(null); setDraggingPlantId(null); setDraggingRugId(null); setDraggingWallPosterId(null); setDraggingLampId(null); setDraggingRoomLightId(null); setDraggingSpriteId(null); setDraggingCharacterId(null); setDraggingObstacleId(null); setDraggingGeometryId(null); }}>{layoutEditing ? "Done editing" : "Edit layout"}</AppButton>
         </div></div>
         {draftImageIssue ? <Alert variant="destructive"><AlertTitle>Draft image unavailable</AlertTitle><AlertDescription>{draftImageIssue}</AlertDescription></Alert> : null}
         {draftImage ? <p role="status">Review-only image · {draftImage.name} · {draftImage.width} × {draftImage.height}px · drag the preview to place it. This marker is local to the workbench and is excluded from room exports and production content.</p> : null}
@@ -2407,7 +2558,9 @@ function EnvironmentOverview() {
           else if (draggingCoffee) moveCoffeeToMapPoint(event.clientX, event.clientY);
           else if (draggingGameCore) moveGameCoreToMapPoint(event.clientX, event.clientY);
           else if (draggingGameTitleSign) moveGameTitleSignToMapPoint(event.clientX);
+          else if (draggingWallPosterId) moveWallPosterToMapPoint(draggingWallPosterId, event.clientX);
           else if (draggingPlantId) movePlantToMapPoint(draggingPlantId, event.clientX, event.clientY);
+          else if (draggingRugId) moveRugToMapPoint(draggingRugId, event.clientX, event.clientY);
           else if (draggingLampId) moveLampToMapPoint(draggingLampId, event.clientX, event.clientY);
           else if (draggingRoomLightId) moveRoomLightToMapPoint(draggingRoomLightId, event.clientX, event.clientY);
           else if (draggingSpriteId) moveSpriteToMapPoint(draggingSpriteId, event.clientX, event.clientY);
@@ -2416,13 +2569,15 @@ function EnvironmentOverview() {
           else if (draggingGeometryId) moveGeometryToMapPoint(draggingGeometryId, event.clientX, event.clientY);
           else if (draggingWallBlockId) moveWallBlockToMapPoint(draggingWallBlockId, event.clientX);
         }} onPointerUp={() => {
-          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId || draggingWallBlockId) setPreviewEnvironment(environmentRef.current);
+          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingWallPosterId || draggingPlantId || draggingRugId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId || draggingWallBlockId) setPreviewEnvironment(environmentRef.current);
           setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
           setDraggingGameCore(false);
           setDraggingGameTitleSign(false);
+          setDraggingWallPosterId(null);
           setDraggingPlantId(null);
+          setDraggingRugId(null);
           setDraggingLampId(null);
           setDraggingRoomLightId(null);
           setDraggingSpriteId(null);
@@ -2431,13 +2586,15 @@ function EnvironmentOverview() {
           setDraggingGeometryId(null);
           setDraggingWallBlockId(null);
         }} onPointerCancel={() => {
-          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingPlantId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId || draggingWallBlockId) setPreviewEnvironment(environmentRef.current);
+          if (draggingDeskId || draggingCoffee || draggingGameCore || draggingGameTitleSign || draggingWallPosterId || draggingPlantId || draggingRugId || draggingLampId || draggingRoomLightId || draggingSpriteId || draggingCharacterId || draggingObstacleId || draggingGeometryId || draggingWallBlockId) setPreviewEnvironment(environmentRef.current);
           setDraggingDraftImage(false);
           setDraggingDeskId(null);
           setDraggingCoffee(false);
           setDraggingGameCore(false);
           setDraggingGameTitleSign(false);
+          setDraggingWallPosterId(null);
           setDraggingPlantId(null);
+          setDraggingRugId(null);
           setDraggingLampId(null);
           setDraggingRoomLightId(null);
           setDraggingSpriteId(null);
@@ -2450,6 +2607,35 @@ function EnvironmentOverview() {
           {draftImage ? <image href={draftImage.dataUrl} x={x(draftImage.x) - 27} y={y(draftImage.z) - 27} width="54" height="54" preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Review-only draft image ${draftImage.name}; draggable`} style={{ cursor: "grab", outline: "2px dashed #8b5cf6" }} onPointerDown={event => { event.preventDefault(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId); setDraggingDraftImage(true); moveDraftImageToMapPoint(event.clientX, event.clientY); }} /> : null}
           <path d={`M ${map.x} ${map.y + 8} H ${map.x + map.width}`} className="hm-room-back-wall" />
           <text x={map.x + 14} y={map.y + 25} className="hm-room-label">BACK WALL</text>
+          {environment.wall.posters.map(poster => {
+            const width = Math.max(12, gameX(poster.position[0] + poster.size[0] / 2) - gameX(poster.position[0] - poster.size[0] / 2));
+            const selected = selectedWallPosterId === poster.id;
+            return <g key={`poster:${poster.id}`} className={`hm-room-wall-poster ${selected ? "is-selected" : ""} ${draggingWallPosterId === poster.id ? "is-dragging" : ""}`}
+              role="button" tabIndex={0} aria-pressed={selected} aria-label={`${poster.id}, wall poster${layoutEditing ? ", draggable along wall" : ""}`}
+              onPointerDown={event => {
+                setSelectedWallPosterId(poster.id); setSelectedWallBlockId(null);
+                if (!layoutEditing || event.button !== 0) return;
+                event.preventDefault(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
+                setDraggingWallPosterId(poster.id); moveWallPosterToMapPoint(poster.id, event.clientX);
+              }}
+              onKeyDown={event => {
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedWallPosterId(poster.id); }
+                if (layoutEditing && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+                  event.preventDefault();
+                  const step = event.shiftKey ? 1 : 0.25;
+                  const current = environmentRef.current;
+                  const item = current.wall.posters.find(candidate => candidate.id === poster.id);
+                  if (item) {
+                    const delta = event.key === "ArrowLeft" ? -step : step;
+                    const xPosition = Math.max(-current.room.halfWidth + item.size[0] / 2, Math.min(current.room.halfWidth - item.size[0] / 2, item.position[0] + delta));
+                    const next = { ...current, wall: { ...current.wall, posters: current.wall.posters.map(candidate => candidate.id === poster.id ? { ...candidate, position: [xPosition, candidate.position[1], candidate.position[2]] as const } : candidate) } };
+                    setRoom(next); setPreviewEnvironment(next);
+                  }
+                }
+              }}>
+              <rect x={gameX(poster.position[0]) - width / 2} y={map.y + 40} width={width} height={Math.max(14, width * poster.size[1] / poster.size[0])} rx="3" className="hm-room-wall-poster-shape" />
+            </g>;
+          })}
           {environment.gameScene.titleSign ? <g className={`hm-room-geometry-target ${draggingGameTitleSign ? "is-dragging" : ""}`}
             role={layoutEditing ? "button" : "img"} tabIndex={layoutEditing ? 0 : undefined}
             aria-label={`Classic scene title sign${layoutEditing ? ", draggable along back wall" : ""}`}
@@ -2474,7 +2660,23 @@ function EnvironmentOverview() {
               height="12" rx="3" className="hm-room-geometry" />
             <text x={gameX(environment.gameScene.titleSign.position[0])} y={map.y + 31} textAnchor="middle" className="hm-room-geometry-label">SIGN</text>
           </g> : null}
-          {environment.loungeRugs.map((rug) => <rect key={rug.id} x={x(rug.position.x - rug.size[0] / 2)} y={y(rug.position.z - rug.size[1] / 2)} width={x(rug.position.x + rug.size[0] / 2) - x(rug.position.x - rug.size[0] / 2)} height={y(rug.position.z + rug.size[1] / 2) - y(rug.position.z - rug.size[1] / 2)} rx="8" className="hm-room-rug" />)}
+          {environment.loungeRugs.map((rug) => <rect key={rug.id} x={x(rug.position.x - rug.size[0] / 2)} y={y(rug.position.z - rug.size[1] / 2)} width={x(rug.position.x + rug.size[0] / 2) - x(rug.position.x - rug.size[0] / 2)} height={y(rug.position.z + rug.size[1] / 2) - y(rug.position.z - rug.size[1] / 2)} rx="8" className={`hm-room-rug ${draggingRugId === rug.id ? "is-dragging" : ""}`} role={layoutEditing ? "button" : "img"} tabIndex={layoutEditing ? 0 : undefined} aria-label={`${rug.id}${layoutEditing ? ", draggable lounge rug" : ""}`} onPointerDown={event => {
+            if (!layoutEditing || event.button !== 0) return;
+            event.preventDefault(); event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
+            setDraggingRugId(rug.id); moveRugToMapPoint(rug.id, event.clientX, event.clientY);
+          }} onKeyDown={event => {
+            if (!layoutEditing || !event.key.startsWith("Arrow")) return;
+            event.preventDefault();
+            const current = environmentRef.current;
+            const item = current.loungeRugs.find(entry => entry.id === rug.id);
+            if (!item) return;
+            const step = event.shiftKey ? 0.5 : 0.1;
+            const position = {
+              x: Math.max(-current.room.halfWidth + item.size[0] / 2, Math.min(current.room.halfWidth - item.size[0] / 2, item.position.x + (event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0))),
+              z: Math.max(current.room.back + item.size[1] / 2, Math.min(current.room.front - item.size[1] / 2, item.position.z + (event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0))),
+            };
+            setRoom({ ...current, loungeRugs: current.loungeRugs.map(entry => entry.id === rug.id ? { ...entry, position } : entry) });
+          }} />)}
           {environment.coffee ? <g className={`hm-room-coffee hm-room-coffee-target ${selectedCoffee ? "is-selected" : ""} ${draggingCoffee ? "is-dragging" : ""}`} role="button" tabIndex={0} aria-pressed={selectedCoffee} aria-label={`Coffee counter${layoutEditing ? ", draggable fixture" : ""}`} onPointerDown={(event) => {
             setSelectedCoffee(true); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null); setSelectedCharacterId(null);
             if (layoutEditing && event.button === 0) { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDraggingCoffee(true); moveCoffeeToMapPoint(event.clientX, event.clientY); }
@@ -2743,7 +2945,31 @@ function EnvironmentOverview() {
           <label>Route corner inset<Input type="number" min="0" max="0.25" step="0.005" value={environment.navigation?.waypointInset ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.waypointInset} onChange={(event) => { if (event.currentTarget.value) updateNavigationTuning("waypointInset", Number(event.currentTarget.value)); }} /></label>
         </div>
         {placementIssue ? <Alert variant="destructive"><AlertDescription>{placementIssue}</AlertDescription></Alert> : null}
+        {(["live", "classic"] as const).map(scope => {
+          const centers = windowCentersFor(scope);
+          const label = scope === "live" ? "Live office windows" : "Classic scene windows";
+          return <section className="hm-environment-window-editor" key={scope} aria-label={label}>
+            <div className="hm-environment-map-heading hm-environment-props-heading"><strong>{label}</strong>
+              <div className="hm-environment-inline-actions"><Badge variant="outline">{centers.length}</Badge>
+                <AppButton size="sm" variant="outline" onClick={() => addWallWindow(scope)}><Plus aria-hidden="true" /> Add window</AppButton>
+              </div>
+            </div>
+            {centers.length ? <div className="hm-environment-sprite-list" aria-label={label}>{centers.map((center, index) => <div className="hm-environment-rug-row" key={`${scope}-window-${index}`}>
+              <span className="hm-environment-sprite-copy"><strong>Window {index + 1}</strong><small>Wall position · x {center.toFixed(2)}</small></span>
+              <div className="hm-environment-inline-actions">
+                <AppButton size="sm" variant="outline" aria-label={`Move ${scope} window ${index + 1} left`} onClick={() => moveWallWindow(scope, index, -1)}><Minus aria-hidden="true" /></AppButton>
+                <AppButton size="sm" variant="outline" aria-label={`Move ${scope} window ${index + 1} right`} onClick={() => moveWallWindow(scope, index, 1)}><Plus aria-hidden="true" /></AppButton>
+                <AppButton size="sm" variant="destructive" aria-label={`Remove ${scope} window ${index + 1}`} onClick={() => removeWallWindow(scope, index)}><Trash2 aria-hidden="true" /></AppButton>
+              </div>
+            </div>)}</div> : <p className="hm-environment-props-empty">No windows on this wall.</p>}
+          </section>;
+        })}
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Wall details</strong><div className="hm-environment-inline-actions"><Badge variant="outline">{environment.wall.structuralBlocks?.length ?? 0}</Badge><AppButton size="sm" variant="outline" onClick={addWallStructuralBlock}><Plus aria-hidden="true" /> Add</AppButton></div></div>
+        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Wall posters</strong><div className="hm-environment-inline-actions"><Badge variant="outline">{environment.wall.posters.length}</Badge><AppButton size="sm" variant="outline" onClick={addWallPoster}><Plus aria-hidden="true" /> Add poster</AppButton></div></div>
+        {environment.wall.posters.length ? <div className="hm-environment-sprite-list" aria-label="Wall posters">{environment.wall.posters.map(poster => <div key={poster.id} className={`hm-environment-rug-row ${selectedWallPosterId === poster.id ? "is-selected" : ""}`}>
+          <button type="button" className="hm-environment-sprite-copy" onClick={() => { setSelectedWallPosterId(poster.id); setSelectedWallBlockId(null); }}><strong>{poster.id}</strong><small>{poster.size[0].toFixed(2)} × {poster.size[1].toFixed(2)} · x {poster.position[0].toFixed(1)}</small></button>
+          <div className="hm-environment-inline-actions"><AppButton size="sm" variant="outline" aria-label={`Make ${poster.id} narrower`} onClick={() => resizeWallPoster(poster.id, 0, -0.1)}><Minus aria-hidden="true" /></AppButton><AppButton size="sm" variant="outline" aria-label={`Make ${poster.id} wider`} onClick={() => resizeWallPoster(poster.id, 0, 0.1)}><Plus aria-hidden="true" /></AppButton><AppButton size="sm" variant="outline" aria-label={`Make ${poster.id} shorter`} onClick={() => resizeWallPoster(poster.id, 1, -0.1)}><Minus aria-hidden="true" /></AppButton><AppButton size="sm" variant="outline" aria-label={`Make ${poster.id} taller`} onClick={() => resizeWallPoster(poster.id, 1, 0.1)}><Plus aria-hidden="true" /></AppButton><AppButton size="sm" variant="destructive" aria-label={`Remove ${poster.id}`} onClick={() => removeWallPoster(poster.id)}><Trash2 aria-hidden="true" /></AppButton></div>
+        </div>)}</div> : <p className="hm-environment-props-empty">No posters on this wall. Add one to place art from the shared asset library.</p>}
         <p className="hm-environment-props-empty">Add reusable wall shapes and tune them in the renderer preview.</p>
         {environment.geometryRecipes?.length ? <div className="hm-environment-inline-actions" aria-label="Place a wall detail from a geometry recipe">{environment.geometryRecipes.map(recipe => <AppButton key={recipe.id} size="sm" variant="outline" disabled={recipe.pieces.length > MAX_WALL_STRUCTURAL_PARTS} onClick={() => addWallStructuralRecipe(recipe.id)}><Plus aria-hidden="true" /> {recipe.id}</AppButton>)}</div> : null}
         {(environment.wall.structuralBlocks ?? []).length ? <div className="hm-environment-sprite-list" aria-label="Wall details">{(environment.wall.structuralBlocks ?? []).map((piece) => <button type="button" key={piece.id} className={`hm-environment-sprite-row ${selectedWallBlockId === piece.id ? "is-selected" : ""}`} onClick={() => { setSelectedWallBlockId(piece.id); setSelectedDeskId(""); setSelectedPlantId(null); setSelectedLampId(null); setSelectedSpriteId(null); setSelectedCharacterId(null); setSelectedObstacleId(null); }}>
@@ -3390,6 +3616,15 @@ function EnvironmentOverview() {
         {selectedLamp ? <div className="hm-environment-selection"><span className="hm-eyebrow">SELECTED FLOOR LAMP</span><strong>{selectedLamp.id}</strong><span>Position {selectedLamp.position.x.toFixed(2)}, {selectedLamp.position.z.toFixed(2)}</span>
           <div className="hm-environment-rotation"><span>Placement</span><AppButton size="icon-sm" variant="destructive" aria-label="Remove floor lamp" title="Remove floor lamp" onClick={() => removeFloorLamp(selectedLamp.id)}><Trash2 aria-hidden="true" /></AppButton></div>
         </div> : null}
+        <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Lounge rugs</strong><div className="hm-environment-inline-actions"><Badge variant="outline">{environment.loungeRugs.length}</Badge><AppButton size="sm" variant="outline" onClick={addLoungeRug}><Plus aria-hidden="true" /> Add rug</AppButton></div></div>
+        {environment.loungeRugs.length ? <div className="hm-environment-rug-list" aria-label="Lounge rugs">{environment.loungeRugs.map(rug => <div className="hm-environment-rug-row" key={rug.id}>
+          <span className="hm-environment-sprite-copy"><strong>{rug.id}</strong><small>Position {rug.position.x.toFixed(1)}, {rug.position.z.toFixed(1)}</small></span>
+          <div className="hm-environment-rug-size" aria-label={`${rug.id} size`}>
+            <span>W</span><AppButton size="icon-sm" variant="outline" aria-label={`Narrow ${rug.id}`} disabled={rug.size[0] <= 0.8} onClick={() => resizeLoungeRug(rug.id, 0, -0.2)}><Minus aria-hidden="true" /></AppButton><strong>{rug.size[0].toFixed(1)}</strong><AppButton size="icon-sm" variant="outline" aria-label={`Widen ${rug.id}`} disabled={rug.size[0] >= 8} onClick={() => resizeLoungeRug(rug.id, 0, 0.2)}><Plus aria-hidden="true" /></AppButton>
+            <span>D</span><AppButton size="icon-sm" variant="outline" aria-label={`Shallow ${rug.id}`} disabled={rug.size[1] <= 0.6} onClick={() => resizeLoungeRug(rug.id, 1, -0.2)}><Minus aria-hidden="true" /></AppButton><strong>{rug.size[1].toFixed(1)}</strong><AppButton size="icon-sm" variant="outline" aria-label={`Deepen ${rug.id}`} disabled={rug.size[1] >= 6} onClick={() => resizeLoungeRug(rug.id, 1, 0.2)}><Plus aria-hidden="true" /></AppButton>
+          </div>
+          <AppButton size="icon-sm" variant="ghost" aria-label={`Remove ${rug.id}`} title={`Remove ${rug.id}`} onClick={() => removeLoungeRug(rug.id)}><Trash2 aria-hidden="true" /></AppButton>
+        </div>)}</div> : <p className="hm-environment-props-empty">No rugs in this room yet. Add one, then drag it on the room plan.</p>}
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Props</strong><Badge variant="outline">{allSpritePlacements.length}</Badge></div>
         <div className="hm-environment-prop-add"><SelectField label="Choose registered prop" value={newSpriteAssetId} onValueChange={setNewSpriteAssetId} options={ENVIRONMENT_ASSET_REGISTRY.map((asset) => ({ value: asset.id, label: asset.id }))} /><SelectField label="Add to scene" value={newSpriteScope} onValueChange={value => setNewSpriteScope(value as SpritePlacementScope)} options={[{ value: "shared", label: "Both scenes" }, { value: "classic", label: "Classic only" }]} /><AppButton size="sm" onClick={addSpritePlacement}><Plus aria-hidden="true" /> Add prop</AppButton></div>
         {allSpritePlacements.length ? <div className="hm-environment-sprite-list" aria-label="Placed props">{allSpritePlacements.map(({ sprite, scope }) => <button type="button" key={`${scope}:${sprite.id}`} className={`hm-environment-sprite-row ${selectedSpriteId === sprite.id && selectedSpriteScope === scope ? "is-selected" : ""}`} onClick={() => { setSelectedSpriteId(sprite.id); setSelectedSpriteScope(scope); setSelectedDeskId(""); setSelectedPlantId(null); }}>

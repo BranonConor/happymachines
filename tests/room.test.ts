@@ -2233,7 +2233,7 @@ esac
   }
 });
 
-test("team scheduler waits on overlapping files but starts independent work", async () => {
+test("team scheduler waits on overlapping files and resumes independent work after scope refresh", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-team-overlap-")));
   const adapter = new MockAdapter();
   let room: RoomController | undefined;
@@ -2260,7 +2260,11 @@ test("team scheduler waits on overlapping files but starts independent work", as
     const first = await hire(1, "First writer");
     const second = await hire(2, "Second writer");
     const independent = await hire(3, "Guide writer");
-    await office.setDelegationTeam(manager.id, [first.id, second.id, independent.id]);
+    const deferred = await hire(4, "Deferred writer");
+    await office.setDelegationTeam(manager.id, [first.id, second.id, independent.id, deferred.id]);
+    await office.send(deferred.id, "Finish the separate note already in progress.");
+    const deferredBusyTask = office.state.tasks!.find(task => task.agentId === deferred.id && task.status === "running");
+    assert.ok(deferredBusyTask);
     await office.send(manager.id, "Coordinate documentation improvements for Fixture/team.");
     const source = office.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
     assert.ok(source);
@@ -2268,6 +2272,7 @@ test("team scheduler waits on overlapping files but starts independent work", as
       { brief: "Improve the examples in README.md." },
       { brief: "Clarify the setup instructions in README.md." },
       { brief: "Refresh the setup guide in docs/guide.md." },
+      { brief: "Add a short project plan in docs/plan.md.", suggestedAgentId: deferred.id },
     ] });
     adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
     for (let attempt = 0; attempt < 150 && !office.state.meetings?.some(item => item.sourceTaskId === source.id); attempt++) {
@@ -2287,16 +2292,51 @@ test("team scheduler waits on overlapping files but starts independent work", as
     const queuedReadme = readmeOwners.find(owner => owner.status === "queued");
     const runningReadme = readmeOwners.find(owner => owner.status === "running");
     assert.ok(queuedReadme && runningReadme, JSON.stringify(meeting.owners));
-    assert.match(queuedReadme.waitingReason ?? "", /waiting for .*finish edits to readme\.md/i);
+    assert.match(queuedReadme.waitingReason ?? "", /waiting for (?:.*finish edits to readme\.md|a worker slot)/i);
     assert.equal(teamUpdatesByManager(office.state).get(manager.id)?.updates[0]?.teammates
       ?.find(owner => owner.agentId === queuedReadme.agentId)?.detail, queuedReadme.waitingReason);
     const guideOwner = meeting.owners.find(owner => owner.task.includes("docs/guide.md"));
     assert.equal(guideOwner?.status, "running", "unrelated file work should proceed in parallel");
+    const deferredOwner = meeting.owners.find(owner => owner.task.includes("docs/plan.md"));
+    assert.equal(deferredOwner?.status, "queued", "the worker limit should leave one independent task queued");
     await waitFor(() => sessionFor(first).sent.length + sessionFor(second).sent.length +
-      sessionFor(independent).sent.length === 2);
+      sessionFor(independent).sent.length + sessionFor(deferred).sent.length === 3);
 
     const runningTask = office.state.tasks!.find(task => task.id === runningReadme.taskId);
     assert.ok(runningTask);
+    const runningAgent = office.state.agents.find(agent => agent.id === runningReadme.agentId)!;
+    const runningSession = sessionFor(runningAgent);
+    const taskGrant = await office.taskReviewGrant(runningTask.id);
+    assert.ok(taskGrant?.worktree);
+    await writeFile(join(taskGrant.worktree.path, "README.md"), "A scoped README change before another tool starts.\n");
+    await (office as unknown as { refreshTaskDiff(taskId: string): Promise<void> }).refreshTaskDiff(runningTask.id);
+    assert.deepEqual(runningTask.diffSnapshot?.files.map(file => file.path), ["README.md"]);
+    runningSession.emit(event("tool.execution_start", { toolCallId: "scope-refresh-write", toolName: "write_file",
+      arguments: { path: "README.md" } }));
+
+    const guideTask = office.state.tasks!.find(task => task.id === guideOwner?.taskId);
+    assert.ok(guideTask);
+    sessionFor(independent).emit({ ...event("session.idle"), taskId: guideTask.id });
+    sessionFor(deferred).emit({ ...event("session.idle"), taskId: deferredBusyTask.id });
+    await waitFor(() => deferredOwner?.status === "queued" && !!deferredOwner.waitingReason);
+    assert.equal(deferredOwner?.status, "queued",
+      "free capacity must not release independent work while a new edit tool is still running");
+
+    await writeFile(join(taskGrant.worktree.path, "README.md"), "The completed scoped README change.\n");
+    runningSession.emit(event("tool.execution_complete", { toolCallId: "scope-refresh-write", result: "Saved README.md" }));
+    await waitFor(() => deferredOwner?.status === "running");
+    assert.equal(deferredOwner?.waitingReason, undefined,
+      "a fresh diff that confirms the declared README scope should release independent work");
+    await waitFor(() => sessionFor(deferred).sent.length === 2);
+
+    runningSession.emit(event("tool.execution_start", { toolCallId: "scope-expansion-write", toolName: "write_file",
+      arguments: { path: "docs/out-of-scope.md" } }));
+    await writeFile(join(taskGrant.worktree.path, "docs", "out-of-scope.md"), "An additional changed file.\n");
+    runningSession.emit(event("tool.execution_complete", { toolCallId: "scope-expansion-write", result: "Saved file" }));
+    await waitFor(() => runningTask.diffSnapshot?.files.some(file => file.path === "docs/out-of-scope.md") === true);
+    assert.equal(queuedReadme.status, "queued",
+      "an out-of-scope file in the refreshed diff must keep overlapping work queued until the writer ends");
+
     sessionFor(office.state.agents.find(agent => agent.id === runningReadme.agentId)!)
       .emit({ ...event("session.idle"), taskId: runningTask.id });
     await waitFor(() => queuedReadme.status === "running");
@@ -5121,6 +5161,76 @@ test("a manager's read-only handoff resumes when a teammate gets project access"
   }
 });
 
+test("project-scoped manager updates hide unrelated and mixed-project details", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-scoped-team-update-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "A local repository fixture.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Initial fixture"]);
+    room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+      join(root, "trees"), new FixtureSource(root));
+    const [projectA] = await room.lookupProject("Fixture/guide");
+    const [projectB] = await room.lookupProject("Fixture/guide.tools");
+    await room.addProject(projectA, false);
+    await room.addProject(projectB, false);
+    const manager = await room.create(0, { name: "Manager" });
+    const teammateA = await room.create(1, { name: "A Teammate" });
+    const teammateB = await room.create(2, { name: "B Teammate" });
+    for (let attempt = 0; attempt < 100 && [manager, teammateA, teammateB].some(agent => agent.sessionConnection !== "ready"); attempt++) {
+      await delay(10);
+    }
+    await room.setPersonaProject(manager.id, projectA.fullName, "read");
+    await room.setPersonaProject(manager.id, projectB.fullName, "read");
+    const makeMeeting = (agenda: string, repositories: Array<{ agentId: string; repository: string; summary: string }>, at: number): Meeting => ({
+      id: randomUUID(), kind: "meeting", status: "completed", sourceAgentId: manager.id, sourceTaskId: randomUUID(),
+      agenda, participantIds: [manager.id, ...repositories.map(item => item.agentId)], sharedText: "", maxTurns: 1,
+      nextIndex: 1, turns: [], summary: agenda, createdAt: at, updatedAt: at,
+      owners: repositories.map(item => ({ agentId: item.agentId, task: `Review ${item.repository}.`, status: "completed",
+        outcome: { completedAt: at, finalSummary: item.summary, repository: item.repository } })),
+    });
+    const mixedGoal = "MixedGoalSentinel mentions both projects";
+    const aResult = "AProjectResultSentinel";
+    const bResult = "BProjectResultSentinel";
+    const bOnlyGoal = "BOnlyGoalSentinel";
+    room.state.meetings!.push(
+      makeMeeting(mixedGoal, [
+        { agentId: teammateA.id, repository: projectA.fullName, summary: aResult },
+        { agentId: teammateB.id, repository: projectB.fullName, summary: bResult },
+      ], 2),
+      makeMeeting(bOnlyGoal, [{ agentId: teammateB.id, repository: projectB.fullName, summary: bResult }], 1),
+    );
+
+    await room.send(manager.id, `Give me a team update for ${projectA.fullName}.`);
+    const firstContext = adapter.sessions.get(manager.sessionId)!.sent.at(-1) ?? "";
+    const scopedEvidence = firstContext.match(/<HappyMachinesTeamOutcomes>([\s\S]*?)<\/HappyMachinesTeamOutcomes>/)?.[1] ?? "";
+    assert.ok(scopedEvidence.includes(aResult), "A-matching teammate evidence should remain visible");
+    assert.ok(!scopedEvidence.includes(bResult), "B teammate results must stay out of an A-scoped update");
+    assert.ok(!scopedEvidence.includes(projectB.fullName), "B's repository identifier must stay out of the scoped payload");
+    assert.ok(!scopedEvidence.includes(mixedGoal), "a combined goal must be hidden if it may describe B");
+    assert.ok(!scopedEvidence.includes(bOnlyGoal), "a B-only handoff must not enter the update");
+    const firstTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(firstTask);
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: firstTask.id });
+
+    await room.setPersonaProject(manager.id, projectA.fullName, "remove");
+    await room.send(manager.id, `Give me a team update for ${projectA.fullName}.`);
+    const afterRemoval = adapter.sessions.get(manager.sessionId)!.sent.at(-1) ?? "";
+    assert.ok(!afterRemoval.includes(aResult), "revoked project evidence must not appear in a new update");
+    assert.ok(!afterRemoval.includes("<HappyMachinesTeamOutcomes>"), "the revoked project must not add a team evidence block");
+    const revokedTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(revokedTask);
+    assert.ok(!revokedTask.contextSources?.some(source => source.label === "Team outcomes"),
+      "the saved run must not retain context assembled from the revoked project");
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("the combined review shows both saved branches and requires current team access", { timeout: 180000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-combined-diff-")));
   const adapter = new MockAdapter();
@@ -5281,6 +5391,91 @@ test("the combined review shows both saved branches and requires current team ac
     await restored.close();
   } finally {
     await office?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a manager follow-up adds its teammate branch to the original combined review", { timeout: 180000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-followup-integration-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  const git = (directory: string, ...args: string[]) => execFileSync("git", ["-C", directory, ...args]);
+  const commit = (directory: string, subject: string) =>
+    git(directory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", subject);
+  try {
+    git(root, "init", "-q", "-b", "main");
+    await writeFile(join(root, "plan.md"), "Original plan.\n");
+    await writeFile(join(root, "setup.md"), "Original setup.\n");
+    git(root, "add", "plan.md", "setup.md");
+    commit(root, "Initial fixture");
+    room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+      join(root, "trees"), new FixtureSource(root));
+    const [project] = await room.lookupProject("Fixture/manager-followup");
+    await room.addProject(project, true, true);
+    const manager = await createReady(room, 0);
+    const firstTeammate = await createReady(room, 1);
+    const followupTeammate = await createReady(room, 2);
+    for (const agent of [manager, firstTeammate, followupTeammate]) {
+      await room.setPersonaProject(agent.id, project.fullName, "write");
+    }
+    await room.setDelegationTeam(manager.id, [firstTeammate.id, followupTeammate.id]);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const firstSession = adapter.sessions.get(firstTeammate.sessionId)!;
+    const followupSession = adapter.sessions.get(followupTeammate.sessionId)!;
+
+    await room.send(manager.id, `Improve the project plan in ${project.fullName}.`);
+    const original = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Draft the plan, then fill in its missing setup details.",
+      tasks: [{ brief: "Improve plan.md with the project plan.", suggestedAgentId: firstTeammate.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: original.id });
+    for (let attempt = 0; attempt < 100 && !firstSession.sent.length; attempt++) await delay(10);
+    const firstMeeting = room.state.meetings!.find(meeting => meeting.sourceTaskId === original.id)!;
+    const firstTask = room.state.tasks!.find(task => task.id === firstMeeting.owners[0]?.taskId)!;
+    assert.ok(firstTask.branch && firstTeammate.repository?.worktree?.path);
+    const firstPath = firstTeammate.repository.worktree.path;
+    await writeFile(join(firstPath, "plan.md"), "Improved plan.\n");
+    git(firstPath, "add", "plan.md");
+    commit(firstPath, "Improve project plan");
+    firstSession.emit({ ...event("assistant.message", { content: "The project plan is improved." }), taskId: firstTask.id });
+    firstSession.emit({ ...event("session.idle"), taskId: firstTask.id });
+
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const followupDecision = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "running")!;
+    const rootWorkItem = room.state.workItems!.find(item => item.id === (original.workItemId ?? original.runGroupId))!;
+    await room.proposeTeamWork(manager.id, { rationale: "Add the setup details the first pass identified.",
+      tasks: [{ brief: "Document setup.md for the project.", suggestedAgentId: followupTeammate.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: followupDecision.id });
+    for (let attempt = 0; attempt < 100 && !followupSession.sent.length; attempt++) await delay(10);
+    const followupMeeting = room.state.meetings!.find(meeting => meeting.sourceTaskId === followupDecision.id)!;
+    const followupTask = room.state.tasks!.find(task => task.id === followupMeeting.owners[0]?.taskId)!;
+    assert.ok(followupTask.branch && followupTeammate.repository?.worktree?.path);
+    const followupPath = followupTeammate.repository.worktree.path;
+    await writeFile(join(followupPath, "setup.md"), "Documented setup steps.\n");
+    git(followupPath, "add", "setup.md");
+    commit(followupPath, "Document project setup");
+    followupSession.emit({ ...event("assistant.message", { content: "Setup steps are documented." }), taskId: followupTask.id });
+    followupSession.emit({ ...event("session.idle"), taskId: followupTask.id });
+
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const integration = room.state.meetings!.find(meeting => meeting.id === firstMeeting.id)?.integrationWorktree;
+      if (integration?.branchCommits.length === 2) break;
+      await delay(10);
+    }
+    const rootIntegration = room.state.meetings!.find(meeting => meeting.id === firstMeeting.id)?.integrationWorktree;
+    assert.ok(rootIntegration, "the original handoff should keep the combined review branch");
+    assert.equal(rootIntegration.branchCommits.length, 2, "the original handoff should contain the follow-up branch too");
+    assert.deepEqual(new Set(rootIntegration.branchCommits.map(item => item.branch)),
+      new Set([firstTask.branch, followupTask.branch]));
+    assert.equal(await readFile(join(rootIntegration.path, "plan.md"), "utf8"), "Improved plan.\n");
+    assert.equal(await readFile(join(rootIntegration.path, "setup.md"), "utf8"), "Documented setup steps.\n");
+    assert.equal(followupMeeting.integrationWorktree, undefined,
+      "a same-request follow-up should not create a second combined delivery branch");
+    assert.equal(rootWorkItem.autonomousFollowUpsUsed, 1);
+  } finally {
+    await room?.close();
     await rm(root, { recursive: true, force: true });
   }
 });

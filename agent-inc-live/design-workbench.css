@@ -1,6 +1,6 @@
 /* Room workbench: measured tools and quiet surfaces around the world editor. */
 @layer components {
-.hm-design { box-sizing: border-box; min-height: 100vh; background: var(--background); color: var(--foreground); }
+.hm-design { box-sizing: border-box; min-height: 100vh; background: var(--background); color: var(--foreground); overflow: visible; }
 .hm-design *, .hm-design *::before, .hm-design *::after { box-sizing: border-box; }
 html.hm-design-document, html.hm-design-document body { height: auto; min-height: 100%; overflow: visible; }
 .hm-design button { cursor: pointer; }
@@ -13,16 +13,16 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-build-badge { margin-left: auto; display: flex; gap: 9px; align-items: center; }
 .hm-build-badge i, .hm-live-dot { width: 7px; height: 7px; }
 .hm-build-badge span { padding-left: 10px; }
-.hm-workbench-layout { display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); align-items: start; gap: 24px; padding: 20px clamp(16px,2.2vw,32px); }
-.hm-library { min-width: 0; display: block; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--sidebar); color: var(--sidebar-foreground); overflow: hidden; }
+.hm-workbench-layout { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); align-items: start; gap: 20px; padding: 20px clamp(16px,2.2vw,32px); }
+.hm-library { min-width: 0; display: block; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--sidebar); color: var(--sidebar-foreground); overflow: visible; }
 .hm-library-head { display: flex; align-items: center; justify-content: space-between; padding: 22px 18px 13px; }
 .hm-library-head h2 { margin: 4px 0 0; }
 .hm-count { display: grid; width: 25px; height: 25px; place-items: center; }
 .hm-search { margin: 0 14px 14px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--input); border-radius: var(--radius-lg); background: var(--background); box-shadow: 0 1px 2px color-mix(in srgb,var(--foreground) 5%,transparent); }
 .hm-search input { min-width: 0; width: 100%; }
-.hm-groups { display: grid; gap: 2px; padding: 0 10px 12px; }
-.hm-asset-list { padding: 7px 9px; }
-.hm-asset-row { display: flex; align-items: center; gap: 2px; margin: 2px 0; }
+.hm-groups { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 12px; }
+.hm-asset-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; padding: 7px 9px 12px; }
+.hm-asset-row { display: flex; min-width: 0; align-items: center; gap: 2px; margin: 0; }
 .hm-asset-select { min-width: 0; flex: 1; display: flex; }
 .hm-thumb-wrap { width: 43px; height: 40px; display: grid; flex: none; place-items: center; }
 .hm-asset-thumb { display: block; max-width: 38px; max-height: 36px; object-fit: contain; }
@@ -137,10 +137,23 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-room-label { fill: var(--muted-foreground); font-size: 10px; font-weight: 600; letter-spacing: 1.1px; }
 .hm-room-divider { stroke: var(--border); stroke-width: 4; stroke-dasharray: 8 6; }
 .hm-room-rug { fill: var(--chart-1); opacity: .13; stroke: var(--chart-1); stroke-width: 1; stroke-dasharray: 3 4; }
+.hm-room-rug[role="button"] { cursor: grab; }
+.hm-room-rug[role="button"]:focus-visible, .hm-room-rug.is-dragging { stroke: var(--ring); stroke-width: 2.5; opacity: .28; }
+.hm-room-rug.is-dragging { cursor: grabbing; }
+.hm-environment-rug-list { display: grid; gap: 3px; margin: 6px 0; }
+.hm-environment-rug-row { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 7px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.hm-environment-rug-size { display: flex; align-items: center; gap: 3px; color: var(--muted-foreground); font-size: .7rem; }
+.hm-environment-rug-size strong { min-width: 2.2em; color: var(--foreground); text-align: center; font-variant-numeric: tabular-nums; }
+.hm-environment-rug-size > span:not(:first-child) { margin-left: 5px; }
 .hm-room-obstacle-target { cursor: pointer; outline: none; }
 .hm-room-geometry-target { cursor: pointer; outline: none; }
 .hm-room-wall-detail { cursor: pointer; outline: none; }
 .hm-room-wall-detail-shape { fill: color-mix(in srgb, var(--chart-5) 28%, var(--background)); stroke: var(--chart-5); stroke-width: 1.5; }
+.hm-room-wall-poster { cursor: pointer; outline: none; }
+.hm-room-wall-poster-shape { fill: color-mix(in srgb, var(--chart-2) 35%, var(--background)); stroke: var(--chart-2); stroke-width: 1.5; }
+.hm-room-wall-poster:hover .hm-room-wall-poster-shape, .hm-room-wall-poster:focus-visible .hm-room-wall-poster-shape, .hm-room-wall-poster.is-selected .hm-room-wall-poster-shape { stroke: var(--ring); stroke-width: 2.5; }
+.hm-environment-map.is-editing .hm-room-wall-poster { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-wall-poster.is-dragging { cursor: grabbing; }
 .hm-room-wall-detail-label { fill: var(--foreground); font-size: 6px; font-weight: 700; letter-spacing: .3px; pointer-events: none; }
 .hm-environment-map .hm-room-wall-detail:hover .hm-room-wall-detail-shape,
 .hm-environment-map .hm-room-wall-detail:focus-visible .hm-room-wall-detail-shape { stroke: var(--ring); stroke-width: 2.5; }
@@ -327,8 +340,8 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-environment-footer > span:last-child { flex: 1 1 220px; }
 @media (max-width: 900px) { .hm-environment-layout { grid-template-columns: minmax(0,1fr); } .hm-environment-desk-list { max-height: 220px; } }
 @media (max-width: 850px) { .hm-hd2d-comparison { grid-template-columns: 1fr; } .hm-hd2d-source, .hm-hd2d-stage { height: 280px; } }
-@media (max-width: 1000px) {
-  .hm-workbench-layout { grid-template-columns: minmax(220px, 260px) minmax(0,1fr); gap: 18px; }
+@media (max-width: 900px) {
+  .hm-workbench-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .hm-inspector { padding: 0 0 20px; }
   .hm-inspector-grid { grid-template-columns: 1fr; }
 }
@@ -344,7 +357,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
   .hm-library-head { padding: 12px 13px 8px; }
   .hm-groups { display: flex; flex-wrap: wrap; overflow: visible; padding: 0 9px 8px; }
   .hm-groups button { flex: 0 1 auto; }
-  .hm-asset-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; max-height: none; overflow: visible; }
+  .hm-asset-list { grid-template-columns: minmax(0,1fr); gap: 4px; max-height: none; overflow: visible; }
   .hm-asset-row { min-width: 0; }
   .hm-library-footer { display: none; }
   .hm-inspector { padding: 0 0 16px; }
@@ -368,11 +381,11 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 html.hm-design-document,
 html.hm-design-document body,
 html.hm-design-document #root {
-  height: auto;
+  height: auto !important;
   min-height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: visible !important;
 }
+html.hm-design-document { overflow-x: hidden !important; overflow-y: auto !important; }
 
 
 
