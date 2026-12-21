@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
-import { LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
+import { EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateWorldObjectCatalog, workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
@@ -210,6 +210,23 @@ test("optional scene focus settings are bounded and stay off classic rendering b
   const invalid = structuredClone(LIVE_OFFICE_ENVIRONMENT);
   invalid.camera.backgroundFocus = { range: 2, falloff: 3, maxBlurPixels: 3 };
   assert.throws(() => validateEnvironmentDefinition(invalid), /invalid camera definition/);
+});
+
+test("room validation gives authors the exact desk and plant paths to locate", () => {
+  const duplicateDesk = structuredClone(LIVE_OFFICE_ENVIRONMENT);
+  const [firstDesk, secondDesk] = duplicateDesk.desks;
+  assert.ok(firstDesk && secondDesk);
+  secondDesk.position = { ...firstDesk.position };
+  assert.throws(() => validateEnvironmentDefinition(duplicateDesk), error =>
+    error instanceof EnvironmentContentValidationError && error.path === `desks[${firstDesk.id}].position`);
+
+  const oversizedPlant = structuredClone(LIVE_OFFICE_ENVIRONMENT);
+  const plant = oversizedPlant.plants[0];
+  assert.ok(plant);
+  plant.size = oversizedPlant.room.halfWidth * 2;
+  assert.throws(() => validateEnvironmentDefinition(oversizedPlant), error =>
+    error instanceof EnvironmentContentValidationError &&
+    error.path === `plants[${plant.id}].position | plants[${plant.id}].size`);
 });
 
 test("world object catalog validation checks unused recipes and duplicate IDs", async () => {
