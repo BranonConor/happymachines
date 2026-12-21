@@ -1753,6 +1753,37 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "seafoam-standing-8dir-review-01",
+    "file": "candidates/characters/seafoam-standing-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Review-only; not approved for scene use.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sha256": "ea89f0dfd3abce5ebc3dbe3ec831d9c67b8b37a2a864c843f2a24135be74407a",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_character_pro_flash; provider-exported width=48,height=48,directions=8,view=low top-down,template_id=mannequin. Export metadata contains no seed, style_options or style-image upload ID; the prompt cites the approved Mint reference (48x48 reference PNG SHA-256 8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274). Deterministic packing: scripts/pack-character-appearance.py, appearance-id=happymachines.coworker.seafoam, 83-color project palette; 5,245 pixels snapped, 0 isolated pixels removed; bottom-center shifts in south/east/north/west/south-east/north-east/north-west/south-west order: 2,2,3,2,2,3,3,2. Transparent RGB normalized to zero.",
+      "jobId": "ff8d7943-a43f-4b0b-ac4d-359e108af9cb",
+      "characterId": "2b06a676-0070-47a6-bf0c-16805beeecd1",
+      "prompt": "Seafoam is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult man as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Medium-deep warm brown skin; shoulder-length dark blue-black locs swept back and gathered into one broad low side tie resting over the shoulder, distinctly not a braid, bun, headband, flat twists, short coils or ponytail; a compact, neatly shaped beard and moustache clearly visible in front and side views, no glasses. Wear a muted seafoam-green short-sleeved split-hem tunic over a warm cream undershirt, a narrow dark-charcoal belt, straight charcoal trousers and simple dark shoes; add one small warm-apricot collar stitch. Make the tunic's vertical silhouette distinct from the existing cardigans, jackets, pullovers, vest and pinafore. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. The approved Mint reference guides only native 48 x 48 density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.",
+      "createdAt": "2026-12-21T21:58:35.497604+00:00"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "shadow-01",
     "file": "shadows/shadow-01.png",
     "width": 92,
@@ -2838,6 +2869,37 @@ export const SPRITE_CATALOG = [
     "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
     "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "4c4a3660c4c2f6ca162acf8fcc1612a05444c1e727199a85e7eaf4f394d1207f"
+  },
+  {
+    "id": "violet-standing-8dir-review-01",
+    "file": "candidates/characters/violet-standing-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Review-only; not approved for scene use.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sha256": "e1e23288fb43fc7e781633bb74c1f699064e8f96f82af3d1ff8d54a269bea033",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_character_pro_flash; provider-exported width=48,height=48,directions=8,view=low top-down,template_id=mannequin. Export metadata contains no seed, style_options or style-image upload ID; the prompt cites the approved Mint reference (48x48 reference PNG SHA-256 8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274). Deterministic packing: scripts/pack-character-appearance.py, appearance-id=happymachines.coworker.violet, 83-color project palette; 5,434 pixels snapped, 0 isolated pixels removed; bottom-center shifts in south/east/north/west/south-east/north-east/north-west/south-west order: 2,2,2,2,2,2,2,2. Transparent RGB normalized to zero.",
+      "jobId": "804413a2-a863-42ca-93a2-7ad48bbbd6f1",
+      "characterId": "c8a6b6e7-9d85-4069-ac4d-8cc1141a2b42",
+      "prompt": "Violet is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult woman as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Warm light peach skin; short rich chestnut-brown cropped bob with a strong side part and one broad outward-flipped temple lock, distinctly not a bun, ponytail, headband, locs, braids or long waves; no glasses. Wear a muted lavender-violet asymmetrical wrap tunic with a short side-slit hem over a charcoal-violet underlayer, a narrow golden sash at the waist, dark tapered trousers and simple dark shoes; add one tiny pale-gold shoulder clasp. Make the wrap-tunic silhouette distinct from the existing cardigans, jackets, pullovers, vests, overalls/pinafore and Seafoam tunic; no skirt or long coat. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. The approved Mint reference guides only native 48 x 48 density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.",
+      "createdAt": "2026-12-21T22:12:23.736538+00:00"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
   },
   {
     "id": "wall-panel-interior",

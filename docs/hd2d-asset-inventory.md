@@ -344,19 +344,19 @@ The earlier “Milestone 5 next-batch decision” records the state before the
 bounded appearance follow-ups. Gold, Blue, Aqua, Plum, Blush, Indigo, Cedar and
 Saffron have since passed their written pixel and actual Office-renderer
 reviews as standing sheets. Together with Copper, Mint, Lilac and Rose, the
-documented standing roster now has **twelve distinct designs**. Four more are
-needed to reach the requested 16, assuming all twelve current sheets count.
-This is not a claim that the 16 procedural appearance choices are 16 authored
-identities.
+documented standing roster had **twelve distinct designs** at that checkpoint.
+Four more were needed then to reach the requested 16, assuming all twelve
+sheets counted. This is not a claim that the 16 procedural appearance choices
+are 16 authored identities.
 
 Gender evidence is limited to explicit prompt descriptions: Gold, Aqua,
 Indigo and Cedar are described as adult men; Rose, Blue, Plum, Blush and
 Saffron as adult women. Copper, Mint and Lilac's prompts do not specify
 gender, so their names and visual appearance are not used to classify them.
-The evidence-backed count is four men and five women, with three existing
-designs unclassified. To reach an 8/8 roster with four more designs, those
-three plus the four new designs must resolve to exactly four men and three
-women. The target remains unverified.
+At that checkpoint, the evidence-backed count was four men and five women,
+with three existing designs unclassified. To reach an 8/8 roster with four
+more designs, those three plus the four new designs had to resolve to exactly
+four men and three women. The target remained unverified.
 
 Copper, Mint and Lilac are the only designs with selectable authored packs.
 Rose, Gold, Blue, Aqua, Plum, Blush, Indigo, Cedar and Saffron are approved
@@ -372,6 +372,36 @@ No interaction-animation scope is included in these appearance batches.
 The Gold/Blue and Aqua/Plum batches used 24 PixelLab subscription generations
 in total; the rejected Plum style-image-ID request cost zero and created no
 job. The Blush/Indigo batch used another 12 generations, and the Cedar/Saffron
-batch used 12 (six each). The latest account check showed 1,812.2 of 2,000
-generations remaining (187.8 used); no jobs failed, no dollar credits were
-spent, and the subscription was not changed.
+batch used 12 (six each). At the end of the Cedar/Saffron batch, the account
+showed 1,812.2 of 2,000 generations remaining (187.8 used); no jobs failed, no
+dollar credits were spent, and the subscription was not changed.
+
+## Milestone 5 appearance batch: Seafoam and Violet
+
+This batch adds two original eight-direction standing sheets as **review-only
+candidates**: Seafoam's exact prompt describes an adult man and Violet's an
+adult woman. The names and appearance are not gender evidence. The repository
+now has 14 distinct standing design records: twelve previously approved
+standing sheets and these two candidates, which are not approved or scene
+eligible. Two more designs remain to reach 16. The evidence-backed count is
+five men, six women and three unclassified designs; an 8/8 roster remains
+unverified. To reach it with two more explicit briefs, the three unclassified
+designs must resolve to two men and one woman, and the final two prompts must
+explicitly add one man and one woman.
+
+Copper, Mint and Lilac remain the only three designs with complete selectable
+authored packs. Nine other previously approved standing sheets and these two
+review candidates have no complete packs; there are 11 pack gaps across the 14
+records. Random duplicate-free assignment at agent creation remains a separate
+unimplemented integration task. Existing assignments and persona behavior
+were not changed. The sheets contain no animation clips and do not imply
+completed packs. Coffee/break and meeting/talking polish remains outside this
+appearance batch; retain existing fallbacks and do not imply speaking without
+a truthful runtime state.
+
+Each PixelLab character used six subscription generations. The batch used 12
+total; the verified balance moved from 1,812.2 to 1,800.2 remaining (199.8 of
+2,000 used), with $0 dollar credits spent and no failed jobs. The subscription
+was unchanged. Exact prompts, provider IDs, source/output hashes, pixel and
+renderer review evidence, and heuristic lint dispositions are in the
+[provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).

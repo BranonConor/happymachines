@@ -1530,3 +1530,131 @@ This batch used 12 PixelLab subscription generations (six each). The account
 started at 1,824.2 remaining / 175.8 used and ended at 1,812.2 remaining /
 187.8 used of 2,000. No generation job failed, no dollar credits were spent,
 and the subscription was not changed.
+
+## Milestone 5 appearance batch: Seafoam and Violet, 2026-12-21
+
+This batch adds two original standing appearances as **review candidates
+only**: Seafoam is explicitly described in its prompt as an adult man; Violet
+as an adult woman. The labels and visual appearance are not gender evidence.
+Both manifest entries remain `review candidate; not approved for scene use`
+with `sceneEligible: false`. Neither is a complete animation pack or runtime
+mapping.
+
+PixelLab `create_character_pro_flash` exports record 48 x 48 frames, eight
+directions, low top-down view, mannequin template and provider creation time.
+The source archive does not record a seed, `style_options`, or style-image
+upload ID; none is inferred here. Both prompts refer to the approved Mint
+48 x 48 reference (reference PNG SHA-256
+`8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274`).
+
+| Design | PixelLab job ID | Character ID | Provider created at (UTC) | Source ZIP SHA-256 |
+| --- | --- | --- | --- | --- |
+| Seafoam | `ff8d7943-a43f-4b0b-ac4d-359e108af9cb` | `2b06a676-0070-47a6-bf0c-16805beeecd1` | 2026-12-21 21:58:35.497604 | `1115832213b6b2ef04a548acf39699fad9a9b07b17750841970ceb77d2329e35` |
+| Violet | `804413a2-a863-42ca-93a2-7ad48bbbd6f1` | `c8a6b6e7-9d85-4069-ac4d-8cc1141a2b42` | 2026-12-21 22:12:23.736538 | `14430270b489154c2c1541c0f0b69d0eed76ced226da6433a9e47b11d2feba50` |
+
+The exact Seafoam prompt:
+
+> Seafoam is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult man as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Medium-deep warm brown skin; shoulder-length dark blue-black locs swept back and gathered into one broad low side tie resting over the shoulder, distinctly not a braid, bun, headband, flat twists, short coils or ponytail; a compact, neatly shaped beard and moustache clearly visible in front and side views, no glasses. Wear a muted seafoam-green short-sleeved split-hem tunic over a warm cream undershirt, a narrow dark-charcoal belt, straight charcoal trousers and simple dark shoes; add one small warm-apricot collar stitch. Make the tunic's vertical silhouette distinct from the existing cardigans, jackets, pullovers, vest and pinafore. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. The approved Mint reference guides only native 48 x 48 density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.
+
+The exact Violet prompt:
+
+> Violet is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult woman as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Warm light peach skin; short rich chestnut-brown cropped bob with a strong side part and one broad outward-flipped temple lock, distinctly not a bun, ponytail, headband, locs, braids or long waves; no glasses. Wear a muted lavender-violet asymmetrical wrap tunic with a short side-slit hem over a charcoal-violet underlayer, a narrow golden sash at the waist, dark tapered trousers and simple dark shoes; add one tiny pale-gold shoulder clasp. Make the wrap-tunic silhouette distinct from the existing cardigans, jackets, pullovers, vests, overalls/pinafore and Seafoam tunic; no skirt or long coat. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. The approved Mint reference guides only native 48 x 48 density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.
+
+Source direction PNG hashes from the provider exports:
+
+| Direction | Seafoam SHA-256 | Violet SHA-256 |
+| --- | --- | --- |
+| South | `c903c795c7382f96cb847132fe84373768dbe8a02d96c083b211ea0c4d3a8d47` | `3efba27a5faa13f525036bef2baad14fa6c8fd5fd63710b81b0b42e8de2e0843` |
+| East | `46577b39d77cb648b890485bdc0df7d2b08d98ef0c8a1fc6aaa24b16d3b4f20a` | `7af86ac739c9c11b16551337af03112102fb1815ad1acf95ca7fb9a9a9ebea8a` |
+| North | `38700735703579c3942d3d63cbbc715521495d22f87036cc45f344e1da0ef11f` | `3c66c4edb06dc9ed2d4e516d962383955b7377dfa53f90c85b8db016ce149391` |
+| West | `99cd48f0c023726c2d611749b969c9dd164384defd6e344fedc3276954036021` | `d04138c1e20284e3194cf58229097021f9db38e7417903b9aaea219208f33c5c` |
+| South-east | `44ea2a5626db4e9ee112c05dde63afd35be6c2a979676cd5583f05302d70227c` | `98b19c873e6513443e815b2a155180c989a0762497f5c0c9177164bf87680611` |
+| North-east | `f1c5aea81918ba15d5cfa6a91e5254216cbe8c170dd64ac73fd86716cd82fec6` | `e30d0e5a6482084acbd3e5412da3e9675c4d57abf1a47c939885b400998b4f09` |
+| North-west | `2a4c24d5d4fa1a46806166b72d2df0a3d4e944c078a52b77e71795778b03232c` | `811274343657d83280abfcd5721ff77ce4d8dcf9f964a398002ebaf9790e9e5b` |
+| South-west | `54b73c740a0be7a4657c3c41391ffa35b721468ce52297647021bc44d8ee41f1` | `0c33e88b274976649060083371b5ddaefd6e079f7e329cd41e46ca8d778cd6ac` |
+
+Deterministic packing used `scripts/pack-character-appearance.py` with the
+83-color project/appearance palette and per-frame ground-contact alignment.
+Seafoam snapped 5,245 pixels and removed 0 isolated pixels; Violet snapped
+5,434 and removed 0. Both have zero visible off-palette pixels. The final
+Seafoam sheet uses 37 colors and has 5,246 opaque pixels; Violet uses 33 colors
+and has 5,434 opaque pixels. Both sheets are 192 x 96 (4 columns x 2 rows of
+48 x 48), use binary alpha `{0,255}`, and put every frame's lowest visible
+pixels on row 47 with the fixed bottom-center anchor `[24,48]`.
+
+| Design | Inclusive bounds | Ground shifts in south/east/north/west/south-east/north-east/north-west/south-west order | Packed-sheet SHA-256 |
+| --- | --- | --- | --- |
+| Seafoam | `[12,4,176,95]` | `2,2,3,2,2,3,3,2` | `ea89f0dfd3abce5ebc3dbe3ec831d9c67b8b37a2a864c843f2a24135be74407a` |
+| Violet | `[12,5,180,95]` | `2,2,2,2,2,2,2,2` | `e1e23288fb43fc7e781633bb74c1f699064e8f96f82af3d1ff8d54a269bea033` |
+
+PXL at commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e` traced and rebuilt
+each final packed direction and the complete sheet. Decoded RGBA pixels match
+exactly for all eight directions and each 192 x 96 output. Violet's raw east
+source had nonzero RGB beneath fully transparent pixels; there were zero
+visible-pixel differences, and deterministic packing canonicalized those
+transparent pixels to `(0,0,0,0)` before the exact final rebuild. The west
+views are the provider's authored directions, not mirrored east frames.
+
+Per-frame and full-sheet PXL lint ran. The findings below are counts emitted by
+the heuristic linter, not a zero-finding acceptance threshold. Annotated
+overlays for all eight directions and each sheet were visually inspected;
+markers are concentrated in internal hair, face, clothing and shoe detail.
+No broken exterior contour, detached object, clipping or background fringe
+was visually identified. No pillow-shading finding was reported.
+
+| Seafoam | Orphan flags | Jaggy flags | Color-count heuristic |
+| --- | ---: | ---: | ---: |
+| South | 72 | 3 | 29 |
+| East | 39 | 1 | 29 |
+| North | 37 | 0 | — |
+| West | 35 | 0 | 26 |
+| South-east | 63 | 0 | 28 |
+| North-east | 36 | 0 | — |
+| North-west | 42 | 0 | — |
+| South-west | 65 | 1 | 28 |
+| Full sheet | 389 | 5 | — |
+
+| Violet | Orphan flags | Jaggy flags | Color-count heuristic | Near-duplicate pairs |
+| --- | ---: | ---: | ---: | ---: |
+| South | 66 | 0 | 27 | 1 |
+| East | 63 | 0 | 26 | 1 |
+| North | 56 | 0 | 25 | 1 |
+| West | 53 | 1 | 30 | 1 |
+| South-east | 59 | 0 | 30 | 1 |
+| North-east | 47 | 1 | 26 | 1 |
+| North-west | 50 | 0 | 27 | 1 |
+| South-west | 66 | 0 | 29 | 1 |
+| Full sheet | 460 | 2 | — | 1 |
+
+The Violet near-duplicate report is the same color pair repeated across
+facings (`#6c4738` and `#6f483a`), not eight distinct pairs. Color-count
+warnings are PXL heuristics; the palette check independently found zero
+off-palette pixels. Neither design is described as “lint clean.”
+
+Both candidates were compared at native 48 x 48 scale with approved references
+and in the actual `createWorld` Office renderer beside approved Copper, Mint
+and Lilac. The renderer shows idle only, with no speaking, workflow or
+recovery cue. Its existing standing-idle steam fallback remains visible; it is
+not a new character animation or evidence of a coffee action. The gold ring
+marks the review fixture's selected character. One 508 x 402 capture per
+design records neutral ambient-only lighting, 09:00 and 18:00. Neutral is a
+review fixture, not a production lighting preset. Browser console/page errors
+and failed requests: none.
+Seafoam reads as a muted sage/gray-green after the documented palette snap,
+but remains distinct from the approved designs; Violet's short chestnut bob
+and wrap-tunic silhouette remain distinguishable from the existing styles.
+
+| Design | View | Durable Office capture (SHA-256) |
+| --- | --- | --- |
+| Seafoam | Neutral | [PNG](../../../../docs/asset-reviews/seafoam-office-neutral.png), `d4f2d69f9d36360f81c371ac6801eccb534063af6bca41d4a72614d3a332fb82` |
+| Seafoam | 09:00 | [PNG](../../../../docs/asset-reviews/seafoam-office-morning.png), `190b5d95aa391948e1a5a188c30edc270bf2a06771aa181f6a8fd3b59a2f6542` |
+| Seafoam | 18:00 | [PNG](../../../../docs/asset-reviews/seafoam-office-evening.png), `d5a2697a306df3cae4ca10d5a6fc966fb3ed49b4bb6c6cd01081f6f48741b350` |
+| Violet | Neutral | [PNG](../../../../docs/asset-reviews/violet-office-neutral.png), `20db83c982e00552a088b275274d7c4f6797bf446efaaac54a312fc3b55347ca` |
+| Violet | 09:00 | [PNG](../../../../docs/asset-reviews/violet-office-morning.png), `4532e39555edf5af8b8a9106d73f0d419798add3d1ddc997afed335ca747db7e` |
+| Violet | 18:00 | [PNG](../../../../docs/asset-reviews/violet-office-evening.png), `afd4dec04458b86073d7ba52ec4410dd0e2ee66cb87f1226e86beb9bf0d887b6` |
+
+Each 48 x 48 Pro Flash character used six subscription generations, 12 total.
+The verified balance moved from 1,812.2 to 1,800.2 remaining (199.8 used of
+2,000); $0 dollar credits were spent, no generation job failed, and the
+subscription was unchanged. These remain review candidates, not approved
+assets, completed packs or selectable runtime identities.
