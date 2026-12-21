@@ -2025,15 +2025,16 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       environment.defaultDeskCount < 1 || environment.defaultDeskCount > desks.length) {
     invalidEnvironmentContent("desks[]", `Environment ${environment.id} must define finite workstation positions.`);
   }
-  const uniqueDeskIds = new Set(desks.map(({ id }) => id));
-  const deskSlots = desks.map(({ slot }) => slot);
-  const uniqueDeskPositions = new Set(desks.map(({ position }) => `${position.x},${position.z}`));
-  if (uniqueDeskIds.size !== desks.length) invalidEnvironmentContent("desks[].id", `Environment ${environment.id} has duplicate desk IDs.`);
-  if (deskSlots.some((slot) => !Number.isInteger(slot) || slot < 0 || slot > MAX_WORKSTATION_SLOT) ||
-      new Set(deskSlots).size !== desks.length) {
-    invalidEnvironmentContent("desks[].slot", `Environment ${environment.id} must assign each workstation a unique stable slot from 0 to ${MAX_WORKSTATION_SLOT}. Gaps are allowed so removing a desk does not renumber the remaining seats.`);
+  const duplicateDeskId = desks.find((desk, index) => desks.some((other, otherIndex) => otherIndex !== index && other.id === desk.id));
+  if (duplicateDeskId) invalidEnvironmentContent(`desks[${duplicateDeskId.id}].id`, `Environment ${environment.id} has duplicate desk IDs.`);
+  const invalidDeskSlot = desks.find((desk, index) => !Number.isInteger(desk.slot) || desk.slot < 0 || desk.slot > MAX_WORKSTATION_SLOT ||
+      desks.some((other, otherIndex) => otherIndex !== index && other.slot === desk.slot));
+  if (invalidDeskSlot) {
+    invalidEnvironmentContent(`desks[${invalidDeskSlot.id}].slot`, `Environment ${environment.id} must assign each workstation a unique stable slot from 0 to ${MAX_WORKSTATION_SLOT}. Gaps are allowed so removing a desk does not renumber the remaining seats.`);
   }
-  if (uniqueDeskPositions.size !== desks.length) invalidEnvironmentContent("desks[].position", `Environment ${environment.id} has duplicate workstation positions.`);
+  const duplicateDeskPosition = desks.find((desk, index) => desks.some((other, otherIndex) => otherIndex !== index &&
+    other.position.x === desk.position.x && other.position.z === desk.position.z));
+  if (duplicateDeskPosition) invalidEnvironmentContent(`desks[${duplicateDeskPosition.id}].position`, `Environment ${environment.id} has duplicate workstation positions.`);
   const deskIds = new Set(desks.map(({ id }) => id));
   const gameDeskIds = new Set([...desks].sort((left, right) => left.slot - right.slot)
     .slice(0, environment.defaultDeskCount).map(({ id }) => id));
@@ -2041,13 +2042,15 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
     Array.isArray(environment.spritePlacements) ? environment.spritePlacements : [];
   const gameSpritePlacements: readonly EnvironmentSpritePlacement[] =
     Array.isArray(gameScene.spritePlacements) ? gameScene.spritePlacements : [];
-  if (liveSpritePlacements.some((placement) => placement.interaction && placement.interaction.affordance !== "inspect" &&
-      !deskIds.has(placement.interaction.deskId))) {
-    invalidEnvironmentContent("spritePlacements[].interaction.deskId", `Environment ${environment.id} has a live sprite interaction linked to an unknown desk.`);
+  const invalidLiveSpriteDeskLink = liveSpritePlacements.find((placement) => placement.interaction && placement.interaction.affordance !== "inspect" &&
+    !deskIds.has(placement.interaction.deskId));
+  if (invalidLiveSpriteDeskLink) {
+    invalidEnvironmentContent(`spritePlacements[${invalidLiveSpriteDeskLink.id}].interaction.deskId`, `Environment ${environment.id} has a live sprite interaction linked to an unknown desk.`);
   }
-  if (gameSpritePlacements.some((placement) => placement.interaction && placement.interaction.affordance !== "inspect" &&
-      !gameDeskIds.has(placement.interaction.deskId))) {
-    invalidEnvironmentContent("gameScene.spritePlacements[].interaction.deskId", `Environment ${environment.id} has a game-scene sprite interaction linked to an inactive desk.`);
+  const invalidGameSpriteDeskLink = gameSpritePlacements.find((placement) => placement.interaction && placement.interaction.affordance !== "inspect" &&
+    !gameDeskIds.has(placement.interaction.deskId));
+  if (invalidGameSpriteDeskLink) {
+    invalidEnvironmentContent(`gameScene.spritePlacements[${invalidGameSpriteDeskLink.id}].interaction.deskId`, `Environment ${environment.id} has a game-scene sprite interaction linked to an inactive desk.`);
   }
   const deskBounds = desks.map((desk) => {
     const bounds = workstationFootprintBounds(desk);
@@ -2076,12 +2079,16 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
         `Environment ${environment.id} ${label} blocks the approach point for workstation ${blockedApproach.id}.`);
     }
   };
-  if (desks.some((desk) => !pointIsInsideRoom(desk.position) ||
-      !([undefined, 0, 90, 180, 270] as const).includes(desk.rotationDegrees) ||
-      !pointIsInsideRoom(workstationApproachPoint(desk))) ||
-      deskBounds.some((bounds) => bounds.minX < -room.halfWidth || bounds.maxX > room.halfWidth ||
-        bounds.minZ < room.back || bounds.maxZ > room.front)) {
-    invalidEnvironmentContent("desks[].footprint | desks[].approachPoint", `Environment ${environment.id} has a workstation footprint or approach point outside its room bounds.`);
+  const invalidDeskPlacement = desks.find(desk => !pointIsInsideRoom(desk.position) ||
+    !([undefined, 0, 90, 180, 270] as const).includes(desk.rotationDegrees) ||
+    !pointIsInsideRoom(workstationApproachPoint(desk)));
+  if (invalidDeskPlacement) {
+    invalidEnvironmentContent(`desks[${invalidDeskPlacement.id}].position | desks[${invalidDeskPlacement.id}].approachPoint`, `Environment ${environment.id} has a workstation footprint or approach point outside its room bounds.`);
+  }
+  const outOfBoundsDesk = deskBounds.find(bounds => bounds.minX < -room.halfWidth || bounds.maxX > room.halfWidth ||
+    bounds.minZ < room.back || bounds.maxZ > room.front);
+  if (outOfBoundsDesk) {
+    invalidEnvironmentContent(`desks[${outOfBoundsDesk.id}].footprint`, `Environment ${environment.id} workstation ${outOfBoundsDesk.id} has a footprint outside its room bounds.`);
   }
   for (let leftIndex = 0; leftIndex < deskBounds.length; leftIndex++) {
     const left = deskBounds[leftIndex];
@@ -2367,9 +2374,10 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
     invalidEnvironmentContent("plants[]", `Environment ${environment.id} has invalid plant placements.`);
   }
   const plantBounds = environment.plants.map(plant => ({ plant, ...plantFootprintBounds(plant) }));
-  if (plantBounds.some(({ minX, maxX, minZ, maxZ }) => minX < -room.halfWidth || maxX > room.halfWidth ||
-      minZ < room.back || maxZ > room.front)) {
-    invalidEnvironmentContent("plants[].position | plants[].size", `Environment ${environment.id} has a plant footprint outside its room bounds.`);
+  const outOfBoundsLivePlant = plantBounds.find(({ minX, maxX, minZ, maxZ }) => minX < -room.halfWidth || maxX > room.halfWidth ||
+    minZ < room.back || maxZ > room.front);
+  if (outOfBoundsLivePlant) {
+    invalidEnvironmentContent(`plants[${outOfBoundsLivePlant.plant.id}].position | plants[${outOfBoundsLivePlant.plant.id}].size`, `Environment ${environment.id} plant ${outOfBoundsLivePlant.plant.id} has a footprint outside its room bounds.`);
   }
   for (const plant of plantBounds) {
     validateFixtureDeskClearance(`plant ${plant.plant.id}`, `plants[${plant.plant.id}].footprint`, plant);
@@ -2438,13 +2446,14 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       new Set(environment.navigationObstacles.map(obstacle => obstacle?.id)).size !== environment.navigationObstacles.length) {
     invalidEnvironmentContent("navigationObstacles[]", `Environment ${environment.id} has invalid navigation obstacles.`);
   }
-  if (environment.navigationObstacles.some(obstacle => {
+  const outOfBoundsObstacle = environment.navigationObstacles.find(obstacle => {
     const [width, depth] = obstacle.size;
     return obstacle.position.x - width / 2 < -room.halfWidth || obstacle.position.x + width / 2 > room.halfWidth ||
       obstacle.position.z - depth / 2 < room.back || obstacle.position.z + depth / 2 > room.front;
-  })) {
-    invalidEnvironmentContent("navigationObstacles[].position | navigationObstacles[].size",
-      `Environment ${environment.id} has a navigation obstacle outside its room bounds.`);
+  });
+  if (outOfBoundsObstacle) {
+    invalidEnvironmentContent(`navigationObstacles[${outOfBoundsObstacle.id}].position | navigationObstacles[${outOfBoundsObstacle.id}].size`,
+      `Environment ${environment.id} navigation obstacle ${outOfBoundsObstacle.id} is outside its room bounds.`);
   }
   for (const obstacle of environment.navigationObstacles) {
     const [width, depth] = obstacle.size;
