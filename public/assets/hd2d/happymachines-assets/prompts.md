@@ -1,9 +1,10 @@
 # Prompt set
 
-## Studio file cabinet — review candidate
+## Studio file cabinet — approved generic room art
 
 Use case: a compact two-drawer floor cabinet beside the approved studio oak desk.
-This is a review candidate only; it is not eligible for scene placement.
+Approved for generic room placement after the review below; no room references
+it automatically.
 
 Tool: `pxl` code-as-art DSL at commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`.
 Authored 2026-12-21 in `art-src/studio-file-cabinet.px.js`. Build with
@@ -19,12 +20,17 @@ Palette sampled from `studio-oak-desk-review-02` and `team-handoff-board`:
 `#1e1b1c`, `#2d292a`, `#393537`, `#5b462f`, `#917051`, `#cbd6cf`,
 `#6f483a`, `#a77649`. Measured off-palette pixels: 0; alpha is binary;
 visible bounds are [5, 3, 36, 44] inclusive, with 1,249 opaque pixels.
-Lint returned 0 findings. The provisional bottom-center contact is [20, 45],
-but has not been calibrated in the room. Native and enlarged pixels were
-inspected in the sprite showcase: the silhouette, two drawer pulls and feet
-are legible. The showcase's generic candidate view does not render this asset
-beside the desk in the lit room, so scale, placement and shadows at two times
-of day remain unverified. Do not treat this as approval.
+Lint returned 0 findings. Native and enlarged pixels were inspected in the
+sprite showcase. A separate local review fixture loaded the review-only image
+directly into the actual office renderer, using its fixed-angle cutout, normal
+map, alpha-tested cast shadow and optional contact shadow. The production
+catalog eligibility checks were unchanged. At a 0.9 world-unit canvas height
+beside an existing workstation, the cabinet silhouette, drawers, feet, and
+relative scale were inspected in morning and evening light alongside the desk,
+chair and coworker. The ground-contact anchor [20, 45] aligned with the test
+floor and was recorded by `world:asset-approve`. The 0.62 x 0.32 contact shadow
+and test location were fixture choices, not a saved room placement; future
+placements still need fit and collision review.
 
 Exact prompt: A compact two-drawer wooden floor cabinet for placement beside the studio oak desk. Upright low-oblique view with shallow visible top and right side, readable drawer pulls and two short feet. Use only colors sampled from approved studio oak desk and team handoff board. Crisp selective tinted outline, transparent background and neutral form shading; no floor, cast shadow, glow, text or baked lighting.
 

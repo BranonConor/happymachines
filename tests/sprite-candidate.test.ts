@@ -13,13 +13,14 @@ import { createSpriteCandidate, createSpriteCandidateBundle } from "../scripts/c
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourcePng = path.join(root, "public/assets/hd2d/happymachines-assets/plants/floor-plant-01.png");
 
-test("studio cabinet remains a verified review-only candidate", async () => {
+test("studio cabinet retains its reviewed pixels and ground anchor", async () => {
   const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
   const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
   const asset = manifest.assets.find((entry: { id: string }) => entry.id === "studio-file-cabinet-review-01");
   assert.ok(asset);
-  assert.equal(asset.sceneEligible, false);
-  assert.match(asset.status, /review candidate/);
+  assert.equal(asset.sceneEligible, true);
+  assert.match(asset.status, /approved for generic room placement/);
+  assert.deepEqual(asset.anchorPixels, [20, 45]);
   assert.deepEqual([asset.width, asset.height, asset.alphaMode, asset.opaquePixels], [40, 50, "binary", 1249]);
   assert.deepEqual(asset.boundsInclusive, [5, 3, 36, 44]);
   assert.equal(asset.provenance.tool, "pxl");

@@ -1865,11 +1865,16 @@ export const SPRITE_CATALOG = [
     "file": "candidates/furniture/studio-file-cabinet-review-01.png",
     "width": 40,
     "height": 50,
+    "anchorPixels": [
+      20,
+      45
+    ],
     "category": "furniture",
-    "status": "review candidate; not approved for scene use",
+    "status": "approved for generic room placement",
     "source": "pxl",
     "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
-    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "anchorConvention": "Top-left pixel origin; anchor chosen during explicit candidate approval.",
+    "sceneEligible": true,
     "sha256": "6c5504ce745fa64bc577e4cf866a6308c411fff45a4de5207ded95820eaf3b8a",
     "provenance": {
       "tool": "pxl",
