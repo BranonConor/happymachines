@@ -2,30 +2,31 @@
 
 Snapshot: **2026-12-21 UTC**, repository
 `BranonConor/happymachines`, base commit
-`72ee02bdc023a1e3e8f7ecf74ad77abdf5f2d51b`.
+`3a1b805aebbd8c93e9a67f2a9897c771626f49f0` (latest `origin/main` before the
+Lilac intake).
 Scope: checked-in art and static runtime mappings, not a live room's saved
-personas. Recount on a newer base before generation. Use the
+personas. Use the
 [reusable art brief](hd2d-art-brief.md) for acceptance.
 
-Later intake: `teammate-mint-cardigan-8dir-review-01` is an approved standing
-sheet, but has no selectable character pack, walking clip or working pose.
-It does not change the snapshot's count of selectable authored definitions.
-See its review and reproduction record in [prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md).
+`teammate-mint-cardigan-8dir-review-01` is included in this base as an approved
+standing sheet, but it has no authored character pack, walking clip or working
+pose. See its review and reproduction record in
+[prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md).
 
 ## What the records establish
 
-The [manifest](../public/assets/hd2d/happymachines-assets/manifest.json) has
-**145 records: 12 with approved status, 2 proposed-but-scene-eligible, 130
-candidates and 1 rejected alternate**. The generated catalog includes 144
-(it excludes the rejected alternate); only **14 are scene-eligible**.
+The [manifest](../public/assets/hd2d/happymachines-assets/manifest.json) at the
+snapshot base has **147 records: 14 with approved status, 2 proposed-but-scene-eligible, 130
+candidates and 1 rejected alternate**. The generated catalog includes 146
+(it excludes the rejected alternate); only **16 are scene-eligible**.
 The registry's `ApprovedSpriteAsset` name does not make all catalog entries
 approved. Historical README/summary/atlas counts describe extraction batches,
 not the current complete inventory.
 
 | Family | Records | Approved-status records | Remaining coverage |
 | --- | ---: | ---: | --- |
-| Characters | 34 | 4 | 24 extracted, unvalidated poses/frames; 6 Mara/alternate candidates |
-| Furniture | 24 | 6 | 18 extracted candidates |
+| Characters | 35 | 5 | 24 extracted, unvalidated poses/frames; 6 Mara/alternate candidates; Mint has standing-only art |
+| Furniture | 25 | 7 | 18 extracted candidates |
 | Plants | 13 | 0 | 12 candidates; eligible proposed monstera |
 | Computers | 9 | 0 | 8 candidates; eligible proposed monitor |
 | Props | 18 | 1 | 15 extracted candidates, task folio, review tray |
@@ -63,10 +64,23 @@ renderer code, so searching room JSON alone undercounts mapped assets.
 There are **two selectable definitions**, not 16 imported characters:
 `happymachines.coworker` (procedural 32 x 40, default) and
 `happymachines.studio-copper` (authored 48 x 48). The 16 IDs in
-`happymachines.coworker-appearances.json` are appearance palettes.
+`happymachines.coworker-appearances.json` are appearance choices with four
+reused silhouette labels and palette data, not a required roster of distinct
+identities.
 The HUD bridges default-definition personas with the copper appearance to the
 Studio Copper definition. Other persona selections depend on saved state,
 which was not read.
+
+This batch adds `teammate-lilac-cardigan-8dir-review-01` as an approved
+standalone 48 x 48, eight-direction sheet for the Lilac appearance. It is not
+mapped to an authored character definition and has no walk or work clips. The
+current manifest now has 148 records (15 approved, 2 proposed, 130 candidates,
+1 rejected); the generated catalog has 147 records and 17 scene-eligible
+assets. Copper remains the only selectable authored identity; Mint and Lilac
+are standing-art coverage only. Of the 16 canonical appearance choices, the 13
+without dedicated approved standing sheets are Rose, Gold, Blue, Blush,
+Seafoam, Violet, Terracotta, Sage, Plum, Aqua, Dusty Rose, Olive and Indigo.
+These are appearance options, not 13 confirmed missing identities.
 
 | Character/content | Present | Missing, unmapped or uncertain |
 | --- | --- | --- |
@@ -103,35 +117,35 @@ permission to repaint approved pixels.
 | `office-monstera-01` | 109 x 117 | [54.5,114] | 19 |
 | `modern-sleek-monitor-01` | 48 x 48 | [24,46] | 19 |
 
-Fresh Pillow/hashlib inspection decoded all 145 files and matched all dimensions.
-All 144 recorded SHA-256 values matched; those 144 catalog PNGs have binary
+Fresh Pillow/hashlib inspection decoded all 147 files and matched all dimensions.
+All 146 recorded SHA-256 values matched; those 146 catalog PNGs have binary
 or fully opaque alpha. The rejected plant alternate has no recorded hash and
 has 256 alpha levels; it stays excluded, unchanged. Color counts are descriptive,
 not palette compliance certificates. No off-palette-zero claim is possible
 without a selected reference palette.
 
-Not verified: full animation playback, per-frame clipping/anchor stability,
-room-scale density, actual lighting/shadow quality or all candidate silhouettes.
-The hub's supplied visual references/branding archive were not attached here;
-no claim of matching them is made. No external source assets were downloaded
-or copied, so no external asset license was asserted. Provider sign-in,
-Pixel Lab availability/balance and local pxl installation remain unverified;
-historical job IDs and pinned tool commits are provenance, not live access.
+The historical samples above were not reviewed for full animation playback,
+per-frame clipping/anchor stability, room-scale density, actual lighting/shadow
+quality or every candidate silhouette. This batch additionally reviewed Lilac
+at native scale and in an isolated Office-renderer fixture under morning and
+evening lighting; that does not verify motion or runtime selectability. The
+hub's supplied visual references/branding archive were not attached here; no
+claim of matching them is made. No external source assets were downloaded or
+copied, so no external asset license was asserted.
 
 ## Compact gap list and next intake
 
 | Priority | Gap | Bounded next decision |
 | --- | --- | --- |
-| 1 | Only one distinct imported coworker is selectable | Investigate **one second 48px coworker identity intake**, starting with the existing four teal-cardigan alternate candidates. Check provenance, silhouette, palette and continuity against Copper before proposing any generation; do not bulk-generate a roster |
+| 1 | Only Copper is a selectable authored identity; Mint and Lilac have standing sheets only | If another art batch is warranted, select one canonical appearance from the 13 named options above and verify it is an intended identity; do not treat all palette variants as a required roster or reuse the underscaled, unapproved teal alternate |
 | 2 | Copper seated idle and distinct read/blocked/meeting poses are absent from the authored map | Separate reusable approved-sheet mapping gaps from genuinely missing poses; inspect chair overlap before requesting another seated export |
 | 3 | Status/desk assets already exist but are unapproved | Review `team-result-pop`, `team-progress-pop`, `team-attention-pop`, `team-review-tray-review-01` and `task-folio-review-01` in small purpose-specific batches, not replacements |
 | 4 | Five furniture families mapped only in Office; legacy rooms remain procedural | Determine per-room fit/rotation needs before generating variants. Desk v1 is already an eligible alternative; no blanket furniture shortage |
 | 5 | No approved new-library coverage for architecture, lighting, surfaces or carry overlays | Choose one concrete placement/use first. Candidate surfaces are not certified seamless; extracted composites hide constituent geometry; six shadow utilities are not a policy to bake shadows |
 | 6 | Historical counts, status wording and provenance vary | Use current manifest + eligibility + runtime maps together. Preserve original records; resolve approval ambiguities explicitly at the next relevant intake |
 
-Milestone 1 changes documentation only. It neither approves candidates nor
-generates art, changes renderer behavior, installs providers or starts the next
-milestone.
+This inventory documents coverage and does not wire new runtime mappings or
+make Mint or Lilac selectable.
 
 Evidence: [pixel-art skill](../.agents/skills/happymachines-pixel-art/SKILL.md),
 [extraction notes](../public/assets/hd2d/happymachines-assets/extraction-notes.md),

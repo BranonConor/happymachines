@@ -48,6 +48,31 @@ test("Mint character sheet retains its approved grid, pixels, and provenance", a
   assert.match(unrelated.status, /review candidate/);
 });
 
+test("Lilac standing sheet is approved but remains unmapped from authored runtime clips", async () => {
+  const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
+  const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
+  const asset = manifest.assets.find((entry: { id: string }) => entry.id === "teammate-lilac-cardigan-8dir-review-01");
+  assert.ok(asset);
+  const appearances = JSON.parse(await readFile(path.join(root, "agent-inc/game/characters/happymachines.coworker-appearances.json"), "utf8"));
+  assert.equal(appearances.appearances.find((appearance: { id: string }) => appearance.id === "happymachines.coworker.lilac")?.silhouette, "long");
+  assert.equal(asset.sceneEligible, true);
+  assert.equal(asset.sceneBehavior, "character-sheet");
+  assert.match(asset.status, /approved for authored character packs/);
+  assert.deepEqual(asset.frameGrid, { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 });
+  assert.deepEqual(asset.anchorPixels, [24, 48]);
+  assert.deepEqual([asset.width, asset.height, asset.alphaMode, asset.opaquePixels], [192, 96, "binary", 5322]);
+  assert.deepEqual(asset.boundsInclusive, [11, 3, 179, 92]);
+  assert.equal(asset.provenance.characterId, "45ec22db-209a-45ec-9f3e-272f145d0905");
+  assert.equal(asset.provenance.jobId, "2e475fd1-799c-4721-baee-92b57c334fe6");
+  assert.equal(asset.sha256, "95acaa392e739f969ebf027a1ae523b22b1a94e374be07529bea20b1d3cb8acd");
+  assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), asset.sha256);
+  const characterDefinitions = await Promise.all(["happymachines.coworker.json", "happymachines.studio-copper.json"].map(
+    file => readFile(path.join(root, "agent-inc/game/characters", file), "utf8")));
+  const mappedIntoAuthoredCharacter = characterDefinitions.some(definition =>
+    definition.includes(asset.id) || definition.includes(asset.file));
+  assert.equal(mappedIntoAuthoredCharacter, false, "standing art alone must not imply a selectable authored character pack");
+});
+
 function pngChunk(type: string, data: Buffer) {
   const name = Buffer.from(type, "ascii");
   let crc = 0xffffffff;
@@ -72,6 +97,56 @@ function twoPixelPng(alpha: number) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", header),
     pngChunk("IDAT", deflateSync(row)), pngChunk("IEND", Buffer.alloc(0))]);
 }
+
+function solidRgbaPng(width: number, height: number, color: readonly [number, number, number, number]) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const scanlines = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 4 + 1);
+    for (let x = 0; x < width; x++) {
+      for (let channel = 0; channel < 4; channel++) scanlines[row + 1 + x * 4 + channel] = color[channel];
+    }
+  }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(scanlines)), pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+const pillowAvailable = spawnSync("python3", ["-c", "import PIL"], { encoding: "utf8" }).status === 0;
+
+test("character appearance packer uses the selected canonical palette", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-character-appearance-"));
+  try {
+    const source = path.join(directory, "directions");
+    const output = path.join(directory, "lilac-packed.png");
+    await mkdir(source);
+    const sourcePng = solidRgbaPng(48, 48, [0xb2, 0x9a, 0xcb, 0xff]);
+    for (const direction of ["south", "east", "north", "west", "south-east", "north-east", "north-west", "south-west"]) {
+      await writeFile(path.join(source, `${direction}.png`), sourcePng);
+    }
+    const packed = spawnSync("python3", [path.join(root, "scripts/pack-character-appearance.py"),
+      "--appearance-id", "happymachines.coworker.lilac", source, output], { cwd: root, encoding: "utf8" });
+    assert.equal(packed.status, 0, packed.stderr || packed.stdout);
+    assert.match(packed.stdout, /Packed 8 frames for happymachines\.coworker\.lilac/);
+
+    const inspected = spawnSync("python3", ["-c",
+      "from PIL import Image; import json,sys; im=Image.open(sys.argv[1]).convert('RGBA'); pixels=list(im.getdata()); print(json.dumps({'size':im.size,'alphas':sorted({p[3] for p in pixels}),'colors':sorted({p[:3] for p in pixels if p[3]} )}))",
+      output], { cwd: root, encoding: "utf8" });
+    assert.equal(inspected.status, 0, inspected.stderr || inspected.stdout);
+    assert.deepEqual(JSON.parse(inspected.stdout), { size: [192, 96], alphas: [255], colors: [[0xb2, 0x9a, 0xcb]] });
+
+    const unknownAppearance = spawnSync("python3", [path.join(root, "scripts/pack-character-appearance.py"),
+      "--appearance-id", "happymachines.coworker.unknown", source, path.join(directory, "unknown.png")],
+    { cwd: root, encoding: "utf8" });
+    assert.notEqual(unknownAppearance.status, 0);
+    assert.match(unknownAppearance.stderr, /Unknown coworker appearance/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("catalog validates declared pixel metadata without changing its deterministic output", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-pixel-validation-"));
