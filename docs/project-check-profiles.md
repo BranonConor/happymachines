@@ -35,3 +35,26 @@ On projects without this file, HappyMachines offers a conservative Node
 default based on the scripts it finds. Check results continue to record the
 actual script names, outcomes, code fingerprint, and bounded output; a profile
 is a convenience for choosing a sequence, not proof that the code is correct.
+
+
+## HappyMachines repository profiles
+
+The first configured profile is the default selection in the code workspace.
+
+| Profile | Commands | When to use |
+| --- | --- | --- |
+| Quick unit smoke check (default) | `npm run test:unit` | Fast representative check of provider profile validation, delegation scope and retry decisions. |
+| Full review / release | `npm run typecheck`, `npm test`, `npm run build` | Broad review, release and riskier cross-cutting changes. |
+
+The smoke check runs three focused unit test files with the pinned Node launcher,
+without generating sprite/character catalogs or invoking TypeScript build checks.
+It is intentionally limited. Choose targeted tests for the code actually changed
+(e.g. `npm test -- tests/<file>.test.ts`). Test permission enforcement,
+persistence/recovery and orchestration paths when touched, regardless of the
+quick smoke result. All existing suites and the full profile remain available.
+
+For docs-only or config-only work, validate the relevant format and inspect the diff.
+For asset-only changes, use the pixel-art skill and `npm run world:validate`.
+Run typecheck, build, full suite and browser checks when the scope warrants them.
+Use browser verification for authorized, specific visual or interaction work.
+Record any intentionally omitted or unavailable verification in the handoff.

@@ -72,11 +72,35 @@ Reference-only note: this direction is informed by public descriptions of HD-2D 
 
 ## Style anchors
 
-Before generating, read:
-- `public/assets/hd2d/happymachines-assets/manifest.json`, the source of truth for ids, sizes, anchors, and status.
-- `public/assets/hd2d/happymachines-assets/reference/original-north-star.png` and 2 to 3 approved assets nearest to the new one (same category).
-- `public/assets/hd2d/happymachines-assets/prompts.md`, the prompt and extraction history. Its key lesson is that generative edits drifted and were rejected, while deterministic crops and masks preserved the art. Prefer deterministic post-processing over re-generation.
-- `agent-inc/game/asset-registry.ts`, `hd2d-prop.ts`, and `sprite-normalization.ts`, for how sprites are loaded, anchored, lit, and shadowed.
+Before generating, retrieve only the relevant manifest entries from
+`public/assets/hd2d/happymachines-assets/manifest.json`, then inspect one or two
+approved assets in the same category. Use the original north-star image only
+when needed for art direction. Read relevant entries in `prompts.md` and the
+specific loader/anchor code only if necessary for the asset being changed.
+Prefer deterministic post-processing over regeneration. Use a compact contact
+sheet or metadata summary instead of loading entire image directories or atlases.
+
+### Reusable in-office art brief
+
+Reuse this brief for related assets; add the asset name, purpose, dimensions,
+facing/pose, approved reference ID and any placement constraints to each prompt.
+
+- **Style:** original HD-2D office, crisp chunky pixel clusters, readable
+  silhouettes and selective tinted outlines; reference the modern approved
+  monstera, workstation monitor or closest approved studio furniture/character.
+- **Scale and angle:** use the 48×48 character frame contract below. Match prop
+  scale to the approved neighboring assets and actual workstation fit. Use
+  appropriate upright, low-oblique directional views with consistent ground anchors.
+- **Color and light:** derive a small material ramp from the approved references;
+  neutral form shading, warm upper-left highlights and cooler shadows. Let the
+  scene renderer supply cast shadows, illumination and mood.
+- **Output:** transparent binary alpha, native pixel grid, no baked floor,
+  cast shadow, glow, halos or unintended objects. Preserve identical frame
+  sizes and anchors through motion.
+- **Acceptance:** compare with approved neighbors at native and room scale;
+  check silhouette, palette, alpha, anchor and animation consistency in the
+  actual renderer before promoting. Record the source, exact prompt or brief,
+  parameters, dimensions, generation IDs, date and SHA-256.
 
 ## Scale contract
 
@@ -90,8 +114,8 @@ Recorded decision: 48px character canvas, confirmed by the user on 2026-11-23. T
 
 ## Workflow
 
-1. Brief. Restate the asset or clip, which agent verb or event it serves, the scale contract, and the number of generations planned. Check `get_balance`.
-2. Generate with the Pixel Lab MCP. Tool names below come from Pixel Lab's public MCP docs; confirm them against the tool list in your session, because schemas change.
+1. Brief. Use the reusable brief above, including asset/clip purpose, current approved style anchor, dimensions and planned generation count. Check `get_balance`.
+2. Generate one representative candidate and review it before a larger batch. Once the representative style is approved, submit small related batches sharing its palette, viewpoint, scale and brief. Keep approved sprites unchanged. Use the provider's job wait mechanism when available instead of rapid polling, and inspect the result once ready. Tool names below come from Pixel Lab's public MCP docs; confirm schemas only as needed.
    - Characters: `create_character` (4 directions, canvas size from the contract, a proportions preset), then poll `get_character` until ready.
    - Clips: `animate_character` with a template (for example walk) where one fits; `animate_with_text` for simple verbs; `animate_with_skeleton` plus `estimate_skeleton` when you need exact poses (sit, type, carry).
    - Fixes: inpainting for local edits and rotation for extra views. Make one change per call. Save ids and seeds.
@@ -105,7 +129,7 @@ Recorded decision: 48px character canvas, confirmed by the user on 2026-11-23. T
    - export frames plus a packed strip or atlas with JSON frame data
    - compute sha256 for every output file
 5. Manifest and provenance. Add entries to `manifest.json` with `status: "review candidate"`, `method`, `anchorPixels`, `sha256`, and the Pixel Lab job ids. Append the exact prompt and parameters to `prompts.md` in its existing format.
-6. Review. Render a contact sheet in the sprite showcase or design workbench (`sprite-showcase.tsx`, `design-workbench.tsx`) next to approved assets, at engine scale, under neutral light and at least two times of day. Capture screenshots (Playwright is already a dev dependency; the `webapp-testing` skill applies).
+6. Review. Render a contact sheet in the sprite showcase or design workbench (`sprite-showcase.tsx`, `design-workbench.tsx`) next to approved assets, at engine scale, under neutral light and at least two times of day. Capture a compact review screenshot when visual verification is authorized and needed. Use the narrow catalog/world validation for the batch; full application checks are proportional to integration risk.
 7. Approval gate. Show the user the sheet and wait. On approval, set `status: "approved"`. On rejection, keep the files for history and mark them `rejected` with a reason.
 8. Integrate. Wire clips into the animation state machine with the engine owner skill. Keep event-to-clip mapping in one table, not scattered conditionals.
 

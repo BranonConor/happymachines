@@ -239,6 +239,10 @@ case "$command" in
     validate_world
     exec "$NODE_BIN" node_modules/typescript/bin/tsc --noEmit "$@"
     ;;
+  test-unit)
+    # These focused suites do not import the generated world/character catalogs.
+    exec "$NODE_BIN" --import tsx --test tests/providers.test.ts tests/team-delegation.test.ts tests/delegation-retry.test.ts
+    ;;
   test)
     generate_sprite_catalog
     generate_character_packs
