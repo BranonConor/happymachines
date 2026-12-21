@@ -26,7 +26,6 @@ import type { WorldSceneState } from "../../agent-inc/game/scene-state";
 import { createFloorPlant, PixelArtProp } from "../../agent-inc/game/sprite-preview";
 import { type PixelAssetDefinition, type PixelAssetId } from "../../agent-inc/game/asset-registry";
 import { floorPlantV01Art, floorPlantV02Art, floorPlantV02FoliageArt, floorPlantV02PotArt } from "../../agent-inc/game/sprite-art-design";
-import { HD2DProp, loadHD2DTexture } from "../../agent-inc/game/hd2d-prop";
 import "../design-workbench.css";
 
 type View = "sprite" | "stage" | "compare" | "compose" | "plant-review" | "environment";
@@ -90,12 +89,17 @@ function bytesToBase64(bytes: Uint8Array): string {
 const groups = ["All assets", "Plants", "Workstations", "Desk accessories", "Furniture", "Books & storage", "Architecture", "Wall decor", "Characters"] as const;
 const defaultComposition: PixelAssetId[] = ["plant-floor", "monitor-live", "keyboard", "desk-mug"];
 const entryById = new Map(PIXEL_ASSET_REGISTRY.map((entry) => [entry.id, entry]));
-function requiredSceneSprite(id: string): ApprovedSpriteAsset {
+function requiredReviewSprite(id: string): ApprovedSpriteAsset {
   const asset = approvedSpriteAssetById(id);
-  if (!asset || asset.sceneEligible !== true) throw new Error(`The HD-2D proof needs approved sprite ${id}.`);
+  if (!asset || !asset.file || !Number.isFinite(asset.width) || asset.width <= 0 ||
+      !Number.isFinite(asset.height) || asset.height <= 0) {
+    throw new Error(`The HD-2D review needs a valid catalog sprite ${id}.`);
+  }
   return asset;
 }
-const hd2dFloorPlant = requiredSceneSprite("floor-plant-01");
+// This editor deliberately previews a review candidate. Production scene loaders
+// still require sceneEligible, so unapproved art cannot leak into the live room.
+const hd2dFloorPlant = requiredReviewSprite("floor-plant-01");
 type FloorBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 type SpritePlacementScope = "shared" | "classic";
 type GeometryPlacementScope = "live" | "classic";
@@ -3813,8 +3817,21 @@ function HD2DPlantStage({ lighting }: { lighting: "neutral" | "scene" }) {
       camera.updateProjectionMatrix();
       renderer.render(scene, camera);
     };
-    void loadHD2DTexture("floor-plant-01").then((loaded) => {
+    void new THREE.TextureLoader().loadAsync(approvedSpriteUrl(hd2dFloorPlant)).then((loaded) => {
       if (disposed) { loaded.dispose(); return; }
+      const image = loaded.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
+      const width = image?.naturalWidth ?? image?.width;
+      const height = image?.naturalHeight ?? image?.height;
+      if (width !== hd2dFloorPlant.width || height !== hd2dFloorPlant.height) {
+        loaded.dispose();
+        throw new Error(`Review sprite loaded at ${width ?? "unknown"}×${height ?? "unknown"}; catalog says ${hd2dFloorPlant.width}×${hd2dFloorPlant.height}.`);
+      }
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.magFilter = THREE.NearestFilter;
+      loaded.minFilter = THREE.NearestFilter;
+      loaded.generateMipmaps = false;
+      loaded.anisotropy = 1;
+      loaded.needsUpdate = true;
       texture = loaded;
       renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "low-power" });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -3823,8 +3840,14 @@ function HD2DPlantStage({ lighting }: { lighting: "neutral" | "scene" }) {
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       element.appendChild(renderer.domElement);
-      mesh = HD2DProp(scene, hd2dFloorPlant, loaded, [0, 0, 0], 1.52,
-        { lighting: lighting === "scene" ? "scene" : "neutral", castShadow: true });
+      const worldHeight = 1.52;
+      const worldWidth = worldHeight * hd2dFloorPlant.width / hd2dFloorPlant.height;
+      const [anchorX, anchorY] = hd2dFloorPlant.anchorPixels ?? [hd2dFloorPlant.width / 2, hd2dFloorPlant.height];
+      mesh = PixelArtProp(scene, loaded,
+        (0.5 - anchorX / hd2dFloorPlant.width) * worldWidth,
+        (anchorY / hd2dFloorPlant.height - 0.5) * worldHeight,
+        0, worldWidth, worldHeight,
+        { lighting: lighting === "scene" ? "scene" : "neutral", castsShadow: true, alphaTest: 0.1 });
       depthMaterial = mesh.customDepthMaterial ?? null;
       observer = new ResizeObserver(render);
       observer.observe(element);

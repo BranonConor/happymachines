@@ -703,8 +703,8 @@ function Showcase() {
 
   return <main className="hm-showcase">
     <header className="hm-showcase-header">
-      <a className="hm-showcase-brand" href="/" aria-label="Return to HappyMachines office"><img src="/brand/happymachines-horizontal-dark.svg" alt="HappyMachines" /></a>
-      <div className="hm-showcase-title"><span>ASSET LIBRARY</span><h1>Sprite showcase</h1></div>
+      <a className="hm-showcase-brand" href="/" aria-label="Return to HappyMachines office"><img src="/brand/happymachines-horizontal-light.svg" alt="HappyMachines" /></a>
+      <div className="hm-showcase-title"><span>ASSET LIBRARY</span><h1>Browse assets</h1></div>
       <nav className="hm-showcase-scene-links" aria-label="Scene preview">
         <a className="hm-back-office is-quiet" href="/workbench">Room workbench <span aria-hidden="true">↗</span></a>
         <a className="hm-back-office" href="/?assetMode=hd2d">HD-2D office <span aria-hidden="true">↗</span></a>
@@ -714,14 +714,16 @@ function Showcase() {
 
     <section className="hm-showcase-controls" aria-label="Sprite library filters">
       <div className="hm-showcase-mode" role="tablist" aria-label="Asset version">
-        <AppButton role="tab" aria-selected={mode === "proposed"} onClick={() => { setMode("proposed"); setCategory("All"); setSelectedId("office-monstera-01"); }}>Proposed <span>{assets.length || "—"}</span></AppButton>
-        <AppButton role="tab" aria-selected={mode === "current"} onClick={() => { setMode("current"); setCategory("All"); setSelectedId("plant-floor"); }}>Current <span>{currentEntries.length}</span></AppButton>
+        <AppButton role="tab" variant={mode === "proposed" ? "default" : "outline"} aria-selected={mode === "proposed"} onClick={() => { setMode("proposed"); setCategory("All"); setSelectedId("office-monstera-01"); }}>Proposed <span>{assets.length || "—"}</span></AppButton>
+        <AppButton role="tab" variant={mode === "current" ? "default" : "outline"} aria-selected={mode === "current"} onClick={() => { setMode("current"); setCategory("All"); setSelectedId("plant-floor"); }}>Current <span>{currentEntries.length}</span></AppButton>
       </div>
       <label className="hm-showcase-search"><span aria-hidden="true">⌕</span><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a sprite" aria-label="Find a sprite" /></label>
       <div className="hm-showcase-categories" aria-label="Sprite categories">
-        {categories.map((item) => <AppButton key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</AppButton>)}
+        {categories.map((item) => <AppButton key={item} variant={category === item ? "secondary" : "ghost"} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</AppButton>)}
       </div>
-      <div className="hm-showcase-local-preview">
+      <details className="hm-showcase-tools">
+        <summary>Review or import assets</summary>
+        <div className="hm-showcase-local-preview">
         <label>Preview a local PNG<Input type="file" accept="image/png,.png" aria-label="Choose a PNG to preview locally"
           onChange={(event) => previewLocalSprite(event.currentTarget.files?.[0])} /></label>
         <span>Temporary preview only · never added to the office or asset catalog</span>
@@ -735,7 +737,8 @@ function Showcase() {
         <span>Validation and preview only · never added to the live office</span>
         {reviewPackError && <span role="alert">{reviewPackError}</span>}
         {reviewPack && <AppButton size="sm" variant="outline" onClick={() => setReviewPack(null)}>Clear pack preview</AppButton>}
-      </div>
+        </div>
+      </details>
     </section>
 
     <div className="hm-showcase-layout">
@@ -746,10 +749,10 @@ function Showcase() {
             const selected = item.id === selectedId;
             const name = itemName(item);
             const isCurrent = mode === "current";
-            return <AppButton key={item.id} className={`hm-sprite-card ${selected ? "is-selected" : ""}`} aria-pressed={selected} onClick={() => selectItem(item)}>
+            return <button type="button" key={item.id} className={`hm-sprite-card ${selected ? "is-selected" : ""}`} aria-pressed={selected} onClick={() => selectItem(item)}>
               <span className="hm-sprite-card-image"><img src={itemUrl(item)} alt="" loading="lazy" /></span>
               <span className="hm-sprite-card-meta"><strong>{name}</strong><small>{itemDimensions(item)} px · {isCurrent ? "Current" : "Proposed"}</small></span>
-            </AppButton>;
+            </button>;
           })}</div>}
       </section>
 
