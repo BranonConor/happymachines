@@ -15,7 +15,8 @@ import {
 } from "./sprite-art";
 import type { AgentArt, CharacterAppearanceRef, Facing, LiveNoticeActivity } from "./sprite-art";
 import type { AuthoredCharacterArt } from "./authored-character-art";
-import { authoredCharacterFrameAt, loadAuthoredCharacterArt } from "./authored-character-art";
+import { authoredCharacterFrameAt, authoredCharacterVisualActivity, characterMugSteamVisible,
+  loadAuthoredCharacterArt } from "./authored-character-art";
 import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
 import {
@@ -2911,16 +2912,19 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           else if (Math.abs(dx) > 0.2) model.facing = dx < 0 ? "left" : "right";
           else if (dz > 0.2) model.facing = "left";
         }
-        if (model.mugSteam) {
-          model.mugSteam.visible = isSlotActive(index) && agent.state === "idle" && !seated;
-          model.mugSteam.position.x = model.facing === "left" ? -0.35 : 0.35;
-        }
         const motionState = agent.activity === "celebrating" ? "idle" :
           agent.state === "working" ? agent.activity ?? "working" : agent.state === "idle" ? "idle" : "moving";
         const pose = characterPoseFor(motionState, seated, animationTime, index, reducedMotion, model.characterDefinition);
         const authored = model.authoredArt;
+        const visualActivity = authoredCharacterVisualActivity(motionState, pose, seated, agent.activity === "celebrating");
+        if (model.mugSteam) {
+          // The procedural steam is fixed in place and would detach from an animated mug.
+          model.mugSteam.visible = characterMugSteamVisible(isSlotActive(index), agent.state === "idle", seated,
+            visualActivity, !!authored?.activityClips?.coffee?.[model.facing]);
+          model.mugSteam.position.x = model.facing === "left" ? -0.35 : 0.35;
+        }
         const frame = authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
-          animationTime, index / Math.PI, reducedMotion, agent.activity === "celebrating" ? "celebrating" : undefined)
+          animationTime, index / Math.PI, reducedMotion, visualActivity)
           : model.frames[pose][model.facing];
         if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {
           setSpriteFrame(model.figure.material as THREE.MeshStandardMaterial, frame);

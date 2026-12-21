@@ -16,7 +16,7 @@ export type AuthoredSpriteClip = {
   loop: boolean;
   pingPong?: boolean;
 };
-export type AuthoredCharacterActivity = "celebrating";
+export type AuthoredCharacterActivity = "celebrating" | "coffee";
 export type AuthoredActivityClipSheet = {
   assetId?: string;
   source?: string;
@@ -72,6 +72,22 @@ export type CharacterArtworkFrames<TFrame> = {
   activityClips?: Partial<Record<AuthoredCharacterActivity, Partial<Record<Facing, AnimationClip<TFrame>>>>>;
   walking: Record<Facing, AnimationClip<TFrame>>;
 };
+
+/** Translate existing scene state to an optional, presentation-only authored clip. */
+export function authoredCharacterVisualActivity(
+  motionState: "idle" | "moving" | "thinking" | "working" | "blocked",
+  pose: CharacterPose,
+  seated: boolean,
+  celebrating: boolean,
+): AuthoredCharacterActivity | undefined {
+  if (celebrating) return "celebrating";
+  return motionState === "idle" && !seated && pose === "coffee" ? "coffee" : undefined;
+}
+
+export function characterMugSteamVisible(active: boolean, idle: boolean, seated: boolean,
+  activity: AuthoredCharacterActivity | undefined, hasCoffeeClip: boolean): boolean {
+  return active && idle && !seated && !(activity === "coffee" && hasCoffeeClip);
+}
 
 /** Resolve the authored frame for one harness state, keeping all timing presentational. */
 export function authoredCharacterFrameAt<TFrame>(art: CharacterArtworkFrames<TFrame>,
@@ -213,7 +229,7 @@ export function validateAuthoredCharacterArt(definition: AuthoredCharacterArtDef
   if (definition.activityClips !== undefined) {
     const activityClips = definition.activityClips;
     if (!activityClips || typeof activityClips !== "object" || Array.isArray(activityClips) ||
-        Object.keys(activityClips).some(activity => activity !== "celebrating")) {
+        Object.keys(activityClips).some(activity => activity !== "celebrating" && activity !== "coffee")) {
       throw new RangeError("Authored activity clips must use supported visual activity names.");
     }
     for (const [activity, sheet] of Object.entries(activityClips) as

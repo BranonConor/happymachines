@@ -216,6 +216,31 @@
                 "pingPong": true
               }
             }
+          },
+          "coffee": {
+            "assetId": "teammate-copper-break-review-01",
+            "grid": {
+              "frameWidth": 48,
+              "frameHeight": 48,
+              "columns": 5,
+              "rows": 2
+            },
+            "clips": {
+              "right": {
+                "row": 0,
+                "columns": [0, 1, 2, 3, 4],
+                "framesPerSecond": 2,
+                "loop": true,
+                "pingPong": true
+              },
+              "left": {
+                "row": 1,
+                "columns": [0, 1, 2, 3, 4],
+                "framesPerSecond": 2,
+                "loop": true,
+                "pingPong": true
+              }
+            }
           }
         }
       }
