@@ -2,16 +2,16 @@
   "version": 1,
   "profiles": [
     {
-      "id": "review",
-      "version": 1,
-      "label": "Review changes",
-      "checks": ["typecheck", "test", "build"]
+      "id": "quick",
+      "version": 2,
+      "label": "Quick unit smoke check",
+      "checks": ["test:unit"]
     },
     {
-      "id": "quick",
-      "version": 1,
-      "label": "Quick check",
-      "checks": ["typecheck"]
+      "id": "review",
+      "version": 2,
+      "label": "Full review / release",
+      "checks": ["typecheck", "test", "build"]
     }
   ]
 }

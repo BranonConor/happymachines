@@ -2,7 +2,7 @@
 
 ## Project shape
 
-- Read `docs/repository-map.md` for a concise orientation to the codebase and its ownership boundaries. Regenerate it with `npm run repo:map` after significant structural changes.
+- Consult `docs/repository-map.md` when a task needs cross-module orientation. Regenerate it after significant structural changes.
 
 - `agent-inc-live/src/office.tsx` is the main HUD and panel composition.
 - `agent-inc-live/src/components/ui/` contains the installed shadcn/Base UI source components. Reuse these before adding custom primitives.
@@ -11,16 +11,16 @@
 - For pixel-art assets and scene-art direction, follow `.agents/skills/happymachines-pixel-art/SKILL.md`. Production pixels must come from Pixel Lab or `pxl`; preserve approved assets, stage additions as review candidates, and record provenance. Do not hand-draw production sprites.
 - `server/` owns provider adapters, repository/worktree policy, persistent room state, and HTTP/SSE. `AgentRuntimeEvent` in `server/types.ts` is the provider-neutral stream contract; `RoomController` in `server/room.ts` owns session and room orchestration.
 
-## Orchestration standards
+## HappyMachines product orchestration
 
-- Manager-led team delegation is autonomous: managers can queue suitable follow-up work without a routine user approval step, within existing repository grants, team membership, concurrency limits, and safe scheduling. Keep user-authored meeting plans distinct; those may still require the user's confirmation.
+- These rules describe the in-app agent harness. They do not instruct the coding agent to spawn subagents. Manager-led team delegation is autonomous: managers can queue suitable follow-up work without a routine user approval step, within existing repository grants, team membership, concurrency limits, and safe scheduling. Keep user-authored meeting plans distinct; those may still require the user's confirmation.
 - Make delegated work legible through ownership, queued reasons, progress, and outcomes in the conversation and team surfaces. Preserve each teammate's independent access checks and task history.
 
-## Buildout continuity
+## Context and working style
 
-- Continue from the [execution checkpoint](docs/agent-harness-orchestration-proposal.md#execution-checkpoint). Keep it compact: progress, open decisions, next actions, and acceptance criteria. Update only when evidence or the critical path changes; record external checks in the release scenarios.
-- Optimize completed objectives per token without lowering quality: preserve momentum and settled decisions, retrieve only needed context, and reuse evidence. Keep the execution checkpoint compact and update it only when progress, blockers, or next steps change. Make straightforward changes directly; use subagents only when independent work justifies the overhead, while keeping integration owned here. Validate acceptance criteria proportionally, record unavailable checks instead of repeating diagnostics, and move on when met. Keep updates short and plain.
-- Prefer GPT-6.2 Sol at medium effort for routine changes and UI. Use Sol at high effort or an available Astra for coordination, persistence, and provider integration. Prefer the strongest available Astra at high or extra-high effort for architecture and security review. Use Luna or an efficient equivalent at low or medium effort for mechanical work, subject to the host's supported settings.
+- Load only the relevant files, sections, skill instructions and tests. The [orchestration proposal and checkpoint](docs/agent-harness-orchestration-proposal.md#execution-checkpoint) are optional references for roadmap, orchestration or release work. Consult or update the checkpoint only when that work affects it.
+- Make routine changes directly. Delegate only genuinely independent work when the task/environment permits it and the benefit justifies overhead. Use focused searches, concise tool output and blocking waits for long-running processes; avoid repeated diagnostics or polling. Keep progress updates short.
+- Follow the configured model and reasoning preferences. Reserve deeper reasoning for architecture, security and complex integration work.
 
 ## UI standards
 
@@ -47,7 +47,7 @@
 
 - This repo pins Node.js 22.23.1 and npm 10.9.8. Use the project `npm run` commands below; their launcher finds and selects the pinned runtime even when an IDE or parent shell has another Node active. Check it with `npm run node:check` before investigating a runtime mismatch. Do not start the server or Vite directly with a bare `node` command.
 - Install the pinned Node release if it is missing (`nvm install` reads `.nvmrc`; asdf/mise, Volta, fnm, and nodenv installations are also recognized). Dependency installs reject a mismatched Node rather than producing confusing SDK errors later.
-- `npm run typecheck` checks TypeScript.
-- `npm run build` builds the Vite UI into `dist/`.
-- `npm test` runs the Node test suite when testing is requested.
+- Use verification proportional to risk. Prefer focused tests via `npm test -- tests/<file>.test.ts`; `npm run test:unit` is a small default smoke check. For docs/config-only edits, validate their format and inspect the diff.
+- The [check profiles](docs/project-check-profiles.md) distinguish the quick smoke check from full review/release. Use typecheck, build and the full test suite for broad or risky changes as warranted, retaining relevant permission, persistence/recovery and orchestration coverage. Browser tests need an authorized environment and a specific visual or interaction reason.
+- For an art-only batch, follow the pixel-art skill and `npm run world:validate`; use wider checks when renderer/application code changes.
 - Run the server with a dedicated workspace directory: `npm run start -- --workspace ./sandbox --port 4173`.

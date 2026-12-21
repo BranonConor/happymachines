@@ -24,6 +24,7 @@
     "metrics": "bash scripts/with-node.sh metrics",
     "typecheck": "bash scripts/with-node.sh typecheck",
     "test": "bash scripts/with-node.sh test",
+    "test:unit": "bash scripts/with-node.sh test-unit",
     "dev": "bash scripts/with-node.sh dev",
     "start": "bash scripts/with-node.sh start",
     "node:check": "bash scripts/with-node.sh check-node",
