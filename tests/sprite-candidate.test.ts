@@ -27,6 +27,27 @@ test("studio cabinet retains its reviewed pixels and ground anchor", async () =>
   assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), asset.sha256);
 });
 
+test("Mint character sheet retains its approved grid, pixels, and provenance", async () => {
+  const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
+  const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
+  const asset = manifest.assets.find((entry: { id: string }) => entry.id === "teammate-mint-cardigan-8dir-review-01");
+  assert.ok(asset);
+  assert.equal(asset.sceneEligible, true);
+  assert.equal(asset.sceneBehavior, "character-sheet");
+  assert.match(asset.status, /approved for authored character packs/);
+  assert.deepEqual(asset.frameGrid, { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 });
+  assert.deepEqual(asset.anchorPixels, [24, 48]);
+  assert.deepEqual([asset.width, asset.height, asset.alphaMode, asset.opaquePixels], [192, 96, "binary", 5203]);
+  assert.deepEqual(asset.boundsInclusive, [13, 2, 177, 93]);
+  assert.equal(asset.provenance.characterId, "8d27aac1-76ce-476f-889b-f0fe3eba2fcf");
+  assert.equal(asset.provenance.jobId, "3e5ae1e3-85e8-467a-864b-c4794ae53a55");
+  assert.equal(asset.sha256, "a584fdbae783c462ba4884d862feca5da8b3cae32163cf451d0dc2e251dfbd11");
+  assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), asset.sha256);
+  const unrelated = manifest.assets.find((entry: { id: string }) => entry.id === "team-result-pop");
+  assert.equal(unrelated.sceneEligible, false);
+  assert.match(unrelated.status, /review candidate/);
+});
+
 function pngChunk(type: string, data: Buffer) {
   const name = Buffer.from(type, "ascii");
   let crc = 0xffffffff;

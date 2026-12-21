@@ -7,6 +7,11 @@ Scope: checked-in art and static runtime mappings, not a live room's saved
 personas. Recount on a newer base before generation. Use the
 [reusable art brief](hd2d-art-brief.md) for acceptance.
 
+Later intake: `teammate-mint-cardigan-8dir-review-01` is an approved standing
+sheet, but has no selectable character pack, walking clip or working pose.
+It does not change the snapshot's count of selectable authored definitions.
+See its review and reproduction record in [prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md).
+
 ## What the records establish
 
 The [manifest](../public/assets/hd2d/happymachines-assets/manifest.json) has

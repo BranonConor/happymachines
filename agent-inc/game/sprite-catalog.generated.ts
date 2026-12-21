@@ -2183,6 +2183,39 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "teammate-mint-cardigan-8dir-review-01",
+    "file": "candidates/characters/teammate-mint-cardigan-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Eight original 48x48 rotations packed without resizing, palette-snapped and checked for small alpha islands by scripts/pack-character-appearance.py; staged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "a584fdbae783c462ba4884d862feca5da8b3cae32163cf451d0dc2e251dfbd11",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "v3; 48x48; 8 directions; low top-down; medium detail; selective outline; basic shading; packed and palette-snapped by scripts/pack-character-appearance.py",
+      "jobId": "3e5ae1e3-85e8-467a-864b-c4794ae53a55",
+      "characterId": "8d27aac1-76ce-476f-889b-f0fe3eba2fcf",
+      "prompt": "Exactly one complete standing human office teammate in each single 48 by 48 pixel-art image. One person only, centered, full body and upright, head above torso, feet down. No duplicate, no lineup, no turnaround chart, no collage. Friendly, capable coworker with warm medium skin, a compact dark chestnut short side-part hairstyle, a muted mint-teal cardigan over a cream shirt, dark charcoal trousers, simple dark shoes and a tiny warm coral collar accent. Compact chibi proportions, large readable head, sturdy simple limbs, crisp chunky pixel clusters, selective tinted charcoal outlines, restrained warm office palette. Low oblique RPG camera. Neutral form shading, transparent background; no floor, cast shadow, glow, text, held objects or furniture. PixelLab creates directions separately: each view shows only that one consistent person facing its named direction.",
+      "createdAt": "2026-12-21T07:04:31.834Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "terminal-icon",
     "file": "branding/terminal-icon.png",
     "width": 93,
