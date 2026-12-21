@@ -94,7 +94,7 @@ html.hm-showcase-document #root {
 .hm-character-scene-review>header>div:first-child { display:grid; gap:2px; }
 .hm-character-scene-review>header strong { font-size:12px; }
 .hm-character-scene-review>header span { color:var(--muted-foreground); font-size:10px; }
-.hm-character-scene-times { display:flex; align-items:center; gap:4px; }
+.hm-character-scene-times { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
 .hm-character-scene-stage { width:100%; aspect-ratio:1.8; min-height:210px; overflow:hidden; background:var(--muted); }
 .hm-character-scene-error { margin:0; padding:12px; color:var(--destructive); font-size:11px; }
 .hm-character-review-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; padding:1px 4px 4px 1px; }

@@ -127,3 +127,45 @@ Exact prompt: Single modern studio writing desk facing directly south, front ele
 Pixel Lab animate_character on 3bf84602-469c-4b76-8ac8-066f7ddf3df2, template_action=walking, animation_name=office-walk, group 8aeb3879-963b-484c-956d-2f6867423097. Jobs south e8d88671-f323-434e-a4dc-26d3c160c3e1, east 7cf5089e-6c02-40cd-a7b3-f599e4875de6, north 011e8ec7-8265-4f37-be15-1e8211a2fa15. No free-text prompt.
 
 To reproduce, save the character ZIP as .local/art-staging/walk.zip and PixFlux PNG as .local/art-staging/1eb4b29c-25e7-4f33-a8b5-9718f84976f8/desk.png. Run python3 scripts/pack-studio-art.py with Pillow. The desk loses only its single gray floor swatch. The full walk cycle needs 52px vertically, so each 68px frame uses the same centered 54px crop and nearest sampling to 48px. West mirrors east. Manifest holds both SHA-256 digests. Verify motion at room zoom and palette before approval.
+
+## Studio prop and seated typing batch, 2026-12-21 · review candidates
+
+### studio-oak-desk-review-02
+
+Pixel Lab ID: `078cfa90-9215-47f6-b6c6-379df257f81e`. Parameters: PixFlux, 80x70, south, low top-down, selective outline, medium shading and detail, no background, seed 3151. SHA-256: `a1e26f70500e1fd397b64ad6830e3ff2b69a4fb7d610f7883f8707ff372e3a8a`.
+
+Exact prompt: One isolated modern studio office desk, straight-on front elevation, low top-down view showing the top surface. IMPORTANT proportion: compact desk approximately 60 pixels wide and 48 pixels high within an 80 by 70 canvas. Tall slim dark charcoal steel legs, length about 32 pixels below the slab, deep honey oak desktop with a bevel and precisely horizontal edges, open leg space, refined clean forms, subtly tinted selective outlines, three-to-five color ramps, warm top-left highlights. No chair, drawers, computer, accessories, floor, shadow on ground or background. Clear silhouette, native sharp pixel art, suited to an HD-2D virtual office.
+
+### studio-task-chair-review-01
+
+Pixel Lab ID: `e3feb517-c284-420f-93b8-993ad4021ed3`. Parameters: {"width":80,"height":80,"no_background":true,"style_image":{"source_image_id":"f4b2f9f8-3d42-5a14-bfb5-253bb720140d","usage_description":"Use the matching restrained charcoal steel and warm oak desk palette, selective outlines and clean geometric pixel clusters."},"style_options":{"color_palette":true,"detail":true,"outline":true,"shading":true},"seed":221}. SHA-256: `101c0b2f0b7f2a9bd1fde40a2495dc64ef7c6f38352cbc73038fb34ce336fef2`.
+
+Exact prompt: A single beautiful modern ergonomic swivel desk chair from behind (facing north, rear of the chair toward the camera), viewed low top-down in an HD-2D office. Compact gently tapered warm charcoal mesh back, slim black graphite frame with one understated muted amber seam, cushioned seat visible at lower edge, sturdy short five-star rolling base, clear silhouette. Center the chair within the lower two-thirds of the 80×80 canvas, about 36 pixels wide by 52 pixels high, equal native pixel grid, small distinct clusters, clean selective outlines, no floor, no drop shadow, no desk, no human, no text. Transparent background.
+
+### studio-bookcase-review-01
+
+Pixel Lab ID: `4ab689fe-b8da-457d-9b58-e440afc9dc80`. Parameters: {"width":80,"height":96,"no_background":true,"view":"low top-down","direction":"south","outline":"selective outline","detail":"medium detail","shading":"medium shading","seed":225}. SHA-256: `65910d3b4c3c43d491de2dd21a70de9868bef22c55d8e66a8f9a2450d3992b42`.
+
+Exact prompt: Single sleek modern office bookcase facing straight south, upright front with only a narrow glimpse of the top shelf. Warm honey oak frame, dark charcoal shelves and a few thoughtfully arranged books in muted navy, rust, cream paper and charcoal. Narrow vertical silhouette, simple orderly shelf clusters that read at small zoom. No backdrop, no floor, no cast shadow, no text, clean crisp pixel art, selective cool outline, neutral upper-left light.
+
+### studio-lounge-sofa-review-01
+
+Pixel Lab ID: `446ceda1-37fd-496f-9001-60d8fe7bba4c`. Parameters: {"width":96,"height":64,"no_background":true,"view":"low top-down","direction":"south","outline":"selective outline","detail":"medium detail","shading":"medium shading","seed":227}. SHA-256: `f98216adc2ee775147a349212979a6b29d3dbb981aa6cf8c9d5de36629b27df6`.
+
+Exact prompt: Single modern low-profile two-seat sofa front view facing south; a refined understated lounge in a contemporary creative studio. Warm charcoal blue fabric, two cinnamon and muted neutral cushions, slim warm oak base, tiny dark metal feet, rounded clean silhouette. Low top-down angle reveals the seat, perfectly horizontal legs and edges. Pixel art at native resolution, clear clustered texture, selective tinted outlines; no floor, shadows cast on ground or background. No person or text.
+
+### studio-coffee-counter-review-01
+
+Pixel Lab ID: `683152cb-d88e-4bf4-acb4-3b43f330abcf`. Parameters: {"width":112,"height":80,"no_background":true,"view":"low top-down","direction":"south","outline":"selective outline","detail":"medium detail","shading":"medium shading","seed":229}. SHA-256: `9ee22a928f8672267ed4ca5d1574a1059dfb5dda524b4a2791fc7480ecadf0b4`.
+
+Exact prompt: Single isolated modern coffee station for a cozy creative office. Front-facing warm oak counter with a dark charcoal frame, slim charcoal espresso machine on top, two cream ceramic cups and a tiny jar, no text. Clean modular cabinetry and restrained pixel art details, low top-down angle shows worktop; horizontal edges. Neutral upper-left highlight, selective tinted outlines, no floor or cast shadow, no background, no people.
+
+### copper-idle-typing-review-01
+
+Pixel Lab ID: `9da6c897-72ab-4b8b-a837-402ec987d728`. Parameters: PixMiniMax custom, 9 frames including reference, east/north 68x68 native; crop (10,10)-(58,58), mirror east. Existing 48x48 standing idle row; group f3224ddb-1928-42ae-9ae8-9c0b40c76be0; east job a936bfa8-e02b-4665-9e43-164ba1a80237; north job 3a9aa16b-a8fe-48de-90a9-d5bc037cbb03. SHA-256: `b23decb56607626626b92f5eb5213df67cee5cc7fdff525265aa4c8539e60bd0`.
+
+Exact prompt: A seated office coworker typing naturally with tiny alternating finger and wrist movements, elbows near torso, upright posture, subtle focus and calm breathing. The seated pose, cardigan, shoes, face, chair contact point and camera direction stay identical. Preserve centered ground anchor, same pixel grid, no moving chair, no desk, no keyboard, no floor or background. Loop smoothly.
+
+Typing sheet reproduction: download the character export to .local/art-staging/typing.zip and run python3 scripts/pack-studio-art.py --typing. The new typing frames embed a chair; review overlap with the office chair before production approval.
+
+User approved the Studio sprite batch for production on 2026-12-21. The catalog now exposes the studio furniture and copper character sheets as approved assets. The default office uses desk v2, task chair, bookcase, sofa and coffee counter. Desk v1 remains an approved alternative. The copper character pack is live/selectable; additional distinct character packs are a follow-up.

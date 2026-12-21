@@ -5,7 +5,7 @@ import { sampleDaylight } from "./lighting";
 import { animationFrameAt, interpolatePosition } from "./animation";
 import { approvedSpriteAssetById, createPixelAsset, ENVIRONMENT_ASSET_REGISTRY, getPixelAssetDefinition, loadApprovedSpriteTexture, PIXEL_ASSET_REGISTRY, type PixelAssetId } from "./asset-registry";
 import { HD2DProp } from "./hd2d-prop";
-import { createNormalizedSpriteDepthMaterial, createNormalizedSpriteMaterial, createSpriteNormalMap,
+import { createNormalizedSpriteDepthMaterial, createNormalizedSpriteMaterial, createSpriteNormalMap, normalizeSpriteTexture,
   setNormalizedSpriteFrame } from "./sprite-normalization";
 import {
   agentArt,
@@ -548,9 +548,16 @@ function label(text: string, color = "#4e4762") {
   return sprite;
 }
 
+export type DeskArtReview = {
+  slot: number;
+  texture: THREE.Texture;
+  bounds: { left: number; top: number; right: number; bottom: number };
+  fit: "width" | "height";
+};
+
 function desk(scene: THREE.Object3D, x: number, z: number, index: number,
-  track: (art: THREE.CanvasTexture) => THREE.CanvasTexture, variant: "game" | "live",
-  equipment: THREE.Object3D, workstation: WorkstationDefinition) {
+  track: <T extends THREE.Texture>(art: T) => T, variant: "game" | "live",
+  equipment: THREE.Object3D, workstation: WorkstationDefinition, review?: DeskArtReview) {
   const place = (object: WorkstationObjectDefinition) => ({
     x: x + object.offset[0], y: object.offset[1], z: z + object.offset[2],
     width: object.size[0], height: object.size[1],
@@ -561,8 +568,28 @@ function desk(scene: THREE.Object3D, x: number, z: number, index: number,
   const deskPosition = place(deskObject);
   const computerPosition = place(computerObject);
   const chairPosition = place(chairObject);
-  cutout(scene, track(workstationArt(deskObject.assetId, index, variant, deskObject.variant)), deskPosition.x, deskPosition.y, deskPosition.z,
-    deskPosition.width, deskPosition.height, deskObject.castsShadow);
+  let deskMesh: THREE.Mesh;
+  if (review?.slot === index) {
+    const { bounds, texture, fit } = review;
+    const image = texture.image as { width: number; height: number };
+    // Match the visible footprint or height of the existing desk while preserving
+    // the candidate's aspect ratio. The original desktop spans 61 × 48 pixels.
+    const referenceWidth = deskPosition.width * 61 / 80;
+    const referenceHeight = deskPosition.height * 48 / 70;
+    const pixelScale = fit === "width" ? referenceWidth / (bounds.right - bounds.left) :
+      referenceHeight / (bounds.bottom - bounds.top);
+    const worldWidth = image.width * pixelScale;
+    const worldHeight = image.height * pixelScale;
+    const anchorX = (bounds.left + bounds.right) / 2;
+    const groundY = deskPosition.y + deskPosition.height * (0.5 - 67 / 70);
+    deskMesh = cutout(scene, track(normalizeSpriteTexture(texture)),
+      deskPosition.x + (image.width / 2 - anchorX) * pixelScale,
+      groundY + (bounds.bottom - image.height / 2) * pixelScale,
+      deskPosition.z, worldWidth, worldHeight, deskObject.castsShadow);
+  } else {
+    deskMesh = cutout(scene, track(workstationArt(deskObject.assetId, index, variant, deskObject.variant)), deskPosition.x, deskPosition.y, deskPosition.z,
+      deskPosition.width, deskPosition.height, deskObject.castsShadow);
+  }
   const monitor = cutout(equipment, track(workstationArt(computerObject.assetId, index, variant, computerObject.variant)), computerPosition.x, computerPosition.y,
     computerPosition.z, computerPosition.width, computerPosition.height, computerObject.castsShadow);
   const chair = cutout(equipment, track(workstationArt(chairObject.assetId, index, variant, chairObject.variant)), chairPosition.x, chairPosition.y,
@@ -576,7 +603,7 @@ function desk(scene: THREE.Object3D, x: number, z: number, index: number,
       if (kind === "plant") prop.rotation.x = PLANT_SPRITE_PITCH;
     }
   }
-  return { monitor, chair };
+  return { monitor, chair, desk: deskMesh };
 }
 
 /** Resolve authored workstation art through the shared catalog. Live screens still reflect task activity. */
@@ -658,7 +685,7 @@ export type WorldInteraction = {
 };
 
 export function createWorld(host: HTMLElement, simulation: WorldSceneState,
-  environment: WorldEnvironmentDefinition, interaction?: WorldInteraction): World {
+  environment: WorldEnvironmentDefinition, interaction?: WorldInteraction, deskArtReview?: DeskArtReview): World {
   validateEnvironmentDefinition(environment);
   validateEnvironmentAssetReferences(environment, ENVIRONMENT_ASSET_REGISTRY);
   const isLive = simulation.mode === "live";
@@ -755,6 +782,60 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       catalogSpriteLoads.set(id, load);
     }
     return load;
+  };
+  // Studio furniture is approved, catalog-backed art. Retain procedural
+  // fallbacks while textures load and fit each new silhouette to its existing placement.
+  const studioOffice = isLive && environment.id === "happymachines.office";
+  const replaceOfficeSprite = (mesh: THREE.Mesh, assetId: string, fit: "width" | "height", onReady?: () => void) => {
+    if (!studioOffice) return;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    const legacyMap = material.map?.image as HTMLCanvasElement | undefined;
+    const old = (mesh.geometry as THREE.PlaneGeometry).parameters;
+    if (!legacyMap || !legacyMap.width || !legacyMap.height) return;
+    const context = legacyMap.getContext("2d");
+    if (!context) return;
+    const pixels = context.getImageData(0, 0, legacyMap.width, legacyMap.height).data;
+    let left = legacyMap.width, top = legacyMap.height, right = 0, bottom = 0;
+    for (let y = 0; y < legacyMap.height; y++) for (let x = 0; x < legacyMap.width; x++) {
+      if (!pixels[(y * legacyMap.width + x) * 4 + 3]) continue;
+      left = Math.min(left, x); top = Math.min(top, y);
+      right = Math.max(right, x + 1); bottom = Math.max(bottom, y + 1);
+    }
+    if (right <= left || bottom <= top) return;
+    const referenceWidth = old.width * (right - left) / legacyMap.width;
+    const referenceHeight = old.height * (bottom - top) / legacyMap.height;
+    const referenceX = mesh.position.x + old.width * ((left + right) / 2 / legacyMap.width - 0.5);
+    const ground = mesh.position.y + old.height * (0.5 - bottom / legacyMap.height);
+    void loadCatalogSprite(assetId).then(({ asset, texture }) => {
+      if (worldDisposed) { texture.dispose(); return; }
+      const image = texture.image as HTMLImageElement;
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width; canvas.height = image.height;
+      const boundsContext = canvas.getContext("2d");
+      if (!boundsContext) return;
+      boundsContext.drawImage(image, 0, 0);
+      const rgba = boundsContext.getImageData(0, 0, image.width, image.height).data;
+      let minX = image.width, minY = image.height, maxX = 0, maxY = 0;
+      for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+        if (!rgba[(y * image.width + x) * 4 + 3]) continue;
+        minX = Math.min(minX, x); minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x + 1); maxY = Math.max(maxY, y + 1);
+      }
+      if (maxX <= minX || maxY <= minY) return;
+      const scale = fit === "width" ? referenceWidth / (maxX - minX) : referenceHeight / (maxY - minY);
+      const [anchorX, anchorY] = asset.anchorPixels ?? [(minX + maxX) / 2, maxY];
+      track(texture);
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.PlaneGeometry(image.width * scale, image.height * scale);
+      mesh.position.x = referenceX + (image.width / 2 - anchorX) * scale;
+      mesh.position.y = ground + (anchorY - image.height / 2) * scale;
+      setSpriteFrame(material, texture);
+      if (mesh.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
+        mesh.customDepthMaterial.map = texture;
+        mesh.customDepthMaterial.needsUpdate = true;
+      }
+      onReady?.();
+    }).catch((error: unknown) => console.warn(`Could not load studio furniture ${assetId}:`, error));
   };
   const steamMap = isLive ? track(steamTexture()) : null;
   const steamEmitters: ReturnType<typeof createSteamEmitter>[] = [];
@@ -1226,9 +1307,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const frame = bookcase.frame!;
     const asset = PIXEL_ASSET_REGISTRY.find((definition) => definition.id === bookcase.assetId);
     if (!asset) throw new RangeError(`Environment ${environment.id} references unknown pixel asset ${bookcase.assetId}.`);
-    block(scene, x + frame.offset[0], y + frame.offset[1], z + frame.offset[2],
+    const bookcaseFrame = block(scene, x + frame.offset[0], y + frame.offset[1], z + frame.offset[2],
       width + frame.padding[0] * 2, height + frame.padding[1] * 2, frame.depth, frame.color);
-    cutout(scene, track(asset.create(bookcase.variant)), x, y, z, width, height);
+    const bookcaseMesh = cutout(scene, track(asset.create(bookcase.variant)), x, y, z, width, height);
+    replaceOfficeSprite(bookcaseMesh, "studio-bookcase-review-01", "height", () => { bookcaseFrame.visible = false; });
   }
 
   let core: THREE.Mesh | undefined;
@@ -1287,6 +1369,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     ));
     const counterSprite = cutout(scene, counterArt,
       coffeePosition.x, counter.y, coffeePosition.z, counter.width, counter.height, true);
+    replaceOfficeSprite(counterSprite, "studio-coffee-counter-review-01", "width");
     if (!isLive && gameCoffeeCounter?.source === "catalog") {
       void loadCatalogSprite(gameCoffeeCounter.assetId).then(({ texture }) => {
         if (worldDisposed) {
@@ -1350,12 +1433,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const bodyAsset = PIXEL_ASSET_REGISTRY.find((asset) => asset.id === sofa.body.assetId);
     const frontAsset = PIXEL_ASSET_REGISTRY.find((asset) => asset.id === sofa.front.assetId);
     if (!bodyAsset || !frontAsset) throw new RangeError(`Environment ${environment.id} has an unknown lounge sofa sprite.`);
-    cutout(scene, track(bodyAsset.create(sofa.body.variant)),
+    const sofaBody = cutout(scene, track(bodyAsset.create(sofa.body.variant)),
       sofa.position.x + sofa.body.offset[0], sofa.body.centerY + sofa.body.offset[1],
       sofa.position.z + sofa.body.offset[2], sofa.body.size[0], sofa.body.size[1], true);
-    cutout(scene, track(frontAsset.create(sofa.front.variant)),
+    const sofaFront = cutout(scene, track(frontAsset.create(sofa.front.variant)),
       sofa.position.x + sofa.front.offset[0], sofa.front.centerY + sofa.front.offset[1],
       sofa.position.z + sofa.front.offset[2], sofa.front.size[0], sofa.front.size[1]);
+    replaceOfficeSprite(sofaBody, "studio-lounge-sofa-review-01", "width", () => { sofaFront.visible = false; });
     contact(scene,
       sofa.position.x + sofa.groundingShadow.offset[0], sofa.position.z + sofa.groundingShadow.offset[1],
       sofa.groundingShadow.size[0], sofa.groundingShadow.size[1], sofa.groundingShadow.y, sofa.groundingShadow.opacity);
@@ -1614,8 +1698,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     // Workstation children use placement-local coordinates; the station group
     // owns the authored position and quarter-turn.
     const workstation = stationWorkstations[index];
-    const furniture = desk(station, 0, 0, stationPlacements[index].slot, track, variant, equipment, workstation);
+    const furniture = desk(station, 0, 0, stationPlacements[index].slot, track, variant, equipment, workstation, deskArtReview);
     chairs.push(furniture.chair);
+    if (deskArtReview?.slot !== stationPlacements[index].slot) {
+      replaceOfficeSprite(furniture.desk, "studio-oak-desk-review-02", "height");
+    }
+    replaceOfficeSprite(furniture.chair, "studio-task-chair-review-01", "height");
     for (const object of workstation.objects) {
       const shadow = object.groundingShadow;
       if (shadow) contact(equipment, shadow.offset[0], shadow.offset[1],

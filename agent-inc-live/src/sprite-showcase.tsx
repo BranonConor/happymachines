@@ -1,3 +1,4 @@
+import { DeskSceneReview } from "./desk-scene-review";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import { AppButton } from "./controls";
@@ -7,7 +8,7 @@ import { DEFAULT_CLASSIC_BOB_AMPLITUDE, DEFAULT_IDLE_SWAY_SPEED, DEFAULT_SEATED_
   type CharacterDefinition, type CharacterDefinitionPack } from "../../agent-inc/game/character-content";
 import { loadAuthoredCharacterArt, type AuthoredCharacterArtDefinition } from "../../agent-inc/game/authored-character-art";
 import { createWorld } from "../../agent-inc/game/world";
-import { LIVE_OFFICE_ENVIRONMENT } from "../../agent-inc/game/environment-content";
+import { LIVE_OFFICE_ENVIRONMENT, workstationApproachPoint } from "../../agent-inc/game/environment-content";
 import { DAY_LENGTH_SECONDS } from "../../agent-inc/game/lighting";
 import type { WorldSceneState } from "../../agent-inc/game/scene-state";
 import { approvedSpriteUrl, createPixelAsset, loadApprovedSpriteManifest, PIXEL_ASSET_REGISTRY,
@@ -56,12 +57,19 @@ function imageBase64(bytes: ArrayBuffer): string {
 const copperCardiganSceneArt: AuthoredCharacterArtDefinition = {
   render: { width: 0.95, height: 1.32, y: 0.67, z: 0 },
   idle: {
-    source: "/assets/hd2d/happymachines-assets/candidates/characters/teammate-copper-cardigan-8dir-review-01.png",
-    grid: { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 },
+    source: "/assets/hd2d/happymachines-assets/candidates/characters/copper-idle-typing-review-01.png",
+    grid: { frameWidth: 48, frameHeight: 48, columns: 9, rows: 4 },
     frames: {
       left: { row: 0, column: 3 },
       right: { row: 0, column: 1 },
       away: { row: 0, column: 2 },
+    },
+  },
+  poseClips: {
+    working: {
+      left: { row: 3, columns: [1, 2, 3, 4, 5, 6, 7, 8], framesPerSecond: 8, loop: true },
+      right: { row: 1, columns: [1, 2, 3, 4, 5, 6, 7, 8], framesPerSecond: 8, loop: true },
+      away: { row: 2, columns: [1, 2, 3, 4, 5, 6, 7, 8], framesPerSecond: 8, loop: true },
     },
   },
   walking: {
@@ -75,16 +83,18 @@ const copperCardiganSceneArt: AuthoredCharacterArtDefinition = {
 function CharacterSceneReview() {
   const host = useRef<HTMLDivElement>(null);
   const [timeOfDay, setTimeOfDay] = useState<"morning" | "evening">("morning");
-  const [walk, setWalk] = useState(true);
+  const [motion, setMotion] = useState<"idle" | "walk" | "typing">("walk");
+  const [closeView, setCloseView] = useState(true);
   const [candidate, setCandidate] = useState(true);
   const [error, setError] = useState("");
   useEffect(() => {
     const element = host.current;
     if (!element) return;
     setError("");
+    const startPosition = motion === "typing" ? workstationApproachPoint(LIVE_OFFICE_ENVIRONMENT.desks[0]) : { x: 0, z: 4.8 };
     const scene: WorldSceneState = {
       mode: "live", time: 0,
-      agents: [{ id: 1, state: "idle", x: 0, z: 4.8, target: { x: 0, z: 4.8 }, route: [],
+      agents: [{ id: 1, state: motion === "typing" ? "working" : "idle", ...startPosition, target: startPosition, route: [],
         workLeft: 0, workTotal: 0, visitedContext: false }],
       activeAgentSlots: [0], workflowIndicators: false,
     };
@@ -94,7 +104,13 @@ function CharacterSceneReview() {
     const minute = timeOfDay === "morning" ? 9 * 60 : 18 * 60;
     scene.time = ((minute / 1440 - LIVE_OFFICE_ENVIRONMENT.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS;
     try {
-      world = createWorld(element, scene, LIVE_OFFICE_ENVIRONMENT, {
+      const base = LIVE_OFFICE_ENVIRONMENT;
+      const environment = { ...base, camera: { ...base.camera, interaction: {
+        ...base.camera.interaction,
+        zoom: { ...base.camera.interaction.zoom, maximum: 3.5, focused: 3.2 },
+        focus: { ...base.camera.interaction.focus, horizontalOffset: 0 },
+      } } };
+      world = createWorld(element, scene, environment, {
         onAgentHover: () => undefined, onAgentSelect: () => undefined,
         noticeActivityForStation: () => null,
       });
@@ -104,6 +120,7 @@ function CharacterSceneReview() {
       void artwork.then((art) => {
         if (disposed) { art?.dispose(); return; }
         activeWorld.setAgentCharacterArt(0, art);
+        if (closeView) activeWorld.focusAgent(0);
         let start: number | undefined;
         const draw = (time: number) => {
           if (disposed) return;
@@ -111,7 +128,7 @@ function CharacterSceneReview() {
             start ??= time;
             const agent = scene.agents[0];
             const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            if (walk && !reducedMotion) {
+            if (motion === "walk" && !reducedMotion) {
               // The front corridor is clear of desks. Move at a constant rate in both directions.
               const progress = ((time - start) / 1000 / 4) % 2;
               agent.x = -2 + (progress <= 1 ? progress : 2 - progress) * 4;
@@ -144,19 +161,22 @@ function CharacterSceneReview() {
       window.cancelAnimationFrame(frame);
       world?.dispose();
     };
-  }, [timeOfDay, walk, candidate]);
+  }, [timeOfDay, motion, candidate, closeView]);
 
   return <section className="hm-character-scene-review" aria-label="Copper cardigan candidate in the office scene">
-    <header><div><strong>Room-scale preview</strong><span>Actual office renderer · candidate only · not assigned to an agent</span></div>
+    <header><div><strong>Room-scale preview</strong><span>Actual office renderer · approved studio character</span></div>
       <div className="hm-character-scene-times" aria-label="Preview lighting">
         <AppButton size="sm" variant={timeOfDay === "morning" ? "default" : "outline"} aria-pressed={timeOfDay === "morning"} onClick={() => setTimeOfDay("morning")}>Morning</AppButton>
         <AppButton size="sm" variant={timeOfDay === "evening" ? "default" : "outline"} aria-pressed={timeOfDay === "evening"} onClick={() => setTimeOfDay("evening")}>Evening</AppButton>
       </div>
     </header>
     <div className="hm-character-scene-times px-3">
-      <AppButton size="sm" variant={candidate ? "default" : "outline"} aria-pressed={candidate} onClick={() => setCandidate(true)}>PixelLab candidate</AppButton>
+      <AppButton size="sm" variant={candidate ? "default" : "outline"} aria-pressed={candidate} onClick={() => setCandidate(true)}>PixelLab artwork</AppButton>
       <AppButton size="sm" variant={!candidate ? "default" : "outline"} aria-pressed={!candidate} onClick={() => setCandidate(false)}>Current art</AppButton>
-      <AppButton size="sm" variant="outline" aria-pressed={walk} onClick={() => setWalk(value => !value)}>{walk ? "Pause walk" : "Preview walk"}</AppButton>
+      {(["idle", "walk", "typing"] as const).map(mode =>
+        <AppButton key={mode} size="sm" variant={motion === mode ? "secondary" : "outline"} aria-pressed={motion === mode}
+          onClick={() => setMotion(mode)}>{mode === "idle" ? "Idle" : mode === "walk" ? "Walking" : "Typing"}</AppButton>)}
+      <AppButton size="sm" variant="outline" aria-pressed={closeView} onClick={() => setCloseView(value => !value)}>{closeView ? "Full room" : "Close view"}</AppButton>
     </div>
     {error ? <p className="hm-character-scene-error" role="status">Scene preview unavailable: {error}</p> :
       <div ref={host} className="hm-character-scene-stage" aria-label={`Candidate shown in the office in ${timeOfDay} light`} />}
@@ -636,7 +656,8 @@ function Showcase() {
   const selectedCurrent = mode === "current" ? currentEntries.find((entry) => entry.id === selectedId) :
     currentEntries.find((entry) => entry.id === proposedToCurrent[selectedId]);
   const selectedProposalName = selectedProposal ? labelFromId(selectedProposal.id) : "";
-  const selectedCharacterReview = selectedProposal?.category === "characters" && selectedProposal.sceneEligible !== true;
+  const selectedCharacterReview = selectedProposal?.category === "characters" &&
+    (selectedProposal.sceneEligible !== true || selectedProposal.sceneBehavior === "character-sheet");
   const selectedFolioReview = selectedProposal?.id === "task-folio-review-01";
   const selectedGeneralCandidate = !!selectedProposal && selectedProposal.sceneEligible !== true &&
     !selectedCharacterReview && !selectedFolioReview;
@@ -654,7 +675,7 @@ function Showcase() {
     setAnchorCopied(false);
   }, [selectedFolioReview, selectedProposal?.id]);
   const characterReviewAssets = selectedCharacterReview
-    ? assets.filter((asset) => asset.category === "characters" && asset.sceneEligible !== true)
+    ? assets.filter((asset) => asset.category === "characters" && (asset.sceneEligible !== true || asset.sceneBehavior === "character-sheet"))
       .sort((left, right) => left.id.localeCompare(right.id))
     : [];
   const downloadCharacterDraft = () => {
@@ -772,7 +793,7 @@ function Showcase() {
             const isCurrent = mode === "current";
             return <button type="button" key={item.id} className={`hm-sprite-card ${selected ? "is-selected" : ""}`} aria-pressed={selected} onClick={() => selectItem(item)}>
               <span className="hm-sprite-card-image"><img src={itemUrl(item)} alt="" loading="lazy" /></span>
-              <span className="hm-sprite-card-meta"><strong>{name}</strong><small>{itemDimensions(item)} px · {isCurrent ? "Current" : "Proposed"}</small></span>
+              <span className="hm-sprite-card-meta"><strong>{name}</strong><small>{itemDimensions(item)} px · {isCurrent ? "Current" : (item as ManifestAsset).sceneEligible === true ? "Approved" : "Proposed"}</small></span>
             </button>;
           })}</div>}
       </section>
@@ -828,9 +849,11 @@ function Showcase() {
             <footer><span>Use this view to inspect silhouette, palette, and transparency before staging art.</span>
               <AppButton size="sm" variant="outline" onClick={() => { localPreviewGeneration.current += 1; setTemporarySprite(null); setTemporarySpriteError(""); }}>Clear preview</AppButton></footer>
           </article>
-        </section> : selectedGeneralCandidate && selectedProposal ? <section className="hm-local-sprite-review" aria-label="Review-only sprite candidate">
+        </section> : selectedProposal?.id.startsWith("studio-oak-desk-review-") && selectedProposal.sceneEligible === true ?
+          <DeskSceneReview asset={selectedProposal} /> : selectedGeneralCandidate && selectedProposal ? <section className="hm-local-sprite-review" aria-label="Review-only sprite candidate">
           <div className="hm-character-review-notice"><strong>Review candidate · not in the live office</strong>
             <span>{selectedProposal.status ?? "This sprite is not approved for scene use."} Review the pixels, then choose where it touches the ground before allowing generic room placement.</span></div>
+          {selectedProposal.id.startsWith("studio-oak-desk-review-") && <DeskSceneReview asset={selectedProposal} />}
           <article className="hm-local-sprite-card">
             <header><strong>{selectedProposalName}</strong><span>{selectedProposal.file}</span></header>
             <div className="hm-local-sprite-previews">
@@ -912,8 +935,8 @@ function Showcase() {
             </dl>
           </article>
         </section> : selectedCharacterReview ? <section className="hm-character-review" aria-label="Character art review candidates">
-          <div className="hm-character-review-notice"><strong>Review candidates · not in the live office</strong>
-            <span>These PixelLab exports are kept separate from production characters until reviewed and approved.</span></div>
+          <div className="hm-character-review-notice"><strong>Character artwork</strong>
+            <span>Approved sheets are available through character packs. Other exports remain available for comparison.</span></div>
           {characterReviewAssets.some(asset => asset.id === "teammate-copper-cardigan-8dir-review-01") && <CharacterSceneReview />}
           <div className="hm-character-review-grid">{characterReviewAssets.map((asset) => <article className={`hm-character-review-card ${asset.id.includes("directions-review") ? "is-sprite-sheet" : ""} ${asset.id.startsWith("mara-alternate-") ? "is-48px-character" : ""}`} key={asset.id}>
             <header><strong>{labelFromId(asset.id)}</strong><span>{asset.width} × {asset.height} px</span></header>
