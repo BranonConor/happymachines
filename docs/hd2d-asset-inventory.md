@@ -354,6 +354,9 @@ is a separate outstanding integration task; no existing user assignment or
 persona behavior was changed. The exact prompts, PixelLab receipts, raw and
 packed hashes, palette/anchor/trace/lint findings, balance, renderer captures
 and limitations are in the [provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
+An independent Gold per-direction exact-RGBA trace follow-up records nonzero
+lint findings and per-frame color heuristics there; it did not alter approved
+art or change scene eligibility.
 The two candidates used 12 PixelLab subscription generations total, including
 no charge for Blue's rejected pre-job attempt; the final account check showed
 1,848.2 of 2,000 generations remaining. No dollar credits were spent and the
