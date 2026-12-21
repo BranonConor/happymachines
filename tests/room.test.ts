@@ -2233,7 +2233,7 @@ esac
   }
 });
 
-test("team scheduler waits on overlapping files but starts independent work", async () => {
+test("team scheduler waits on overlapping files and resumes independent work after scope refresh", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-team-overlap-")));
   const adapter = new MockAdapter();
   let room: RoomController | undefined;
@@ -2260,7 +2260,11 @@ test("team scheduler waits on overlapping files but starts independent work", as
     const first = await hire(1, "First writer");
     const second = await hire(2, "Second writer");
     const independent = await hire(3, "Guide writer");
-    await office.setDelegationTeam(manager.id, [first.id, second.id, independent.id]);
+    const deferred = await hire(4, "Deferred writer");
+    await office.setDelegationTeam(manager.id, [first.id, second.id, independent.id, deferred.id]);
+    await office.send(deferred.id, "Finish the separate note already in progress.");
+    const deferredBusyTask = office.state.tasks!.find(task => task.agentId === deferred.id && task.status === "running");
+    assert.ok(deferredBusyTask);
     await office.send(manager.id, "Coordinate documentation improvements for Fixture/team.");
     const source = office.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
     assert.ok(source);
@@ -2268,6 +2272,7 @@ test("team scheduler waits on overlapping files but starts independent work", as
       { brief: "Improve the examples in README.md." },
       { brief: "Clarify the setup instructions in README.md." },
       { brief: "Refresh the setup guide in docs/guide.md." },
+      { brief: "Add a short project plan in docs/plan.md.", suggestedAgentId: deferred.id },
     ] });
     adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
     for (let attempt = 0; attempt < 150 && !office.state.meetings?.some(item => item.sourceTaskId === source.id); attempt++) {
@@ -2287,16 +2292,43 @@ test("team scheduler waits on overlapping files but starts independent work", as
     const queuedReadme = readmeOwners.find(owner => owner.status === "queued");
     const runningReadme = readmeOwners.find(owner => owner.status === "running");
     assert.ok(queuedReadme && runningReadme, JSON.stringify(meeting.owners));
-    assert.match(queuedReadme.waitingReason ?? "", /waiting for .*finish edits to readme\.md/i);
+    assert.match(queuedReadme.waitingReason ?? "", /waiting for (?:.*finish edits to readme\.md|a worker slot)/i);
     assert.equal(teamUpdatesByManager(office.state).get(manager.id)?.updates[0]?.teammates
       ?.find(owner => owner.agentId === queuedReadme.agentId)?.detail, queuedReadme.waitingReason);
     const guideOwner = meeting.owners.find(owner => owner.task.includes("docs/guide.md"));
     assert.equal(guideOwner?.status, "running", "unrelated file work should proceed in parallel");
+    const deferredOwner = meeting.owners.find(owner => owner.task.includes("docs/plan.md"));
+    assert.equal(deferredOwner?.status, "queued", "the worker limit should leave one independent task queued");
     await waitFor(() => sessionFor(first).sent.length + sessionFor(second).sent.length +
-      sessionFor(independent).sent.length === 2);
+      sessionFor(independent).sent.length + sessionFor(deferred).sent.length === 3);
 
     const runningTask = office.state.tasks!.find(task => task.id === runningReadme.taskId);
     assert.ok(runningTask);
+    const runningAgent = office.state.agents.find(agent => agent.id === runningReadme.agentId)!;
+    const runningSession = sessionFor(runningAgent);
+    const taskGrant = await office.taskReviewGrant(runningTask.id);
+    assert.ok(taskGrant?.worktree);
+    await writeFile(join(taskGrant.worktree.path, "README.md"), "A scoped README change before another tool starts.\n");
+    await (office as unknown as { refreshTaskDiff(taskId: string): Promise<void> }).refreshTaskDiff(runningTask.id);
+    assert.deepEqual(runningTask.diffSnapshot?.files.map(file => file.path), ["README.md"]);
+    runningSession.emit(event("tool.execution_start", { toolCallId: "scope-refresh-write", toolName: "write_file",
+      arguments: { path: "README.md" } }));
+
+    const guideTask = office.state.tasks!.find(task => task.id === guideOwner?.taskId);
+    assert.ok(guideTask);
+    sessionFor(independent).emit({ ...event("session.idle"), taskId: guideTask.id });
+    sessionFor(deferred).emit({ ...event("session.idle"), taskId: deferredBusyTask.id });
+    await waitFor(() => deferredOwner?.status === "queued" && !!deferredOwner.waitingReason);
+    assert.equal(deferredOwner?.status, "queued",
+      "free capacity must not release independent work while a new edit tool is still running");
+
+    await writeFile(join(taskGrant.worktree.path, "README.md"), "The completed scoped README change.\n");
+    runningSession.emit(event("tool.execution_complete", { toolCallId: "scope-refresh-write", result: "Saved README.md" }));
+    await waitFor(() => deferredOwner?.status === "running");
+    assert.equal(deferredOwner?.waitingReason, undefined,
+      "a fresh diff that confirms the declared README scope should release independent work");
+    await waitFor(() => sessionFor(deferred).sent.length === 2);
+
     sessionFor(office.state.agents.find(agent => agent.id === runningReadme.agentId)!)
       .emit({ ...event("session.idle"), taskId: runningTask.id });
     await waitFor(() => queuedReadme.status === "running");
