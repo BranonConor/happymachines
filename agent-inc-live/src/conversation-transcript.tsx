@@ -433,6 +433,19 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
       ? `${summary} · ${automaticHandoffs === teamOwners.length ? "delegated automatically" : "includes automatic delegation"}`
       : summary;
   })();
+  const managerFollowupPhase = (() => {
+    if (teamOwners.some(({ owner }) => owner.status === "failed" || owner.status === "interrupted")) {
+      return "team needs attention";
+    }
+    if (teamOwners.some(({ owner }) => owner.waitingReason || owner.status === "queued")) {
+      return "waiting for teammate";
+    }
+    if (teamOwners.some(({ owner }) => owner.status === "running")) return "teammate work in progress";
+    if (teamOwners.some(({ owner }) => owner.status === "cancelled")) return "team work stopped";
+    if (teamOwners.length) return "reviewing team results";
+    if (pendingTeamDelegations.length) return "delegating follow-up work";
+    return "follow-up complete";
+  })();
   const hasBranch = !!task.repository && !!task.branch;
   const canReviewResult = !!(task.humanReview || task.automatedReview || taskHasReviewableChanges(task) ||
     hasBranch && task.repositoryAccess !== "read" && !noReviewableChanges);
@@ -465,7 +478,7 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
         diffFiles.length ? `+${diffAdditions} −${diffDeletions}` : "",
         latestHarnessCheck ? latestHarnessCheckIsStale ? "Checks need a rerun" : `Checks ${latestHarnessCheck.result}` :
           latestAgentCheck ? `Agent reported checks ${latestAgentCheck.result}` : "",
-        isManagerFollowup ? [teamProgressSummary, "reviewing team results"].filter(Boolean).join(" · ") :
+        isManagerFollowup ? [teamProgressSummary, managerFollowupPhase].filter(Boolean).join(" · ") :
           teamProgressSummary || (pendingTeamDelegations.length ? pendingTeamDelegations.some(proposal => proposal.waitingReason)
           ? "Waiting for an eligible teammate" : task.status === "running" ? "Teammates will be assigned when this turn finishes"
             : "Assigning teammates automatically" : ""),
