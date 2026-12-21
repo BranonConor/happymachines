@@ -84,10 +84,13 @@ current routing. Never regenerate or overwrite approved work.
    candidates and record that declaration deliberately before approval.
 5. Require explicit user art approval before promotion. `world:asset-approve`
    supports generic room art and the explicit live-completion cue; character
-   sheets need their dedicated content review. Scene eligibility, selection
-   and actual runtime mapping are separate gates. Run `npm run world:validate`
-   for changed asset/content batches, then add focused coverage for any mapping
-   or behavior changes. A documentation merge is not art approval.
+   sheets need their dedicated content review. The
+   `world:character-asset-approve` command records renderer evidence and
+   validates the character-sheet contract without using the generic approval
+   path. Scene eligibility, selection and actual runtime mapping are separate
+   gates. Run `npm run world:validate` for changed asset/content batches, then
+   add focused coverage for any mapping or behavior changes. A documentation
+   merge is not art approval.
 
 Sources: [asset registry](../agent-inc/game/asset-registry.ts),
 [HD2DProp](../agent-inc/game/hd2d-prop.ts),

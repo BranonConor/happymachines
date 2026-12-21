@@ -217,6 +217,9 @@ case "$command" in
   world-asset-approve)
     exec "$NODE_BIN" scripts/approve-sprite-candidate.mjs "$@"
     ;;
+  world-character-asset-approve)
+    exec "$NODE_BIN" scripts/approve-character-sheet-candidate.mjs "$@"
+    ;;
   repo-map)
     exec "$NODE_BIN" scripts/repo-map.mjs "$@"
     ;;

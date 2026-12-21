@@ -225,3 +225,45 @@ standing sheets. Recorded PixelLab usage was 70.60 units: 50 for the five
 final source jobs and 20.60 for exploratory jobs/estimates. The earlier batch
 exceeded the skill's roughly 10-unit ask-first threshold without pausing for
 approval; no more generations were made during provenance recovery.
+
+## Milestone 8 celebration update
+
+The approved Mint and Lilac packs now include authored celebration loops:
+`teammate-mint-celebration-review-01` and
+`teammate-lilac-celebration-review-01`. Each is a 240 x 144 atlas of three
+48 x 48 facings and five frames per facing. The runtime plays columns
+`[0, 1, 2, 3, 4]` at 8 fps and ping-pongs them as
+`[0, 1, 2, 3, 4, 3, 2, 1]`, returning to the neutral source frame without
+changing generated pixels. The celebration activity uses these sheets instead
+of the procedural celebration bounce for these two packs; characters without
+an authored celebration sheet retain their existing fallback. Standing,
+walking and working sheets are unchanged.
+
+Both atlases passed binary-alpha, visible-frame, grid and fixed-anchor checks.
+They were constrained to the approved 83-color palette with zero off-palette
+pixels. Mint needed no pixel cleanup; Lilac's deterministic cleanup snapped 3
+pixels and removed 7 isolated pixels. The sheets were reviewed in the Office
+renderer at native and room scale in all facings under morning and evening
+lighting. They were staged
+as candidates and promoted only through the dedicated character-sheet
+approval gate. Exact prompts, source hashes, job and returned asset IDs, and
+parameters are recorded in [prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md).
+
+This batch used **6 PixelLab generations** (six completed calls at 1 each).
+One Lilac submission was rejected before job creation and reported no charge.
+The balance check after the batch showed **1899.40 generations remaining**,
+**100.60 of 2000 used account-wide**. The account-wide used value includes
+usage outside this six-generation batch.
+
+| Authored action family | Studio Copper | Studio Mint | Studio Lilac |
+| --- | --- | --- | --- |
+| Celebration | Missing | Complete | Complete |
+| Coffee / break | Missing | Missing | Missing |
+| Meeting / talking | Missing | Missing | Missing |
+
+This is coverage for the three currently selectable authored packs, not a
+claim that the 16 palette/silhouette settings are a 16-character roster. The
+default coworker still has procedural motion; it is not an additional authored
+identity. Next batches can address Copper celebration or one shared
+coffee/break or meeting/talking family across Copper, Mint and Lilac. No other
+family or character was started in this milestone.

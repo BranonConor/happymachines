@@ -61,6 +61,17 @@
             "away": { "row": 3, "columns": [0, 1, 2, 3], "framesPerSecond": 8, "loop": true }
           }
         },
+        "activityClips": {
+          "celebrating": {
+            "assetId": "teammate-mint-celebration-review-01",
+            "grid": { "frameWidth": 48, "frameHeight": 48, "columns": 5, "rows": 3 },
+            "clips": {
+              "right": { "row": 0, "columns": [0, 1, 2, 3, 4], "framesPerSecond": 8, "loop": true, "pingPong": true },
+              "away": { "row": 1, "columns": [0, 1, 2, 3, 4], "framesPerSecond": 8, "loop": true, "pingPong": true },
+              "left": { "row": 2, "columns": [0, 1, 2, 3, 4], "framesPerSecond": 8, "loop": true, "pingPong": true }
+            }
+          }
+        },
         "walking": {
           "assetId": "teammate-mint-walk-3dir-review-01",
           "grid": { "frameWidth": 48, "frameHeight": 48, "columns": 8, "rows": 3 },

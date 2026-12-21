@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { AppButton } from "./controls";
 import { Input } from "./components/ui/input";
 import { DEFAULT_CLASSIC_BOB_AMPLITUDE, DEFAULT_IDLE_SWAY_SPEED, DEFAULT_SEATED_BOB_AMPLITUDE,
-  DEFAULT_SEATED_SWAY_AMPLITUDE, loadCharacterDefinitionPack, type CharacterActivityMotion,
+  DEFAULT_SEATED_SWAY_AMPLITUDE, characterDefinitionById, loadCharacterDefinitionPack, type CharacterActivityMotion,
   type CharacterDefinition, type CharacterDefinitionPack } from "../../agent-inc/game/character-content";
 import { loadAuthoredCharacterArt, type AuthoredCharacterArtDefinition } from "../../agent-inc/game/authored-character-art";
 import { createWorld } from "../../agent-inc/game/world";
@@ -79,6 +79,129 @@ const copperCardiganSceneArt: AuthoredCharacterArtDefinition = {
     columns: [0, 1, 2, 3, 4, 5, 6, 7], framesPerSecond: 10, loop: true,
   },
 };
+
+const celebrationReviewCandidates = {
+  "teammate-mint-celebration-review-01": {
+    appearance: "mint",
+    source: "/assets/hd2d/happymachines-assets/candidates/characters/teammate-mint-celebration-review-01.png",
+  },
+  "teammate-lilac-celebration-review-01": {
+    appearance: "lilac",
+    source: "/assets/hd2d/happymachines-assets/candidates/characters/teammate-lilac-celebration-review-01.png",
+  },
+} as const;
+
+function CharacterCelebrationSceneReview({ appearance, source }: { appearance: "mint" | "lilac"; source: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [timeOfDay, setTimeOfDay] = useState<"morning" | "evening">("morning");
+  const [facing, setFacing] = useState<"left" | "right" | "away">("right");
+  const [closeView, setCloseView] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    setError("");
+    const position = { x: 0, z: 4.8 };
+    const target = facing === "left" ? { x: -1.2, z: position.z } :
+      facing === "away" ? { x: position.x, z: position.z - 1.2 } : { x: 1.2, z: position.z };
+    const scene: WorldSceneState = {
+      mode: "live", time: 0,
+      agents: [{ id: 1, state: "walking", activity: "celebrating", ...position, target, route: [],
+        workLeft: 0, workTotal: 0, visitedContext: false }],
+      activeAgentSlots: [0], workflowIndicators: false,
+    };
+    const minute = timeOfDay === "morning" ? 9 * 60 : 18 * 60;
+    scene.time = ((minute / 1440 - LIVE_OFFICE_ENVIRONMENT.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS;
+
+    let world: ReturnType<typeof createWorld> | null = null;
+    let frame = 0;
+    let disposed = false;
+    try {
+      const base = LIVE_OFFICE_ENVIRONMENT;
+      const environment = { ...base, camera: { ...base.camera, interaction: {
+        ...base.camera.interaction,
+        zoom: { ...base.camera.interaction.zoom, maximum: 3.5, focused: 3.2 },
+        focus: { ...base.camera.interaction.focus, horizontalOffset: 0 },
+      } } };
+      world = createWorld(element, scene, environment, {
+        onAgentHover: () => undefined, onAgentSelect: () => undefined,
+        noticeActivityForStation: () => null,
+      });
+      world.capturePositions();
+      const activeWorld = world;
+      const character = characterDefinitionById(`happymachines.studio-${appearance}`);
+      if (!character.spriteArt) throw new Error(`The approved ${appearance} character pack has no authored art.`);
+      const art: AuthoredCharacterArtDefinition = {
+        ...character.spriteArt,
+        activityClips: {
+          ...character.spriteArt.activityClips,
+          celebrating: {
+            source,
+            grid: { frameWidth: 48, frameHeight: 48, columns: 5, rows: 3 },
+            clips: {
+              right: { row: 0, columns: [0, 1, 2, 3, 4], framesPerSecond: 8, loop: true, pingPong: true },
+              away: { row: 1, columns: [0, 1, 2, 3, 4], framesPerSecond: 8, loop: true, pingPong: true },
+              left: { row: 2, columns: [0, 1, 2, 3, 4], framesPerSecond: 8, loop: true, pingPong: true },
+            },
+          },
+        },
+      };
+      void loadAuthoredCharacterArt(art).then((loadedArt) => {
+        if (disposed) { loadedArt.dispose(); return; }
+        activeWorld.setAgentCharacterArt(0, loadedArt);
+        if (closeView) activeWorld.focusAgent(0);
+        const draw = (time: number) => {
+          if (disposed) return;
+          try {
+            activeWorld.capturePositions();
+            activeWorld.render(time / 1000, 0, 1, true, false);
+            frame = window.requestAnimationFrame(draw);
+          } catch (cause) {
+            disposed = true;
+            window.cancelAnimationFrame(frame);
+            activeWorld.dispose();
+            setError(cause instanceof Error ? cause.message : "The celebration preview stopped.");
+          }
+        };
+        frame = window.requestAnimationFrame(draw);
+      }).catch((cause: unknown) => {
+        if (disposed) return;
+        world?.dispose();
+        world = null;
+        setError(cause instanceof Error ? cause.message : "The celebration preview could not load.");
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The celebration preview could not load.");
+    }
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(frame);
+      world?.dispose();
+    };
+  }, [appearance, closeView, facing, source, timeOfDay]);
+
+  const label = appearance[0].toUpperCase() + appearance.slice(1);
+  return <section className="hm-character-scene-review" aria-label={`${label} celebration in the office scene`}>
+    <header><div><strong>Celebration preview</strong><span>Actual office renderer · {label} · review only</span></div>
+      <div className="hm-character-scene-times" aria-label="Preview lighting">
+        <AppButton size="sm" variant={timeOfDay === "morning" ? "default" : "outline"} aria-pressed={timeOfDay === "morning"}
+          onClick={() => setTimeOfDay("morning")}>Morning</AppButton>
+        <AppButton size="sm" variant={timeOfDay === "evening" ? "default" : "outline"} aria-pressed={timeOfDay === "evening"}
+          onClick={() => setTimeOfDay("evening")}>Evening</AppButton>
+      </div>
+    </header>
+    <div className="hm-character-scene-times px-3" aria-label="Celebration preview controls">
+      {(["left", "right", "away"] as const).map(direction =>
+        <AppButton key={direction} size="sm" variant={facing === direction ? "secondary" : "outline"} aria-pressed={facing === direction}
+          onClick={() => setFacing(direction)}>{direction === "away" ? "Facing away" : `Facing ${direction}`}</AppButton>)}
+      <AppButton size="sm" variant="outline" aria-pressed={closeView}
+        onClick={() => setCloseView(value => !value)}>{closeView ? "Full room" : "Close view"}</AppButton>
+    </div>
+    {error ? <p className="hm-character-scene-error" role="status">Scene preview unavailable: {error}</p> :
+      <div ref={host} className="hm-character-scene-stage" aria-label={`Celebrating ${label}, facing ${facing}, in ${timeOfDay} light`} />}
+  </section>;
+}
 
 function CharacterSceneReview() {
   const host = useRef<HTMLDivElement>(null);
@@ -938,6 +1061,9 @@ function Showcase() {
           <div className="hm-character-review-notice"><strong>Character artwork</strong>
             <span>Approved sheets are available through character packs. Other exports remain available for comparison.</span></div>
           {characterReviewAssets.some(asset => asset.id === "teammate-copper-cardigan-8dir-review-01") && <CharacterSceneReview />}
+          {selectedProposal && celebrationReviewCandidates[selectedProposal.id as keyof typeof celebrationReviewCandidates] &&
+            <CharacterCelebrationSceneReview
+              {...celebrationReviewCandidates[selectedProposal.id as keyof typeof celebrationReviewCandidates]} />}
           <div className="hm-character-review-grid">{characterReviewAssets.map((asset) => <article className={`hm-character-review-card ${asset.id.includes("directions-review") ? "is-sprite-sheet" : ""} ${asset.id.startsWith("mara-alternate-") ? "is-48px-character" : ""}`} key={asset.id}>
             <header><strong>{labelFromId(asset.id)}</strong><span>{asset.width} × {asset.height} px</span></header>
             <div className="hm-character-review-art"><img src={approvedSpriteUrl(asset)} alt={`${labelFromId(asset.id)} review candidate`} /></div>
