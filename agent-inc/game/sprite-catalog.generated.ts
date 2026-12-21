@@ -2527,6 +2527,39 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "teammate-rose-cardigan-8dir-review-01",
+    "file": "candidates/characters/teammate-rose-cardigan-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Actual office renderer at noon, morning and evening; left/right/away close view, morning full room and workstation at morning/evening, compared with Mint; standing sheet only. Lossless pxl trace and lint findings reviewed against approved references; see prompts.md.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "6a35c83d7e7db1c48a629849ce99192fbf951a702d696123e62df10024d98b17",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_character_pro_flash; 48x48; 8 directions; low top-down; mannequin; seed 2026122107; Mint south style reference character 8d27aac1-76ce-476f-889b-f0fe3eba2fcf; color_palette=false, detail=true, outline=true, shading=true; deterministic palette snap and packing via scripts/pack-character-appearance.py",
+      "jobId": "d1787818-76b9-423c-8394-33f517cec6ed",
+      "characterId": "74ef9f72-5a9f-4e6d-80b9-eab4aaec1675",
+      "prompt": "Rose, an original adult woman office coworker, one complete standing human figure per direction, centered full body, head above torso and feet down. Deep brown skin; a rounded, voluminous short curly black hairstyle creating a clearly distinctive silhouette. Muted terracotta-rose jacket over a warm cream shirt, dark charcoal trousers, dark shoes, and a small pale sage collar accent. Friendly and capable, compact chibi proportions, large readable head and sturdy simple limbs. Preserve the same identity, hair, outfit and proportions across all eight directions. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading, transparent background. No additional people, lineup, collage, text, held items, furniture, floor, cast shadow, glow, or baked lighting. Match the reference's apparent sprite scale and pixel discipline while making Rose clearly distinct in hairstyle, silhouette and outfit.",
+      "createdAt": "2026-12-21T18:19:40.423Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "terminal-icon",
     "file": "branding/terminal-icon.png",
     "width": 93,
