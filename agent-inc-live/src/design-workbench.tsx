@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { Copy, Download, FlipHorizontal2, Minus, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2, Upload } from "lucide-react";
+import { Copy, Download, FlipHorizontal2, LocateFixed, Minus, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2, Upload } from "lucide-react";
 import { AppButton, SelectField } from "./controls";
 import { addEnvironmentWindow, moveEnvironmentWindow, removeEnvironmentWindow, withWindowLightPoolDimension,
   type EnvironmentWindowScope } from "./environment-edits";
@@ -532,6 +532,49 @@ function EnvironmentOverview() {
       };
     }
   }, [environment]);
+  const validationTarget = useMemo(() => {
+    if (!validationIssue?.path) return null;
+    const path = validationIssue.path;
+    const ids = [...path.matchAll(/\[([^\]]+)\]/g)].map(match => match[1]).filter(id => !/^\d+$/.test(id));
+    const id = ids[0];
+    if (!id) return null;
+    if (path.startsWith("desks[") && environment.desks.some(item => item.id === id)) return { kind: "desk", id };
+    if (path.startsWith("plants[") && environment.plants.some(item => item.id === id)) return { kind: "plant", id };
+    if (path.startsWith("floorLamps[") && environment.floorLamps.some(item => item.id === id)) return { kind: "lamp", id };
+    if (path.startsWith("localLights[") && environment.localLights.some(item => item.id === id)) return { kind: "light", id };
+    if (path.startsWith("characterPlacements[") && environment.characterPlacements.some(item => item.id === id)) return { kind: "character", id };
+    if (path.startsWith("navigationObstacles[") && environment.navigationObstacles.some(item => item.id === id)) return { kind: "obstacle", id };
+    if (path.startsWith("wall.posters[") && environment.wall.posters?.some(item => item.id === id)) return { kind: "poster", id };
+    if (path.startsWith("wall.structuralBlocks[") && environment.wall.structuralBlocks?.some(item => item.id === id)) return { kind: "wall block", id };
+    if (path.includes("geometryPlacements[") && geometryPlacementsForScope(environment, path.startsWith("gameScene.") ? "classic" : "live").some(item => item.id === id)) {
+      return { kind: "geometry", id, scope: path.startsWith("gameScene.") ? "classic" as const : "live" as const };
+    }
+    if (path.includes("spritePlacements[") && spritePlacementsForScope(environment, path.startsWith("gameScene.") ? "classic" : "shared").some(item => item.id === id)) {
+      return { kind: "prop", id, scope: path.startsWith("gameScene.") ? "classic" as const : "shared" as const };
+    }
+    return null;
+  }, [environment, validationIssue]);
+  const locateValidationTarget = () => {
+    if (!validationTarget) return;
+    setSelectedDeskId(""); setSelectedCoffee(false); setSelectedGameCore(false);
+    setSelectedPlantId(null); setSelectedLampId(null); setSelectedRoomLightId(null);
+    setSelectedSpriteId(null); setSelectedCharacterId(null); setSelectedObstacleId(null);
+    setSelectedGeometryId(null); setSelectedWallBlockId(null); setSelectedWallPosterId(null);
+    switch (validationTarget.kind) {
+      case "desk": setSelectedDeskId(validationTarget.id); break;
+      case "plant": setSelectedPlantId(validationTarget.id); break;
+      case "lamp": setSelectedLampId(validationTarget.id); break;
+      case "light": setSelectedRoomLightId(validationTarget.id); break;
+      case "character": setSelectedCharacterId(validationTarget.id); break;
+      case "obstacle": setSelectedObstacleId(validationTarget.id); break;
+      case "poster": setSelectedWallPosterId(validationTarget.id); break;
+      case "wall block": setSelectedWallBlockId(validationTarget.id); break;
+      case "geometry": setSelectedGeometryId(validationTarget.id); setSelectedGeometryScope(validationTarget.scope === "classic" ? "classic" : "live"); break;
+      case "prop": setSelectedSpriteId(validationTarget.id); setSelectedSpriteScope(validationTarget.scope === "classic" ? "classic" : "shared"); break;
+    }
+    setLayoutEditing(true);
+    window.requestAnimationFrame(() => document.querySelector(".hm-environment-layout")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   useEffect(() => {
     setActivationNotice(null);
   }, [environment.id]);
@@ -2528,6 +2571,7 @@ function EnvironmentOverview() {
     </div>
     {validationIssue ? <Alert variant="destructive"><AlertTitle>Room content needs a fix</AlertTitle><AlertDescription>
       {validationIssue.path ? <><code>{validationIssue.path}</code> · </> : null}{validationIssue.message}
+      {validationTarget ? <AppButton size="sm" variant="outline" className="mt-2" onClick={locateValidationTarget}><LocateFixed aria-hidden="true" /> Locate {validationTarget.kind}</AppButton> : null}
     </AlertDescription></Alert> : null}
     {environmentPackIssues.map((issue) => <Alert key={issue.fileName} variant="destructive">
       <AlertTitle>{issue.fileName} needs a fix</AlertTitle>
