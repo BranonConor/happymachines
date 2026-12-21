@@ -2,8 +2,7 @@
 @layer components {
 
 html.hm-showcase-document,
-html.hm-showcase-document body,
-html.hm-showcase-document #root {
+html.hm-showcase-document body {
   width:100%;
   height:auto !important;
   min-height:100%;
@@ -11,7 +10,15 @@ html.hm-showcase-document #root {
   overflow-x:hidden !important;
   overflow-y:auto !important;
 }
-.hm-showcase { min-height:100vh; padding-bottom:32px; background:var(--background); color:var(--foreground); }
+/* Keep the document as the only scroll container. The app root must grow with
+   the gallery instead of trapping the page in a second, height-limited scroller. */
+html.hm-showcase-document #root {
+  width:100%;
+  height:auto !important;
+  min-height:100vh;
+  overflow:visible !important;
+}
+.hm-showcase { width:100%; min-height:100vh; padding-bottom:32px; background:var(--background); color:var(--foreground); }
 .hm-showcase-header { min-height:72px; padding:12px clamp(16px,2.5vw,36px); display:flex; align-items:center; gap:20px; background:var(--background); border-bottom:1px solid var(--border); }
 .hm-showcase-brand { display:flex; align-items:center; width:166px; flex:0 0 auto; }
 .hm-showcase-brand img { display:block; width:100%; height:auto; }
@@ -47,7 +54,7 @@ html.hm-showcase-document #root {
 .hm-candidate-bundle-form p { margin:8px 0 0; color:var(--muted-foreground); font-size:11px; line-height:1.5; }
 .hm-candidate-bundle-form [role="alert"] { display:block; margin-top:6px; color:var(--destructive); font-size:11px; }
 @media(max-width:640px) { .hm-candidate-bundle-form { grid-template-columns:minmax(0,1fr); } .hm-candidate-bundle-form .is-wide { grid-column:auto; } }
-.hm-showcase-layout { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(360px,.85fr); align-items:start; gap:20px; padding:20px clamp(16px,2.5vw,36px) 30px; }
+.hm-showcase-layout { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr); align-items:start; gap:20px; padding:20px clamp(16px,2.5vw,36px) 30px; }
 .hm-showcase-gallery { min-width:0; }
 .hm-showcase-section-title { display:flex; align-items:center; justify-content:space-between; margin:0 0 12px; }
 .hm-showcase-section-title h2 { margin:0; }
