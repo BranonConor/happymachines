@@ -1,7 +1,11 @@
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
 import type { WorkstationActorProjection } from "./world-projection";
 
-// The office lighting loops every four minutes. People follow local wall time.
+/** Local wall-clock fraction shared by the office lighting and shift schedule. */
+export function localClockTime(now = Date.now()): number {
+  const date = new Date(now);
+  return (date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds() + date.getMilliseconds() / 1000) / 86400;
+}
 export function nextShiftChange(now: number): number {
   const next = new Date(now);
   const hour = next.getHours();

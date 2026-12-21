@@ -45,7 +45,7 @@ import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
 import { Homes } from "./homes";
-import { applyShift, nextShiftChange } from "./commute";
+import { applyShift, localClockTime, nextShiftChange } from "./commute";
 import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "./live-world-simulation";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { findOverlappingTasks } from "./task-conflicts";
@@ -1545,7 +1545,8 @@ function LiveOffice() {
     const sceneHost = host.current;
     if (!sceneHost) return;
     setSceneAvailability(null);
-    const scene = createLiveWorldScene(activeEnvironment, sceneClockRef.current ?? undefined);
+    const scene = createLiveWorldScene(activeEnvironment,
+      timeLockedRef.current ? sceneClockRef.current ?? localClockTime() : localClockTime());
     sceneRef.current = scene;
     const occupied: boolean[] = [];
     let activity = new Map<number, WorldActivityIntent | null>();
@@ -1767,11 +1768,11 @@ function LiveOffice() {
       const elapsed = Math.min((now - last) / 1000, 0.2);
       last = now;
       if (!document.hidden) {
-        if (timeLockedRef.current) accumulator = 0;
-        // Keep the clock moving at the selected rate during normal frames, but
-        // cap catch-up work after a stall so one slow frame cannot trigger a
-        // long burst of simulation updates and make the next frame stutter too.
-        else accumulator += Math.min(elapsed, 0.05);
+        // Movement runs independently of lighting, including when the user previews a fixed hour.
+        accumulator += Math.min(elapsed, 0.05);
+        if (!timeLockedRef.current) {
+          scene.time = ((localClockTime() - activeEnvironment.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS;
+        }
         let advanced = false;
         while (accumulator >= STEP) {
           captureWorldPositions();
@@ -1779,7 +1780,6 @@ function LiveOffice() {
             try { moveLiveWorldAgents(scene, STEP); }
             catch (error) { failWorldPresentation(error); }
           }
-          scene.time += STEP;
           accumulator -= STEP;
           advanced = true;
         }
@@ -1790,7 +1790,7 @@ function LiveOffice() {
         } catch (error) {
           failWorldPresentation(error);
         }
-        const currentClockSecond = Math.floor(scene.time);
+        const currentClockSecond = Math.floor(sampleDaylight(scene.time, activeEnvironment.daylight, activeEnvironment.daylightMotion).time * 1440);
         if (currentClockSecond !== shownClockSecond && timeValueRef.current) {
           const currentDaylight = sampleDaylight(scene.time, activeEnvironment.daylight, activeEnvironment.daylightMotion);
           const label = currentDaylight.label;
@@ -3324,7 +3324,7 @@ function LiveOffice() {
       focusedKey.current = key;
     }
   }, [sdkRoom?.revision, selected, activeEnvironment]);
-  const daylight = sampleDaylight(sceneRef.current?.time ?? 0, activeEnvironment.daylight, activeEnvironment.daylightMotion);
+  const daylight = sampleDaylight(sceneRef.current?.time ?? ((localClockTime() - activeEnvironment.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS, activeEnvironment.daylight, activeEnvironment.daylightMotion);
 
   const showTeamUpdate = !!selectedTeamStatus && !!selectedAgent && !selectedAgent.archived && !setupOpen && !settingsOpen;
   const showTeamStatusLabel = !!selectedTeamStatus && (selectedAgent?.phase === "idle" ||
@@ -3931,7 +3931,7 @@ function LiveOffice() {
                 </PopoverTrigger>
                 <PopoverContent side="bottom" className="time-popover" align="start" sideOffset={8} aria-label="Office time settings">
                 <div className="time-popover-heading"><strong>Office time</strong><span ref={timePopoverValueRef}>{daylight.label}</span></div>
-                <label className="time-slider-label" htmlFor="office-time-slider">Set time of day</label>
+                <label className="time-slider-label" htmlFor="office-time-slider">Preview lighting</label>
                 <Slider ref={timeSliderRef} id="office-time-slider" className="time-slider"
                   min={0} max={1410} step={30} value={timeSliderValue}
                   aria-label="Time of day" aria-valuetext={daylight.label}
@@ -3947,12 +3947,13 @@ function LiveOffice() {
                     if (timeValueRef.current) timeValueRef.current.textContent = selectedDaylight.label;
                     if (timePopoverValueRef.current) timePopoverValueRef.current.textContent = selectedDaylight.label;
                     forceClockRender(revision => revision + 1);
-                    setTimeLocked(false);
+                    timeLockedRef.current = true;
+                    setTimeLocked(true);
                   }} />
                 <div className="time-slider-endpoints" aria-hidden="true"><span>00:00</span><span>12:00</span><span>23:30</span></div>
                 <AppButton variant="outline" className="time-lock-toggle" type="button" aria-pressed={timeLocked}
                   onClick={() => setTimeLocked(locked => !locked)}>
-                  {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Resume time" : "Lock at this time"}
+                  {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Return to local time" : "Lock lighting"}
                 </AppButton>
                 </PopoverContent>
               </Popover>

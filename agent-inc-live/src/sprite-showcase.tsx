@@ -75,13 +75,16 @@ const copperCardiganSceneArt: AuthoredCharacterArtDefinition = {
 function CharacterSceneReview() {
   const host = useRef<HTMLDivElement>(null);
   const [timeOfDay, setTimeOfDay] = useState<"morning" | "evening">("morning");
+  const [walk, setWalk] = useState(true);
+  const [candidate, setCandidate] = useState(true);
   const [error, setError] = useState("");
   useEffect(() => {
     const element = host.current;
     if (!element) return;
+    setError("");
     const scene: WorldSceneState = {
       mode: "live", time: 0,
-      agents: [{ id: 1, state: "idle", x: 0, z: 0, target: { x: 0, z: 0 }, route: [],
+      agents: [{ id: 1, state: "idle", x: 0, z: 4.8, target: { x: 0, z: 4.8 }, route: [],
         workLeft: 0, workTotal: 0, visitedContext: false }],
       activeAgentSlots: [0], workflowIndicators: false,
     };
@@ -89,7 +92,7 @@ function CharacterSceneReview() {
     let frame = 0;
     let disposed = false;
     const minute = timeOfDay === "morning" ? 9 * 60 : 18 * 60;
-    scene.time = minute / 1440 * DAY_LENGTH_SECONDS;
+    scene.time = ((minute / 1440 - LIVE_OFFICE_ENVIRONMENT.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS;
     try {
       world = createWorld(element, scene, LIVE_OFFICE_ENVIRONMENT, {
         onAgentHover: () => undefined, onAgentSelect: () => undefined,
@@ -97,12 +100,25 @@ function CharacterSceneReview() {
       });
       world.capturePositions();
       const activeWorld = world;
-      void loadAuthoredCharacterArt(copperCardiganSceneArt).then((art) => {
-        if (disposed) { art.dispose(); return; }
+      const artwork = candidate ? loadAuthoredCharacterArt(copperCardiganSceneArt) : Promise.resolve(null);
+      void artwork.then((art) => {
+        if (disposed) { art?.dispose(); return; }
         activeWorld.setAgentCharacterArt(0, art);
+        let start: number | undefined;
         const draw = (time: number) => {
           if (disposed) return;
           try {
+            start ??= time;
+            const agent = scene.agents[0];
+            const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            if (walk && !reducedMotion) {
+              // The front corridor is clear of desks. Move at a constant rate in both directions.
+              const progress = ((time - start) / 1000 / 4) % 2;
+              agent.x = -2 + (progress <= 1 ? progress : 2 - progress) * 4;
+              agent.target = { x: progress < 1 ? 2.4 : -2.4, z: agent.z };
+              agent.state = "walking";
+            }
+            activeWorld.capturePositions();
             activeWorld.render(time / 1000, 0, 1, true, false);
             frame = window.requestAnimationFrame(draw);
           } catch (cause) {
@@ -128,7 +144,7 @@ function CharacterSceneReview() {
       window.cancelAnimationFrame(frame);
       world?.dispose();
     };
-  }, [timeOfDay]);
+  }, [timeOfDay, walk, candidate]);
 
   return <section className="hm-character-scene-review" aria-label="Copper cardigan candidate in the office scene">
     <header><div><strong>Room-scale preview</strong><span>Actual office renderer · candidate only · not assigned to an agent</span></div>
@@ -137,6 +153,11 @@ function CharacterSceneReview() {
         <AppButton size="sm" variant={timeOfDay === "evening" ? "default" : "outline"} aria-pressed={timeOfDay === "evening"} onClick={() => setTimeOfDay("evening")}>Evening</AppButton>
       </div>
     </header>
+    <div className="hm-character-scene-times px-3">
+      <AppButton size="sm" variant={candidate ? "default" : "outline"} aria-pressed={candidate} onClick={() => setCandidate(true)}>PixelLab candidate</AppButton>
+      <AppButton size="sm" variant={!candidate ? "default" : "outline"} aria-pressed={!candidate} onClick={() => setCandidate(false)}>Current art</AppButton>
+      <AppButton size="sm" variant="outline" aria-pressed={walk} onClick={() => setWalk(value => !value)}>{walk ? "Pause walk" : "Preview walk"}</AppButton>
+    </div>
     {error ? <p className="hm-character-scene-error" role="status">Scene preview unavailable: {error}</p> :
       <div ref={host} className="hm-character-scene-stage" aria-label={`Candidate shown in the office in ${timeOfDay} light`} />}
   </section>;

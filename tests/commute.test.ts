@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LIVE_OFFICE_ENVIRONMENT as office } from "../agent-inc/game/environment-content.js";
-import { applyShift, nextShiftChange } from "../agent-inc-live/src/commute.js";
+import { applyShift, localClockTime, nextShiftChange } from "../agent-inc-live/src/commute.js";
 import { createLiveWorldScene, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
 import type { WorkstationActorProjection } from "../agent-inc-live/src/world-projection.js";
 
@@ -32,4 +32,10 @@ test("idle agents go home, work recalls them immediately, morning restores norma
   assert.deepEqual(project(hour(31)), [0]);
   assert.deepEqual(project(hour(32)), []);
   assert.deepEqual(scene.agents[0]!.target, office.coffee!.breakSpots[0]);
+});
+
+test("office clock follows the same local wall time as shift scheduling", () => {
+  assert.equal(localClockTime(hour(8)), 8 / 24);
+  assert.equal(localClockTime(hour(17)), 17 / 24);
+  assert.equal(localClockTime(new Date(2026, 6, 7, 18, 30).getTime()), 18.5 / 24);
 });
