@@ -571,7 +571,7 @@ The 16 palette/silhouette settings remain appearance choices, not 16 distinct
 authored identities. No coffee/break or meeting/talking generation or
 implementation was started in this milestone.
 
-## Copper coffee/break candidate (2026-12-21 UTC)
+## Copper coffee/break candidate (2026-12-21 UTC; rejected after re-review)
 
 The two side-facing 48 x 48 sequences use approved
 `copper-idle-typing-review-01` (atlas SHA-256
@@ -659,3 +659,26 @@ This session spent 22.1 generations by receipts, including earlier rejected
 representatives, estimates and retries; these four successful jobs account
 for 12. The account-wide balance after those calls was 1874.30 remaining,
 125.70 used of 2000, and $0.00 credits. Account use may include other work.
+
+### Quality disposition
+
+The preceding integration and approval statements describe the initial
+review and are no longer current. The pxl trace succeeded, so its lint
+findings cannot be waived using the visual-only fallback for a failed trace.
+The sheet is rejected and ineligible for scene use; its original PNG,
+digest, job receipts and review history are preserved. The runtime mapping
+and coffee-specific visual changes were removed, restoring the pre-batch
+fallback. No additional generation was used for this disposition.
+
+All ten packed frames trigger orphan and color-count findings. Right frame 4
+also has a new jaggy at `(25,36)`; left frames have a jaggy at `(30,6)` also
+present in the approved left idle input. All packed left frames flag a
+near-duplicate pair between mug color `#3e2e29` and source color `#42322a`.
+At packed frame 4, 42 of 50 right and 57 of 64 left orphan coordinates were
+also flagged in the corresponding approved input; 8 right and 7 left
+coordinates are newly flagged. Pixel identity and neighborhood affect
+classification: only 34 right and 49 left flagged pixels also have an
+unchanged 3 x 3 neighborhood. The source inputs themselves contain 47 colors
+and orphan findings, with the left source's inherited jaggy. The raw left
+transition's `#0f2229` / `#142a27` pair did not survive palette snapping;
+it is not the pair in the packed output. The pxl mug alone linted clean.

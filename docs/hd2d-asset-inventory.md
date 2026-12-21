@@ -309,23 +309,21 @@ identities implied by the appearance settings. Remaining action batches are
 coffee/break for Copper, Mint and Lilac, and meeting/talking for Copper, Mint
 and Lilac. No other family or character was started in this milestone.
 
-## Copper coffee/break side-facing update
+## Copper coffee/break quality disposition
 
-Copper's authored pack maps `teammate-copper-break-review-01` for standing
-idle coffee in the left and right facings. Its five 48 x 48 frames per facing
-(the approved input plus four generated frames) play at 2 fps in a ping-pong loop; reduced motion holds the first
-frame. The mug is a pxl overlay packed at frame-specific hand contacts. The
-fixed procedural steam is hidden only for a matching authored coffee clip;
-away-facing Copper and other characters retain their prior fallback visuals.
-The sheet was reviewed at close and room scales under morning and evening
-lighting, and promoted through the character-sheet gate. Request parameters,
-hashes, limitations, and costs are recorded in
+The previously approved `teammate-copper-break-review-01` has been rejected
+and withdrawn from scene eligibility: successful pxl trace exposed unresolved
+lint findings, so the prior approval did not satisfy the art QA gate. Its PNG,
+hash, provenance and earlier renderer-review record are retained unchanged.
+Copper's coffee mapping and related runtime changes have been removed, restoring
+the pre-batch standing-idle sprite and steam fallback. No replacement is
+approved. Findings and request details are in
 [prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md).
 
 | Authored action family | Studio Copper | Studio Mint | Studio Lilac |
 | --- | --- | --- | --- |
 | Celebration | Complete | Complete | Complete |
-| Coffee / break | Left and right only; away falls back | Missing | Missing |
+| Coffee / break | Missing; prior fallback restored | Missing | Missing |
 | Meeting / talking | Missing | Missing | Missing |
 
 These are the three selectable authored identities, not the 16
