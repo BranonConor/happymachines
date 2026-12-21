@@ -333,31 +333,35 @@ cue; a running meeting alone does not establish that a participant is talking.
 ## Milestone 5 appearance batch follow-up
 
 The earlier “Milestone 5 next-batch decision” records the state before this
-bounded follow-up. Gold and Blue have since passed written pixel and actual
-Office-renderer review and are approved standing sheets. Together with the
-existing Copper, Mint, Lilac and Rose sheets, that is **six distinct authored
-standing designs**. Ten additional standing designs would be needed to reach
-the requested 16 if all four prior sheets count. This is not a claim that the
-16 procedural appearance choices are 16 authored identities.
+bounded follow-up. Gold, Blue, Aqua and Plum have since passed their written
+pixel and actual Office-renderer reviews as standing sheets. Together with
+Copper, Mint, Lilac and Rose, the authored standing roster now has **eight
+distinct designs**. Eight more designs are still needed to reach the requested
+16, assuming all eight current sheets count. This is not a claim that the 16
+procedural appearance choices are 16 authored identities.
 
-Gender evidence is limited to explicit prompt descriptions: Gold is described
-as an adult man; Rose and Blue are described as adult women. Copper, Mint and
-Lilac's appearance prompts do not specify gender, so their names and visual
-appearance are not used to classify them. This two-appearance batch therefore
-adds one explicitly described man and one explicitly described woman; the
-overall 8/8 target remains unverified.
+Gender evidence is limited to explicit prompt descriptions: Gold and Aqua are
+described as adult men; Rose, Blue and Plum as adult women. Copper, Mint and
+Lilac's prompts do not specify gender, so their names and visual appearance
+are not used to classify them. The evidence-backed count is currently two men
+and three women, with three existing designs unclassified. If the roster is
+expanded to 16, those three plus the eight new designs must still be
+classified: the remaining classifications would need to include six men and
+five women for the 8/8 target. The target remains unverified.
 
-Gold and Blue are approved only as standing sheets for future authored-pack
-assembly. Neither has a runtime definition, walking or working clips, or a
-selectable pack mapping. Random, duplicate-free assignment at agent creation
-is a separate outstanding integration task; no existing user assignment or
-persona behavior was changed. The exact prompts, PixelLab receipts, raw and
-packed hashes, palette/anchor/trace/lint findings, balance, renderer captures
-and limitations are in the [provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
-An independent Gold per-direction exact-RGBA trace follow-up records nonzero
-lint findings and per-frame color heuristics there; it did not alter approved
-art or change scene eligibility.
-The two candidates used 12 PixelLab subscription generations total, including
-no charge for Blue's rejected pre-job attempt; the final account check showed
-1,848.2 of 2,000 generations remaining. No dollar credits were spent and the
-subscription was not changed.
+Copper, Mint and Lilac are the only designs with selectable authored packs.
+Rose, Gold, Blue, Aqua and Plum are approved standing sheets for future pack
+assembly only; they do not have complete walking/working packs or selectable
+runtime mappings. Random, duplicate-free assignment at agent creation is a
+separate outstanding integration task; no existing user assignment or persona
+behavior was changed. The exact prompts, PixelLab receipts, raw and packed
+hashes, palette/anchor/trace/lint findings, balance, durable Office captures
+and limitations are in the
+[provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
+The social-action work remains blocked and is not part of this batch.
+
+The two appearances used 12 PixelLab subscription generations total. One
+invalid Plum style-image-ID request was rejected before job creation and cost
+zero. The final account check showed 1,836.2 of 2,000 generations remaining
+(163.8 used); no dollar credits were spent and the subscription was not
+changed.
