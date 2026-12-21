@@ -13,7 +13,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-build-badge { margin-left: auto; display: flex; gap: 9px; align-items: center; }
 .hm-build-badge i, .hm-live-dot { width: 7px; height: 7px; }
 .hm-build-badge span { padding-left: 10px; }
-.hm-workbench-layout { display: grid; grid-template-columns: minmax(340px, .9fr) minmax(0, 1.1fr); align-items: start; gap: 20px; padding: 20px clamp(16px,2.2vw,32px); }
+.hm-workbench-layout { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); align-items: start; gap: 20px; padding: 20px clamp(16px,2.2vw,32px); }
 .hm-library { min-width: 0; display: block; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--sidebar); color: var(--sidebar-foreground); overflow: visible; }
 .hm-library-head { display: flex; align-items: center; justify-content: space-between; padding: 22px 18px 13px; }
 .hm-library-head h2 { margin: 4px 0 0; }
@@ -21,7 +21,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-search { margin: 0 14px 14px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--input); border-radius: var(--radius-lg); background: var(--background); box-shadow: 0 1px 2px color-mix(in srgb,var(--foreground) 5%,transparent); }
 .hm-search input { min-width: 0; width: 100%; }
 .hm-groups { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 12px; }
-.hm-asset-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 5px; padding: 7px 9px 12px; }
+.hm-asset-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; padding: 7px 9px 12px; }
 .hm-asset-row { display: flex; min-width: 0; align-items: center; gap: 2px; margin: 0; }
 .hm-asset-select { min-width: 0; flex: 1; display: flex; }
 .hm-thumb-wrap { width: 43px; height: 40px; display: grid; flex: none; place-items: center; }
@@ -340,7 +340,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-environment-footer > span:last-child { flex: 1 1 220px; }
 @media (max-width: 900px) { .hm-environment-layout { grid-template-columns: minmax(0,1fr); } .hm-environment-desk-list { max-height: 220px; } }
 @media (max-width: 850px) { .hm-hd2d-comparison { grid-template-columns: 1fr; } .hm-hd2d-source, .hm-hd2d-stage { height: 280px; } }
-@media (max-width: 1000px) {
+@media (max-width: 900px) {
   .hm-workbench-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .hm-inspector { padding: 0 0 20px; }
   .hm-inspector-grid { grid-template-columns: 1fr; }
@@ -357,7 +357,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
   .hm-library-head { padding: 12px 13px 8px; }
   .hm-groups { display: flex; flex-wrap: wrap; overflow: visible; padding: 0 9px 8px; }
   .hm-groups button { flex: 0 1 auto; }
-  .hm-asset-list { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; max-height: none; overflow: visible; }
+  .hm-asset-list { grid-template-columns: minmax(0,1fr); gap: 4px; max-height: none; overflow: visible; }
   .hm-asset-row { min-width: 0; }
   .hm-library-footer { display: none; }
   .hm-inspector { padding: 0 0 16px; }
@@ -381,17 +381,11 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 html.hm-design-document,
 html.hm-design-document body,
 html.hm-design-document #root {
-  height: auto;
+  height: auto !important;
   min-height: 100%;
-  overflow-x: clip;
+  overflow: visible !important;
 }
-html.hm-design-document,
-html.hm-design-document body {
-  overflow-y: auto;
-}
-html.hm-design-document #root {
-  overflow-y: visible;
-}
+html.hm-design-document { overflow-x: hidden !important; overflow-y: auto !important; }
 
 
 
