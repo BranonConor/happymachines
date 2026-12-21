@@ -12,7 +12,7 @@ import { repositorySandboxWritableRoots, type RepositoryGrant } from "./reposito
 
 type Permission = (request: AgentPermissionRequest, invocation: AgentPermissionInvocation) => Promise<AgentPermissionDecision>;
 type Json = Record<string, unknown>;
-type Pending = { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout };
+type Pending = { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout; onResult?: (value: unknown) => void };
 
 function changedFiles(item: Json): { path: string; kind: string }[] {
   if (!Array.isArray(item.changes)) return [];
@@ -75,7 +75,8 @@ export class CodexAppServerSession implements LiveSession {
   private listeners = new Set<(event: AgentRuntimeEvent) => void>();
   private currentTurnId?: string;
   private currentTaskId?: string;
-  private readonly taskByTurnId = new Map<string, string>();
+  private startingNotifications?: Json[];
+  private startingTurn?: Promise<void>;
   private lastTurnError?: string;
   private cwd: string;
   private codexHome: string;
@@ -94,6 +95,7 @@ export class CodexAppServerSession implements LiveSession {
   private startedAt = new Date().toISOString();
   private stopped = false;
   private restarting = false;
+  private processGeneration = 0;
 
   private constructor(private readonly permission: Permission, cwd: string, codexHome: string, token: string,
     getToken: () => Promise<string>, model: string, developerInstructions?: string, access: "read" | "edit" = "read",
@@ -250,6 +252,7 @@ export class CodexAppServerSession implements LiveSession {
   }
 
   private async launch(): Promise<void> {
+    const generation = ++this.processGeneration;
     const binary = await codexExecutable();
     const args = ["app-server", "--listen", "stdio://",
       "-c", "model_provider=\"openai_chatgpt_plan\"",
@@ -267,14 +270,17 @@ export class CodexAppServerSession implements LiveSession {
       args.push("-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(this.sandboxWritableRoots)}`);
     }
     this.child = spawn(binary, args, { cwd: this.cwd, env: codexEnvironment(this.token, this.codexHome), stdio: "pipe" });
-    const lines = createInterface({ input: this.child.stdout });
+    const child = this.child;
+    const lines = createInterface({ input: child.stdout });
     lines.on("line", line => {
+      if (generation !== this.processGeneration || this.stopped) return;
       try { this.receive(JSON.parse(line) as Json); }
       catch (error) { this.emit({ type: "session.error", data: { message: `Invalid Codex app-server message: ${String(error)}` } }); }
     });
     this.child.stderr.on("data", () => { /* Codex diagnostics may contain commands or paths; do not forward them to the UI. */ });
-    this.child.on("error", error => this.failPending(new Error(`Could not start Codex app-server: ${error.message}`)));
-    this.child.on("exit", code => {
+    child.on("error", error => { if (generation === this.processGeneration) this.failPending(new Error(`Could not start Codex app-server: ${error.message}`)); });
+    child.on("exit", code => {
+      if (generation !== this.processGeneration) return;
       if (!this.stopped && !this.restarting && code !== 0) this.emit({ type: "session.error", data: { message: `Codex app-server exited (${code ?? "unknown status"}).` } });
       this.failPending(new Error("Codex app-server exited."));
     });
@@ -294,11 +300,26 @@ export class CodexAppServerSession implements LiveSession {
       this.pending.delete(message.id);
       clearTimeout(pending.timer);
       if (message.error && typeof message.error === "object") pending.reject(new Error(String((message.error as Json).message ?? "Codex request failed.")));
-      else pending.resolve(message.result);
+      else {
+        try { pending.onResult?.(message.result); pending.resolve(message.result); }
+        catch (error) { pending.reject(error instanceof Error ? error : new Error(String(error))); }
+      }
       return;
     }
     if (typeof message.method !== "string") return;
     const params = (message.params ?? {}) as Json;
+    const turnScoped = message.method === "error" || message.method === "turn/started" ||
+      message.method === "turn/completed" || message.method === "turn/plan/updated" ||
+      message.method.startsWith("item/");
+    if (turnScoped && this.startingNotifications) {
+      this.startingNotifications.push(message);
+      return;
+    }
+    if (turnScoped) {
+      const turn = params.turn && typeof params.turn === "object" ? params.turn as Json : undefined;
+      const explicitId = message.method === "turn/started" || message.method === "turn/completed" ? turn?.id : params.turnId;
+      if (!this.currentTurnId || (explicitId !== undefined && explicitId !== this.currentTurnId)) return;
+    }
     if (message.method === "error") {
       const error = params.error as Json | undefined;
       if (params.willRetry === false && typeof error?.message === "string") {
@@ -306,7 +327,7 @@ export class CodexAppServerSession implements LiveSession {
       }
     } else if (message.method === "item/agentMessage/delta") {
       const delta = params.delta;
-      if (typeof delta === "string") this.emit({ type: "assistant.message_delta", data: { deltaContent: delta } }, this.taskForNotification(params));
+      if (typeof delta === "string") this.emit({ type: "assistant.message_delta", data: { deltaContent: delta } }, this.currentTaskId);
     } else if (message.method === "turn/plan/updated") {
       const plan = Array.isArray(params.plan) ? params.plan : [];
       const steps: { id: string; title: string; status: "queued" | "running" | "completed" }[] = [];
@@ -318,37 +339,37 @@ export class CodexAppServerSession implements LiveSession {
           step.status === "pending" ? "queued" : undefined;
         if (status) steps.push({ id: String(index + 1), title: step.step.slice(0, 200), status });
       }
-      if (steps.length) this.emit({ type: "assistant.plan_updated", data: { steps } }, this.taskForNotification(params));
+      if (steps.length) this.emit({ type: "assistant.plan_updated", data: { steps } }, this.currentTaskId);
     } else if (message.method === "item/started") {
       const item = params.item as Json | undefined;
-      if (item?.type === "collabAgentToolCall" && this.taskForNotification(params) === this.currentTaskId) {
-        for (const event of this.contractors.observe(item)) this.emit(event, this.taskForNotification(params));
+      if (item?.type === "collabAgentToolCall" && this.currentTaskId === this.currentTaskId) {
+        for (const event of this.contractors.observe(item)) this.emit(event, this.currentTaskId);
       }
       if (item?.type === "commandExecution") {
         this.calls++;
         this.emit({ type: "tool.execution_start", data: { toolCallId: String(item.id ?? ""), toolName: "bash",
-          toolTitle: "Run command", arguments: { command: String(item.command ?? ""), cwd: String(item.cwd ?? this.cwd) } } }, this.taskForNotification(params));
+          toolTitle: "Run command", arguments: { command: String(item.command ?? ""), cwd: String(item.cwd ?? this.cwd) } } }, this.currentTaskId);
       } else if (item?.type === "fileChange") {
         const changes = changedFiles(item);
         this.calls++;
         this.emit({ type: "tool.execution_start", data: { toolCallId: String(item.id ?? ""), toolName: "apply_patch",
-          toolTitle: changes.length === 1 ? "Edit file" : "Edit files", arguments: { changes } } }, this.taskForNotification(params));
+          toolTitle: changes.length === 1 ? "Edit file" : "Edit files", arguments: { changes } } }, this.currentTaskId);
       } else if (item?.type === "mcpToolCall") {
         this.calls++;
         const server = typeof item.server === "string" ? item.server : "MCP";
         const tool = typeof item.tool === "string" ? item.tool : "tool";
         this.emit({ type: "tool.execution_start", data: { toolCallId: String(item.id ?? ""), toolName: tool,
-          toolTitle: `${server} · ${tool}`, mcpServerName: server, mcpToolName: tool } }, this.taskForNotification(params));
+          toolTitle: `${server} · ${tool}`, mcpServerName: server, mcpToolName: tool } }, this.currentTaskId);
       } else if (item?.type === "dynamicToolCall") {
         const toolName = typeof item.tool === "string" ? item.tool : "HappyMachines tool";
         this.calls++;
         this.emit({ type: "tool.execution_start", data: { toolCallId: String(item.id ?? ""), toolName,
-          toolTitle: toolName.replaceAll("_", " "), arguments: item.arguments } }, this.taskForNotification(params));
+          toolTitle: toolName.replaceAll("_", " "), arguments: item.arguments } }, this.currentTaskId);
       }
     } else if (message.method === "item/completed") {
       const item = params.item as Json | undefined;
-      if (item?.type === "collabAgentToolCall" && this.taskForNotification(params) === this.currentTaskId) {
-        for (const event of this.contractors.observe(item)) this.emit(event, this.taskForNotification(params));
+      if (item?.type === "collabAgentToolCall" && this.currentTaskId === this.currentTaskId) {
+        for (const event of this.contractors.observe(item)) this.emit(event, this.currentTaskId);
       }
       if (item?.type === "fileChange") {
         const changes = changedFiles(item);
@@ -356,17 +377,17 @@ export class CodexAppServerSession implements LiveSession {
         const failed = item.status === "failed" || item.status === "declined";
         this.emit({ type: "tool.execution_complete", data: { toolCallId: String(item.id ?? ""),
           ...(failed ? { error: { status: item.status, fileCount: changes.length } } :
-            { result: { status: item.status ?? "completed", fileCount: changes.length } }) } }, this.taskForNotification(params));
+            { result: { status: item.status ?? "completed", fileCount: changes.length } }) } }, this.currentTaskId);
       }
       if (item?.type === "mcpToolCall") {
         const failed = item.status === "failed" || item.error != null;
         this.emit({ type: "tool.execution_complete", data: { toolCallId: String(item.id ?? ""),
-          ...(failed ? { error: { status: item.status ?? "failed" } } : { result: { status: item.status ?? "completed" } }) } }, this.taskForNotification(params));
+          ...(failed ? { error: { status: item.status ?? "failed" } } : { result: { status: item.status ?? "completed" } }) } }, this.currentTaskId);
       }
       if (item?.type === "dynamicToolCall") {
         const failed = item.success === false || item.status === "failed" || item.status === "declined";
         this.emit({ type: "tool.execution_complete", data: { toolCallId: String(item.id ?? ""),
-          ...(failed ? { error: { status: item.status ?? "failed" } } : { result: { status: item.status ?? "completed" } }) } }, this.taskForNotification(params));
+          ...(failed ? { error: { status: item.status ?? "failed" } } : { result: { status: item.status ?? "completed" } }) } }, this.currentTaskId);
       }
       if (item?.type === "commandExecution") {
         const exitCode = typeof item.exitCode === "number" ? item.exitCode : undefined;
@@ -374,26 +395,22 @@ export class CodexAppServerSession implements LiveSession {
         const failed = exitCode !== undefined ? exitCode !== 0 : status === "failed" || status === "error";
         this.emit({ type: "tool.execution_complete", data: { toolCallId: String(item.id ?? ""),
           ...(failed ? { error: { ...(exitCode !== undefined ? { exitCode } : {}), ...(status ? { status } : {}) } } :
-            { result: { ...(exitCode !== undefined ? { exitCode } : {}), ...(status ? { status } : {}) } }) } }, this.taskForNotification(params));
+            { result: { ...(exitCode !== undefined ? { exitCode } : {}), ...(status ? { status } : {}) } }) } }, this.currentTaskId);
       }
-      if (item?.type === "agentMessage" && typeof item.text === "string") this.emit({ type: "assistant.message", data: { content: item.text } }, this.taskForNotification(params));
+      if (item?.type === "agentMessage" && typeof item.text === "string") this.emit({ type: "assistant.message", data: { content: item.text } }, this.currentTaskId);
     } else if (message.method === "turn/started") {
-      const turn = params.turn as Json | undefined;
-      this.currentTurnId = typeof turn?.id === "string" ? turn.id : undefined;
-      if (this.currentTurnId && this.currentTaskId) this.taskByTurnId.set(this.currentTurnId, this.currentTaskId);
+      // The turn/start response, not an unsolicited notification, owns the association.
     } else if (message.method === "turn/completed") {
       const turn = params.turn as Json | undefined;
-      const completedTurnId = typeof turn?.id === "string" ? turn.id : this.currentTurnId;
-      const completedTaskId = completedTurnId ? this.taskByTurnId.get(completedTurnId) ?? this.currentTaskId : this.currentTaskId;
+      const completedTaskId = this.currentTaskId;
       this.currentTurnId = undefined;
+      this.currentTaskId = undefined;
       if (turn?.status === "completed") this.emit({ type: "session.idle", data: {} }, completedTaskId);
       else {
         const error = turn?.error as Json | undefined;
         const detail = typeof error?.message === "string" ? providerMessage(error.message) : this.lastTurnError;
         this.emit({ type: "session.error", data: { message: detail ?? `Codex turn ${String(turn?.status ?? "failed")}.` } }, completedTaskId);
       }
-      if (completedTurnId) this.taskByTurnId.delete(completedTurnId);
-      if (this.currentTaskId === completedTaskId) this.currentTaskId = undefined;
       this.lastTurnError = undefined;
     } else if (message.method === "thread/tokenUsage/updated") {
       const usage = params.tokenUsage as Json | undefined;
@@ -440,11 +457,11 @@ export class CodexAppServerSession implements LiveSession {
     this.replyError(id, -32601, `Unsupported Codex app-server request: ${method}`);
   }
 
-  private request(method: string, params: Json, timeoutMs = 30_000): Promise<unknown> {
+  private request(method: string, params: Json, timeoutMs = 30_000, onResult?: (value: unknown) => void): Promise<unknown> {
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Codex app-server request ${method} timed out.`)); }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, onResult });
       try { this.write({ jsonrpc: "2.0", id, method, params }); }
       catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); }
     });
@@ -457,10 +474,6 @@ export class CodexAppServerSession implements LiveSession {
     this.child.stdin.write(`${JSON.stringify(message)}\n`);
   }
   private failPending(error: Error): void { for (const item of this.pending.values()) { clearTimeout(item.timer); item.reject(error); } this.pending.clear(); }
-  private taskForNotification(params: Json): string | undefined {
-    const turnId = typeof params.turnId === "string" ? params.turnId : this.currentTurnId;
-    return (turnId ? this.taskByTurnId.get(turnId) : undefined) ?? this.currentTaskId;
-  }
   private emit(event: AgentRuntimeEvent, taskId = this.currentTaskId): void {
     const correlated = taskId ? { ...event, taskId } : event;
     for (const handler of this.listeners) handler(correlated);
@@ -468,27 +481,53 @@ export class CodexAppServerSession implements LiveSession {
 
   async send(prompt: string, taskId?: string): Promise<void> {
     if (!this.sessionId) throw new Error("Codex thread is not initialized.");
+    if (this.currentTurnId || this.startingTurn) throw new Error("Codex already has an active turn.");
+    const starting = this.startTurn(prompt, taskId);
+    this.startingTurn = starting;
+    try { await starting; }
+    finally { if (this.startingTurn === starting) this.startingTurn = undefined; }
+  }
+
+  private async startTurn(prompt: string, taskId?: string): Promise<void> {
     const nextToken = await this.getToken();
     if (nextToken !== this.token) { this.token = nextToken; await this.restart(); }
     this.lastTurnError = undefined;
     this.contractors.reset();
     this.currentTaskId = taskId;
+    this.startingNotifications = [];
     try {
-      await this.request("turn/start", { threadId: this.sessionId, input: [{ type: "text", text: prompt }] });
+      await this.request("turn/start", { threadId: this.sessionId, input: [{ type: "text", text: prompt }] }, 30_000, result => {
+        const turn = (result as { turn?: { id?: unknown } } | undefined)?.turn;
+        if (typeof turn?.id !== "string" || !turn.id) throw new Error("Codex app-server did not return a turn ID.");
+        this.currentTurnId = turn.id;
+        const notifications = this.startingNotifications ?? [];
+        this.startingNotifications = undefined;
+        for (const notification of notifications) this.receive(notification);
+      });
     } catch (error) {
+      this.startingNotifications = undefined;
+      this.currentTurnId = undefined;
       this.currentTaskId = undefined;
       throw error;
     }
   }
   async abort(): Promise<void> {
-    if (this.currentTurnId) await this.request("turn/interrupt", { threadId: this.sessionId, turnId: this.currentTurnId });
+    if (this.startingTurn) await this.startingTurn;
+    const turnId = this.currentTurnId;
+    if (turnId) await this.request("turn/interrupt", { threadId: this.sessionId, turnId }, 30_000, () => {
+      if (this.currentTurnId === turnId) {
+        this.currentTurnId = undefined;
+        this.currentTaskId = undefined;
+        this.lastTurnError = undefined;
+      }
+    });
   }
   async setWorkingDirectory(path: string, access: "read" | "edit" = "read", repository?: RepositoryGrant): Promise<void> {
     const sandboxWritableRoots = access === "edit" ? await repositorySandboxWritableRoots(repository) : [];
     const rootsChanged = sandboxWritableRoots.length !== this.sandboxWritableRoots.length ||
       sandboxWritableRoots.some((root, index) => root !== this.sandboxWritableRoots[index]);
     if (path === this.cwd && access === this.access && !rootsChanged) return;
-    if (this.currentTurnId) throw new Error("Codex can switch repositories after its active turn has finished.");
+    if (this.currentTurnId || this.startingTurn) throw new Error("Codex can switch repositories after its active turn has finished.");
     this.cwd = path;
     this.access = access;
     this.sandboxWritableRoots = access === "edit" ? [...sandboxWritableRoots] : [];
@@ -518,6 +557,7 @@ export class CodexAppServerSession implements LiveSession {
 
   private async restart(): Promise<void> {
     this.restarting = true;
+    this.processGeneration++;
     const old = this.child;
     this.failPending(new Error("Restarting Codex app-server."));
     if (old && old.exitCode === null) await new Promise<void>(resolve => {
@@ -526,6 +566,10 @@ export class CodexAppServerSession implements LiveSession {
       old.kill();
     });
     try {
+      this.currentTurnId = undefined;
+      this.currentTaskId = undefined;
+      this.startingNotifications = undefined;
+      this.lastTurnError = undefined;
       await this.launch();
       await this.request("thread/resume", this.threadOptions(this.sessionId));
     } finally { this.restarting = false; }
