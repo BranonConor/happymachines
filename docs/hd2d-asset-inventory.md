@@ -378,26 +378,27 @@ dollar credits were spent, and the subscription was not changed.
 
 ## Milestone 5 appearance batch: Seafoam and Violet
 
-This batch adds two original eight-direction standing sheets as **review-only
-candidates**: Seafoam's exact prompt describes an adult man and Violet's an
-adult woman. The names and appearance are not gender evidence. The repository
-now has 14 distinct standing design records: twelve previously approved
-standing sheets and these two candidates, which are not approved or scene
-eligible. Two more designs remain to reach 16. The evidence-backed count is
-five men, six women and three unclassified designs; an 8/8 roster remains
-unverified. To reach it with two more explicit briefs, the three unclassified
-designs must resolve to two men and one woman, and the final two prompts must
-explicitly add one man and one woman.
+This batch adds two original eight-direction standing sheets: Seafoam's exact
+prompt describes an adult man and Violet's an adult woman. The names and
+appearance are not gender evidence. After native-scale and actual-renderer
+review, both sheets were autonomously approved for authored character packs.
+The repository now has 14 distinct approved standing design records. Two more
+designs remain to reach 16. The evidence-backed count is five men, six women
+and three unclassified designs; an 8/8 roster remains unverified. To reach it
+with two more explicit briefs, the three unclassified designs must resolve to
+two men and one woman, and the final two prompts must explicitly add one man
+and one woman.
 
 Copper, Mint and Lilac remain the only three designs with complete selectable
-authored packs. Nine other previously approved standing sheets and these two
-review candidates have no complete packs; there are 11 pack gaps across the 14
-records. Random duplicate-free assignment at agent creation remains a separate
-unimplemented integration task. Existing assignments and persona behavior
-were not changed. The sheets contain no animation clips and do not imply
-completed packs. Coffee/break and meeting/talking polish remains outside this
-appearance batch; retain existing fallbacks and do not imply speaking without
-a truthful runtime state.
+authored packs. Eleven other approved standing sheets, including Seafoam and
+Violet, have no complete packs; there are 11 pack gaps across the 14 records.
+`sceneEligible` approval permits use by authored packs but does not create a
+pack, mapping, or runtime assignment. Random duplicate-free assignment at
+agent creation remains a separate unimplemented integration task. Existing
+assignments and persona behavior were not changed. The sheets contain no
+animation clips and do not imply completed packs. Coffee/break and
+meeting/talking polish remains outside this appearance batch; retain existing
+fallbacks and do not imply speaking without a truthful runtime state.
 
 Each PixelLab character used six subscription generations. The batch used 12
 total; the verified balance moved from 1,812.2 to 1,800.2 remaining (199.8 of

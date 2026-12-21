@@ -1533,11 +1533,11 @@ and the subscription was not changed.
 
 ## Milestone 5 appearance batch: Seafoam and Violet, 2026-12-21
 
-This batch adds two original standing appearances as **review candidates
-only**: Seafoam is explicitly described in its prompt as an adult man; Violet
-as an adult woman. The labels and visual appearance are not gender evidence.
-Both manifest entries remain `review candidate; not approved for scene use`
-with `sceneEligible: false`. Neither is a complete animation pack or runtime
+This batch adds two original standing appearances: Seafoam is explicitly
+described in its prompt as an adult man; Violet as an adult woman. The labels
+and visual appearance are not gender evidence. Both sheets were later
+autonomously approved for authored character packs through the dedicated
+character-sheet workflow. Neither is a complete animation pack or runtime
 mapping.
 
 PixelLab `create_character_pro_flash` exports record 48 x 48 frames, eight
@@ -1656,5 +1656,31 @@ and wrap-tunic silhouette remain distinguishable from the existing styles.
 Each 48 x 48 Pro Flash character used six subscription generations, 12 total.
 The verified balance moved from 1,812.2 to 1,800.2 remaining (199.8 used of
 2,000); $0 dollar credits were spent, no generation job failed, and the
-subscription was unchanged. These remain review candidates, not approved
-assets, completed packs or selectable runtime identities.
+subscription was unchanged. The sheets are approved appearances only, not
+completed packs or selectable runtime identities.
+
+### Autonomous approval disposition
+
+On 2026-12-21, both sheets passed the native-scale and actual Office-renderer
+review and were promoted with `scripts/approve-character-sheet-candidate.mjs`.
+The approval method recorded in each manifest entry contains the full review
+rationale. Review covered all eight authored directions against the prior
+roster, binary alpha, fixed 48 x 48 grid and `[24,48]` anchor, zero visible
+off-palette pixels, exact PXL trace/rebuild for every direction and packed
+sheet, and visually inspected per-frame/full-sheet heuristic lint. Seafoam's
+389 orphan/5 jaggy findings and Violet's 460 orphan/2 jaggy findings (plus
+color-count warnings and one repeated near-duplicate pair) were treated as
+heuristics; no exterior contour break, detached object, clipping, or fringe
+was found. West views are provider-authored, not mirrored.
+
+The six durable `createWorld` captures above show each design beside approved
+Copper, Mint, and Lilac in neutral, 09:00, and 18:00 light. Native frames and
+room-scale renders were compared for readability. Only standing idle is shown;
+the existing steam fallback remains and is not evidence of speech or a coffee
+action. The source export does not contain a seed, `style_options`, or style
+image upload ID; these remain explicitly unavailable and were not inferred.
+Known provider parameters, exact prompts, job/character IDs, source and output
+hashes remain recorded above.
+
+Approval permits future authored packs only: the two sheets have no animation
+clips, complete packs, character-definition mapping, or runtime assignment.
