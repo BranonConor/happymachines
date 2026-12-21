@@ -2170,6 +2170,26 @@ export const SPRITE_CATALOG = [
     "provenance": {
       "tool": "Pixel Lab",
       "parameters": "PixMiniMax H3; animate_image_pixminimax; inputs cropped without modification from approved copper-idle-typing-review-01 (SHA-256 b23decb56607626626b92f5eb5213df67cee5cc7fdff525265aa4c8539e60bd0); 48x48 RGBA; 4 generated frames per facing, 5 including unchanged source; no_background=true; enhance_prompt=false; view=low top-down; right=east seed=2026122104, away=north seed=2026122105, left=west seed=2026122106; rows right=0, away=1, left=2; columns=0-4; 1 generation per facing; jobs right=598ff9d4-a4d3-43d1-8e42-433e1291b533, away=3eeca873-c839-4750-975a-4a5b3c7c5e40, left=f9b634bb-f5d5-4f88-bd6b-8087cd886d18; returned image IDs right=7a798b95-244e-56a1-853e-b643b5c844fd, away=ff8a98c8-1b56-583e-956c-961f67505a28, left=0346c48e-8c5a-5621-be10-5c583e114aca",
+      "requestParametersByFacing": {
+        "east": {
+          "direction": "east",
+          "seed": 2026122104,
+          "jobId": "598ff9d4-a4d3-43d1-8e42-433e1291b533",
+          "subject_description": "Copper office coworker with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, a small muted gold collar pin, charcoal trousers, and dark shoes."
+        },
+        "north": {
+          "direction": "north",
+          "seed": 2026122105,
+          "jobId": "3eeca873-c839-4750-975a-4a5b3c7c5e40",
+          "subject_description": "Copper office coworker with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, a small muted gold collar pin, charcoal trousers, and dark shoes."
+        },
+        "west": {
+          "direction": "west",
+          "seed": 2026122106,
+          "jobId": "f9b634bb-f5d5-4f88-bd6b-8087cd886d18",
+          "subject_description": "Copper office coworker with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, a small muted gold collar pin, charcoal trousers, and dark shoes."
+        }
+      },
       "jobId": "598ff9d4-a4d3-43d1-8e42-433e1291b533",
       "prompt": "From this exact standing office-coworker pose, make a restrained, readable celebration loop: lift both hands above shoulder height, hold a small upbeat cheer, then lower the arms back to the same neutral standing pose. Feet remain fixed at the bottom-center ground anchor; preserve the character identity, outfit, face, pixel density, silhouette, outline, and existing limited palette. Keep hands empty, body within the 48x48 canvas, with no scene props, effects, or background. Use a simple four-step motion with no camera or scale change.",
       "createdAt": "2026-12-21T10:25:28.543Z"
