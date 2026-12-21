@@ -422,3 +422,89 @@ test("Store drilldown, purchase, agent portraits and overlay copy remain usable"
     await browser.close();
   }
 });
+
+test("closing combined team changes returns to the manager's Team update with their chat draft", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required",
+}, async () => {
+  const bundle = await build({
+    entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
+    platform: "browser", format: "iife", loader: { ".css": "empty" },
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const now = Date.now();
+  const repository = { fullName: "owner/repo", url: "https://github.com/owner/repo.git",
+    defaultBranch: "main", privacy: "public", sizeKiB: 20 };
+  const branch = "team/combined";
+  const goal = "Combine the team's implementation";
+  const fixture = {
+    revision: 1, schemaVersion: 6, connected: true, error: null, workspace: "/tmp/fixture",
+    agents: ["manager", "worker-a", "worker-b"].map((id, deskIndex) => ({
+      id, personaId: id, sessionId: id, assignmentId: id, deskIndex, archived: false,
+      workspace: "/tmp/fixture", workspaceKind: "scratch", phase: "idle", activity: "Ready",
+      createdAt: now, updatedAt: now, messages: [],
+    })),
+    personas: ["manager", "worker-a", "worker-b"].map((id, artId) => ({
+      id, name: ["Avery", "Blair", "Casey"][artId], artId, createdAt: now, updatedAt: now,
+      setupCompleted: true, profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
+    })),
+    assignments: [], progression: [], projects: [{ repository, sharedRead: true, sharedWrite: true }],
+    worktrees: [], tasks: [],
+    meetings: [{
+      id: "team-review", kind: "review", status: "completed", sourceTaskId: "manager-task", sourceAgentId: "manager",
+      agenda: goal, participantIds: ["worker-a", "worker-b"], sharedText: "", summary: goal,
+      maxTurns: 2, nextIndex: 2, turns: [], createdAt: now, updatedAt: now,
+      owners: ["worker-a", "worker-b"].map(agentId => ({
+        agentId, task: `Implement ${agentId}`, status: "completed", outcome: { completedAt: now },
+      })),
+      integrationWorktree: { repository: repository.fullName, path: "/tmp/fixture/team", branch, baseCommit: "a".repeat(40),
+        branchCommits: [{ branch: "worker/a", commit: "b".repeat(40) }, { branch: "worker/b", commit: "c".repeat(40) }],
+        createdAt: now, commit: "d".repeat(40) },
+    }],
+  };
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript({ content: `window.EventSource = class {
+      onmessage = null; addEventListener() {} close() {}
+    };` });
+    const diffRequests: string[] = [];
+    await page.route("http://office.test/**", route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/") return route.fulfill({
+        contentType: "text/html", body: '<link rel="icon" href="data:,"><div id="root"></div><script src="/office.js"></script>',
+      });
+      if (url.pathname === "/office.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
+      if (url.pathname === "/api/state") return route.fulfill({ json: fixture });
+      if (url.pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Search off" } });
+      if (url.pathname === "/api/meeting-integration-diff") {
+        diffRequests.push(url.searchParams.get("meetingId") ?? "");
+        return route.fulfill({ json: { available: true, integrationId: "team-review", branch, repository: repository.fullName, files: [] } });
+      }
+      return route.fulfill({ status: 404, body: url.pathname });
+    });
+    await page.goto("http://office.test/");
+    await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
+      "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css"]
+      .map(file => readFileSync(file, "utf8")).join("\n") });
+    await page.getByRole("button", { name: /Manage agents/ }).click();
+    await page.getByRole("tab", { name: "Agents", exact: true }).click();
+    await page.getByRole("button", { name: /Open Avery conversation/ }).click();
+    const draft = "Please check the combined implementation before publishing.";
+    await page.locator("#chat-prompt").fill(draft);
+    await page.getByRole("button", { name: /^Team update:/ }).click();
+    const openCombined = page.getByRole("button", { name: "Open combined changes" });
+    await openCombined.click();
+    await page.getByText("No displayable changes", { exact: true }).waitFor();
+    assert.ok(diffRequests.includes("team-review"), "The saved combined diff was requested");
+    await page.getByRole("button", { name: "Close code canvas" }).click();
+    await openCombined.waitFor();
+    assert.equal(await page.locator("#chat-prompt").inputValue(), draft);
+    assert.equal(await page.getByRole("button", { name: "Options for Avery" }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: "Close code canvas" }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
