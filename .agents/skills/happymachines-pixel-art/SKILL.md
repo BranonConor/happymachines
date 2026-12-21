@@ -82,6 +82,11 @@ sheet or metadata summary instead of loading entire image directories or atlases
 
 ### Reusable in-office art brief
 
+For the reusable contract, renderer caveats and acceptance criteria, see
+[`docs/hd2d-art-brief.md`](../../../docs/hd2d-art-brief.md). Check the
+[dated asset inventory](../../../docs/hd2d-asset-inventory.md) for current
+approval, eligibility and runtime mapping before planning a batch.
+
 Reuse this brief for related assets; add the asset name, purpose, dimensions,
 facing/pose, approved reference ID and any placement constraints to each prompt.
 
@@ -146,6 +151,10 @@ Recorded decision: 48px character canvas, confirmed by the user on 2026-11-23. T
 - Manifest entry, `prompts.md` entry, and sha256 are present
 
 ## Initial clip inventory (agent character)
+
+This is the historical starting inventory, not current coverage. The
+[dated asset inventory](../../../docs/hd2d-asset-inventory.md) records the
+existing Copper directional walk/typing clips and remaining mapping gaps.
 
 Existing: idle-front, walk-down. Needed first, in priority order:
 1. walk-up, walk-side (mirror for the other side)

@@ -1,5 +1,10 @@
 # HappyMachines complete sheet extraction
 
+This document records the original extraction batch, not today's complete
+catalog. For current approval, scene eligibility, runtime mappings and gaps, see
+the [dated inventory](../../../../docs/hd2d-asset-inventory.md) and
+[reusable art brief](../../../../docs/hd2d-art-brief.md).
+
 119 main PNG assets extracted from the neutral-lit master, including all previous plants. Category inventory:
 
 - plants: 12
