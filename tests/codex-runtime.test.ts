@@ -37,6 +37,12 @@ for await (const line of rl) {
       params: { itemId: "command-" + turn, command: "pwd", cwd: process.cwd() } });
   } else if (message.id >= 901 && message.result?.decision === "accept") {
     const current = message.id - 900;
+    for (const [tool, status] of [["spawnAgent", "running"], ["wait", "completed"]]) {
+      send({ jsonrpc: "2.0", method: "item/completed", params: {
+        turnId: "turn-" + current, item: { type: "collabAgentToolCall", id: tool + current, tool, status: "completed",
+          receiverThreadIds: ["contractor-" + current], agentsStates: { ["contractor-" + current]: { status } } }
+      } });
+    }
     send({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { delta: "Codex turn " + current } });
     send({ jsonrpc: "2.0", method: "item/completed", params: { item: { type: "agentMessage", id: "message-" + current, text: "Codex turn " + current } } });
     send({ jsonrpc: "2.0", method: "turn/completed", params: { turn: { id: "turn-" + current, status: "completed" } } });
@@ -60,13 +66,20 @@ for await (const line of rl) {
     assert.equal((await stat(codexHome)).mode & 0o777, 0o700);
     const completed = (expected: string) => new Promise<void>((resolve, reject) => {
       let answer = "";
+      const contractorEvents: string[] = [];
       const timeout = setTimeout(() => { off(); reject(new Error("Codex test turn timed out.")); }, 10_000);
       const off = session.onEvent(event => {
         if (event.type === "assistant.message_delta") answer += event.data.deltaContent;
+        if ((event.type === "tool.execution_start" || event.type === "tool.execution_complete") &&
+          event.data.toolCallId?.startsWith("codex-contractor:")) contractorEvents.push(event.type);
         if (event.type === "session.error") { clearTimeout(timeout); off(); reject(new Error(event.data.message)); }
         if (event.type === "session.idle") {
           clearTimeout(timeout); off();
-          try { assert.equal(answer, expected); resolve(); } catch (error) { reject(error); }
+          try {
+            assert.equal(answer, expected);
+            assert.deepEqual(contractorEvents, ["tool.execution_start", "tool.execution_complete"]);
+            resolve();
+          } catch (error) { reject(error); }
         }
       });
     });

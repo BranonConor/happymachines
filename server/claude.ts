@@ -243,11 +243,10 @@ export class ClaudeCodeSession {
             }
             if (message.type === "system" && message.subtype === "task_notification") {
               if (!message.ambient && !message.skip_transcript && !hiddenSdkTaskIds.has(message.task_id)) {
-                const summary = message.summary.trim().slice(0, 300);
                 emit({ type: "tool.execution_complete", data: {
                   toolCallId: `claude-task:${message.task_id}`,
-                  ...(message.status === "failed" ? { error: summary || "Delegated work failed." } :
-                    { result: { status: message.status, ...(summary ? { summary } : {}) } }),
+                  ...(message.status === "failed" ? { error: { status: "failed" } } :
+                    message.status === "stopped" ? { cancelled: true } : { result: { status: message.status } }),
                 } });
               }
               hiddenSdkTaskIds.delete(message.task_id);
