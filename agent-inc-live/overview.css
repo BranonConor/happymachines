@@ -332,3 +332,40 @@
 
 
 
+
+.hm-provider-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
+  gap: 6px;
+}
+.hm-provider-grid label.hm-provider-choice, .hm-model-option {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+  text-align: left;
+}
+.hm-provider-grid label.hm-provider-choice {
+  padding: 10px 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
+}
+.hm-provider-grid .hm-provider-choice:hover { background: var(--muted); }
+.hm-provider-grid .hm-provider-choice:has([aria-checked="true"]) {
+  background: var(--secondary);
+  border-color: var(--foreground);
+  box-shadow: inset 0 0 0 .5px var(--foreground);
+}
+.hm-provider-choice:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.hm-provider-choice [data-slot="radio-group-item"] { flex: none; width: 13px; height: 13px; }
+.hm-provider-mark { flex: none; width: 26px; height: 26px; padding: 3px; border-radius: 7px; background: #fff; }
+.hm-provider-copy { display: grid; flex: 1; min-width: 0; gap: 2px; color: var(--foreground); font: 550 13px/1.35 var(--font-sans); }
+.hm-provider-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-provider-copy small { font-size: 11.5px; color: var(--muted-foreground); font-weight: 400; }
+.hm-model-field { display: grid; gap: 6px; min-width: 0; font-size: 12px; font-weight: 500; }
+.hm-model-field .hm-model-trigger { width: 100%; height: auto; padding: 9px 12px; border-radius: 11px; background: var(--card); }
+.hm-model-trigger [data-slot="select-value"], [data-slot="select-item-text"]:has(.hm-model-option) { min-width: 0; }
+.hm-model-option { padding-block: 2px; }
