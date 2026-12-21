@@ -1914,6 +1914,32 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "teammate-copper-seated-typing-8dir-review-01",
+    "file": "candidates/characters/teammate-copper-seated-typing-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "category": "characters",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "8755526f51fa250956ff06ffc2836bb900607bad625a7a6fd29780f9f025181f",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "48x48 px cells; 8 directions in order south,east,north,west,south-east,north-east,north-west,south-west; 4 columns by 2 rows; state seated-typing",
+      "characterId": "9da6c897-72ab-4b8b-a837-402ec987d728",
+      "prompt": "Same coworker identity, hair, face, copper cardigan, shirt, pants, colors, outline and proportions. Create a clear seated typing pose: hips resting on a simple office chair seat, thighs horizontal, knees bent, feet down, torso upright, both forearms reaching forward toward an implied desk keyboard. Hands visible in front of body. No desk, keyboard, monitor, floor, or background; keep transparent background. Show the same unmistakable pose consistently from every direction. Keep exact pixel-art style and character scale.",
+      "createdAt": "2026-12-21T02:47:37.435Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "terminal-icon",
     "file": "branding/terminal-icon.png",
     "width": 93,

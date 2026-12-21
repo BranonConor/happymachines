@@ -77,6 +77,32 @@ test("manual sprite imports record origin without fabricated generation provenan
   }
 });
 
+test("sprite candidate intake records an exact frame grid and Pixel Lab character provenance", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-sheet-candidate-"));
+  try {
+    const assets = path.join(directory, "assets");
+    const manifestFile = path.join(assets, "manifest.json");
+    await mkdir(assets, { recursive: true });
+    await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
+    const candidate = await createSpriteCandidate({ sourcePath: sourcePng, id: "seated-teammate-review",
+      category: "characters", tool: "Pixel Lab", characterId: "pixel-lab-character-id", parameters: "47x65 frames; 2 columns × 2 rows; four frames",
+      prompt: "Create the same seated typing pose in four directions.", frameGrid: { frameWidth: 47, frameHeight: 65, columns: 2, rows: 2 },
+      manifestFile, assetDirectory: assets, createdAt: "2026-12-21T00:00:00.000Z" });
+    assert.equal(candidate.kind, "spritesheet");
+    assert.deepEqual(candidate.frameGrid, { frameWidth: 47, frameHeight: 65, columns: 2, rows: 2 });
+    assert.equal(candidate.sceneEligible, false);
+    assert.deepEqual(candidate.provenance, { tool: "Pixel Lab", characterId: "pixel-lab-character-id",
+      parameters: "47x65 frames; 2 columns × 2 rows; four frames",
+      prompt: "Create the same seated typing pose in four directions.", createdAt: "2026-12-21T00:00:00.000Z" });
+    await assert.rejects(createSpriteCandidate({ sourcePath: sourcePng, id: "bad-seated-teammate-review",
+      category: "characters", tool: "Pixel Lab", characterId: "pixel-lab-character-id", parameters: "bad grid",
+      prompt: "Create the same seated typing pose.", frameGrid: { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 },
+      manifestFile, assetDirectory: assets }), /frame grid.*match the PNG dimensions/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("candidate bundle command refreshes the review catalog automatically", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-bundle-cli-"));
   try {
@@ -89,7 +115,8 @@ test("candidate bundle command refreshes the review catalog automatically", asyn
       mkdir(path.dirname(generatedCatalog), { recursive: true })]);
     await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
     await Promise.all([copyFile(path.join(root, "scripts/create-sprite-candidate.mjs"), path.join(scripts, "create-sprite-candidate.mjs")),
-      copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs"))]);
+      copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs")),
+      copyFile(path.join(root, "scripts/write-generated-file.mjs"), path.join(scripts, "write-generated-file.mjs"))]);
     const png = await readFile(sourcePng);
     await writeFile(bundleFile, JSON.stringify({ version: 1, asset: { id: "fern-cli-review", category: "plants",
       tool: "pxl", parameters: "canvas=96x135", prompt: "Create a small fern." }, imageBase64: png.toString("base64") }));
@@ -142,7 +169,8 @@ test("explicit sprite approval records a checked anchor and unlocks generic room
     assert.equal(JSON.parse(await readFile(manifestFile, "utf8")).assets[0].sceneEligible, false,
       "failed catalog generation must roll approval back");
     await Promise.all([copyFile(path.join(root, "scripts/approve-sprite-candidate.mjs"), path.join(scripts, "approve-sprite-candidate.mjs")),
-      copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs"))]);
+      copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs")),
+      copyFile(path.join(root, "scripts/write-generated-file.mjs"), path.join(scripts, "write-generated-file.mjs"))]);
     const result = spawnSync(process.execPath, [path.join(scripts, "approve-sprite-candidate.mjs"),
       "--id", candidate.id, "--anchor", "47,129"], { cwd: directory, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -199,7 +227,8 @@ test("sprite candidate intake records provenance and keeps new art out of produc
     const scripts = path.join(directory, "scripts");
     const generatedCatalog = path.join(directory, "agent-inc/game/sprite-catalog.generated.ts");
     await Promise.all([mkdir(scripts, { recursive: true }), mkdir(path.dirname(generatedCatalog), { recursive: true })]);
-    await copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs"));
+    await Promise.all([copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs")),
+      copyFile(path.join(root, "scripts/write-generated-file.mjs"), path.join(scripts, "write-generated-file.mjs"))]);
     const generated = spawnSync(process.execPath, [path.join(scripts, "generate-sprite-catalog.mjs")], { encoding: "utf8" });
     assert.equal(generated.status, 0, generated.stderr || generated.stdout);
     const catalogSource = await readFile(generatedCatalog, "utf8");

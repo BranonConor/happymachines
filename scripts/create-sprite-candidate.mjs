@@ -85,15 +85,15 @@ function safePart(value, label) {
 }
 
 /** Add a validated, review-only sprite file and manifest entry without granting scene access. */
-export async function createSpriteCandidate({ sourcePath, sourceBytes, id, category, tool, parameters, prompt, jobId, manualSource,
+export async function createSpriteCandidate({ sourcePath, sourceBytes, id, category, tool, parameters, prompt, jobId, characterId, frameGrid, manualSource,
   manifestFile = manifestPath, assetDirectory = assetRoot, createdAt = new Date().toISOString() }) {
   id = safePart(id, "Asset ID");
   category = safePart(category, "Asset category");
   const isManual = manualSource !== undefined;
   if (isManual && (typeof manualSource !== "string" || !manualSource.trim())) throw new Error("Manual imports must record where the asset came from.");
   if (!isManual && tool !== "pxl" && tool !== "Pixel Lab") throw new Error('Tool must be "pxl" or "Pixel Lab".');
-  if (!isManual && tool === "Pixel Lab" && (!jobId || typeof jobId !== "string" || !jobId.trim())) {
-    throw new Error("Pixel Lab candidates must include their generation job ID.");
+  if (!isManual && tool === "Pixel Lab" && ![jobId, characterId].some(value => typeof value === "string" && value.trim())) {
+    throw new Error("Pixel Lab candidates must include their generation job or character ID.");
   }
   if (!isManual && (typeof parameters !== "string" || !parameters.trim())) throw new Error("Record the generation parameters.");
   if (!isManual && (typeof prompt !== "string" || !prompt.trim())) throw new Error("Record the exact generation prompt.");
@@ -102,6 +102,12 @@ export async function createSpriteCandidate({ sourcePath, sourceBytes, id, categ
   if (!sourceBytes && !sourcePath) throw new Error("Provide a PNG file or candidate bundle image.");
   const source = sourceBytes ? Buffer.from(sourceBytes) : await readFile(sourcePath);
   const { width, height } = inspectPng(source, id);
+  if (frameGrid !== undefined && (!frameGrid || !Number.isInteger(frameGrid.frameWidth) || !Number.isInteger(frameGrid.frameHeight) ||
+      !Number.isInteger(frameGrid.columns) || !Number.isInteger(frameGrid.rows) || frameGrid.frameWidth < 1 ||
+      frameGrid.frameHeight < 1 || frameGrid.columns < 1 || frameGrid.rows < 1 ||
+      frameGrid.frameWidth * frameGrid.columns !== width || frameGrid.frameHeight * frameGrid.rows !== height)) {
+    throw new Error(`${id}: sprite frame grid must use positive integers and match the PNG dimensions exactly.`);
+  }
   const relativeFile = `candidates/${category}/${id}.png`;
   const destination = path.join(assetDirectory, relativeFile);
   const nextManifestPath = `${manifestFile}.${randomUUID()}.tmp`;
@@ -135,7 +141,8 @@ export async function createSpriteCandidate({ sourcePath, sourceBytes, id, categ
       width,
       height,
       rgba: true,
-      kind: "sprite",
+      kind: frameGrid ? "spritesheet" : "sprite",
+      ...(frameGrid ? { frameGrid } : {}),
       status: "review candidate; not approved for scene use",
       sceneEligible: false,
       anchorConvention: "unset; choose and verify the ground-contact point before approval",
@@ -143,7 +150,8 @@ export async function createSpriteCandidate({ sourcePath, sourceBytes, id, categ
       method: "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
       sha256,
       provenance: isManual ? { type: "manual import", origin: manualSource.trim(), importedAt: createdAt } :
-        { tool, parameters: parameters.trim(), ...(jobId ? { jobId: jobId.trim() } : {}), prompt: prompt.trim(), createdAt },
+        { tool, parameters: parameters.trim(), ...(jobId ? { jobId: jobId.trim() } : {}),
+          ...(characterId ? { characterId: characterId.trim() } : {}), prompt: prompt.trim(), createdAt },
     };
     const nextManifest = { ...manifest, assets: [...manifest.assets, asset] };
     await writeFile(nextManifestPath, `${JSON.stringify(nextManifest, null, 2)}\n`, { flag: "wx" });
@@ -167,7 +175,7 @@ export async function createSpriteCandidateBundle({ bundle, manifestFile = manif
     !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(bundle.imageBase64)) {
     throw new Error("Candidate bundle format is invalid.");
   }
-  const allowed = new Set(["id", "category", "tool", "parameters", "prompt", "jobId", "manualSource"]);
+  const allowed = new Set(["id", "category", "tool", "parameters", "prompt", "jobId", "characterId", "frameGrid", "manualSource"]);
   if (Object.keys(bundle.asset).some(key => !allowed.has(key))) throw new Error("Candidate bundle metadata contains unsupported fields.");
   const sourceBytes = Buffer.from(bundle.imageBase64, "base64");
   if (sourceBytes.byteLength > 12 * 1024 * 1024 || sourceBytes.toString("base64") !== bundle.imageBase64) {
@@ -179,7 +187,9 @@ export async function createSpriteCandidateBundle({ bundle, manifestFile = manif
 function parseArgs(args) {
   const options = {};
   const keys = new Map([["--image", "sourcePath"], ["--bundle", "bundlePath"], ["--id", "id"], ["--category", "category"],
-    ["--tool", "tool"], ["--parameters", "parameters"], ["--prompt", "prompt"], ["--job-id", "jobId"], ["--origin", "origin"]]);
+    ["--tool", "tool"], ["--parameters", "parameters"], ["--prompt", "prompt"], ["--job-id", "jobId"],
+    ["--character-id", "characterId"], ["--frame-width", "frameWidth"], ["--frame-height", "frameHeight"],
+    ["--columns", "columns"], ["--rows", "rows"], ["--origin", "origin"]]);
   for (let index = 0; index < args.length; index++) {
     const key = args[index];
     if (key === "--help" || key === "-h") return { help: true };
@@ -188,6 +198,14 @@ function parseArgs(args) {
     const value = args[++index];
     if (!value || value.startsWith("--")) throw new Error(`${key} needs a value.`);
     options[name] = value;
+  }
+  const gridKeys = ["frameWidth", "frameHeight", "columns", "rows"];
+  if (gridKeys.some(key => options[key] !== undefined)) {
+    if (gridKeys.some(key => options[key] === undefined || !/^\d+$/.test(options[key]))) {
+      throw new Error("Sprite sheets need positive integer frame width, frame height, columns, and rows.");
+    }
+    options.frameGrid = Object.fromEntries(gridKeys.map(key => [key, Number(options[key])]));
+    for (const key of gridKeys) delete options[key];
   }
   return options;
 }
@@ -198,7 +216,7 @@ async function main() {
   const options = parseArgs(isManual ? args.slice(2) : args);
   if (options.help) {
     process.stdout.write("Stage an artwork file as a review-only sprite candidate. Staging never approves scene use.\n\n" +
-      'Usage: npm run world:asset-candidate -- --image <png> --id <slug> --category <slug> --tool pxl|"Pixel Lab" --parameters <text> --prompt <exact prompt> [--job-id <id>]\n' +
+      'Usage: npm run world:asset-candidate -- --image <png> --id <slug> --category <slug> --tool pxl|"Pixel Lab" --parameters <text> --prompt <exact prompt> [--job-id <id> | --character-id <id>] [--frame-width <px> --frame-height <px> --columns <count> --rows <count>]\n' +
       '   or: npm run world:asset-candidate -- manual import --image <png> --id <slug> --category <slug> --origin <source description>\n' +
       "   or: npm run world:asset-candidate -- --bundle <review-candidate.json>\n");
     return;
