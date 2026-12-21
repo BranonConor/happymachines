@@ -294,3 +294,55 @@ for the original east clips was 93.7 for Mint and 85.1 for Lilac; the tool
 reported singleton and near-duplicate-color notices. The local pxl trace/lint
 route was unavailable. The approval is for these two sheets, not for unreviewed
 work poses or a change to selection behavior.
+
+## Mint and Lilac seated work, 2026-12-21 · review candidates
+
+The user authorized agent quality-review decisions. PixelLab balance was
+1955.40 before the five work-clip jobs and 1905.40 after; each job reported
+10 generations (50 total). The current balance is 1905.40; no more generations
+were run for this milestone.
+
+Exact provider prompts and request parameters are not recoverable from the
+retained PixelLab history. `get_image` returned the images and job IDs but no
+prompt; `list_images` exposed only truncated gallery descriptions. No prompt
+was reconstructed or invented. The manifest explicitly records both the
+unavailable prompt and provider request parameters in each candidate's
+provenance; both sheets remain review candidates with scene use disabled until
+complete provenance can be recovered.
+
+Mint jobs: north transfer `6397a8ab-32c8-429b-bbee-41aad5fe4430`, north hair
+edit `ac0ae834-69c6-4e52-8629-673c97a5c199`, side transfer
+`9406cf61-c08d-416b-b895-7e29b27ca0b6`, and side hair edit
+`72421770-be9e-453c-a8e8-5b062454b0d1`. The exposed gallery description
+prefix was `Replace Copper's appearance with Mint's:...` (truncated). The
+final atlas reuses the approved Mint standing sheet for rows 0-1, takes four
+east/west frames from the side transfer, samples north frames `[0,2,5,7]`
+from the corrected 8-frame north output, and applies a 24-row head-band
+correction to the side frames to avoid lower-body anchor drift.
+
+Lilac transfer job `dac0670e-c5a1-4510-ac3c-16c335ced4c3` is represented by
+current gallery image `6068833c-e677-5bc5-a8d1-95589decc004`. Its exposed
+description prefix was `These are three separate four-frame dire...` (truncated).
+The 4x3 gallery sheet was unpacked as east frames 0-3, north 4-7, and west
+8-11. The packer maps the observed Lilac hair colors to the canonical
+appearance's approved hair ramp before general palette snapping.
+
+`scripts/pack-character-work.py` packs 48x48 frames into a 192x240 4x5 sheet:
+approved standing frames in rows 0-1, then east/north/west work frames in rows
+2/3/4. Both atlases use an
+83-color approved palette, binary alpha, four distinct frames per direction,
+zero off-palette pixels and zero removed alpha islands. Mint snapped 9881
+visible pixels; Lilac snapped 10383. Output SHA-256: Mint
+`cfd7509910f1864628c8d8d85b27b4391351bdb1c8ea4bbdc7edddb3d619f71b`; Lilac
+`e2cc101da6277dbf5cb2ebadcb8288fa3c36e7a1cb1a43c6bc1a95e5371ff487`.
+Measured bottom-contact anchors: Mint east `(26.5,47)`, north
+`(22.71,47)` then `(23.5,47)` for the remaining frames, west `(20.5,47)`;
+Lilac east `(26.5,47)`, north `(23.5,47)`, west `(20.5,47)`. All facings
+have four unique frames and <=1px within-facing anchor drift.
+
+Both final candidates were inspected at native scale and in the actual Office
+renderer at close and room scale under morning/evening light. They stay aligned
+to the workstation/chair and ground contact; no baked floor shadow was found.
+Some hand movement is obscured by the chair. No authored pack, selection, or
+runtime mapping was added: the exact provider prompts/parameters are the named
+provenance dependency, and candidate assets are intentionally not scene-eligible.

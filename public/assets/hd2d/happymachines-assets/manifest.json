@@ -5828,6 +5828,62 @@
         "prompt": "PixelLab walking template; no custom action prompt",
         "createdAt": "2026-12-21T07:51:59.870Z"
       }
+    },
+    {
+      "id": "teammate-mint-work-typing-review-01",
+      "file": "candidates/characters/teammate-mint-work-typing-review-01.png",
+      "category": "characters",
+      "width": 192,
+      "height": 240,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 4,
+        "rows": 5
+      },
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+      "source": "Pixel Lab",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "cfd7509910f1864628c8d8d85b27b4391351bdb1c8ea4bbdc7edddb3d619f71b",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "Provider request parameters unavailable; known output and processing: 48x48 frames; source jobs 6397a8ab-32c8-429b-bbee-41aad5fe4430, 9406cf61-c08d-416b-b895-7e29b27ca0b6, ac0ae834-69c6-4e52-8629-673c97a5c199, 72421770-be9e-453c-a8e8-5b062454b0d1; east/west 4 frames each, north sampled at [0,2,5,7]; 24-row head-band composite for side facings; packed 4x5 by scripts/pack-character-work.py, 83-color palette, binary alpha, no off-palette pixels",
+        "jobId": "9406cf61-c08d-416b-b895-7e29b27ca0b6",
+        "prompt": "NOT RECOVERABLE: Pixel Lab list_images exposes only the truncated gallery description prefix \"Replace Copper's appearance with Mint's:...\"; the full generation prompt and exact request parameters are not available in retained job history.",
+        "createdAt": "2026-12-21T09:00:54.351Z"
+      }
+    },
+    {
+      "id": "teammate-lilac-work-typing-review-01",
+      "file": "candidates/characters/teammate-lilac-work-typing-review-01.png",
+      "category": "characters",
+      "width": 192,
+      "height": 240,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 4,
+        "rows": 5
+      },
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+      "source": "Pixel Lab",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "e2cc101da6277dbf5cb2ebadcb8288fa3c36e7a1cb1a43c6bc1a95e5371ff487",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "Provider request parameters unavailable; known output and processing: 48x48 frames; Pixel Lab transfer_outfit job dac0670e-c5a1-4510-ac3c-16c335ced4c3; current gallery sheet 6068833c-e677-5bc5-a8d1-95589decc004 at 4x3; east frames 0-3, north 4-7, west 8-11; packed 4x5 by scripts/pack-character-work.py, 83-color palette with Lilac hair ramp normalization, binary alpha, no off-palette pixels",
+        "jobId": "dac0670e-c5a1-4510-ac3c-16c335ced4c3",
+        "prompt": "NOT RECOVERABLE: Pixel Lab list_images exposes only the truncated gallery description prefix \"These are three separate four-frame dire...\"; the full generation prompt and request parameters are not available in retained job history.",
+        "createdAt": "2026-12-21T09:00:54.783Z"
+      }
     }
   ],
   "qa": {

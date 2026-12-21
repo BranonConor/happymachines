@@ -76,6 +76,27 @@ test("reviewed Mint and Lilac standing and walk grids resolve through the charac
   }
 });
 
+test("Mint and Lilac work candidates cannot enter authored packs or become selectable identities", () => {
+  for (const name of ["mint", "lilac"]) {
+    const definition: AuthoredCharacterArtDefinition = {
+      render: { width: 0.95, height: 1.32, y: 0.67, z: 0 },
+      idle: {
+        assetId: `teammate-${name}-work-typing-review-01`,
+        grid: { frameWidth: 48, frameHeight: 48, columns: 4, rows: 5 },
+        frames: { right: { row: 0, column: 1 }, away: { row: 0, column: 2 }, left: { row: 0, column: 3 } },
+      },
+      walking: {
+        assetId: `teammate-${name}-walk-3dir-review-01`,
+        grid: { frameWidth: 48, frameHeight: 48, columns: 8, rows: 3 },
+        rows: { right: 0, away: 1, left: 2 },
+        columns: [0, 1, 2, 3, 4, 5, 6, 7], framesPerSecond: 10, loop: true,
+      },
+    };
+    assert.throws(() => validateAuthoredCharacterArt(definition), /scene-approved character sprite/);
+    assert.throws(() => characterDefinitionById(`happymachines.studio-${name}`), /Unknown character definition/);
+  }
+});
+
 test("celebration motion is character-authored and older packs keep the established fallback", () => {
   const character = characterDefinitionById("happymachines.coworker");
   assert.deepEqual(characterCelebrationMotionFor(character), { bobAmplitude: 0.09, speed: 6.5 });
