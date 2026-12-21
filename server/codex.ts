@@ -1,3 +1,4 @@
+import { CodexContractors } from "./codex-contractors.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
@@ -70,6 +71,7 @@ export class CodexAppServerSession implements LiveSession {
   private child!: ChildProcessWithoutNullStreams;
   private nextId = 0;
   private pending = new Map<number, Pending>();
+  private readonly contractors = new CodexContractors();
   private listeners = new Set<(event: AgentRuntimeEvent) => void>();
   private currentTurnId?: string;
   private currentTaskId?: string;
@@ -319,6 +321,9 @@ export class CodexAppServerSession implements LiveSession {
       if (steps.length) this.emit({ type: "assistant.plan_updated", data: { steps } }, this.taskForNotification(params));
     } else if (message.method === "item/started") {
       const item = params.item as Json | undefined;
+      if (item?.type === "collabAgentToolCall" && this.taskForNotification(params) === this.currentTaskId) {
+        for (const event of this.contractors.observe(item)) this.emit(event, this.taskForNotification(params));
+      }
       if (item?.type === "commandExecution") {
         this.calls++;
         this.emit({ type: "tool.execution_start", data: { toolCallId: String(item.id ?? ""), toolName: "bash",
@@ -342,6 +347,9 @@ export class CodexAppServerSession implements LiveSession {
       }
     } else if (message.method === "item/completed") {
       const item = params.item as Json | undefined;
+      if (item?.type === "collabAgentToolCall" && this.taskForNotification(params) === this.currentTaskId) {
+        for (const event of this.contractors.observe(item)) this.emit(event, this.taskForNotification(params));
+      }
       if (item?.type === "fileChange") {
         const changes = changedFiles(item);
         this.filesChanged += changes.length || 1;
@@ -463,6 +471,7 @@ export class CodexAppServerSession implements LiveSession {
     const nextToken = await this.getToken();
     if (nextToken !== this.token) { this.token = nextToken; await this.restart(); }
     this.lastTurnError = undefined;
+    this.contractors.reset();
     this.currentTaskId = taskId;
     try {
       await this.request("turn/start", { threadId: this.sessionId, input: [{ type: "text", text: prompt }] });

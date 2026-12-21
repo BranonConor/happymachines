@@ -1,3 +1,4 @@
+import { ContractorList, type Contractor } from "./contractors";
 import type { Agent, Meeting } from "../../server/types";
 import { teamRapport } from "../../shared/team-rapport";
 import { Button } from "./components/ui/button";
@@ -6,7 +7,7 @@ import "./organization.css";
 
 export type OrganizationMember = {
   id: string; sessionId: string; name: string; title: string; portrait: string;
-  phase: Agent["phase"]; memberIds?: string[];
+  phase: Agent["phase"]; memberIds?: string[]; contractors: Contractor[];
 };
 
 export function Organization({ members, meetings, open, manage }: {
@@ -36,6 +37,7 @@ export function Organization({ members, meetings, open, manage }: {
         <Button size="icon-sm" variant="ghost" onClick={() => manage(manager.sessionId)}
           aria-label={`Edit ${manager.name}'s team`}><Settings2Icon /></Button>
       </div>
+      <ContractorList contractors={manager.contractors} />
       <ul className="org-reports" aria-label={`${manager.name}'s direct reports`}>
         {(manager.memberIds ?? []).flatMap(id => {
           const teammate = byId.get(id);
@@ -45,15 +47,20 @@ export function Organization({ members, meetings, open, manage }: {
             {rapport.completedHandoffs > 0 && <div className="org-rapport" title={`${rapport.acceptedReviews} accepted reviews`}>
               {rapport.completedHandoffs} completed {rapport.completedHandoffs === 1 ? "handoff" : "handoffs"}
               {rapport.acceptedReviews > 0 && ` · ${rapport.acceptedReviews} accepted`}
-            </div>}</li>];
+            </div>}
+            <ContractorList contractors={teammate.contractors} />
+          </li>];
         })}
       </ul>
     </article>)}
     {!!independent.length && <div className="org-independent">
       <h3>Independent agents</h3>
-      {independent.map(member => <div className="org-manager" key={member.id}>{person(member)}
-        <Button size="icon-sm" variant="ghost" onClick={() => manage(member.sessionId)}
-          aria-label={`Configure ${member.name}'s team`}><Settings2Icon /></Button>
+      {independent.map(member => <div key={member.id}>
+        <div className="org-manager">{person(member)}
+          <Button size="icon-sm" variant="ghost" onClick={() => manage(member.sessionId)}
+            aria-label={`Configure ${member.name}'s team`}><Settings2Icon /></Button>
+        </div>
+        <ContractorList contractors={member.contractors} />
       </div>)}
     </div>}
     {members.some(member => member.memberIds === undefined) && <p className="org-notice">

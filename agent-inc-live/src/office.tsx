@@ -1,3 +1,4 @@
+import { contractorsFor, ContractorList } from "./contractors";
 import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { goalCommand, isGoal, outcome, roundLimit } from "../../shared/hackathon";
@@ -4490,6 +4491,7 @@ function LiveOffice() {
                 <PopoverContent align="end" className="w-[min(24rem,calc(100vw-2rem))]">
                   <PopoverHeader>
                     <PopoverTitle>Team update</PopoverTitle>
+                    <ContractorList contractors={contractorsFor(sdkRoom?.tasks ?? [], selectedAgent.id)} />
                     <PopoverDescription>
                       {selectedTeamStatus.detail}
                       {selectedTeamUpdatedAt ? <time className="mt-1 block text-xs text-muted-foreground"
@@ -5413,7 +5415,8 @@ function LiveOffice() {
                   <Organization members={sdkRoom.agents.filter(agent => !agent.archived).map(agent => ({
                     id: agent.id, sessionId: agent.sessionId, name: agentName(sdkRoom, agent),
                     title: personaFor(sdkRoom, agent)?.profile.title ?? "", portrait: agentPortrait(agentArt(sdkRoom, agent)),
-                    phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds
+                    phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds,
+                    contractors: contractorsFor(sdkRoom.tasks ?? [], agent.id)
                   }))} meetings={sdkRoom.meetings ?? []} open={selectActor}
                     manage={sessionId => { selectActor(sessionId); setSettingsOpen(true); }} />}
                 {rosterView === "people" && !!sdkRoom?.agents.length && <div className="agent-roster-search">
@@ -5666,6 +5669,7 @@ function LiveOffice() {
                         Assign desk…
                       </AppButton>}
                     </div>
+                    <ContractorList contractors={contractorsFor(sdkRoom?.tasks ?? [], selectedAgent.id)} />
                     {selectedPersona && !selectedAgent.archived && <DelegationTeamSettings
                       key={selectedPersona.id} manager={selectedPersona}
                       coworkers={delegationTeamOptions(selectedPersona.teamMemberIds,

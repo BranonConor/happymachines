@@ -21,3 +21,14 @@
 .org-notice { line-height: 1.5; }
 .org-roster-toggle { display: flex; gap: 3px; padding: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--muted); margin: 0 16px 10px; }
 .org-roster-toggle > button { flex: 1; }
+.org-contractors { margin: 2px 6px 4px 12px; border: 1px dashed var(--border); border-radius: 8px; padding: 6px 8px; font-size: 11px; color: var(--muted-foreground); }
+.org-contractors summary { cursor: pointer; }
+.org-contractors summary > span { font-weight: 550; margin-inline: 4px; color: var(--foreground); }
+.org-contractors summary small { float: right; }
+.org-contractors ul { display: grid; gap: 7px; padding: 8px 2px 2px; margin: 0; list-style: none; }
+.org-contractors li { display: flex; gap: 6px; align-items: center; }
+.org-contractors li small { margin-left: auto; }
+.contractor-indicator { height: 7px; width: 7px; border-radius: 50%; background: var(--muted-foreground); }
+.contractor-indicator[data-status="running"] { background: #2989db; }
+.contractor-indicator[data-status="done"] { background: #47865c; }
+.contractor-indicator[data-status="error"] { background: var(--destructive); }
