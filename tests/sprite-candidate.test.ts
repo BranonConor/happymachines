@@ -73,6 +73,27 @@ test("Lilac standing sheet is approved but remains unmapped from authored runtim
   assert.equal(mappedIntoAuthoredCharacter, false, "standing art alone must not imply a selectable authored character pack");
 });
 
+test("reviewed directional walking sheets retain their grids, anchors, pixels, and provenance", async () => {
+  const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
+  const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
+  for (const [name, hash, opaque] of [
+    ["mint", "b2e21800c148c8225806e63e36d2f97c6d123b4e1af2ae99d181513a0fe506ff", 14755],
+    ["lilac", "54efcfd9d281e2a64d50a9a7cc06f560ae9b60d69d3dcfa940b9259daf4f0702", 15500],
+  ] as const) {
+    const asset = manifest.assets.find((entry: { id: string }) => entry.id === `teammate-${name}-walk-3dir-review-01`);
+    assert.ok(asset);
+    assert.equal(asset.sceneEligible, true);
+    assert.equal(asset.sceneBehavior, "character-sheet");
+    assert.match(asset.status, /approved for authored character packs/);
+    assert.deepEqual(asset.frameGrid, { frameWidth: 48, frameHeight: 48, columns: 8, rows: 3 });
+    assert.deepEqual(asset.anchorPixels, [24, 48]);
+    assert.deepEqual([asset.width, asset.height, asset.alphaMode, asset.opaquePixels], [384, 144, "binary", opaque]);
+    assert.equal(asset.provenance.tool, "Pixel Lab");
+    assert.equal(asset.sha256, hash);
+    assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), hash);
+  }
+});
+
 function pngChunk(type: string, data: Buffer) {
   const name = Buffer.from(type, "ascii");
   let crc = 0xffffffff;
@@ -117,6 +138,33 @@ function solidRgbaPng(width: number, height: number, color: readonly [number, nu
 
 const pillowAvailable = spawnSync("python3", ["-c", "import PIL"], { encoding: "utf8" }).status === 0;
 
+test("walking frames stay centered near their ground anchor and have distinct poses", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
+  const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets/candidates/characters");
+  for (const name of ["mint", "lilac"]) {
+    const inspected = spawnSync("python3", ["-c", [
+      "from PIL import Image",
+      "import json,sys",
+      "im=Image.open(sys.argv[1]).convert('RGBA')",
+      "rows=[]",
+      "for row in range(3):",
+      " frames=[im.crop((i*48,row*48,(i+1)*48,(row+1)*48)) for i in range(8)]",
+      " rows.append({'bounds':[f.getchannel('A').getbbox() for f in frames],'unique':len({f.tobytes() for f in frames})})",
+      "print(json.dumps(rows))",
+    ].join("\n"), path.join(assetRoot, `teammate-${name}-walk-3dir-review-01.png`)], { encoding: "utf8" });
+    assert.equal(inspected.status, 0, inspected.stderr);
+    const rows: { bounds: [number, number, number, number][]; unique: number }[] = JSON.parse(inspected.stdout);
+    assert.equal(rows.length, 3);
+    for (const row of rows) {
+      assert.equal(row.bounds.length, 8);
+      assert.equal(row.unique, 8);
+      for (const [left, top, right, bottom] of row.bounds) {
+        assert.ok(left < 24 && right > 24 && top > 0 && bottom >= 44 && bottom <= 47,
+          `${name} frame does not fit its 48px canvas and [24,48] ground anchor`);
+      }
+    }
+  }
+});
+
 test("character appearance packer uses the selected canonical palette", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-character-appearance-"));
   try {
@@ -143,6 +191,53 @@ test("character appearance packer uses the selected canonical palette", { skip: 
     { cwd: root, encoding: "utf8" });
     assert.notEqual(unknownAppearance.status, 0);
     assert.match(unknownAppearance.stderr, /Unknown coworker appearance/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("walking packer preserves the frame grid and rejects clipped or missing frames", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-character-walk-"));
+  try {
+    const source = path.join(directory, "source");
+    const output = path.join(directory, "walk.png");
+    const createFrames = spawnSync("python3", ["-c", [
+      "from pathlib import Path",
+      "from PIL import Image",
+      "import sys",
+      "root=Path(sys.argv[1])",
+      "for direction in ('east','north','west'):",
+      " p=root/direction; p.mkdir(parents=True)",
+      " for i in range(8):",
+      "  im=Image.new('RGBA',(64,64)); im.paste((178,154,203,255),(24+i%2,16,40+i%2,54)); im.save(p/f'frame_{i:03}.png')",
+    ].join("\n"), source], { cwd: root, encoding: "utf8" });
+    assert.equal(createFrames.status, 0, createFrames.stderr);
+    const pack = (destination: string) => spawnSync("python3", [path.join(root, "scripts/pack-character-walk.py"),
+      "--appearance-id", "happymachines.coworker.lilac", source, destination], { cwd: root, encoding: "utf8" });
+    const packed = pack(output);
+    assert.equal(packed.status, 0, packed.stderr);
+    assert.match(packed.stdout, /3 directions x 8 frames/);
+    assert.match(packed.stdout, /off-palette=0/);
+    const inspected = spawnSync("python3", ["-c",
+      "from PIL import Image; import json,sys; im=Image.open(sys.argv[1]).convert('RGBA'); print(json.dumps([im.size,sorted(set(im.getchannel('A').getdata()))]))",
+      output], { cwd: root, encoding: "utf8" });
+    assert.equal(inspected.status, 0, inspected.stderr);
+    assert.deepEqual(JSON.parse(inspected.stdout), [[384, 144], [0, 255]]);
+
+    const frame = path.join(source, "east", "frame_000.png");
+    const originalFrame = await readFile(frame);
+    const clip = spawnSync("python3", ["-c",
+      "from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.putpixel((0,0),(1,2,3,255)); im.save(sys.argv[1])",
+      frame], { encoding: "utf8" });
+    assert.equal(clip.status, 0, clip.stderr);
+    const clipped = pack(path.join(directory, "clipped.png"));
+    assert.notEqual(clipped.status, 0);
+    assert.match(clipped.stderr, /crop would clip visible pixels/);
+    await writeFile(frame, originalFrame);
+    await rm(path.join(source, "north", "frame_007.png"));
+    const missing = pack(path.join(directory, "missing.png"));
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /expected exactly 8 sequential frames/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

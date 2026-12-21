@@ -231,3 +231,66 @@ Downloaded the eight original 48x48 rotations to `.local/art-staging/45ec22db-20
 Original SHA-256 by direction: south `616a3b38aa1d15f296a599fc32e17c5348c3e714353b5de555c506432097df01`; east `46441c3fbe77151c637de24f44716885222b1ad6aa1e4a3d606e93b4fa7e7e5b`; north `d26fa5cf44de259253b8ff8106a45b9d9cb7275c51742c0d51c54e12225469d3`; west `a8339fd782396e1875d3e102e16aa0c5712f1d53c08a375f9d16c52bce6e0e14`; south-east `483cb32c69e68678156664f3c9afc36932e49bd93d61eaea91a4d8b83387c836`; north-east `a7f2239edb7aa6ab38274212fdbf6521be90fa99d13489388a4bca82692ed931`; north-west `83369590d90c642a7c2b4988c126dbfc7589d3195a9fff430810fbdbf998bdfe`; south-west `d6f199040665dc0cccac2603308b2b65bb5e1c02271a56fb80ead805689d66a0`.
 
 Review: the packed sheet was inspected at native size and 4x nearest-neighbor beside Copper and Mint. PixelLab lint on the south view reported zero errors and warnings; its three informational notices were 126 one-to-two-pixel clusters, possible pillow shading, and a single connected silhouette. The actual Office renderer showed Copper, Mint and static Lilac together at morning and evening lighting, focused scale and full-room scale. Silhouette and feet remained readable, with no background fringe, floor shadow or halo. The character-only approval leaves selection and motion mappings unchanged. The local pxl CLI was unavailable; provider lint plus decoded-alpha and renderer checks were used.
+
+## Mint and Lilac directional walking, 2026-12-21
+
+The user authorized the agent to make quality-reviewed production art decisions.
+The agent reviewed and approved `teammate-mint-walk-3dir-review-01` and
+`teammate-lilac-walk-3dir-review-01` for future authored character packs.
+These are walking sheets only, not selectable packs or working poses; existing
+procedural selections and Copper's approved art are unchanged.
+
+PixelLab MCP `animate_character`, `mode=pixminimax`, `template_action=walking`,
+eight frames per direction; no custom action prompt, seed or motion adjustments
+were supplied. The provider's walking template uses the original stored
+character rotations; those rotations were not overwritten. Mint character
+`8d27aac1-76ce-476f-889b-f0fe3eba2fcf`, animation group
+`c8b7db3d-2b2a-4bf2-a751-fc544de72645`: east job
+`4ff9ed09-53a4-482f-92d1-bbcb44e7d149`, north
+`c0171304-bed3-4e0b-89eb-e586a3f8f0ad`, west
+`eeccdbfd-d44b-41c3-9b22-e85879d8a4e0`. Lilac character
+`45ec22db-209a-45ec-9f3e-272f145d0905`, animation group
+`65b12126-22c2-4dbb-ae37-28b746a06477`: east job
+`e71b78dc-b3e5-4e3d-8c91-9b5f8a439df0`, north
+`87492ea7-354e-4988-a9b3-f03e0051088f`, west
+`e2273fb1-88fb-493f-ae49-c5f317551eaa`. Six directions cost six
+generations in total; balance was 1982 before and 1976 after. The first Mint
+east direction was reviewed before the other five were requested.
+
+Export each character ZIP and run `python3 scripts/pack-character-walk.py
+--appearance-id happymachines.coworker.<mint-or-lilac>
+<export>/Idle/animations/HappyMachines_walking_review <output>.png`.
+The original frames are 64x64 for Mint and 60x60 for Lilac; the script rejects
+any visible pixels outside the centered 48x48 crop, non-binary alpha, unequal
+canvases or missing frames. It does not resize, and packs east/north/west as
+three rows of eight 48x48 frames with the shared per-frame ground anchor
+`[24,48]`. Its palette is the same explicit 83-color union of approved Copper,
+file-cabinet and the selected canonical appearance used for the standing
+sheets. Mint snapped 14755 visible pixels; Lilac snapped 15500. Both have zero
+off-palette pixels and zero removed alpha islands. Their respective output
+SHA-256 hashes are
+`b2e21800c148c8225806e63e36d2f97c6d123b4e1af2ae99d181513a0fe506ff`
+and `54efcfd9d281e2a64d50a9a7cc06f560ae9b60d69d3dcfa940b9259daf4f0702`.
+
+For source verification, the SHA-256 of the eight PNG files concatenated in
+frame order is: Mint east
+`d8a09255c40e13ff0d2d5d1f2f3adf00b578523357f488f46cee4911c6a14751`,
+north `05918bbf5ee2b5b62f61e1dee1a59405b3b419ab43165107d21a0388e51e6888`,
+west `cc49bb3c435d47bc94a45c22749be8f063d892600d42f32165c73eab994635fb`;
+Lilac east `a03ba2a7e33cf9ecdc293435c1f4b22f17d4b4dcd120b337825973162584b7a5`,
+north `7b43041cb108d65324ea8aaf547ab57845c9e868e2900f61fcdd3b009afa70cf`,
+west `f5e5cc39ac4b36beb64565f4838e556d5aaf245d8c3ebee35c128da4f0628da3`.
+
+Review: all 24 frames per sheet were compared at native and 3x scale with the
+matching approved standing directions. All frames have distinct poses; the
+cycle seam was compared with adjacent frame changes. An isolated fixture
+injected review textures into the actual Office renderer without changing
+catalog eligibility; all three facings for each character were inspected in
+morning and evening light, including sequential room-scale frames at the
+existing Copper render size and 10 fps. Feet stay near the ground anchor and
+the walking silhouettes are visible, though the rear-facing stride is subtler
+at room scale. No baked floor or halo was observed. PixelLab's animation score
+for the original east clips was 93.7 for Mint and 85.1 for Lilac; the tool
+reported singleton and near-duplicate-color notices. The local pxl trace/lint
+route was unavailable. The approval is for these two sheets, not for unreviewed
+work poses or a change to selection behavior.

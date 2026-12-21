@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { authoredCharacterFrameAt, type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
+import { authoredCharacterFrameAt, validateAuthoredCharacterArt, type AuthoredCharacterArtDefinition,
+  type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
 import { characterCelebrationMotionFor, characterDefinitionById, characterPoseFor,
   validateCharacterDefinition } from "../agent-inc/game/character-content.js";
 import type { CharacterPose, Facing } from "../agent-inc/game/sprite-art.js";
@@ -49,6 +50,30 @@ test("reduced motion holds the first authored action frame", () => {
 
 test("an authored idle clip takes priority over its still pose", () => {
   assert.equal(authoredCharacterFrameAt(art, "idle", "idle", "left", 0.6, 0, false), "idle-left-2");
+});
+
+test("reviewed Mint and Lilac standing and walk grids resolve through the character catalog", () => {
+  for (const name of ["mint", "lilac"]) {
+    const definition: AuthoredCharacterArtDefinition = {
+      render: { width: 0.95, height: 1.32, y: 0.67, z: 0 },
+      idle: {
+        assetId: `teammate-${name}-cardigan-8dir-review-01`,
+        grid: { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 },
+        frames: { right: { row: 0, column: 1 }, away: { row: 0, column: 2 }, left: { row: 0, column: 3 } },
+      },
+      walking: {
+        assetId: `teammate-${name}-walk-3dir-review-01`,
+        grid: { frameWidth: 48, frameHeight: 48, columns: 8, rows: 3 },
+        rows: { right: 0, away: 1, left: 2 },
+        columns: [0, 1, 2, 3, 4, 5, 6, 7], framesPerSecond: 10, loop: true,
+      },
+    };
+    assert.doesNotThrow(() => validateAuthoredCharacterArt(definition));
+    assert.throws(() => validateAuthoredCharacterArt({ ...definition,
+      walking: { ...definition.walking, grid: { ...definition.walking.grid, rows: 4 } } }), /dimensions/);
+    assert.throws(() => validateAuthoredCharacterArt({ ...definition,
+      walking: { ...definition.walking, rows: { ...definition.walking.rows, left: 3 } } }), /walking row/);
+  }
 });
 
 test("celebration motion is character-authored and older packs keep the established fallback", () => {

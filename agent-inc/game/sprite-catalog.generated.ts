@@ -2216,6 +2216,39 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "teammate-lilac-walk-3dir-review-01",
+    "file": "candidates/characters/teammate-lilac-walk-3dir-review-01.png",
+    "width": 384,
+    "height": 144,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Twenty-four original 60x60 frames center-cropped without clipping or resizing, palette-snapped and checked for small alpha islands by scripts/pack-character-walk.py; staged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "54efcfd9d281e2a64d50a9a7cc06f560ae9b60d69d3dcfa940b9259daf4f0702",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "pixminimax template_action=walking; 8 frames per direction; east,north,west; 60x60 source frames; center crop to 48x48 and palette snap via scripts/pack-character-walk.py",
+      "jobId": "e71b78dc-b3e5-4e3d-8c91-9b5f8a439df0",
+      "characterId": "45ec22db-209a-45ec-9f3e-272f145d0905",
+      "prompt": "PixelLab walking template; no custom action prompt",
+      "createdAt": "2026-12-21T07:51:59.870Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 8,
+      "rows": 3
+    }
+  },
+  {
     "id": "teammate-mint-cardigan-8dir-review-01",
     "file": "candidates/characters/teammate-mint-cardigan-8dir-review-01.png",
     "width": 192,
@@ -2246,6 +2279,39 @@ export const SPRITE_CATALOG = [
       "frameHeight": 48,
       "columns": 4,
       "rows": 2
+    }
+  },
+  {
+    "id": "teammate-mint-walk-3dir-review-01",
+    "file": "candidates/characters/teammate-mint-walk-3dir-review-01.png",
+    "width": 384,
+    "height": 144,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Twenty-four original 64x64 frames center-cropped without clipping or resizing, palette-snapped and checked for small alpha islands by scripts/pack-character-walk.py; staged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "b2e21800c148c8225806e63e36d2f97c6d123b4e1af2ae99d181513a0fe506ff",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "pixminimax template_action=walking; 8 frames per direction; east,north,west; 64x64 source frames; center crop to 48x48 and palette snap via scripts/pack-character-walk.py",
+      "jobId": "4ff9ed09-53a4-482f-92d1-bbcb44e7d149",
+      "characterId": "8d27aac1-76ce-476f-889b-f0fe3eba2fcf",
+      "prompt": "PixelLab walking template; no custom action prompt",
+      "createdAt": "2026-12-21T07:51:58.992Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 8,
+      "rows": 3
     }
   },
   {

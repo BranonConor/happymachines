@@ -178,3 +178,23 @@ Evidence: [pixel-art skill](../.agents/skills/happymachines-pixel-art/SKILL.md),
 [environment normalization](../agent-inc/game/environment-content.ts),
 [world renderer](../agent-inc/game/world.ts) and
 [HUD character selection](../agent-inc-live/src/office.tsx).
+
+## Directional walking update
+
+After the snapshot above, Mint and Lilac each gained an approved 48 x 48
+directional walking sheet: eight frames each for east, north and west. Copper's
+existing approved walking sheet remains unchanged. The new sheets are
+catalog-eligible for authored packs, but **neither is mapped to a selectable
+authored definition**. Mint and Lilac still use their existing procedural
+appearance selections; Copper remains the only selectable authored identity.
+Their approved standing and walking art alone does not provide their missing
+seated/working action artwork. Mapping those two sheets as complete packs
+would fall back to standing art for work and change the current procedural
+work presentation. A later pack integration needs appropriate action artwork
+and reviewed mappings as well as standing and walking assets.
+
+The sheets, processing, frame and scene reviews, generation jobs and approval
+are recorded in [prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md).
+The 16 palette/silhouette appearance choices remain choices, not a defined
+roster of 16 unique identities. This update does not add other action families
+or assert coverage for the 13 choices without approved standing sheets.

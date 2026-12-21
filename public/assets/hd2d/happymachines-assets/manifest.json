@@ -5744,6 +5744,90 @@
         "prompt": "Lilac, a distinct HappyMachines office coworker appearance. One single full-body humanoid figure per direction, standing upright with feet at the bottom-center ground contact. Warm medium skin, shoulder-length softly layered deep plum hair framing the face (clear long-hair silhouette, not the short side-part from the reference), muted lilac cardigan over a warm cream shirt, dark charcoal trousers, simple dark shoes, and one small apricot accent centered at the collar. Friendly, capable, compact chibi proportions, large readable head and sturdy simple limbs. Keep the same identity, outfit, palette and proportions across all eight directions. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading, transparent binary-alpha background. No additional people, lineup, collage, text, held items, furniture, floor, cast shadow, glow, or baked lighting. Match the reference's apparent sprite scale and pixel discipline while making Lilac clearly different in silhouette, hair, outfit color and details.",
         "createdAt": "2026-12-21T07:21:10.872Z"
       }
+    },
+    {
+      "id": "teammate-mint-walk-3dir-review-01",
+      "file": "candidates/characters/teammate-mint-walk-3dir-review-01.png",
+      "category": "characters",
+      "width": 384,
+      "height": 144,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 8,
+        "rows": 3
+      },
+      "status": "approved for authored character packs",
+      "sceneEligible": true,
+      "sceneBehavior": "character-sheet",
+      "anchorPixels": [
+        24,
+        48
+      ],
+      "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+      "alphaMode": "binary",
+      "opaquePixels": 14755,
+      "boundsInclusive": [
+        13,
+        2,
+        369,
+        141
+      ],
+      "source": "Pixel Lab",
+      "method": "Twenty-four original 64x64 frames center-cropped without clipping or resizing, palette-snapped and checked for small alpha islands by scripts/pack-character-walk.py; staged by scripts/create-sprite-candidate.mjs",
+      "sha256": "b2e21800c148c8225806e63e36d2f97c6d123b4e1af2ae99d181513a0fe506ff",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "pixminimax template_action=walking; 8 frames per direction; east,north,west; 64x64 source frames; center crop to 48x48 and palette snap via scripts/pack-character-walk.py",
+        "jobId": "4ff9ed09-53a4-482f-92d1-bbcb44e7d149",
+        "characterId": "8d27aac1-76ce-476f-889b-f0fe3eba2fcf",
+        "prompt": "PixelLab walking template; no custom action prompt",
+        "createdAt": "2026-12-21T07:51:58.992Z"
+      }
+    },
+    {
+      "id": "teammate-lilac-walk-3dir-review-01",
+      "file": "candidates/characters/teammate-lilac-walk-3dir-review-01.png",
+      "category": "characters",
+      "width": 384,
+      "height": 144,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 8,
+        "rows": 3
+      },
+      "status": "approved for authored character packs",
+      "sceneEligible": true,
+      "sceneBehavior": "character-sheet",
+      "anchorPixels": [
+        24,
+        48
+      ],
+      "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+      "alphaMode": "binary",
+      "opaquePixels": 15500,
+      "boundsInclusive": [
+        11,
+        2,
+        371,
+        140
+      ],
+      "source": "Pixel Lab",
+      "method": "Twenty-four original 60x60 frames center-cropped without clipping or resizing, palette-snapped and checked for small alpha islands by scripts/pack-character-walk.py; staged by scripts/create-sprite-candidate.mjs",
+      "sha256": "54efcfd9d281e2a64d50a9a7cc06f560ae9b60d69d3dcfa940b9259daf4f0702",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "pixminimax template_action=walking; 8 frames per direction; east,north,west; 60x60 source frames; center crop to 48x48 and palette snap via scripts/pack-character-walk.py",
+        "jobId": "e71b78dc-b3e5-4e3d-8c91-9b5f8a439df0",
+        "characterId": "45ec22db-209a-45ec-9f3e-272f145d0905",
+        "prompt": "PixelLab walking template; no custom action prompt",
+        "createdAt": "2026-12-21T07:51:59.870Z"
+      }
     }
   ],
   "qa": {
