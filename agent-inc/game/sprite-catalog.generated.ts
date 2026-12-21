@@ -707,6 +707,39 @@ export const SPRITE_CATALOG = [
     "sha256": "46e7127ec05d26e7c68bf5db2c4897c2bf349007367eb4fd5a10cac46bd05cd8"
   },
   {
+    "id": "cedar-standing-8dir-review-01",
+    "file": "candidates/characters/cedar-standing-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Reviewed native eight-direction contact sheet against approved Mint/Copper refs; 8 frames plus full sheet traced/rebuilt byte-exact. RGBA 192x96, 4x2 48px, binary alpha, fixed [24,48] bottom-center anchor; all feet on row 47, 83-color palette, 0 off-palette. Inspected overlays: 338 orphan and 7 jaggy heuristic pixels; color heuristic counts by facing (S/E/N/W/SE/NE/NW/SW): 26/25/none/26/26/27/26/25. No pillow or near-duplicate-color findings; marks are internal detail, no broken outer contour or detached object. Actual createWorld Office renderer reviewed east/west with Mint/Copper at neutral, 09:00 and 18:00 in close and room views; durable captures in docs/asset-reviews/cedar-office-*.png; no browser errors.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "7c57f5d8d4bf8abbe341382e03655aeabf460b52bec3bccba791d95e7bb76b09",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_character_pro_flash; 48x48; 8 directions; low top-down; mannequin; seed 2026122116; approved Mint south frame as style reference for pixel density, clusters, outlines and shading only; color_palette=false; palette snapped/aligned with scripts/pack-character-appearance.py using happymachines.coworker.mint palette",
+      "jobId": "befc5e8a-20b3-4652-a77f-b6edd0c71b2a",
+      "characterId": "e236f516-4412-49fd-abd7-2ebae8827a45",
+      "prompt": "Cedar is a label, not a basis for gender inference. Create an original adult man as a HappyMachines office coworker, shown as one complete upright full-body figure centered in each single 48 x 48 image, feet consistently near the bottom ground-contact line, same identity and outfit across all eight directions. Medium-deep warm brown skin; dense short coiled hair with a compact rounded crown and clean tapered sides, clearly not a bun, braid, flat-twist crown, or shoulder-length style. Dress him in a muted clay-rust sleeveless tailored vest with a short upright collar over a pale sage button shirt with visible short sleeves, dark charcoal trousers, and simple dark shoes; add one small cream stitch/tab at the vest chest, no tie. Friendly, grounded expression, compact chibi proportions, large readable head and simple sturdy limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicate figures, lineup, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Keep all eight turns recognizable as the same person, with stable scale and ground line. The uploaded approved Mint south frame guides only native pixel density, cluster discipline, selective outline and shading; do not copy its face, hair, outfit or colors. This is a new standing appearance only, not an animation or a completed selectable pack.",
+      "createdAt": "2026-12-21T21:18:02.605Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "chair-back-01",
     "file": "furniture/chair-back-01.png",
     "width": 53,
@@ -1685,6 +1718,39 @@ export const SPRITE_CATALOG = [
     "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
     "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "798d9a68c899c1ae24dbfd50b88e653980453ecb1bc12ad6a2448b97cb990351"
+  },
+  {
+    "id": "saffron-standing-8dir-review-01",
+    "file": "candidates/characters/saffron-standing-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Reviewed native eight-direction contact sheet against approved Mint/Copper refs; 8 frames plus full sheet traced/rebuilt byte-exact. RGBA 192x96, 4x2 48px, binary alpha, fixed [24,48] bottom-center anchor; all feet on row 47, 83-color palette, 0 off-palette. Inspected overlays: 267 orphan and 4 jaggy heuristic pixels, no color/pillow/near-duplicate findings; marks are internal detail, no broken outer contour or detached object. Actual createWorld Office renderer reviewed east/west with Mint/Copper at neutral, 09:00 and 18:00 in close and room views; durable captures in docs/asset-reviews/saffron-office-*.png; no browser errors.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "137c018ca1958aab1602ff673b58a4dc7489fb11bf04be1ac604e54d755b00cf",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_character_pro_flash; 48x48; 8 directions; low top-down; mannequin; seed 2026122117; approved Mint south frame as style reference for pixel density, clusters, outlines and shading only; color_palette=false; palette snapped/aligned with scripts/pack-character-appearance.py using happymachines.coworker.mint palette",
+      "jobId": "0444f7ee-b45a-4b35-9930-979916517043",
+      "characterId": "d8040514-a0cd-4a68-ae71-d2c68753f3b4",
+      "prompt": "Saffron is a label, not a basis for gender inference. Create an original adult woman as a HappyMachines office coworker, shown as one complete upright full-body figure centered in each single 48 x 48 image, feet consistently near the bottom ground-contact line, same identity and outfit across all eight directions. Warm medium-deep olive-brown skin; short chin-length naturally wavy near-black bob with a rounded silhouette and a small side-swept fringe, not a bun, braid, ponytail, or shoulder-length style. Dress her in a muted saffron-ochre sleeveless pinafore with a simple straight A-line knee-length hem over a pale sage short-sleeve blouse, dark charcoal leggings and simple dark shoes; add one tiny muted copper collar tab. No jacket, cardigan, tie, jewelry clutter, or held object. Friendly, grounded expression, compact chibi proportions, large readable head and simple sturdy limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicate figures, lineup, text, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Keep all eight turns recognizable as the same person, with stable scale and ground line. The uploaded approved Mint south frame guides only native pixel density, cluster discipline, selective outline and shading; do not copy its face, hair, outfit or colors. This is a new standing appearance only, not an animation or a completed selectable pack.",
+      "createdAt": "2026-12-21T21:30:43.816Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
   },
   {
     "id": "shadow-01",

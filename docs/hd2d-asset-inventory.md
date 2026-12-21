@@ -2,8 +2,8 @@
 
 Snapshot: **2026-12-21 UTC**, repository
 `BranonConor/happymachines`, base commit
-`a9909b3c9cef5a033fa08d29e9f75626a2a36f50` (verified `origin/main` after
-the Lilac intake).
+`859df3514e127f8dc36859502ee366bab52b6931` (verified `origin/main` before
+the Cedar/Saffron appearance batch).
 Scope: checked-in art and static runtime mappings, not a live room's saved
 personas. Use the
 [reusable art brief](hd2d-art-brief.md) for acceptance.
@@ -16,16 +16,17 @@ pose. See its review and reproduction record in
 ## What the records establish
 
 The [manifest](../public/assets/hd2d/happymachines-assets/manifest.json) at the
-snapshot base has **148 records: 15 with approved status, 2 proposed-but-scene-eligible, 130
-candidates and 1 rejected alternate**. The generated catalog includes 147
-(it excludes the rejected alternate); only **17 are scene-eligible**.
+snapshot base has **163 records: 29 with approved status, 2 proposed-but-scene-eligible,
+127 candidates, 2 rejected and 3 without a recorded status**. The generated
+catalog includes 162 (it excludes the rejected alternate); **31 are
+scene-eligible**.
 The registry's `ApprovedSpriteAsset` name does not make all catalog entries
 approved. Historical README/summary/atlas counts describe extraction batches,
 not the current complete inventory.
 
 | Family | Records | Approved-status records | Remaining coverage |
 | --- | ---: | ---: | --- |
-| Characters | 36 | 6 | 24 extracted, unvalidated poses/frames; 6 Mara/alternate candidates; Mint and Lilac have standing-only art |
+| Characters | 51 | 20 | 24 extracted, unvalidated poses/frames; 6 Mara/alternate candidates; 10 standing designs, 7 without complete packs |
 | Furniture | 25 | 7 | 18 extracted candidates |
 | Plants | 13 | 0 | 12 candidates; eligible proposed monstera |
 | Computers | 9 | 0 | 8 candidates; eligible proposed monitor |
@@ -59,7 +60,7 @@ These are static reachable mappings, not proof that a particular running room
 loaded every texture successfully. Studio furniture replacements live in
 renderer code, so searching room JSON alone undercounts mapped assets.
 
-## Evidence-based character roster and actions
+## Earlier roster and actions audit (before PR #88)
 
 There are **two selectable definitions**, not 16 imported characters:
 `happymachines.coworker` (procedural 32 x 40, default) and
@@ -73,14 +74,17 @@ which was not read.
 
 PR #72 added `teammate-lilac-cardigan-8dir-review-01` as an approved standalone
 48 x 48, eight-direction sheet for the Lilac appearance. It is not mapped to
-an authored character definition and has no walk or work clips. At this
-snapshot the manifest has 148 records (15 approved, 2 proposed, 130
-candidates, 1 rejected); the generated catalog has 147 records and 17
-scene-eligible assets. Copper remains the only selectable authored identity;
-Mint and Lilac are standing-art coverage only. Of the 16 canonical appearance
-choices, the 13 without dedicated approved standing sheets are Rose, Gold,
-Blue, Blush, Seafoam, Violet, Terracotta, Sage, Plum, Aqua, Dusty Rose, Olive
-and Indigo. These are appearance options, not 13 confirmed missing identities.
+an authored character definition and has no walk or work clips. The following
+recorded the earlier PR #72 snapshot at commit
+`a9909b3c9cef5a033fa08d29e9f75626a2a36f50`: 148 manifest records (15
+approved, 2 proposed, 130 candidates, 1 rejected), 147 catalog records and 17
+scene-eligible assets. Copper was the only selectable authored identity at
+that time; Mint and Lilac were standing-art coverage only. Of the 16 canonical
+appearance choices, the 13 without dedicated approved standing sheets then
+were Rose, Gold, Blue, Blush, Seafoam, Violet, Terracotta, Sage, Plum, Aqua,
+Dusty Rose, Olive and Indigo. These were appearance options, not 13 confirmed
+missing identities. The latest roster state supersedes this historical audit
+and is recorded at the end of this document.
 
 | Character/content | Present | Missing, unmapped or uncertain |
 | --- | --- | --- |
@@ -133,7 +137,7 @@ hub's supplied visual references/branding archive were not attached here; no
 claim of matching them is made. No external source assets were downloaded or
 copied, so no external asset license was asserted.
 
-## Compact gap list and next intake
+## Earlier compact gap list (before PR #88)
 
 | Priority | Gap | Bounded next decision |
 | --- | --- | --- |
@@ -144,18 +148,21 @@ copied, so no external asset license was asserted.
 | 5 | No approved new-library coverage for architecture, lighting, surfaces or carry overlays | Choose one concrete placement/use first. Candidate surfaces are not certified seamless; extracted composites hide constituent geometry; six shadow utilities are not a policy to bake shadows |
 | 6 | Historical counts, status wording and provenance vary | Use current manifest + eligibility + runtime maps together. Preserve original records; resolve approval ambiguities explicitly at the next relevant intake |
 
-## Milestone 5 next-batch decision
+## Earlier Milestone 5 next-batch decision
+
+The following decision records the state after PR #72; later roster and
+selectable-pack work supersedes its “no next appearance” outcome.
 
 PR #71 (Mint, merge `3a1b805aebbd8c93e9a67f2a9897c771626f49f0`) and PR #72
 (Lilac, merge `a9909b3c9cef5a033fa08d29e9f75626a2a36f50`) are both merged.
-The current data still defines two selectable character definitions
+At that historical point, the data defined two selectable character definitions
 (`happymachines.coworker` and `happymachines.studio-copper`) and 16 palette /
 silhouette appearance choices; it does not define a target roster of distinct
 authored coworkers. Mint and Lilac remain selectable through the existing
 procedural appearance system, but their approved sheets are not used by those
 selections. Copper is the only selection wired to an authored character pack.
 
-No next appearance was selected or generated: the 13 canonical choices without
+No next appearance was selected or generated at that point: the 13 canonical choices without
 dedicated approved standing sheets are not evidence of 13 planned identities.
 The authored pack contract requires both idle and walking sheets, while the
 Mint and Lilac sheets provide standing directions only. Mapping either sheet
@@ -334,35 +341,37 @@ a speaking cue unless the runtime provides a truthful speaking state.
 ## Milestone 5 appearance batch follow-up
 
 The earlier “Milestone 5 next-batch decision” records the state before the
-bounded appearance follow-ups. Gold, Blue, Aqua, Plum, Blush and Indigo have
-since passed their written pixel and actual Office-renderer reviews as
-standing sheets. Together with Copper, Mint, Lilac and Rose, the documented
-standing roster now has **ten distinct designs**. Six more designs are needed
-to reach the requested 16, assuming all ten current sheets count. This is not
-a claim that the 16 procedural appearance choices are 16 authored identities.
+bounded appearance follow-ups. Gold, Blue, Aqua, Plum, Blush, Indigo, Cedar and
+Saffron have since passed their written pixel and actual Office-renderer
+reviews as standing sheets. Together with Copper, Mint, Lilac and Rose, the
+documented standing roster now has **twelve distinct designs**. Four more are
+needed to reach the requested 16, assuming all twelve current sheets count.
+This is not a claim that the 16 procedural appearance choices are 16 authored
+identities.
 
-Gender evidence is limited to explicit prompt descriptions: Gold, Aqua and
-Indigo are described as adult men; Rose, Blue, Plum and Blush as adult women.
-Copper, Mint and Lilac's prompts do not specify gender, so their names and
-visual appearance are not used to classify them. The evidence-backed count
-is three men and four women, with three existing designs unclassified. To
-reach an 8/8 roster with six new designs, those three plus the six new designs
-must resolve to five men and four women. The target remains unverified.
+Gender evidence is limited to explicit prompt descriptions: Gold, Aqua,
+Indigo and Cedar are described as adult men; Rose, Blue, Plum, Blush and
+Saffron as adult women. Copper, Mint and Lilac's prompts do not specify
+gender, so their names and visual appearance are not used to classify them.
+The evidence-backed count is four men and five women, with three existing
+designs unclassified. To reach an 8/8 roster with four more designs, those
+three plus the four new designs must resolve to exactly four men and three
+women. The target remains unverified.
 
 Copper, Mint and Lilac are the only designs with selectable authored packs.
-Rose, Gold, Blue, Aqua, Plum, Blush and Indigo are approved standing sheets
-for future pack assembly only; they do not have complete walking/working packs
-or selectable runtime mappings. Random, duplicate-free assignment at agent
-creation is a separate outstanding integration task; no existing user
-assignment or persona behavior was changed. The exact prompts, PixelLab
-receipts, raw and packed hashes, palette/anchor/trace/lint findings, balance,
-durable Office captures and limitations are in the
+Rose, Gold, Blue, Aqua, Plum, Blush, Indigo, Cedar and Saffron are approved
+standing sheets for future pack assembly only; they do not have complete
+walking/working packs or selectable runtime mappings. Random, duplicate-free
+assignment at agent creation is a separate outstanding integration task; no
+existing user assignment or persona behavior was changed. The exact prompts,
+PixelLab receipts, source and packed hashes, palette/anchor/trace/lint
+findings, balance, durable Office captures and limitations are in the
 [provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
 No interaction-animation scope is included in these appearance batches.
 
 The Gold/Blue and Aqua/Plum batches used 24 PixelLab subscription generations
 in total; the rejected Plum style-image-ID request cost zero and created no
-job. The Blush/Indigo batch used another 12 generations (six each). The latest
-account check showed 1,824.2 of 2,000 generations remaining (175.8 used);
-there were no failed generation jobs, no dollar credits were spent, and the
-subscription was not changed.
+job. The Blush/Indigo batch used another 12 generations, and the Cedar/Saffron
+batch used 12 (six each). The latest account check showed 1,812.2 of 2,000
+generations remaining (187.8 used); no jobs failed, no dollar credits were
+spent, and the subscription was not changed.

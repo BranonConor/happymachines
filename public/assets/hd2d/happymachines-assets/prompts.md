@@ -1413,3 +1413,120 @@ selection or imply completed packs. The batch used 12 PixelLab subscription
 generations (6 per 48px character). The post-generation balance was 1,824.2
 remaining / 175.8 used of 2,000; $0 credits were spent, no generation job
 failed, and the subscription was unchanged.
+
+## Milestone 5 appearance batch: Cedar and Saffron, 2026-12-21
+
+This batch adds two original standing appearances to the roster: Cedar,
+explicitly described in the prompt as an adult man, and Saffron, explicitly
+described as an adult woman. The names are labels, not gender evidence. These
+are eight-direction standing sheets only; they add no walking/working clips,
+complete selectable packs, runtime mapping, or random duplicate-free
+assignment.
+
+PixelLab MCP `create_character_pro_flash`; each used 48 x 48 frames, eight
+directions, low top-down view, `mannequin`, `color_palette=false`, seed
+`2026122116` (Cedar) / `2026122117` (Saffron). Both used the same approved Mint
+south-frame crop for pixel density, clusters, outlines and shading only; crop
+SHA-256:
+`3fb460057a62d830a75c13e6b45171f63b08ba846a67af8919f0bee491fce6ef`.
+Cedar character/job IDs:
+`e236f516-4412-49fd-abd7-2ebae8827a45` /
+`befc5e8a-20b3-4652-a77f-b6edd0c71b2a`. Saffron character/job IDs:
+`d8040514-a0cd-4a68-ae71-d2c68753f3b4` /
+`0444f7ee-b45a-4b35-9930-979916517043`. Each successful 48px Pro Flash
+character used six subscription generations. Both provider exports were
+downloaded on 2026-12-21 UTC.
+
+The exact Cedar prompt:
+
+> Cedar is a label, not a basis for gender inference. Create an original adult man as a HappyMachines office coworker, shown as one complete upright full-body figure centered in each single 48 x 48 image, feet consistently near the bottom ground-contact line, same identity and outfit across all eight directions. Medium-deep warm brown skin; dense short coiled hair with a compact rounded crown and clean tapered sides, clearly not a bun, braid, flat-twist crown, or shoulder-length style. Dress him in a muted clay-rust sleeveless tailored vest with a short upright collar over a pale sage button shirt with visible short sleeves, dark charcoal trousers, and simple dark shoes; add one small cream stitch/tab at the vest chest, no tie. Friendly, grounded expression, compact chibi proportions, large readable head and simple sturdy limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicate figures, lineup, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Keep all eight turns recognizable as the same person, with stable scale and ground line. The uploaded approved Mint south frame guides only native pixel density, cluster discipline, selective outline and shading; do not copy its face, hair, outfit or colors. This is a new standing appearance only, not an animation or a completed selectable pack.
+
+The exact Saffron prompt:
+
+> Saffron is a label, not a basis for gender inference. Create an original adult woman as a HappyMachines office coworker, shown as one complete upright full-body figure centered in each single 48 x 48 image, feet consistently near the bottom ground-contact line, same identity and outfit across all eight directions. Warm medium-deep olive-brown skin; short chin-length naturally wavy near-black bob with a rounded silhouette and a small side-swept fringe, not a bun, braid, ponytail, or shoulder-length style. Dress her in a muted saffron-ochre sleeveless pinafore with a simple straight A-line knee-length hem over a pale sage short-sleeve blouse, dark charcoal leggings and simple dark shoes; add one tiny muted copper collar tab. No jacket, cardigan, tie, jewelry clutter, or held object. Friendly, grounded expression, compact chibi proportions, large readable head and simple sturdy limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicate figures, lineup, text, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Keep all eight turns recognizable as the same person, with stable scale and ground line. The uploaded approved Mint south frame guides only native pixel density, cluster discipline, selective outline and shading; do not copy its face, hair, outfit or colors. This is a new standing appearance only, not an animation or a completed selectable pack.
+
+The provider source ZIP SHA-256 values are Cedar
+`7177c81743ee86afc96e64b3dc481fa902d5c4134993a6ef27459b0735c0e90e` and
+Saffron
+`9fbed0c419c83a6944fe97870037007a229bf1cf881b165eaf3c5b0ea12e0874`.
+Deterministic packing used `scripts/pack-character-appearance.py`. Each final
+sheet is 192 x 96 (4 columns x 2 rows of 48 x 48), binary alpha `{0,255}`,
+with every frame's feet on row 47 and bottom-center ground anchor `[24,48]`.
+The 83-color palette union was used for snapping; Cedar snapped 4,893 pixels
+and Saffron 4,733; neither removed isolated pixels, and both have zero visible
+off-palette pixels. Ground shifts were 2px for all Cedar frames and
+`[2,2,3,2,2,2,2,2]` for Saffron in south/east/north/west/south-east/
+north-east/north-west/south-west order.
+
+Final packed-sheet SHA-256 values: Cedar
+`7c57f5d8d4bf8abbe341382e03655aeabf460b52bec3bccba791d95e7bb76b09`;
+Saffron
+`137c018ca1958aab1602ff673b58a4dc7489fb11bf04be1ac604e54d755b00cf`.
+Both sheets are approved for future authored character-pack assembly through
+the dedicated character-sheet gate. This approval does not create a pack or
+runtime mapping. Both use the local PXL checkout at commit
+`c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`. Each of the eight extracted
+directions and each full sheet was traced and rebuilt to exact RGBA equality;
+all trace mean errors were 0/255. An initial 256-color trace request exceeded
+PXL's 62-character palette limit and was rerun at 62; this was a local QA
+correction, not a paid generation failure.
+
+Per-frame and full-sheet PXL lint was run, and the annotated overlays were
+visually inspected. These are heuristic pixel counts, not a zero-finding gate
+or a claim that either sheet is “clean”:
+
+| Design | Facing | Orphan pixels | Jaggies | Color heuristic |
+| --- | --- | ---: | ---: | --- |
+| Cedar | South | 62 | 3 | 26 colors |
+| Cedar | East | 24 | 0 | 25 colors |
+| Cedar | North | 37 | 0 | None |
+| Cedar | West | 33 | 1 | 26 colors |
+| Cedar | South-east | 55 | 0 | 26 colors |
+| Cedar | North-east | 43 | 1 | 27 colors |
+| Cedar | North-west | 34 | 2 | 26 colors |
+| Cedar | South-west | 50 | 0 | 25 colors |
+| Cedar | Full sheet | 338 | 7 | None |
+| Saffron | South | 59 | 1 | None |
+| Saffron | East | 26 | 1 | None |
+| Saffron | North | 27 | 0 | None |
+| Saffron | West | 30 | 1 | None |
+| Saffron | South-east | 50 | 1 | None |
+| Saffron | North-east | 21 | 0 | None |
+| Saffron | North-west | 20 | 0 | None |
+| Saffron | South-west | 34 | 0 | None |
+| Saffron | Full sheet | 267 | 4 | None |
+
+No pillow-shading or near-duplicate-color lint finding was reported. Per-frame
+color findings for Cedar are retained above. Marked orphan/jaggy pixels were
+inspected on the native frames and overlays; they cluster in internal hair,
+face, clothing, outlines and shoes. No broken exterior contour, detached
+object, clipping or background fringe was visually identified. Both designs
+remain distinguishable beside approved Mint and Copper at native scale; the
+west view is its actual authored west-facing frame, not a generated mirror.
+
+The actual `createWorld` Office renderer was reviewed with each candidate's
+east/west facings alongside approved Mint and Copper, at neutral ambient-only,
+09:00 and 18:00 in close and room views. Neutral disabled direct sun,
+hemisphere, local-point and workstation-fill lighting; it is a review fixture,
+not a production lighting preset. Captures are 1600 x 900 PNGs. Browser
+console/page errors and failed HTTP requests: none.
+
+| Design | View | Durable Office capture (SHA-256) |
+| --- | --- | --- |
+| Cedar | Neutral close | [PNG](../../../../docs/asset-reviews/cedar-office-neutral-close.png), `cf565af6464c77a67be47f43e33cd0e82619dbd62e45ae66ce083bf557ed887f` |
+| Cedar | Neutral room | [PNG](../../../../docs/asset-reviews/cedar-office-neutral-room.png), `ae5222d3caa0dd1cd683d0d889b62ee1621ed1924dc2529c9bbeb0cfb15652bb` |
+| Cedar | 09:00 close | [PNG](../../../../docs/asset-reviews/cedar-office-09-close.png), `18c4d3c2a7d043d84e5da91df8770eaeea731198e47b13de79c470b259bdeece` |
+| Cedar | 09:00 room | [PNG](../../../../docs/asset-reviews/cedar-office-09-room.png), `8e24b3b5062c90675683529076e11a2c714b1168e8df19df3460b483fa1b41d8` |
+| Cedar | 18:00 close | [PNG](../../../../docs/asset-reviews/cedar-office-18-close.png), `4d0c7496c03260ccfb72e96537250f8041cbbb3cf10e815af6766a752f5b0bc7` |
+| Cedar | 18:00 room | [PNG](../../../../docs/asset-reviews/cedar-office-18-room.png), `d7e1708ac90da86baf36524ec3ff338ca5c61df9c6dac2991171809ccf99a377` |
+| Saffron | Neutral close | [PNG](../../../../docs/asset-reviews/saffron-office-neutral-close.png), `eb3268cdcb6754a28732bad2250884a01960030061b5935cd1202fdd101a5cbb` |
+| Saffron | Neutral room | [PNG](../../../../docs/asset-reviews/saffron-office-neutral-room.png), `b0abc7006a6aaf6bd5b56d9a06eee0fe63fd54b577d8b55c50b54fb54a19d8aa` |
+| Saffron | 09:00 close | [PNG](../../../../docs/asset-reviews/saffron-office-09-close.png), `eb08014f631f7be92a819cd7a5ece7659c7bfde282d94a512302dc330952f158` |
+| Saffron | 09:00 room | [PNG](../../../../docs/asset-reviews/saffron-office-09-room.png), `137d31a91561fa5267024daf1d0e99bb06254ed4e64125d3a2b82642b9db79c3` |
+| Saffron | 18:00 close | [PNG](../../../../docs/asset-reviews/saffron-office-18-close.png), `6b73a88dcda4003c3278ad8cc0c03740e2b0576e893971115c6b69c0cae243cc` |
+| Saffron | 18:00 room | [PNG](../../../../docs/asset-reviews/saffron-office-18-room.png), `ed0d1c91113dbbcda0589bbcbe110ea27b85bf52c2c1f889d83fc71df1dbf72c` |
+
+This batch used 12 PixelLab subscription generations (six each). The account
+started at 1,824.2 remaining / 175.8 used and ended at 1,812.2 remaining /
+187.8 used of 2,000. No generation job failed, no dollar credits were spent,
+and the subscription was not changed.
