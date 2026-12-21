@@ -443,3 +443,55 @@ and the frame counts described above.
 The six exploratory skeleton estimates had no text prompt; their IDs and
 charges are listed above. None of the exploratory outputs is referenced by
 the approved production packs.
+
+## Milestone 8: Mint and Lilac celebration loops (2026-12-21/22 UTC)
+
+Tool: PixelLab `animate_image_pixminimax`; six completed requests at 1
+generation each. The same exact motion prompt was used for every request:
+
+> From this exact standing office-coworker pose, make a restrained, readable celebration loop: lift both hands above shoulder height, hold a small upbeat cheer, then lower the arms back to the same neutral standing pose. Feet remain fixed at the bottom-center ground anchor; preserve the character identity, outfit, face, pixel density, silhouette, outline, and existing limited palette. Keep hands empty, body within the 48x48 canvas, with no scene props, effects, or background. Use a simple four-step motion with no camera or scale change.
+
+Common request parameters: `frame_count=4`, `no_background=true`,
+`enhance_prompt=false`, `view="low top-down"`,
+`initial_pose="Standing upright at rest, arms lowered close to the sides, feet planted at the bottom-center ground anchor."`.
+Each request also specified the listed direction, subject description and
+seed; no prompt enhancement was used.
+
+The six staged facing images were extracted from the already-approved work
+atlases, without editing those source assets:
+
+| Character | Source asset | Source file | Source SHA-256 |
+| --- | --- | --- | --- |
+| Mint | `teammate-mint-work-typing-review-01` | `public/assets/hd2d/happymachines-assets/candidates/characters/teammate-mint-work-typing-review-01.png` | `cfd7509910f1864628c8d8d85b27b4391351bdb1c8ea4bbdc7edddb3d619f71b` |
+| Lilac | `teammate-lilac-work-typing-review-01` | `public/assets/hd2d/happymachines-assets/candidates/characters/teammate-lilac-work-typing-review-01.png` | `e2cc101da6277dbf5cb2ebadcb8288fa3c36e7a1cb1a43c6bc1a95e5371ff487` |
+
+| Character / facing | Source input and SHA-256 | Upload reference | Subject description | Seed | Job ID | Returned asset ID | Cost |
+| --- | --- | --- | --- | ---: | --- | --- | ---: |
+| Mint / east | `.local/art-staging/character-celebration-inputs/mint-right.png` — `246cf7573755e8d15cd97bffb85640820e4c925dce39dff458b99f889ce06c10` | No upload ID retained; staged PNG and digest recorded | Mint office coworker with warm medium skin, short dark chestnut side-parted hair, a muted teal cardigan, cream shirt, charcoal trousers, and a small coral collar accent | 2026122101 | `682d2e3b-6435-47a3-88e1-b01f4cde2873` | `7df693c4-9c15-5987-a72e-267ade391ca2` | 1 |
+| Mint / north | `.local/art-staging/character-celebration-inputs/mint-away.png` — `3c4c9a8354e0d477fa857f3b1e3dde0477cbb413be3abecfd8f4c2effa22c79f` | No upload ID retained; staged PNG and digest recorded | Mint office coworker with warm medium skin, short dark chestnut side-parted hair, a muted teal cardigan, cream shirt, charcoal trousers, and a small coral collar accent | 2026122102 | `80210bf3-4769-4eff-ab26-cb007e8e92fb` | `38b5a550-4ea6-5187-b985-10e53f5e8782` | 1 |
+| Mint / west | `.local/art-staging/character-celebration-inputs/mint-left.png` — `88064c5ef3e74a63819af102058a057b18db7a2b126c5a5b81414e2e63c7c793` | No upload ID retained; staged PNG and digest recorded | Mint office coworker with warm medium skin, short dark chestnut side-parted hair, a muted teal cardigan, cream shirt, charcoal trousers, and a small coral collar accent | 2026122103 | `9d951f7f-619a-4458-acb6-340249308906` | `56801390-b29d-51b7-b622-46abd30c4ac8` | 1 |
+| Lilac / east | `.local/art-staging/character-celebration-inputs/lilac-right.png` — `fd3f9df879ce7dd1ed677cb28c55288f137db00d01557b767afa2417258a91f3` | `upload:949453d5-9b48-4a97-9ca7-01c895f3b6f1` | Lilac office coworker with warm medium skin, shoulder-length deep plum hair, a muted lilac cardigan, cream shirt, charcoal trousers, and a small apricot collar accent | 2026122201 | `01f3f361-1237-4dc2-a3cd-a8665a21b719` | `1109c457-7bbe-5415-97e9-01266165169c` | 1 |
+| Lilac / north | `.local/art-staging/character-celebration-inputs/lilac-away.png` — `7c205ea144e1b051f8aeb56356b7b04780576d7e68ccf897ea0ae2d4862a1a0e` | `upload:d01660d0-df40-4508-b643-683415275b38` | Lilac office coworker with warm medium skin, shoulder-length deep plum hair, a muted lilac cardigan, cream shirt, charcoal trousers, and a small apricot collar accent | 2026122202 | `b3c63595-dfdc-4592-ae24-685dda3c1059` | `9700d411-e656-55a7-8ee1-220b78807992` | 1 |
+| Lilac / west | `.local/art-staging/character-celebration-inputs/lilac-left.png` — `9a0e91d0bab59ed927cfff0b8bdfd6145e6e32f3ab84992a1b8b76dc86956d09` | `upload:8e8c5a97-fc6f-4a6b-a55a-1699efb534c7` | Lilac office coworker with warm medium skin, shoulder-length deep plum hair, a muted lilac cardigan, cream shirt, charcoal trousers, and a small apricot collar accent | 2026122203 | `9f9d42ed-77ea-45b6-ad50-7359b173e2f6` | `7f50fede-c4a5-5ca0-b72d-b0ff252a839f` | 1 |
+
+One initial Lilac/east submission was rejected before job creation because its
+inline image was truncated. It returned no job or asset ID and reported zero
+charge. The retry above used the retained upload reference and cost 1
+generation. The six successful requests total **6 generations**, within the
+10-generation batch cap. No other PixelLab operation was charged to this
+batch.
+
+The generated five-frame facing strips were packed without changing their
+sequence into 240 x 144, 5-column by 3-row atlases. Mint atlas SHA-256:
+`13f77f22b610ebf0bc7a9e8b0fb596fe86c62034ac55a5212ee78c6ad5f468ab`.
+Lilac atlas SHA-256:
+`0a48c04493208ef6eedaae6a2a15b0693e178ff4687289d183b5635565e6448e`.
+The fixed per-frame anchor is `[24,48]`; the manifest records the pixel
+inspection and final digests. Both assets passed the renderer review and were
+promoted through `world:character-asset-approve`. Runtime plays columns
+`[0,1,2,3,4]` at 8 fps with ping-pong enabled, producing
+`[0,1,2,3,4,3,2,1]`.
+
+The post-batch balance check reported 1899.40 generations remaining and 100.60
+used of the 2000-generation allowance account-wide. The balance is not a
+measure of this batch alone; the six receipts above are the batch usage record.

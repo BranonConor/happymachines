@@ -14,9 +14,17 @@ export type AuthoredSpriteClip = {
   columns: readonly number[];
   framesPerSecond: number;
   loop: boolean;
+  pingPong?: boolean;
+};
+export type AuthoredCharacterActivity = "celebrating";
+export type AuthoredActivityClipSheet = {
+  assetId?: string;
+  source?: string;
+  grid: SpriteSheetGrid;
+  clips: Partial<Record<Facing, AuthoredSpriteClip>>;
 };
 
-/** Data needed to turn a pair of authored sheets into character animation clips. */
+/** Data needed to turn authored sheets into character animation clips. */
 export type AuthoredCharacterArtDefinition = {
   render: { width: number; height: number; y: number; z: number };
   idle: {
@@ -31,6 +39,8 @@ export type AuthoredCharacterArtDefinition = {
   };
   /** Optional multi-frame clips for named poses, authored in the idle sheet grid. */
   poseClips?: Partial<Record<CharacterPose, Partial<Record<Facing, AuthoredSpriteClip>>>>;
+  /** Optional event clips stored in their own reviewed sheet. */
+  activityClips?: Partial<Record<AuthoredCharacterActivity, AuthoredActivityClipSheet>>;
   walking: {
     assetId?: string;
     source?: string;
@@ -48,6 +58,7 @@ export type AuthoredCharacterArt = {
   poses: Partial<Record<CharacterPose, Record<Facing, THREE.CanvasTexture>>>;
   idleClips: Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>;
   poseClips: Partial<Record<CharacterPose, Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>>>;
+  activityClips: Partial<Record<AuthoredCharacterActivity, Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>>>;
   walking: Record<Facing, AnimationClip<THREE.CanvasTexture>>;
   dispose: () => void;
 };
@@ -58,15 +69,19 @@ export type CharacterArtworkFrames<TFrame> = {
   poses: Partial<Record<CharacterPose, Record<Facing, TFrame>>>;
   idleClips: Partial<Record<Facing, AnimationClip<TFrame>>>;
   poseClips: Partial<Record<CharacterPose, Partial<Record<Facing, AnimationClip<TFrame>>>>>;
+  activityClips?: Partial<Record<AuthoredCharacterActivity, Partial<Record<Facing, AnimationClip<TFrame>>>>>;
   walking: Record<Facing, AnimationClip<TFrame>>;
 };
 
 /** Resolve the authored frame for one harness state, keeping all timing presentational. */
 export function authoredCharacterFrameAt<TFrame>(art: CharacterArtworkFrames<TFrame>,
   motionState: "idle" | "moving" | "thinking" | "working" | "blocked", pose: CharacterPose,
-  facing: Facing, elapsedSeconds: number, phaseOffset: number, reducedMotion: boolean): TFrame {
+  facing: Facing, elapsedSeconds: number, phaseOffset: number, reducedMotion: boolean,
+  activity?: AuthoredCharacterActivity): TFrame {
   const walking = motionState === "moving" ? art.walking[facing] : undefined;
   if (walking?.frames.length) return animationFrameAt(walking, elapsedSeconds, phaseOffset, reducedMotion);
+  const activityClip = activity ? art.activityClips?.[activity]?.[facing] : undefined;
+  if (activityClip?.frames.length) return animationFrameAt(activityClip, elapsedSeconds, phaseOffset, reducedMotion);
   const poseClip = art.poseClips[pose]?.[facing];
   if (poseClip?.frames.length) return animationFrameAt(poseClip, elapsedSeconds, phaseOffset, reducedMotion);
   const idleClip = motionState === "idle" ? art.idleClips[facing] : undefined;
@@ -74,6 +89,10 @@ export function authoredCharacterFrameAt<TFrame>(art: CharacterArtworkFrames<TFr
   const authoredPose = art.poses[pose]?.[facing];
   if (authoredPose !== undefined) return authoredPose;
   return art.idle[facing];
+}
+
+export function pingPongFrames<TFrame>(frames: readonly TFrame[]): TFrame[] {
+  return frames.length > 2 ? [...frames, ...frames.slice(1, -1).reverse()] : [...frames];
 }
 
 function safeAssetPath(path: string): boolean {
@@ -159,7 +178,8 @@ export function validateAuthoredCharacterArt(definition: AuthoredCharacterArtDef
           !Array.isArray(clip.columns) || clip.columns.length === 0 || clip.columns.length > 16 ||
           clip.columns.some(column => !Number.isInteger(column) || column < 0 || column >= idle.grid.columns) ||
           new Set(clip.columns).size !== clip.columns.length ||
-          !Number.isFinite(clip.framesPerSecond) || clip.framesPerSecond <= 0 || typeof clip.loop !== "boolean") {
+          !Number.isFinite(clip.framesPerSecond) || clip.framesPerSecond <= 0 || typeof clip.loop !== "boolean" ||
+          (clip.pingPong !== undefined && typeof clip.pingPong !== "boolean")) {
         throw new RangeError(`Authored idle clip for ${facing} must have a valid row, unique columns, positive frame rate, and loop setting.`);
       }
     }
@@ -183,8 +203,38 @@ export function validateAuthoredCharacterArt(definition: AuthoredCharacterArtDef
             !Array.isArray(clip.columns) || clip.columns.length === 0 || clip.columns.length > 16 ||
             clip.columns.some(column => !Number.isInteger(column) || column < 0 || column >= idle.grid.columns) ||
             new Set(clip.columns).size !== clip.columns.length ||
-            !Number.isFinite(clip.framesPerSecond) || clip.framesPerSecond <= 0 || typeof clip.loop !== "boolean") {
+            !Number.isFinite(clip.framesPerSecond) || clip.framesPerSecond <= 0 || typeof clip.loop !== "boolean" ||
+            (clip.pingPong !== undefined && typeof clip.pingPong !== "boolean")) {
           throw new RangeError(`Authored ${pose} clip for ${facing} must have a valid row, unique columns, positive frame rate, and loop setting.`);
+        }
+      }
+    }
+  }
+  if (definition.activityClips !== undefined) {
+    const activityClips = definition.activityClips;
+    if (!activityClips || typeof activityClips !== "object" || Array.isArray(activityClips) ||
+        Object.keys(activityClips).some(activity => activity !== "celebrating")) {
+      throw new RangeError("Authored activity clips must use supported visual activity names.");
+    }
+    for (const [activity, sheet] of Object.entries(activityClips) as
+      [AuthoredCharacterActivity, AuthoredActivityClipSheet][]) {
+      if (!sheet || typeof sheet !== "object" || !sheet.grid || !sheet.clips ||
+          typeof sheet.clips !== "object" || Array.isArray(sheet.clips)) {
+        throw new RangeError(`Authored ${activity} activity sheet needs a grid and facing clips.`);
+      }
+      validateSpriteSheetGrid(sheet.grid);
+      sourceFor(sheet, `${activity} activity`);
+      if (Object.keys(sheet.clips).some(facing => !facings.includes(facing as Facing))) {
+        throw new RangeError(`Authored ${activity} clips must only define supported facings.`);
+      }
+      for (const [facing, clip] of Object.entries(sheet.clips) as [Facing, AuthoredSpriteClip][]) {
+        if (!clip || !Number.isInteger(clip.row) || clip.row < 0 || clip.row >= sheet.grid.rows ||
+            !Array.isArray(clip.columns) || clip.columns.length === 0 || clip.columns.length > 16 ||
+            clip.columns.some(column => !Number.isInteger(column) || column < 0 || column >= sheet.grid.columns) ||
+            new Set(clip.columns).size !== clip.columns.length ||
+            !Number.isFinite(clip.framesPerSecond) || clip.framesPerSecond <= 0 || typeof clip.loop !== "boolean" ||
+            (clip.pingPong !== undefined && typeof clip.pingPong !== "boolean")) {
+          throw new RangeError(`Authored ${activity} clip for ${facing} must have a valid row, unique columns, positive frame rate, and loop setting.`);
         }
       }
     }
@@ -214,18 +264,32 @@ function cell(sheet: SpriteSheetFrames, row: number, column: number): THREE.Canv
  */
 export async function loadAuthoredCharacterArt(definition: AuthoredCharacterArtDefinition): Promise<AuthoredCharacterArt> {
   validateAuthoredCharacterArt(definition);
-  const [idleResult, walkingResult] = await Promise.allSettled([
+  const activityEntries = Object.entries(definition.activityClips ?? {}) as
+    [AuthoredCharacterActivity, AuthoredActivityClipSheet][];
+  const [idleResult, walkingResult, ...activityResults] = await Promise.allSettled([
     loadSpriteSheet(sourceFor(definition.idle, "idle"), definition.idle.grid),
     loadSpriteSheet(sourceFor(definition.walking, "walking"), definition.walking.grid),
+    ...activityEntries.map(([activity, sheet]) =>
+      loadSpriteSheet(sourceFor(sheet, `${activity} activity`), sheet.grid)),
   ]);
-  if (idleResult.status === "rejected" || walkingResult.status === "rejected") {
-    if (idleResult.status === "fulfilled") idleResult.value.dispose();
-    if (walkingResult.status === "fulfilled") walkingResult.value.dispose();
-    throw idleResult.status === "rejected" ? idleResult.reason : walkingResult.status === "rejected" ? walkingResult.reason :
-      new Error("Could not load authored character art.");
+  const sheetResults = [idleResult, walkingResult, ...activityResults];
+  const failedResult = sheetResults.find(result => result.status === "rejected");
+  if (failedResult?.status === "rejected") {
+    for (const result of sheetResults) if (result.status === "fulfilled") result.value.dispose();
+    throw failedResult.reason;
+  }
+  if (idleResult.status !== "fulfilled" || walkingResult.status !== "fulfilled") {
+    throw new Error("Could not load authored character art.");
   }
   const idleSheet = idleResult.value;
   const walkingSheet = walkingResult.value;
+  const activitySheets = new Map(activityEntries.map(([activity], index) =>
+    [activity, activityResults[index]!.status === "fulfilled" ? activityResults[index]!.value : undefined] as const));
+  const dispose = () => {
+    idleSheet.dispose();
+    walkingSheet.dispose();
+    for (const sheet of activitySheets.values()) sheet?.dispose();
+  };
   try {
     const idle = Object.fromEntries(facings.map(facing => {
       const { row, column } = definition.idle.frames[facing];
@@ -243,7 +307,8 @@ export async function loadAuthoredCharacterArt(definition: AuthoredCharacterArtD
       const clip = definition.idle.clips?.[facing];
       if (!clip) continue;
       idleClips[facing] = {
-        frames: clip.columns.map(column => cell(idleSheet, clip.row, column)),
+        frames: clip.pingPong ? pingPongFrames(clip.columns.map(column => cell(idleSheet, clip.row, column))) :
+          clip.columns.map(column => cell(idleSheet, clip.row, column)),
         framesPerSecond: clip.framesPerSecond,
         loop: clip.loop,
       };
@@ -252,7 +317,19 @@ export async function loadAuthoredCharacterArt(definition: AuthoredCharacterArtD
     for (const [pose, clips] of Object.entries(definition.poseClips ?? {}) as
       [CharacterPose, Partial<Record<Facing, AuthoredSpriteClip>>][]) {
       poseClips[pose] = Object.fromEntries(Object.entries(clips).map(([facing, clip]) => [facing, {
-        frames: clip!.columns.map(column => cell(idleSheet, clip!.row, column)),
+        frames: clip!.pingPong ? pingPongFrames(clip!.columns.map(column => cell(idleSheet, clip!.row, column))) :
+          clip!.columns.map(column => cell(idleSheet, clip!.row, column)),
+        framesPerSecond: clip!.framesPerSecond,
+        loop: clip!.loop,
+      }])) as Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>;
+    }
+    const activityClips: AuthoredCharacterArt["activityClips"] = {};
+    for (const [activity, sheetDefinition] of activityEntries) {
+      const sheet = activitySheets.get(activity);
+      if (!sheet) throw new RangeError(`Authored ${activity} activity sheet did not load.`);
+      activityClips[activity] = Object.fromEntries(Object.entries(sheetDefinition.clips).map(([facing, clip]) => [facing, {
+        frames: clip!.pingPong ? pingPongFrames(clip!.columns.map(column => cell(sheet, clip!.row, column))) :
+          clip!.columns.map(column => cell(sheet, clip!.row, column)),
         framesPerSecond: clip!.framesPerSecond,
         loop: clip!.loop,
       }])) as Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>;
@@ -271,12 +348,12 @@ export async function loadAuthoredCharacterArt(definition: AuthoredCharacterArtD
       poses,
       idleClips,
       poseClips,
+      activityClips,
       walking,
-      dispose: () => { idleSheet.dispose(); walkingSheet.dispose(); },
+      dispose,
     };
   } catch (error) {
-    idleSheet.dispose();
-    walkingSheet.dispose();
+    dispose();
     throw error;
   }
 }

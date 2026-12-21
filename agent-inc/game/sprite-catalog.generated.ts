@@ -2216,6 +2216,38 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "teammate-lilac-celebration-review-01",
+    "file": "candidates/characters/teammate-lilac-celebration-review-01.png",
+    "width": 240,
+    "height": 144,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Renderer-reviewed at close and full-room scales under morning and evening light across right/east, away/north, and left/west facings. Native 5x3 contact sheet verified palette, silhouette, visible arm motion, and stable per-facing bottom anchors. The five-frame source-backed clip plays forward and back to close at the neutral pose without procedural celebration bounce.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "0a48c04493208ef6eedaae6a2a15b0693e178ff4687289d183b5635565e6448e",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "PixMiniMax H3; animate_image_pixminimax; 48x48 RGBA; 4 generated frames per facing, 5 frames including unchanged input; no_background=true; enhance_prompt=false; view=low top-down; directions right=east, away=north, left=west; rows right=0, away=1, left=2; columns=0-4; 1 generation per facing; job IDs right=01f3f361-1237-4dc2-a3cd-a8665a21b719, away=b3c63595-dfdc-4592-ae24-685dda3c1059, left=9f9d42ed-77ea-45b6-ad50-7359b173e2f6",
+      "jobId": "01f3f361-1237-4dc2-a3cd-a8665a21b719",
+      "prompt": "From this exact standing office-coworker pose, make a restrained, readable celebration loop: lift both hands above shoulder height, hold a small upbeat cheer, then lower the arms back to the same neutral standing pose. Feet remain fixed at the bottom-center ground anchor; preserve the character identity, outfit, face, pixel density, silhouette, outline, and existing limited palette. Keep hands empty, body within the 48x48 canvas, with no scene props, effects, or background. Use a simple four-step motion with no camera or scale change.",
+      "createdAt": "2026-12-21T09:54:16.243Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 5,
+      "rows": 3
+    }
+  },
+  {
     "id": "teammate-lilac-walk-3dir-review-01",
     "file": "candidates/characters/teammate-lilac-walk-3dir-review-01.png",
     "width": 384,
@@ -2312,6 +2344,38 @@ export const SPRITE_CATALOG = [
       "frameHeight": 48,
       "columns": 4,
       "rows": 2
+    }
+  },
+  {
+    "id": "teammate-mint-celebration-review-01",
+    "file": "candidates/characters/teammate-mint-celebration-review-01.png",
+    "width": 240,
+    "height": 144,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Renderer-reviewed at close and full-room scales under morning and evening light across right/east, away/north, and left/west facings. Native 5x3 contact sheet verified palette, silhouette, visible arm motion, and stable per-facing bottom anchors. The five-frame source-backed clip plays forward and back to close at the neutral pose without procedural celebration bounce.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "13f77f22b610ebf0bc7a9e8b0fb596fe86c62034ac55a5212ee78c6ad5f468ab",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "PixMiniMax H3; animate_image_pixminimax; 48x48 RGBA; 4 generated frames per facing, 5 frames including unchanged input; no_background=true; enhance_prompt=false; view=low top-down; directions right=east, away=north, left=west; rows right=0, away=1, left=2; columns=0-4; 1 generation per facing; job IDs right=682d2e3b-6435-47a3-88e1-b01f4cde2873, away=80210bf3-4769-4eff-ab26-cb007e8e92fb, left=9d951f7f-619a-4458-acb6-340249308906",
+      "jobId": "682d2e3b-6435-47a3-88e1-b01f4cde2873",
+      "prompt": "From this exact standing office-coworker pose, make a restrained, readable celebration loop: lift both hands above shoulder height, hold a small upbeat cheer, then lower the arms back to the same neutral standing pose. Feet remain fixed at the bottom-center ground anchor; preserve the character identity, outfit, face, pixel density, silhouette, outline, and existing limited palette. Keep hands empty, body within the 48x48 canvas, with no scene props, effects, or background. Use a simple four-step motion with no camera or scale change.",
+      "createdAt": "2026-12-21T09:54:15.548Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 5,
+      "rows": 3
     }
   },
   {

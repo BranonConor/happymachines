@@ -2866,7 +2866,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           ? (model.characterDefinition.activityMotion ?? DEFAULT_CHARACTER_ACTIVITY_MOTION)[agent.activity ?? "working"] : undefined;
         const activityBlend = activityMotion ? 1 - model.idleBlend : 0;
         const celebrationMotion = characterCelebrationMotionFor(model.characterDefinition);
-        const celebrationBounce = isLive && agent.activity === "celebrating" && !reducedMotion
+        const celebrationClip = agent.activity === "celebrating"
+          ? model.authoredArt?.activityClips?.celebrating?.[model.facing] : undefined;
+        const celebrationBounce = isLive && agent.activity === "celebrating" && !celebrationClip && !reducedMotion
           ? Math.max(0, Math.sin(animationTime * celebrationMotion.speed + index)) * celebrationMotion.bobAmplitude : 0;
         const idleBob = Math.sin(animationTime * model.characterDefinition.idle.speed + index) *
           (seated ? model.characterDefinition.idle.seatedBobAmplitude ?? DEFAULT_SEATED_BOB_AMPLITUDE : isLive ? model.characterDefinition.idle.bobAmplitude :
@@ -2918,7 +2920,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const pose = characterPoseFor(motionState, seated, animationTime, index, reducedMotion, model.characterDefinition);
         const authored = model.authoredArt;
         const frame = authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
-          animationTime, index / Math.PI, reducedMotion) : model.frames[pose][model.facing];
+          animationTime, index / Math.PI, reducedMotion, agent.activity === "celebrating" ? "celebrating" : undefined)
+          : model.frames[pose][model.facing];
         if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {
           setSpriteFrame(model.figure.material as THREE.MeshStandardMaterial, frame);
           if (model.figure.customDepthMaterial instanceof THREE.MeshDepthMaterial) {

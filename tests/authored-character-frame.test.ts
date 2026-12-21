@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { authoredCharacterFrameAt, validateAuthoredCharacterArt, type AuthoredCharacterArtDefinition,
-  type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
+  pingPongFrames, type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
 import { characterCelebrationMotionFor, characterDefinitionById, characterPoseFor,
   validateCharacterDefinition } from "../agent-inc/game/character-content.js";
 import { CHARACTER_DEFINITIONS as selectableCharacterDefinitions } from "../agent-inc/game/character-definition-catalog.js";
@@ -53,6 +53,30 @@ test("an authored idle clip takes priority over its still pose", () => {
   assert.equal(authoredCharacterFrameAt(art, "idle", "idle", "left", 0.6, 0, false), "idle-left-2");
 });
 
+test("celebration clips override idle art, hold their first frame for reduced motion, and fall back when absent", () => {
+  const loopFrames = pingPongFrames(["neutral", "lift", "cheer", "hold", "return"]);
+  assert.deepEqual(loopFrames, ["neutral", "lift", "cheer", "hold", "return", "hold", "cheer", "lift"]);
+  const looping: CharacterArtworkFrames<string> = { ...art, activityClips: { celebrating: {
+    left: { frames: loopFrames, framesPerSecond: 8, loop: true },
+  } } };
+  assert.equal(authoredCharacterFrameAt(looping, "idle", "idle", "left", 0.63, 0, false, "celebrating"), "hold");
+  assert.equal(authoredCharacterFrameAt(looping, "idle", "idle", "left", 0.88, 0, false, "celebrating"), "lift");
+  const celebrating: CharacterArtworkFrames<string> = {
+    ...art,
+    activityClips: { celebrating: {
+      left: { frames: ["celebrate-left-1", "celebrate-left-2"], framesPerSecond: 2, loop: true },
+    } },
+  };
+  assert.equal(authoredCharacterFrameAt(celebrating, "idle", "idle", "left", 0.6, 0, false, "celebrating"),
+    "celebrate-left-2");
+  assert.equal(authoredCharacterFrameAt(celebrating, "idle", "idle", "left", 8, 0.5, true, "celebrating"),
+    "celebrate-left-1");
+  assert.equal(authoredCharacterFrameAt(celebrating, "idle", "idle", "right", 0.6, 0, false, "celebrating"),
+    "idle-right-2");
+  assert.equal(authoredCharacterFrameAt(art, "idle", "idle", "left", 0.6, 0, false, "celebrating"),
+    "idle-left-2");
+});
+
 test("reviewed Mint and Lilac standing and walk grids resolve through the character catalog", () => {
   for (const name of ["mint", "lilac"]) {
     const definition: AuthoredCharacterArtDefinition = {
@@ -74,6 +98,25 @@ test("reviewed Mint and Lilac standing and walk grids resolve through the charac
       walking: { ...definition.walking, grid: { ...definition.walking.grid, rows: 4 } } }), /dimensions/);
     assert.throws(() => validateAuthoredCharacterArt({ ...definition,
       walking: { ...definition.walking, rows: { ...definition.walking.rows, left: 3 } } }), /walking row/);
+    const withCelebration: AuthoredCharacterArtDefinition = { ...definition, activityClips: { celebrating: {
+      source: "/assets/hd2d/happymachines-assets/candidates/characters/celebration-review.png",
+      grid: { frameWidth: 48, frameHeight: 48, columns: 5, rows: 3 },
+      clips: {
+        right: { row: 0, columns: [0, 1, 2, 3, 4], framesPerSecond: 8, loop: true, pingPong: true },
+        away: { row: 1, columns: [0, 1, 2, 3, 4], framesPerSecond: 8, loop: true, pingPong: true },
+        left: { row: 2, columns: [0, 1, 2, 3, 4], framesPerSecond: 8, loop: true, pingPong: true },
+      },
+    } } };
+    assert.doesNotThrow(() => validateAuthoredCharacterArt(withCelebration));
+    assert.throws(() => validateAuthoredCharacterArt({ ...withCelebration, activityClips: {
+      celebrating: { ...withCelebration.activityClips!.celebrating!, clips: {
+        right: { row: 0, columns: [1, 1], framesPerSecond: 8, loop: true },
+      } },
+    } }), /unique columns/);
+    assert.throws(() => validateAuthoredCharacterArt({ ...withCelebration, activityClips: {
+      celebrating: { ...withCelebration.activityClips!.celebrating!, source: undefined,
+        assetId: "unapproved-celebration-sheet" },
+    } }), /scene-approved character sprite/);
   }
 });
 
@@ -87,6 +130,15 @@ test("Mint and Lilac authored packs select complete work clips without replacing
     assert.ok(selectableCharacterDefinitions.some(definition => definition.id === id));
     assert.equal(art.idle.assetId, workAsset);
     assert.equal(art.walking.assetId, walkingAsset);
+    const celebration = art.activityClips?.celebrating;
+    assert.equal(celebration?.assetId, `teammate-${name}-celebration-review-01`);
+    assert.deepEqual(celebration?.grid, { frameWidth: 48, frameHeight: 48, columns: 5, rows: 3 });
+    const celebrationRows: Record<Facing, number> = { left: 2, right: 0, away: 1 };
+    for (const facing of ["left", "right", "away"] as const) {
+      assert.deepEqual(celebration?.clips[facing], {
+        row: celebrationRows[facing], columns: [0, 1, 2, 3, 4], framesPerSecond: 8, loop: true, pingPong: true,
+      });
+    }
     assert.deepEqual(art.idle.frames, {
       left: { row: 0, column: 3 },
       right: { row: 0, column: 1 },
