@@ -1,0 +1,75 @@
+{
+  "id": "happymachines.studio-lilac",
+  "version": 1,
+  "characters": [
+    {
+      "id": "happymachines.studio-lilac",
+      "version": 1,
+      "frame": { "width": 48, "height": 48 },
+      "render": { "width": 0.95, "height": 1.32, "y": 0.67, "z": 0 },
+      "facings": ["left", "right", "away"],
+      "poses": ["idle", "stepA", "stepB", "working", "coffee", "sitting"],
+      "activityPoses": {
+        "idle": { "standing": "coffee", "seated": "sitting" },
+        "working": "working",
+        "moving": "walking"
+      },
+      "clips": {
+        "walking": {
+          "frames": ["stepA", "stepB"],
+          "framesPerSecond": 2.5464790894703255,
+          "loop": true
+        }
+      },
+      "activityMotion": {
+        "thinking": { "bobAmplitude": 0.018, "swayAmplitude": 0.012, "speed": 1.15, "tiltAmplitude": 0.006 },
+        "working": { "bobAmplitude": 0.01, "swayAmplitude": 0.006, "speed": 1.55, "tiltAmplitude": 0.002 },
+        "blocked": { "bobAmplitude": 0, "swayAmplitude": 0.008, "speed": 0.72, "tiltAmplitude": 0.022 },
+        "celebrating": { "bobAmplitude": 0.09, "speed": 6.5 }
+      },
+      "idle": {
+        "bobAmplitude": 0.04,
+        "classicBobAmplitude": 0.085,
+        "seatedBobAmplitude": 0.01,
+        "swayAmplitude": 0.014,
+        "seatedSwayAmplitude": 0.007,
+        "speed": 1.6,
+        "swaySpeed": 1.05
+      },
+      "spriteArt": {
+        "render": { "width": 0.95, "height": 1.32, "y": 0.67, "z": 0 },
+        "idle": {
+          "assetId": "teammate-lilac-work-typing-review-01",
+          "grid": { "frameWidth": 48, "frameHeight": 48, "columns": 4, "rows": 5 },
+          "frames": {
+            "left": { "row": 0, "column": 3 },
+            "right": { "row": 0, "column": 1 },
+            "away": { "row": 0, "column": 2 }
+          },
+          "poses": {
+            "working": {
+              "left": { "row": 4, "column": 0 },
+              "right": { "row": 2, "column": 0 },
+              "away": { "row": 3, "column": 0 }
+            }
+          }
+        },
+        "poseClips": {
+          "working": {
+            "left": { "row": 4, "columns": [0, 1, 2, 3], "framesPerSecond": 8, "loop": true },
+            "right": { "row": 2, "columns": [0, 1, 2, 3], "framesPerSecond": 8, "loop": true },
+            "away": { "row": 3, "columns": [0, 1, 2, 3], "framesPerSecond": 8, "loop": true }
+          }
+        },
+        "walking": {
+          "assetId": "teammate-lilac-walk-3dir-review-01",
+          "grid": { "frameWidth": 48, "frameHeight": 48, "columns": 8, "rows": 3 },
+          "rows": { "left": 2, "right": 0, "away": 1 },
+          "columns": [0, 1, 2, 3, 4, 5, 6, 7],
+          "framesPerSecond": 10,
+          "loop": true
+        }
+      }
+    }
+  ]
+}

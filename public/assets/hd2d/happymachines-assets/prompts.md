@@ -292,40 +292,48 @@ the walking silhouettes are visible, though the rear-facing stride is subtler
 at room scale. No baked floor or halo was observed. PixelLab's animation score
 for the original east clips was 93.7 for Mint and 85.1 for Lilac; the tool
 reported singleton and near-duplicate-color notices. The local pxl trace/lint
-route was unavailable. The approval is for these two sheets, not for unreviewed
-work poses or a change to selection behavior.
+route was unavailable. At this milestone the approval covered walking sheets
+only; seated work poses and runtime selection were still pending. The separate
+seated-work review and mapping are recorded below.
 
-## Mint and Lilac seated work, 2026-12-21 · review candidates
+## Mint and Lilac seated work, 2026-12-21 · approved packs
 
-The user authorized agent quality-review decisions. PixelLab balance was
-1955.40 before the five work-clip jobs and 1905.40 after; each job reported
-10 generations (50 total). The current balance is 1905.40; no more generations
-were run for this milestone.
+The user authorized agent quality-review decisions and no per-candidate
+human gate. Five final source jobs each cost 10 generations (50 total); the
+last recorded PixelLab balance is 1905.40 remaining, with 94.60 used.
+No PixelLab generation occurred during this provenance-recovery follow-up.
 
-Exact provider prompts and request parameters are not recoverable from the
-retained PixelLab history. `get_image` returned the images and job IDs but no
-prompt; `list_images` exposed only truncated gallery descriptions. No prompt
-was reconstructed or invented. The manifest explicitly records both the
-unavailable prompt and provider request parameters in each candidate's
-provenance; both sheets remain review candidates with scene use disabled until
-complete provenance can be recovered.
+The exact original prompts, output asset IDs, safe request parameters, and job
+dates were recovered from this session's local event log. PixelLab `get_image`
+returned completed images and job IDs; `list_images` exposed truncated
+descriptions. The official [PixelLab API index](https://api.pixellab.ai/v2/llms.txt)
+documents `/balance` and asynchronous job-ID polling, but the reviewed public
+reference does not document a general historical prompt export. The exact
+source prompts below come from the captured request events, not reconstruction.
+Temporary upload handles and signed URL data are intentionally not copied here.
 
-Mint jobs: north transfer `6397a8ab-32c8-429b-bbee-41aad5fe4430`, north hair
-edit `ac0ae834-69c6-4e52-8629-673c97a5c199`, side transfer
-`9406cf61-c08d-416b-b895-7e29b27ca0b6`, and side hair edit
-`72421770-be9e-453c-a8e8-5b062454b0d1`. The exposed gallery description
-prefix was `Replace Copper's appearance with Mint's:...` (truncated). The
-final atlas reuses the approved Mint standing sheet for rows 0-1, takes four
-east/west frames from the side transfer, samples north frames `[0,2,5,7]`
-from the corrected 8-frame north output, and applies a 24-row head-band
-correction to the side frames to avoid lower-body anchor drift.
+Mint's atlas reuses the approved `teammate-mint-cardigan-8dir-review-01`
+standing sheet for rows 0-1. North transfer
+`6397a8ab-32c8-429b-bbee-41aad5fe4430` (output
+`3533a14d-6669-5cde-a8e6-f8dfde89a4b6`) produced eight frames from approved
+Copper north seated-work frames and the Mint reference. Hair-correction job
+`ac0ae834-69c6-4e52-8629-673c97a5c199` (output
+`658a2c9d-7c04-5d28-9393-e5f03045e6fb`) supplied north frames `[0,2,5,7]`.
+Side transfer `9406cf61-c08c-416b-b895-7e29b27ca0b6` (output
+`0f3e7b6a-cd24-50dc-b5ff-b78f95444047`) produced four east and four west
+frames from approved Copper side seated-work frames and a Mint north
+reference. Side hair-correction job
+`72421770-be9e-453c-a8e8-5b062454b0d1` (output
+`1bafc3c1-cea1-52e5-9191-d55c0de9c3c0`) feeds the side rows. The side frames
+use a reviewed 24-row head-band correction to keep the appearance consistent
+without shifting the lower-body anchor.
 
-Lilac transfer job `dac0670e-c5a1-4510-ac3c-16c335ced4c3` is represented by
-current gallery image `6068833c-e677-5bc5-a8d1-95589decc004`. Its exposed
-description prefix was `These are three separate four-frame dire...` (truncated).
-The 4x3 gallery sheet was unpacked as east frames 0-3, north 4-7, and west
-8-11. The packer maps the observed Lilac hair colors to the canonical
-appearance's approved hair ramp before general palette snapping.
+Lilac transfer job `dac0670e-c5a1-4510-ac3c-16c335ced4c3` produced gallery
+asset `6068833c-e677-5bc5-a8d1-95589decc004` from twelve approved Copper
+seated-work frames and the approved `teammate-lilac-cardigan-8dir-review-01`
+reference. The 4x3 sheet maps to east frames 0-3, north 4-7, and west 8-11.
+The packer maps the observed Lilac hair colors to the canonical appearance's
+approved hair ramp before general palette snapping.
 
 `scripts/pack-character-work.py` packs 48x48 frames into a 192x240 4x5 sheet:
 approved standing frames in rows 0-1, then east/north/west work frames in rows
@@ -340,9 +348,98 @@ Measured bottom-contact anchors: Mint east `(26.5,47)`, north
 Lilac east `(26.5,47)`, north `(23.5,47)`, west `(20.5,47)`. All facings
 have four unique frames and <=1px within-facing anchor drift.
 
-Both final candidates were inspected at native scale and in the actual Office
-renderer at close and room scale under morning/evening light. They stay aligned
-to the workstation/chair and ground contact; no baked floor shadow was found.
-Some hand movement is obscured by the chair. No authored pack, selection, or
-runtime mapping was added: the exact provider prompts/parameters are the named
-provenance dependency, and candidate assets are intentionally not scene-eligible.
+Both final sheets were inspected at native scale and in the actual Office
+renderer at close and room scale under morning and evening light. The seated
+pose and calm upper-body motion remain perceptible at room scale; chair overlap
+obscures some hand pixels, and no baked floor shadow was found. Both work
+entries are approved and scene-eligible through the character-specific review
+path (the generic `approveSpriteCandidate` command rejects character sheets):
+explicit manifest promotion, generated catalogs, provenance tests, and runtime
+pack validation. User authorization covered agent quality-review decisions.
+`pxl` was unavailable in the environment, so Pixel Lab output was not routed
+through `pxl trace` or lint; the pixel-level and renderer checks above were
+used instead.
+
+Mint and Lilac now have selectable authored definitions
+`happymachines.studio-mint` and `happymachines.studio-lilac`. Each reuses its
+approved standing and three-direction walking art and maps a four-frame, 8 fps
+working clip for all three facings; reduced motion holds the first work frame.
+Copper's existing authored pack and art remain unchanged. The sixteen palette
+and silhouette options remain appearance choices, not a defined sixteen-person
+roster. No successor identity or action family was added.
+
+### PixelLab account usage
+
+| Balance snapshot (UTC) | Remaining | Used |
+| --- | ---: | ---: |
+| 2026-12-21 08:00:22.689, before this task's first paid call | 1976.00 | 24.00 |
+| Before the five final work jobs | 1955.40 | 44.60 |
+| After the five final work jobs | 1905.40 | 94.60 |
+| 2026-12-21 09:12:45.860, last recorded check | 1905.40 | 94.60 |
+
+This session consumed **70.60 account units** from the first balance snapshot:
+70 whole generations and 0.60 for six skeleton estimates. The five final source
+jobs account for 50.00; earlier exploration accounts for 20.60. The previous
+57-unit accounting omitted 13.60 of those exploratory calls and was
+incomplete. The earlier workflow also exceeded the skill's roughly 10-unit
+ask-first batch threshold without pausing for approval; that should have been
+raised before generation. No PixelLab generation was made after the last
+recorded 09:12 balance check or during this follow-up.
+
+Final source jobs, all on 2026-12-21 UTC:
+
+| Job | Tool | Date | Output asset | Charge |
+| --- | --- | --- | --- | ---: |
+| `6397a8ab-32c8-429b-bbee-41aad5fe4430` | `transfer_outfit` | 2026-12-21 UTC | `3533a14d-6669-5cde-a8e6-f8dfde89a4b6` | 10 |
+| `ac0ae834-69c6-4e52-8629-673c97a5c199` | `edit_animation` | 2026-12-21 UTC | `658a2c9d-7c04-5d28-9393-e5f03045e6fb` | 10 |
+| `9406cf61-c08c-416b-b895-7e29b27ca0b6` | `transfer_outfit` | 2026-12-21 UTC | `0f3e7b6a-cd24-50dc-b5ff-b78f95444047` | 10 |
+| `72421770-be9e-453c-a8e8-5b062454b0d1` | `edit_animation` | 2026-12-21 UTC | `1bafc3c1-cea1-52e5-9191-d55c0de9c3c0` | 10 |
+| `dac0670e-c5a1-4510-ac3c-16c335ced4c3` | `transfer_outfit` | 2026-12-21 UTC | `6068833c-e677-5bc5-a8d1-95589decc004` | 10 |
+
+Exploration-only jobs not used in either final atlas: `animate_character`
+`3ff16928-0d5a-4d9e-afad-878c4146b298` (1 unit);
+`animate_with_skeleton_v3` `6df52726-e500-47a8-9415-8bb3fc0644d1`,
+`246fe028-5f06-452a-8fd8-9c4b5205eec9`,
+`f5326a65-27b4-4619-acce-99c5e1b7fcd1`,
+`06a82e24-28eb-4d25-8a19-9d545416c46d`,
+`5bac8334-e975-4e3b-b131-d597c6fdde32`, and
+`9aa6afed-d7ea-4e96-b315-4685a5a8f2a0` (3 units each);
+`edit_image_pixen` `b32270ce-04e6-438f-aebc-b29a613010e4` (1 unit); and six
+`estimate_skeleton` jobs `1b49d26f-f549-4f19-8b80-6a7884fd57c4`,
+`5a253c26-1b7a-49d1-97d9-8657a3785d62`,
+`88d40127-58dd-414b-96fc-6c6099373caf`,
+`41e0007f-4f60-4f3f-a035-c4a2bf5cacba`,
+`b9cda727-e82e-4cac-a1b4-56005b581a9b`, and
+`798b49ab-f711-44b1-89eb-29e0378e91bc` (0.1 unit each). These charges total
+20.60. Requests that returned no job ID were not charged and are excluded.
+Temporary upload handles and signed URL data are not included in this record.
+
+### Exact production prompts
+
+All five prompts are recorded in the corresponding manifest provenance too.
+Each request used 48x48 output, a transparent background (`no_background=true`)
+and the frame counts described above.
+
+**Mint north transfer, `6397a8ab-32c8-429b-bbee-41aad5fe4430`:**
+
+> Replace Copper's appearance with Mint's: short chestnut hair, muted teal cardigan, warm cream shirt, dark charcoal trousers, tiny coral collar. Keep the approved seated-typing poses, pixel scale, framing, per-frame motion, transparent background and ground/chair contact unchanged. Do not copy Copper's colors or face; do not add desk, keyboard, floor shadow, glow or extra furniture.
+
+**Mint north hair edit, `ac0ae834-69c6-4e52-8629-673c97a5c199`:**
+
+> Change only the character's hair to match the approved Mint coworker: dark chestnut brown, short side-part with a subtle side-swept part, not copper or red. Keep the muted teal cardigan, skin tone, proportions, outlines, seated posture, chair contact, hand movement and frame-to-frame motion unchanged. Apply the same hairstyle consistently across all eight frames. Preserve transparent background; add no furniture, floor, shadow, glow or extra details.
+
+**Mint side transfer, `9406cf61-c08c-416b-b895-7e29b27ca0b6`:**
+
+> These are two separate four-frame directional working clips, not one continuous turn: frames 1-4 are east-facing and frames 5-8 are west-facing. Transfer the approved Mint coworker's muted teal outfit and dark chestnut short side-part from the north-facing Mint reference; preserve each source frame's seated pose, chair, arm/hand motion, proportions and direction. Keep all frames aligned to the same bottom-center anchor. Do not add desk, keyboard, floor, shadow, glow or background.
+
+**Mint side hair edit, `72421770-be9e-453c-a8e8-5b062454b0d1`:**
+
+> Change only the hair on every frame to match the approved Mint coworker: short dark chestnut brown with a neat side part, muted brown rather than bright copper or red. Keep the face, skin, teal cardigan, seated typing pose, chair, arm and hand positions, directions, outline and frame-to-frame motion unchanged. Preserve one consistent hairstyle across all frames. Transparent background; add no objects, floor, shadow or glow.
+
+**Lilac transfer, `dac0670e-c5a1-4510-ac3c-16c335ced4c3`:**
+
+> These are three separate four-frame directional seated-working clips, not one continuous turn: frames 1-4 are east-facing, 5-8 are north-facing, and 9-12 are west-facing. Transfer the approved Lilac coworker's muted lilac cardigan and deep plum shoulder-length softly layered hair from the north-facing Lilac reference. Preserve each source frame's seated posture, chair contact, bent legs, visible forward hands, direction and frame-to-frame motion. Keep the same bottom-center anchor. Add no desk, keyboard, floor, shadow, glow or background.
+
+The six exploratory skeleton estimates had no text prompt; their IDs and
+charges are listed above. None of the exploratory outputs is referenced by
+the approved production packs.

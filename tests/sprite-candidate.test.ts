@@ -48,7 +48,7 @@ test("Mint character sheet retains its approved grid, pixels, and provenance", a
   assert.match(unrelated.status, /review candidate/);
 });
 
-test("Lilac standing sheet is approved but remains unmapped from authored runtime clips", async () => {
+test("Lilac standing sheet remains distinct from the composite runtime work atlas", async () => {
   const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
   const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
   const asset = manifest.assets.find((entry: { id: string }) => entry.id === "teammate-lilac-cardigan-8dir-review-01");
@@ -66,7 +66,8 @@ test("Lilac standing sheet is approved but remains unmapped from authored runtim
   assert.equal(asset.provenance.jobId, "2e475fd1-799c-4721-baee-92b57c334fe6");
   assert.equal(asset.sha256, "95acaa392e739f969ebf027a1ae523b22b1a94e374be07529bea20b1d3cb8acd");
   assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), asset.sha256);
-  const characterDefinitions = await Promise.all(["happymachines.coworker.json", "happymachines.studio-copper.json"].map(
+  const characterDefinitions = await Promise.all(["happymachines.coworker.json", "happymachines.studio-copper.json",
+    "happymachines.studio-lilac.json"].map(
     file => readFile(path.join(root, "agent-inc/game/characters", file), "utf8")));
   const mappedIntoAuthoredCharacter = characterDefinitions.some(definition =>
     definition.includes(asset.id) || definition.includes(asset.file));
@@ -138,25 +139,43 @@ function solidRgbaPng(width: number, height: number, color: readonly [number, nu
 
 const pillowAvailable = spawnSync("python3", ["-c", "import PIL"], { encoding: "utf8" }).status === 0;
 
-test("Mint and Lilac work atlases retain all facings and anchors while remaining review-only", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
+test("Mint and Lilac work atlases retain reviewed provenance, anchors, and scene eligibility", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
   const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
   const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
   const candidates = [
     ["mint", "teammate-mint-work-typing-review-01", "teammate-mint-cardigan-8dir-review-01",
-      "9406cf61-c08d-416b-b895-7e29b27ca0b6", "cfd7509910f1864628c8d8d85b27b4391351bdb1c8ea4bbdc7edddb3d619f71b"],
+      "9406cf61-c08c-416b-b895-7e29b27ca0b6", "cfd7509910f1864628c8d8d85b27b4391351bdb1c8ea4bbdc7edddb3d619f71b"],
     ["lilac", "teammate-lilac-work-typing-review-01", "teammate-lilac-cardigan-8dir-review-01",
       "dac0670e-c5a1-4510-ac3c-16c335ced4c3", "e2cc101da6277dbf5cb2ebadcb8288fa3c36e7a1cb1a43c6bc1a95e5371ff487"],
   ] as const;
   for (const [, id, , jobId, hash] of candidates) {
     const asset = manifest.assets.find((entry: { id: string }) => entry.id === id);
     assert.ok(asset);
-    assert.equal(asset.status, "review candidate; not approved for scene use");
-    assert.equal(asset.sceneEligible, false);
+    assert.equal(asset.status, "approved for authored character packs");
+    assert.equal(asset.sceneEligible, true);
+    assert.equal(asset.sceneBehavior, "character-sheet");
+    assert.deepEqual(asset.anchorPixels, [24, 48]);
+    assert.equal(asset.anchorConvention, "Per-frame bottom-center ground anchor; top-left pixel origin");
     assert.deepEqual(asset.frameGrid, { frameWidth: 48, frameHeight: 48, columns: 4, rows: 5 });
+    assert.equal(asset.alphaMode, "binary");
+    assert.equal(asset.opaquePixels, id.includes("mint") ? 15452 : 16256);
+    assert.deepEqual(asset.boundsInclusive, id.includes("mint") ? [10, 2, 181, 239] : [10, 3, 181, 239]);
     assert.equal(asset.provenance.tool, "Pixel Lab");
     assert.equal(asset.provenance.jobId, jobId);
-    assert.match(asset.provenance.parameters, /Provider request parameters unavailable/);
-    assert.match(asset.provenance.prompt, /NOT RECOVERABLE/);
+    assert.equal(asset.provenance.characterId, id.includes("mint")
+      ? "8d27aac1-76ce-476f-889b-f0fe3eba2fcf" : "45ec22db-209a-45ec-9f3e-272f145d0905");
+    assert.doesNotMatch(asset.provenance.parameters, /unavailable|not recoverable/i);
+    assert.doesNotMatch(asset.provenance.prompt, /NOT RECOVERABLE/);
+    if (id.includes("mint")) {
+      for (const sourceJob of ["6397a8ab-32c8-429b-bbee-41aad5fe4430", "ac0ae834-69c6-4e52-8629-673c97a5c199",
+        "9406cf61-c08c-416b-b895-7e29b27ca0b6", "72421770-be9e-453c-a8e8-5b062454b0d1"]) {
+        assert.ok(asset.provenance.parameters.includes(sourceJob));
+        assert.ok(asset.provenance.prompt.includes(sourceJob));
+      }
+    } else {
+      assert.ok(asset.provenance.parameters.includes(jobId));
+      assert.match(asset.provenance.prompt, /three separate four-frame directional seated-working clips/);
+    }
     assert.equal(asset.sha256, hash);
     assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), hash);
   }

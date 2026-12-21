@@ -4,6 +4,7 @@ import { authoredCharacterFrameAt, validateAuthoredCharacterArt, type AuthoredCh
   type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
 import { characterCelebrationMotionFor, characterDefinitionById, characterPoseFor,
   validateCharacterDefinition } from "../agent-inc/game/character-content.js";
+import { CHARACTER_DEFINITIONS as selectableCharacterDefinitions } from "../agent-inc/game/character-definition-catalog.js";
 import type { CharacterPose, Facing } from "../agent-inc/game/sprite-art.js";
 
 const art: CharacterArtworkFrames<string> = {
@@ -76,25 +77,63 @@ test("reviewed Mint and Lilac standing and walk grids resolve through the charac
   }
 });
 
-test("Mint and Lilac work candidates cannot enter authored packs or become selectable identities", () => {
+test("Mint and Lilac authored packs select complete work clips without replacing standing or walking art", () => {
   for (const name of ["mint", "lilac"]) {
-    const definition: AuthoredCharacterArtDefinition = {
-      render: { width: 0.95, height: 1.32, y: 0.67, z: 0 },
-      idle: {
-        assetId: `teammate-${name}-work-typing-review-01`,
-        grid: { frameWidth: 48, frameHeight: 48, columns: 4, rows: 5 },
-        frames: { right: { row: 0, column: 1 }, away: { row: 0, column: 2 }, left: { row: 0, column: 3 } },
-      },
+    const id = `happymachines.studio-${name}`;
+    const character = characterDefinitionById(id);
+    const art = character.spriteArt!;
+    const workAsset = `teammate-${name}-work-typing-review-01`;
+    const walkingAsset = `teammate-${name}-walk-3dir-review-01`;
+    assert.ok(selectableCharacterDefinitions.some(definition => definition.id === id));
+    assert.equal(art.idle.assetId, workAsset);
+    assert.equal(art.walking.assetId, walkingAsset);
+    assert.deepEqual(art.idle.frames, {
+      left: { row: 0, column: 3 },
+      right: { row: 0, column: 1 },
+      away: { row: 0, column: 2 },
+    });
+    assert.deepEqual(art.idle.poses?.working, {
+      left: { row: 4, column: 0 },
+      right: { row: 2, column: 0 },
+      away: { row: 3, column: 0 },
+    });
+    assert.doesNotThrow(() => validateAuthoredCharacterArt(art));
+    validateCharacterDefinition(character);
+    assert.equal(characterPoseFor("working", false, 0, 0, false, character), "working");
+
+    const rows: Record<Facing, number> = { left: 4, right: 2, away: 3 };
+    const clips = art.poseClips!.working!;
+    const clipFor = (facing: Facing) => {
+      const clip = clips[facing]!;
+      return {
+        frames: clip.columns.map(column => `${workAsset}:${clip.row}:${column}`),
+        framesPerSecond: clip.framesPerSecond,
+        loop: clip.loop,
+      };
+    };
+    const artwork: CharacterArtworkFrames<string> = {
+      idle: { left: "idle-left", right: "idle-right", away: "idle-away" },
+      poses: {},
+      idleClips: {},
+      poseClips: { working: { left: clipFor("left"), right: clipFor("right"), away: clipFor("away") } },
       walking: {
-        assetId: `teammate-${name}-walk-3dir-review-01`,
-        grid: { frameWidth: 48, frameHeight: 48, columns: 8, rows: 3 },
-        rows: { right: 0, away: 1, left: 2 },
-        columns: [0, 1, 2, 3, 4, 5, 6, 7], framesPerSecond: 10, loop: true,
+        left: { frames: ["walk-left"], framesPerSecond: 10, loop: true },
+        right: { frames: ["walk-right"], framesPerSecond: 10, loop: true },
+        away: { frames: ["walk-away"], framesPerSecond: 10, loop: true },
       },
     };
-    assert.throws(() => validateAuthoredCharacterArt(definition), /scene-approved character sprite/);
-    assert.throws(() => characterDefinitionById(`happymachines.studio-${name}`), /Unknown character definition/);
+    for (const facing of ["left", "right", "away"] as const) {
+      assert.equal(clips[facing]?.row, rows[facing]);
+      assert.deepEqual(clips[facing]?.columns, [0, 1, 2, 3]);
+      assert.equal(clips[facing]?.framesPerSecond, 8);
+      assert.equal(authoredCharacterFrameAt(artwork, "working", "working", facing, 0.25, 0, false),
+        `${workAsset}:${rows[facing]}:2`);
+      assert.equal(authoredCharacterFrameAt(artwork, "working", "working", facing, 5, 0, true),
+        `${workAsset}:${rows[facing]}:0`);
+    }
   }
+  assert.equal(characterDefinitionById("happymachines.studio-copper").spriteArt?.idle.assetId,
+    "copper-idle-typing-review-01");
 });
 
 test("celebration motion is character-authored and older packs keep the established fallback", () => {
