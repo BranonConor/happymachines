@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Copy, Download, FlipHorizontal2, Minus, Plus, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2, Upload } from "lucide-react";
 import { AppButton, SelectField } from "./controls";
-import { withWindowLightPoolDimension } from "./environment-edits";
+import { addEnvironmentWindow, moveEnvironmentWindow, removeEnvironmentWindow, withWindowLightPoolDimension,
+  type EnvironmentWindowScope } from "./environment-edits";
 import { Input } from "./components/ui/input";
 import { Checkbox } from "./components/ui/checkbox";
 import { Textarea } from "./components/ui/textarea";
@@ -1316,6 +1317,38 @@ function EnvironmentOverview() {
   };
   const updateWindowLightPoolDimension = (axis: 0 | 1, value: number) => {
     const next = withWindowLightPoolDimension(environmentRef.current, axis, value);
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const windowCentersFor = (scope: EnvironmentWindowScope) => scope === "live"
+    ? environment.wall.windowCenters : environment.gameScene.wall.windowCenters;
+  const addWallWindow = (scope: EnvironmentWindowScope) => {
+    const current = environmentRef.current;
+    const next = addEnvironmentWindow(current, scope);
+    if (next === current) {
+      setPlacementIssue("There isn’t enough clear wall space for another window.");
+      return;
+    }
+    setPlacementIssue(null);
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const moveWallWindow = (scope: EnvironmentWindowScope, index: number, direction: -1 | 1) => {
+    const current = environmentRef.current;
+    const center = windowCentersFor(scope)[index];
+    if (center === undefined) return;
+    const next = moveEnvironmentWindow(current, scope, index, center + direction * 0.25);
+    if (next === current) {
+      setPlacementIssue("That window cannot move there; keep it inside the wall and clear of the other openings.");
+      return;
+    }
+    setPlacementIssue(null);
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
+  const removeWallWindow = (scope: EnvironmentWindowScope, index: number) => {
+    const next = removeEnvironmentWindow(environmentRef.current, scope, index);
+    setPlacementIssue(null);
     setRoom(next);
     setPreviewEnvironment(next);
   };
@@ -2912,6 +2945,25 @@ function EnvironmentOverview() {
           <label>Route corner inset<Input type="number" min="0" max="0.25" step="0.005" value={environment.navigation?.waypointInset ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.waypointInset} onChange={(event) => { if (event.currentTarget.value) updateNavigationTuning("waypointInset", Number(event.currentTarget.value)); }} /></label>
         </div>
         {placementIssue ? <Alert variant="destructive"><AlertDescription>{placementIssue}</AlertDescription></Alert> : null}
+        {(["live", "classic"] as const).map(scope => {
+          const centers = windowCentersFor(scope);
+          const label = scope === "live" ? "Live office windows" : "Classic scene windows";
+          return <section className="hm-environment-window-editor" key={scope} aria-label={label}>
+            <div className="hm-environment-map-heading hm-environment-props-heading"><strong>{label}</strong>
+              <div className="hm-environment-inline-actions"><Badge variant="outline">{centers.length}</Badge>
+                <AppButton size="sm" variant="outline" onClick={() => addWallWindow(scope)}><Plus aria-hidden="true" /> Add window</AppButton>
+              </div>
+            </div>
+            {centers.length ? <div className="hm-environment-sprite-list" aria-label={label}>{centers.map((center, index) => <div className="hm-environment-rug-row" key={`${scope}-window-${index}`}>
+              <span className="hm-environment-sprite-copy"><strong>Window {index + 1}</strong><small>Wall position · x {center.toFixed(2)}</small></span>
+              <div className="hm-environment-inline-actions">
+                <AppButton size="sm" variant="outline" aria-label={`Move ${scope} window ${index + 1} left`} onClick={() => moveWallWindow(scope, index, -1)}><Minus aria-hidden="true" /></AppButton>
+                <AppButton size="sm" variant="outline" aria-label={`Move ${scope} window ${index + 1} right`} onClick={() => moveWallWindow(scope, index, 1)}><Plus aria-hidden="true" /></AppButton>
+                <AppButton size="sm" variant="destructive" aria-label={`Remove ${scope} window ${index + 1}`} onClick={() => removeWallWindow(scope, index)}><Trash2 aria-hidden="true" /></AppButton>
+              </div>
+            </div>)}</div> : <p className="hm-environment-props-empty">No windows on this wall.</p>}
+          </section>;
+        })}
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Wall details</strong><div className="hm-environment-inline-actions"><Badge variant="outline">{environment.wall.structuralBlocks?.length ?? 0}</Badge><AppButton size="sm" variant="outline" onClick={addWallStructuralBlock}><Plus aria-hidden="true" /> Add</AppButton></div></div>
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Wall posters</strong><div className="hm-environment-inline-actions"><Badge variant="outline">{environment.wall.posters.length}</Badge><AppButton size="sm" variant="outline" onClick={addWallPoster}><Plus aria-hidden="true" /> Add poster</AppButton></div></div>
         {environment.wall.posters.length ? <div className="hm-environment-sprite-list" aria-label="Wall posters">{environment.wall.posters.map(poster => <div key={poster.id} className={`hm-environment-rug-row ${selectedWallPosterId === poster.id ? "is-selected" : ""}`}>
