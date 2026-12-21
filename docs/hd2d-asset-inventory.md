@@ -267,3 +267,44 @@ default coworker still has procedural motion; it is not an additional authored
 identity. Next batches can address Copper celebration or one shared
 coffee/break or meeting/talking family across Copper, Mint and Lilac. No other
 family or character was started in this milestone.
+
+## Milestone 9 celebration update
+
+Studio Copper's approved pack now includes the authored celebration loop
+`teammate-copper-celebration-review-01`. The 240 x 144 atlas contains three
+48 x 48 facings and five frames per facing; runtime plays columns
+`[0, 1, 2, 3, 4]` at 8 fps and ping-pongs them to return to the neutral source
+frame. Copper's existing standing, walking and working sheets are unchanged.
+Characters without an authored celebration sheet retain their existing
+fallback.
+
+The atlas passed binary-alpha, visible-frame, grid, palette and fixed-anchor
+checks. It was reviewed in the Office renderer at native and room scales in
+all facings under morning and evening lighting and promoted through the
+dedicated character-sheet approval gate. The exact motion prompt, input hashes,
+job and image IDs, known parameters, and output SHA-256 are in
+[prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md). The
+original subject-description captions were not recoverable and are explicitly
+not represented as verbatim provenance there. The
+PixelLab animation scores were east 86.1, north 87.2, and west 87.8.
+Key-pose stills passed PixelLab lint with zero errors and warnings; its
+information-only reports noted small clusters, possible pillow shading and
+possible north-facing banding. The `pxl` CLI was not available, so this batch
+records renderer and packer evidence instead of claiming a `pxl` lint pass.
+
+This batch used **3 PixelLab generations** (three completed calls at 1 each).
+The pre-generation balance was **1899.40 generations remaining**; the
+post-generation balance was **1896.40 generations remaining**, with **103.60
+used** of the 2000-generation allowance. The account-wide used value includes
+usage outside this batch.
+
+| Authored action family | Studio Copper | Studio Mint | Studio Lilac |
+| --- | --- | --- | --- |
+| Celebration | Complete | Complete | Complete |
+| Coffee / break | Missing | Missing | Missing |
+| Meeting / talking | Missing | Missing | Missing |
+
+This covers the three currently selectable authored packs, not 16 distinct
+identities implied by the appearance settings. Remaining action batches are
+coffee/break for Copper, Mint and Lilac, and meeting/talking for Copper, Mint
+and Lilac. No other family or character was started in this milestone.
