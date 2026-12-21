@@ -402,6 +402,39 @@ export const SPRITE_CATALOG = [
     "sha256": "a26a2f018eb2f412878387f3905a1b5262c2e89f52baa87e4e60988d642c57fe"
   },
   {
+    "id": "blush-standing-8dir-review-01",
+    "file": "candidates/characters/blush-standing-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Reviewed against approved Mint and Copper at native 48x48 and in actual createWorld Office renderer, neutral ambient-only, 09:00 and 18:00, room and close views. All eight RGBA directions and packed 192x96 sheet rebuilt byte-for-byte from PXL traces. Binary alpha; fixed [24,48] ground anchors and y=47 contact; zero off-palette pixels. Per-frame/full-sheet lint overlays were inspected as heuristics; orphan/jaggy/color findings are documented and not called clean. No detached object, broken contour, fringe, baked shadow or readability defect observed. Six durable hashed renderer captures; no console/page errors or failed requests. Standing art only; no pack or runtime assignment implied.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "ddd598b273486a7ac19b01515f6ee5fde4b9b453c3c13074412d767da0671b03",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_character_pro_flash; width=48, height=48, n_directions=8, view=low top-down, template_id=mannequin, seed=2026122114; style_image=approved Mint south-frame base64 crop sha256:3fb460057a62d830a75c13e6b45171f63b08ba846a67af8919f0bee491fce6ef; style_options color_palette=false, detail=true, outline=true, shading=true",
+      "jobId": "06a11a27-1ad7-4e4b-a591-9ba7eb131984",
+      "characterId": "d2cd5d77-725e-42d5-9653-8d385830d37d",
+      "prompt": "Blush is the canonical appearance-slot label only; do not infer gender from that name. Create an original adult woman as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom. Keep the same identity and outfit across all eight directions. Warm light skin; deep chestnut hair pulled into a high, long ponytail sweeping behind the head, with one broad side-swept fringe and a clean, clearly readable ponytail silhouette. Do not use a braid, bun, or shoulder-length loose hair. Wear a tailored muted blush-rose jacket with darker mauve lapels over a warm cream blouse, dark charcoal trousers, simple dark shoes, and one small seafoam collar pin. Friendly, self-assured expression; compact chibi proportions, large readable head and sturdy simple limbs. Create a silhouette and outfit clearly distinct from Copper's short waves, Mint's side part, Lilac's shoulder-length layers, Rose's short curls, Gold's close-cropped crest, Blue's high braided bun, Aqua's compact flat twists, Plum's low side braid, and the unclassified designs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the approved Mint reference only for native 48x48 pixel density, outline, shading and pixel discipline, not its person or outfit.",
+      "createdAt": "2026-12-21T20:52:14.369Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "book-closed-purple",
     "file": "props/book-closed-purple.png",
     "width": 44,
@@ -1264,6 +1297,39 @@ export const SPRITE_CATALOG = [
     "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
     "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "2fc739dce31d20aef0f57e4773075638f9acb393636ffac045a24fd0523fc7b7"
+  },
+  {
+    "id": "indigo-standing-8dir-review-01",
+    "file": "candidates/characters/indigo-standing-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Reviewed against approved Mint and Copper at native 48x48 and in actual createWorld Office renderer, neutral ambient-only, 09:00 and 18:00, room and close views. All eight RGBA directions and packed 192x96 sheet rebuilt byte-for-byte from PXL traces. Binary alpha; fixed [24,48] ground anchors and y=47 contact; zero off-palette pixels. Per-frame/full-sheet lint overlays were inspected as heuristics; orphan/jaggy/color findings are documented and not called clean. No detached object, broken contour, fringe, baked shadow or readability defect observed. Six durable hashed renderer captures; no console/page errors or failed requests. Standing art only; no pack or runtime assignment implied.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "06eb9373eed11a9f349aceb01f5df025b653ff9aa001d90570cde691d166300e",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_character_pro_flash; width=48, height=48, n_directions=8, view=low top-down, template_id=mannequin, seed=2026122115; style_image=approved Mint south-frame base64 crop sha256:3fb460057a62d830a75c13e6b45171f63b08ba846a67af8919f0bee491fce6ef; style_options color_palette=false, detail=true, outline=true, shading=true",
+      "jobId": "b18b32a4-6804-4aa8-9b72-8a988273db68",
+      "characterId": "01b64c3f-37f2-4bb6-b7ab-83c1511a8f22",
+      "prompt": "Indigo is the canonical appearance-slot label only; do not infer gender from that name. Create an original adult man as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom. Keep the same identity and outfit across all eight directions. Medium warm-brown skin; short espresso-brown tight coils tapered at the temples and lifted into a compact angled quiff, held by a narrow matte indigo headband. Keep a clean, compact hair silhouette; no braid, bun, or shoulder-length hair. Create a silhouette and outfit clearly distinct from Copper's short waves, Mint's side part, Lilac's shoulder-length layers, Rose's short curls, Gold's close-cropped crest, Blue's high braided bun, Aqua's compact flat twists, Plum's low side braid, and Blush's long ponytail. Wear a tailored deep-indigo jacket with muted slate lapels over a warm cream shirt, dark charcoal trousers, simple dark shoes, and one small dusty-rose lapel pin. Friendly, self-assured expression; compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the approved Mint reference only for native 48x48 pixel density, outline, shading and pixel discipline, not its person or outfit.",
+      "createdAt": "2026-12-21T20:52:16.888Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
   },
   {
     "id": "keyboard",
