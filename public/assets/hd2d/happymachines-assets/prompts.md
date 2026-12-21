@@ -1684,3 +1684,123 @@ hashes remain recorded above.
 
 Approval permits future authored packs only: the two sheets have no animation
 clips, complete packs, character-definition mapping, or runtime assignment.
+
+## Milestone 5 appearance batch: Terracotta, 2026-12-21
+
+This bounded batch yielded one distinct standing design, Terracotta. Its
+prompt explicitly describes an adult man; the palette-slot label and pixels
+are not gender evidence. The approved sheet is for future authored-pack use
+only. It adds no animation, complete pack, runtime selection, or
+duplicate-free assignment.
+
+Both completed PixelLab exports contain the same Terracotta prompt, seed, and
+adult-man description. The second intended design, Olive, was not produced.
+Only the later export was selected and approved as the unique Terracotta
+identity; the first export is retained locally as a paid duplicate and is not
+staged as another character.
+
+| Result | Job ID | Character ID | Provider-created UTC | Exported UTC | Raw ZIP SHA-256 | Packed PNG SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Duplicate; not staged | `4a8f7f88-dd33-4490-982a-4c3cf369cabc` | `10ac6e02-afa5-4f84-8896-f43e58d8c207` | 2026-12-21 23:09:55.526029 | 2026-12-21 23:12:43.241140 | `9242b7299c81f91fc7e8c746b2ded2e1d261c38079936808169f6b155e1ed166` | `b1fa26dd12b15af5309ef89a3b187c2fcae8bd7a04188ef155c08ccfd42367b6` |
+| Selected and approved | `e6b8c436-43ce-44e7-9363-ef1501e71eb0` | `d0277f7a-028d-462f-bdd4-b81e820bd3d1` | 2026-12-21 23:10:26.504934 | 2026-12-21 23:12:44.337770 | `05019ea47487ce678bf185cdc066b217acfbf2b50816ad197cb02851e34439d0` | `af4e68af3ec4a3e9765644b5d5dedfc77a7c9e53bdd900eec77ec7607478c676` |
+
+The duplicate provider output group is
+`a3db336a-f4a9-427d-a92c-6804c3e97484`; the selected output group is
+`8af651a5-e8bd-4b9e-919a-0e452ab01589`. The selected provider output's raw
+PNG direction hashes are:
+
+| Direction | Source PNG SHA-256 |
+| --- | --- |
+| South | `bc94635f0aeafe9ab86960c623245554633af3095ebd6668130eef5e47b62de6` |
+| East | `c7b391b26a2b65649137707a01b1849abb309f4e5b17cbf7cf5d6c1b44fdd3b1` |
+| North | `a2672644fc2d490f9734a2622a64ddae6e56a18e048c2bb6ba194463bd01dae0` |
+| West | `fe9daac421b96de75b5635ceb24b122f0d3405ec152c67ce14b33658f8e24f01` |
+| South-east | `948246e9201c20306546135590104ec2c3ec02a857359b7ad5a6457c102a27ae` |
+| North-east | `f9c5110ff7c34e72ce7c5b9b522460adbeeb9ca5732e37cb781ed47db86c957f` |
+| North-west | `58d202b9372637e99ba344d38205a09b98e7b2c86e76334d4021a1e4110a1d61` |
+| South-west | `503acfff8c97fdd0ea365c067273e62bb3e172011d9f7719b39c7342f55daca6` |
+
+The exact shared prompt recorded in both completed provider exports:
+
+> Terracotta is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult man as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Warm medium-brown skin; short dark charcoal hair swept into a soft high side wave with a few silver-gray temple pixels, distinctly not a bun, braid, locs, high crest, ponytail or shoulder-length style; neatly trimmed narrow moustache, no beard and no glasses. Wear a muted clay-rose longline open coat that ends clearly above the knees, with broad simple lapels and two clean square lower pockets over a pale warm-cream shirt, dark charcoal straight trousers and simple dark shoes; add one small pale-sky-blue collar tab. The long outer layer should create a distinctive vertical silhouette, visibly different from short jackets, cardigans, sleeveless vests, pinafore, split-hem tunic and wrap tunic; keep the hem clear of the feet. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicate figures, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. Keep every view recognizably the same individual with stable scale and ground-contact line. The approved Mint reference guides only native 48 x 48 pixel density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.
+
+Parameters: PixelLab `create_character_pro_flash`; 48 x 48 frames, eight
+directions, low top-down view, mannequin template, seed `2026122118`,
+`color_palette=false`, detail/outline/shading enabled. The approved Mint south
+frame was supplied only as a pixel-density, outline and shading reference;
+its SHA-256 is
+`8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c827`.
+Each completed character used six subscription generations. A prior style-image
+fetch returned HTTP 404 before any generation job existed; fetching the same
+reference later succeeded. The first export's raw archive and packed sheet
+remain in `.local/art-staging/character-roster-final/`; neither is a second
+candidate. No further generation or reroll was made.
+
+Packing used `scripts/pack-character-appearance.py`, the 83-color
+`happymachines.coworker.terracotta` palette, and ground-contact alignment.
+The selected sheet snapped 4,993 pixels, removed zero isolated pixels, and
+shifted the south/east/north/west/south-east/north-east/north-west/south-west
+frames by `2,2,3,2,2,3,3,2` pixels. It is 192 x 96 (4 x 2 frames), contains
+28 visible colors and zero visible off-palette pixels, uses binary alpha, and
+places every facing's lowest visible pixel on row 47. The recorded
+bottom-center anchor is `[24,48]`.
+
+PXL at commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e` traced and rebuilt
+each final packed 48 x 48 direction and the complete 192 x 96 sheet. Decoded
+RGBA pixels match the packed source exactly for all eight directions and the
+whole sheet. The full-sheet digest is the selected packed PNG digest above.
+The west frame is PixelLab-authored, not a mirrored east frame.
+
+All per-facing and whole-sheet PXL heuristic lint overlays were inspected.
+Counts are findings, not a zero-lint gate; no pillow-shading finding was
+reported:
+
+| Direction | Orphan flags | Jaggy flags |
+| --- | ---: | ---: |
+| South | 47 | 1 |
+| East | 23 | 0 |
+| North | 33 | 2 |
+| West | 35 | 1 |
+| South-east | 50 | 0 |
+| North-east | 33 | 2 |
+| North-west | 33 | 1 |
+| South-west | 50 | 0 |
+| Full sheet | 304 | 7 |
+
+The flagged pixels are within hair, face, clothing, outline and shoe detail.
+Visual inspection found no broken exterior contour, detached object, clipping
+or fringe. The exact rebuild, binary alpha, 83-color allowed palette and
+zero-off-palette check are independent of these nonzero heuristic findings;
+the asset is not described as lint-clean.
+
+The complete 15-design south-facing contact sheet was reviewed at enlarged
+nearest-neighbor scale; no prior standing design is a duplicate. The actual
+`createWorld` Office renderer was reviewed beside approved Mint and Copper in
+both authored east and west directions, at focused and room scales, under
+neutral ambient-only, 09:00 and 18:00 lighting. The neutral-only settings
+(sun, moon, hemisphere, workstation fill, local points and room glow disabled)
+are fixture-only, not a production lighting preset. The renderer retained the
+existing idle steam fallback; no new coffee/talking action or cue was added.
+The review produced six 1440 x 900 captures with no browser console/page
+errors or failed HTTP requests:
+
+| View | Durable capture | SHA-256 |
+| --- | --- | --- |
+| Neutral close | [PNG](../../../../docs/asset-reviews/terracotta-office-neutral-close.png) | `7d47dc8f01cf7bc2b6643ccfca151a1be7d149c74a0612581581adf6838966c5` |
+| Neutral room | [PNG](../../../../docs/asset-reviews/terracotta-office-neutral-room.png) | `c6dd09f8b21c3c7f2a7c2c2aae2d3fd590263599fd12a487b929d4e0d1e63577` |
+| 09:00 close | [PNG](../../../../docs/asset-reviews/terracotta-office-morning-close.png) | `fcec17d8c55a869ea7a505c72c38cf90a78e4022563c462e699f2859d11d6989` |
+| 09:00 room | [PNG](../../../../docs/asset-reviews/terracotta-office-morning-room.png) | `b0354eca637c16e4a09f102220468e0ab617e0ab2119725c589909f32e1593dd` |
+| 18:00 close | [PNG](../../../../docs/asset-reviews/terracotta-office-evening-close.png) | `689fda0c18d3b82721bd1408b79cda24bf3a2f48999b43ed5fc1fb6b14dc91cd` |
+| 18:00 room | [PNG](../../../../docs/asset-reviews/terracotta-office-evening-room.png) | `844bada430e0e102ec0e64b22b1f99fb512a8e67a6de348fc22c11d14069458e` |
+
+The first fetch failure was an HTTP 404 before job creation and had no charge.
+The pre-generation Pro Flash estimate was six subscription generations per
+48px eight-direction character (12 for two); both completed jobs used six
+each, for 12 total. Account-wide balance: 1,800.20 remaining / 199.80 used
+before, 1,788.20 remaining / 211.80 used after, out of 2,000. Dollar credits
+remained $0, no generation job failed, and the subscription was unchanged.
+
+The passing design was promoted with
+`scripts/approve-character-sheet-candidate.mjs`. Promotion enables authored
+character-pack use only; no completed pack, runtime mapping, or agent
+assignment was added.
