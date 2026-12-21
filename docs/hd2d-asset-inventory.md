@@ -186,12 +186,11 @@ directional walking sheet: eight frames each for east, north and west. Copper's
 existing approved walking sheet remains unchanged. The new sheets are
 catalog-eligible for authored packs, but **neither is mapped to a selectable
 authored definition**. Mint and Lilac still use their existing procedural
-appearance selections; Copper remains the only selectable authored identity.
-Their approved standing and walking art alone does not provide their missing
-seated/working action artwork. Mapping those two sheets as complete packs
-would fall back to standing art for work and change the current procedural
-work presentation. A later pack integration needs appropriate action artwork
-and reviewed mappings as well as standing and walking assets.
+appearance selections; Copper remains the only selectable authored identity
+at that point in the timeline. Their approved standing and walking art did not
+include seated/working action artwork, so mapping then would have fallen back
+to standing art for work and changed the procedural work presentation. The
+action-art and pack-mapping gap described here is closed in Milestone 7 below.
 
 The sheets, processing, frame and scene reviews, generation jobs and approval
 are recorded in [prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md).
@@ -201,7 +200,7 @@ or assert coverage for the 13 choices without approved standing sheets.
 
 ## Milestone 7 seated-work update
 
-The manifest now includes review-only 192 x 240 work atlases
+The manifest includes approved, scene-eligible 192 x 240 work atlases
 `teammate-mint-work-typing-review-01` and
 `teammate-lilac-work-typing-review-01`. Each has four distinct frames for
 east/north/west, shares its approved standing sheet unchanged, and passed
@@ -210,11 +209,19 @@ the actual Office renderer at close and room scale under morning and evening
 lighting; chair overlap obscures some hand motion, and no baked floor shadow
 was observed.
 
-Neither atlas is approved for scene use or mapped to a runtime character pack.
-The exact PixelLab prompts and request parameters for the source jobs are not
-recoverable from the retained provider history; the manifest records that gap
-instead of a fabricated prompt. Mint and Lilac remain procedural appearance
-choices, and Copper remains the only selectable authored identity. Promoting
-these candidates and adding authored selection requires recovery of the
-original prompts/parameters, then a completed review-to-approval gate and
-runtime pack mapping. See the [milestone 7 provenance and review record](../public/assets/hd2d/happymachines-assets/prompts.md#mint-and-lilac-seated-work-2026-12-21--review-candidates).
+The exact PixelLab prompts, job/output IDs, and safe request parameters were
+recovered from the captured request events and are recorded in the manifest
+and [provenance and review record](../public/assets/hd2d/happymachines-assets/prompts.md).
+The sheets now feed selectable authored packs `happymachines.studio-mint` and
+`happymachines.studio-lilac`; each maps a four-frame, 8 fps working clip in
+east/north/west plus its approved standing and three-direction walking art.
+Reduced motion holds the first work frame. Copper's existing authored pack and
+art are unchanged. Some hand pixels remain obscured by the chair at room scale.
+
+The 16 palette/silhouette settings remain appearance choices, not a defined
+roster of 16 unique identities. This milestone does not add other action
+families or assert coverage for the 13 appearance choices without approved
+standing sheets. Recorded PixelLab usage was 70.60 units: 50 for the five
+final source jobs and 20.60 for exploratory jobs/estimates. The earlier batch
+exceeded the skill's roughly 10-unit ask-first threshold without pausing for
+approval; no more generations were made during provenance recovery.
