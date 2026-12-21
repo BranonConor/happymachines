@@ -1278,3 +1278,138 @@ remaining / 157.8 used; after completion it showed 1,836.2 remaining /
 create a job. No dollar credits were spent and the subscription was not
 changed. The approved status applies to this standing sheet only; no complete
 selectable pack or assignment behavior is implied.
+
+## Milestone 5 appearance batch: Blush and Indigo, 2026-12-21
+
+This batch adds two distinct original standing appearances to the roster:
+Blush, explicitly described in the prompt as an adult woman, and Indigo,
+explicitly described as an adult man. Their names are canonical appearance
+slots, not gender evidence. These are eight-direction standing sheets only;
+they do not add walking/working clips, complete selectable packs, runtime
+mapping, or random duplicate-free assignment.
+
+PixelLab MCP `create_character_pro_flash`; both used 48 x 48 frames,
+eight directions, low top-down view, `mannequin`, seed
+`2026122114` (Blush) / `2026122115` (Indigo), `color_palette=false`,
+`detail=true`, `outline=true`, `shading=true`. Both used the same approved
+Mint south-frame crop for density, outline, shading and pixel discipline only
+(Blush run-local crop SHA-256
+`3fb460057a62d830a75c13e6b45171f63b08ba846a67af8919f0bee491fce6ef`).
+Blush character/job IDs:
+`d2cd5d77-725e-42d5-9653-8d385830d37d` /
+`06a11a27-1ad7-4e4b-a591-9ba7eb131984`. Indigo character/job IDs:
+`01b64c3f-37f2-4bb6-b7ab-83c1511a8f22` /
+`b18b32a4-6804-4aa8-9b72-8a988273db68`. Both provider exports report
+2026-12-21 UTC. PXL trace/build/lint used local PXL commit
+`c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`.
+
+The exact Blush prompt:
+
+> Blush is the canonical appearance-slot label only; do not infer gender from that name. Create an original adult woman as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom. Keep the same identity and outfit across all eight directions. Warm light skin; deep chestnut hair pulled into a high, long ponytail sweeping behind the head, with one broad side-swept fringe and a clean, clearly readable ponytail silhouette. Do not use a braid, bun, or shoulder-length loose hair. Wear a tailored muted blush-rose jacket with darker mauve lapels over a warm cream blouse, dark charcoal trousers, simple dark shoes, and one small seafoam collar pin. Friendly, self-assured expression; compact chibi proportions, large readable head and sturdy simple limbs. Create a silhouette and outfit clearly distinct from Copper's short waves, Mint's side part, Lilac's shoulder-length layers, Rose's short curls, Gold's close-cropped crest, Blue's high braided bun, Aqua's compact flat twists, Plum's low side braid, and the unclassified designs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the approved Mint reference only for native 48x48 pixel density, outline, shading and pixel discipline, not its person or outfit.
+
+The exact Indigo prompt:
+
+> Indigo is the canonical appearance-slot label only; do not infer gender from that name. Create an original adult man as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom. Keep the same identity and outfit across all eight directions. Medium warm-brown skin; short espresso-brown tight coils tapered at the temples and lifted into a compact angled quiff, held by a narrow matte indigo headband. Keep a clean, compact hair silhouette; no braid, bun, or shoulder-length hair. Create a silhouette and outfit clearly distinct from Copper's short waves, Mint's side part, Lilac's shoulder-length layers, Rose's short curls, Gold's close-cropped crest, Blue's high braided bun, Aqua's compact flat twists, Plum's low side braid, and Blush's long ponytail. Wear a tailored deep-indigo jacket with muted slate lapels over a warm cream shirt, dark charcoal trousers, simple dark shoes, and one small dusty-rose lapel pin. Friendly, self-assured expression; compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the approved Mint reference only for native 48x48 pixel density, outline, shading and pixel discipline, not its person or outfit.
+
+The downloaded provider ZIP SHA-256 values are Blush
+`866dc094ecfcce7dc1a55104001e9993006bb686ca4f0c06f67fe35c426cacae` and
+Indigo `b1222832b5ff290803e5dd6d604c1df00780d4dd87ee29db1761749ec5e5a8c5`.
+Deterministic packing used
+`scripts/pack-character-appearance.py --align-ground-contact`. Both review
+candidate sheets are 192 x 96 (4 columns x 2 rows of 48 x 48), binary alpha
+`{0,255}`, all frames ground at y=47 with bottom-center anchor `[24,48]`, and
+zero visible pixels outside the packer's sampled project palette. The packer
+used an 83-color palette union for snapping; the final measured visible RGB
+counts are 39 for Blush and 27 for Indigo. No unapproved pixel generation
+source or approved-file overwrite was used.
+
+The packed review-sheet SHA-256 values are Blush
+`ddd598b273486a7ac19b01515f6ee5fde4b9b453c3c13074412d767da0671b03` and
+Indigo `06eb9373eed11a9f349aceb01f5df025b653ff9aa001d90570cde691d166300e`.
+Source and packed per-direction SHA-256 values (order: south, east, north,
+west, south-east, north-east, north-west, south-west):
+
+| Design | Direction | PixelLab source PNG SHA-256 | Packed 48 x 48 PNG SHA-256 |
+| --- | --- | --- | --- |
+| Blush | South | `ad4b72b3c8168f91094560dde1cffd2df6458be5528d9e5e7640195a91161f05` | `a0d47f86a051dd53937d09d4bfa2fba6535da4d0b8ae0881955b1b7bed2612ba` |
+| Blush | East | `8255d29f536e631e4abfa1447205fb87cb7d7be657e6c9dae0f60ea71ffe2ed3` | `cf82eb16cdcda003d6d0dd54833f017ce3d8263fd208574d090a5ee87121e0bb` |
+| Blush | North | `648ffa08c2663abb97cdb08e5c0d2e7abd0f458fa7ce5ca8bc8a13a8e7e8b20a` | `8fec89b8ee2854b0e2a3eefa52505482bf92ca0be6655f6484695edbff15b376` |
+| Blush | West | `5d756322aff31ee5beaab6a60aaa1aeadb906862bb34f1b6fc0f756e10f6b0e4` | `afbb6ce1fd63c6d25d19c1db157c1ead99c2454aa144fbde95b6bd34363a63bc` |
+| Blush | South-east | `0ab72c95a70fada500c3168d5c07cc0a1d727ff699bf3faa21dee10151929659` | `4a1d357e37aeedff58931078d6f9a2544c497748644f8cbfdead6a9748aa1e0b` |
+| Blush | North-east | `89747fe1cafeb8249c0db97654e2833dcb2358bdeaee47d3307076fde7abc9a0` | `f4f30ff0c263d25849c9d590c01954b69d20a43930634b2eb361416c2a67b762` |
+| Blush | North-west | `1011a6d2b0cc8598a2b1971ba82920a29f3731de1686fa375dffd6eeb73ee8da` | `025c3ce569b550494a89dafdd7047164fc0450c8c4c3d5207fc7d7f047fb12d9` |
+| Blush | South-west | `775e3fc0be948ee5cd3a29605cd8026ba6fd87f657d13b64cfbec8a937c765d8` | `a2e15a89f2163a381113be5f03001135afb74b985618abc16842408e658e5e07` |
+| Indigo | South | `7b0aa282585f2be0baf1af115d45c766b4ec4b963baa3205a2c8c82344a1f7f2` | `aab56e5901edfce9547e1ec2dde14a08aceacc350468defaecb76931e10ded84` |
+| Indigo | East | `2b992292c98bdede8a907b88443122c39322c67bc60e1a38bb5c3900c3ae8770` | `7c61f138123dd0f5075a016599daa9d9d13da719799f1718519ff29ad15daf4c` |
+| Indigo | North | `6fb924a392a574682059d95d5c14802fcec645c28c0406ed684bbb6edc40f191` | `78b8ba90ca77d2a0c6f7b57bd0a221f8e8f5c0cf9af6e89abe6f1bf589da25c9` |
+| Indigo | West | `23783a600d18276125f0c4e428a832bdad3af9c253e1712f3f73316157f4baab` | `da26ac72c1354d868349659054a09553e6731c44f64163002fff14f5abb1c2e4` |
+| Indigo | South-east | `95644f98d20563665094ef75aebc4e8f3260ba80e096eb02a032455bff16fe9c` | `6958cf72d04b30ca427f4eec6643e91f360e40748222a74b72fefadeea731e32` |
+| Indigo | North-east | `9e1cfc6caa2e1eedc8f1b1161e7bb4541a96daa5389d71314138ae6ae5544275` | `dce0e30e3e5c765d02c28b8a276d181e2ef1c7f2e9bede5b11f0f10f5e574603` |
+| Indigo | North-west | `21a217dd541c7ff2778ad7ad1b743cbe50ec77315e94629551087758e7984bf5` | `23c9a70bae079952f091f1e17f26ffeb8a502e8b9bfbd0d80dbfc9e572b7657a` |
+| Indigo | South-west | `ccb283d52f51a0b32764eed54d444167aa8ad6d04029aa07cf5202e005c86f75` | `42d0ffef6c35d68b274c1ff1f6d223c5eb54df0f14c4982faa62708b8929d6d3` |
+
+`pxl trace --colors 256` and `pxl build` were run for each source direction
+and each complete packed sheet. Every one of the 16 rebuilt frames and both
+sheets matched original RGBA byte-for-byte; every trace reported mean error
+0/255 and 100% of pixels within 16. Per-frame/full-sheet lint was run and its
+annotated overlays were visually inspected; findings are heuristics, not a
+zero-lint requirement or a claim that either sheet is “clean”:
+
+| Design | Facing | Orphans | Jaggies | Color heuristic |
+| --- | --- | ---: | ---: | --- |
+| Blush | South | 62 | 0 | 28 colors |
+| Blush | East | 45 | 1 | 32 colors |
+| Blush | North | 19 | 0 | None |
+| Blush | West | 47 | 0 | 30 colors |
+| Blush | South-east | 62 | 1 | 33 colors |
+| Blush | North-east | 27 | 0 | 30 colors |
+| Blush | North-west | 32 | 0 | 33 colors |
+| Blush | South-west | 56 | 0 | 29 colors |
+| Blush | Full sheet | 350 | 2 | None |
+| Indigo | South | 62 | 1 | 26 colors |
+| Indigo | East | 30 | 1 | None |
+| Indigo | North | 9 | 0 | None |
+| Indigo | West | 35 | 0 | 26 colors |
+| Indigo | South-east | 51 | 0 | 27 colors |
+| Indigo | North-east | 15 | 0 | None |
+| Indigo | North-west | 19 | 0 | None |
+| Indigo | South-west | 41 | 2 | 27 colors |
+| Indigo | Full sheet | 262 | 6 | None |
+
+No pillow-shading, near-duplicate-color, clipping, broken exterior contour,
+detached object or background-fringe issue was visually identified. Marked
+orphan and jaggy pixels cluster on hair, face, outline, clothing and shoes;
+per-frame color findings remain recorded rather than treated as zero or
+dismissed. Both candidate designs have readable, distinguishable silhouettes
+beside the approved Mint and Copper references. The alternate side is shown
+from its actual west directional frame, not a generated mirror.
+
+The actual `createWorld` Office renderer was reviewed in room and focused
+close views, at neutral ambient-only, 09:00 and 18:00 lighting. The neutral
+fixture disabled direct sun, hemisphere, local-point and workstation-fill
+lights; it is review-only and not a production lighting preset. Each capture
+contains the candidate's east/west facings plus approved Mint and Copper.
+Browser console/page errors and failed HTTP requests: none. Captures and
+SHA-256 values:
+
+| Design | View | Capture |
+| --- | --- | --- |
+| Blush | Neutral room | [PNG](../../../../docs/asset-reviews/blush-office-neutral-room.png), `5c2f367ee7224fd2acde50b1cffcea85655579f9da2175cb936dbdb9d0d84b78` |
+| Blush | Neutral close | [PNG](../../../../docs/asset-reviews/blush-office-neutral-close.png), `98205245af480b84544af875a1041e7d474e95698cb2af38a7b4e0179a16d119` |
+| Blush | 09:00 room | [PNG](../../../../docs/asset-reviews/blush-office-morning-room.png), `c97bbc6f3956ed781716a56b921ad9bd2be6d9e9a76d001b4733b0b4081b4d4a` |
+| Blush | 09:00 close | [PNG](../../../../docs/asset-reviews/blush-office-morning-close.png), `45174850e20929ed9da7d13ad4a9b64186f7b1b5e2c8c07a28b7b427f6df68e8` |
+| Blush | 18:00 room | [PNG](../../../../docs/asset-reviews/blush-office-evening-room.png), `33c2ac726180cd9e4adbd021f897824fffa701f897c23727abb3dc76eb74b2da` |
+| Blush | 18:00 close | [PNG](../../../../docs/asset-reviews/blush-office-evening-close.png), `d1a4158264f999a2fd6972c7fdb0c48bcb341a0471687c834bad0eeaf4e17dde` |
+| Indigo | Neutral room | [PNG](../../../../docs/asset-reviews/indigo-office-neutral-room.png), `eab8d681d4172471524d3762cf3943dd6829e3237432d280e57f19af8c2288a2` |
+| Indigo | Neutral close | [PNG](../../../../docs/asset-reviews/indigo-office-neutral-close.png), `09990aed61837147f4f4c2e1267430c651dd8c6a174bd557b5b92395a17f8806` |
+| Indigo | 09:00 room | [PNG](../../../../docs/asset-reviews/indigo-office-morning-room.png), `be650015f088f6fb62979283b7a239544aee47fed173ca44b8e3eaa56f7cae63` |
+| Indigo | 09:00 close | [PNG](../../../../docs/asset-reviews/indigo-office-morning-close.png), `244275c629c42ef40913ba6df40e6b2ef9df457b6656151d34b0c4b29410d458` |
+| Indigo | 18:00 room | [PNG](../../../../docs/asset-reviews/indigo-office-evening-room.png), `d00001d8b22d477276c262b449002ecebee4133b53716c2799e842e71e287802` |
+| Indigo | 18:00 close | [PNG](../../../../docs/asset-reviews/indigo-office-evening-close.png), `7a160f1d1c525e55987bc1fa3e438a3fb371fa08298b9819cbb3a6666ea414b7` |
+
+Both sheets passed the dedicated character-sheet review and are marked
+approved for authored character packs; their approval does not grant runtime
+selection or imply completed packs. The batch used 12 PixelLab subscription
+generations (6 per 48px character). The post-generation balance was 1,824.2
+remaining / 175.8 used of 2,000; $0 credits were spent, no generation job
+failed, and the subscription was unchanged.

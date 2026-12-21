@@ -305,9 +305,9 @@ usage outside this batch.
 | Meeting / talking | Missing | Missing | Missing |
 
 This covers the three currently selectable authored packs, not 16 distinct
-identities implied by the appearance settings. Remaining action batches are
-coffee/break for Copper, Mint and Lilac, and meeting/talking for Copper, Mint
-and Lilac. No other family or character was started in this milestone.
+identities implied by the appearance settings. Coffee/break and meeting/talking
+are optional interaction-animation polish for Copper, Mint and Lilac; they are
+not required to finish the MVP roster or block the remaining buildout.
 
 ## Copper coffee/break quality disposition
 
@@ -327,41 +327,42 @@ approved. Findings and request details are in
 | Meeting / talking | Missing | Missing | Missing |
 
 These are the three selectable authored identities, not the 16
-palette/silhouette settings. Meeting/talking also needs a truthful speaking
-cue; a running meeting alone does not establish that a participant is talking.
+palette/silhouette settings. The existing standing-idle and steam fallback is
+acceptable for coffee/break. Meeting/talking remains optional; do not display
+a speaking cue unless the runtime provides a truthful speaking state.
 
 ## Milestone 5 appearance batch follow-up
 
-The earlier “Milestone 5 next-batch decision” records the state before this
-bounded follow-up. Gold, Blue, Aqua and Plum have since passed their written
-pixel and actual Office-renderer reviews as standing sheets. Together with
-Copper, Mint, Lilac and Rose, the authored standing roster now has **eight
-distinct designs**. Eight more designs are still needed to reach the requested
-16, assuming all eight current sheets count. This is not a claim that the 16
-procedural appearance choices are 16 authored identities.
+The earlier “Milestone 5 next-batch decision” records the state before the
+bounded appearance follow-ups. Gold, Blue, Aqua, Plum, Blush and Indigo have
+since passed their written pixel and actual Office-renderer reviews as
+standing sheets. Together with Copper, Mint, Lilac and Rose, the documented
+standing roster now has **ten distinct designs**. Six more designs are needed
+to reach the requested 16, assuming all ten current sheets count. This is not
+a claim that the 16 procedural appearance choices are 16 authored identities.
 
-Gender evidence is limited to explicit prompt descriptions: Gold and Aqua are
-described as adult men; Rose, Blue and Plum as adult women. Copper, Mint and
-Lilac's prompts do not specify gender, so their names and visual appearance
-are not used to classify them. The evidence-backed count is currently two men
-and three women, with three existing designs unclassified. If the roster is
-expanded to 16, those three plus the eight new designs must still be
-classified: the remaining classifications would need to include six men and
-five women for the 8/8 target. The target remains unverified.
+Gender evidence is limited to explicit prompt descriptions: Gold, Aqua and
+Indigo are described as adult men; Rose, Blue, Plum and Blush as adult women.
+Copper, Mint and Lilac's prompts do not specify gender, so their names and
+visual appearance are not used to classify them. The evidence-backed count
+is three men and four women, with three existing designs unclassified. To
+reach an 8/8 roster with six new designs, those three plus the six new designs
+must resolve to five men and four women. The target remains unverified.
 
 Copper, Mint and Lilac are the only designs with selectable authored packs.
-Rose, Gold, Blue, Aqua and Plum are approved standing sheets for future pack
-assembly only; they do not have complete walking/working packs or selectable
-runtime mappings. Random, duplicate-free assignment at agent creation is a
-separate outstanding integration task; no existing user assignment or persona
-behavior was changed. The exact prompts, PixelLab receipts, raw and packed
-hashes, palette/anchor/trace/lint findings, balance, durable Office captures
-and limitations are in the
+Rose, Gold, Blue, Aqua, Plum, Blush and Indigo are approved standing sheets
+for future pack assembly only; they do not have complete walking/working packs
+or selectable runtime mappings. Random, duplicate-free assignment at agent
+creation is a separate outstanding integration task; no existing user
+assignment or persona behavior was changed. The exact prompts, PixelLab
+receipts, raw and packed hashes, palette/anchor/trace/lint findings, balance,
+durable Office captures and limitations are in the
 [provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
-The social-action work remains blocked and is not part of this batch.
+No interaction-animation scope is included in these appearance batches.
 
-The two appearances used 12 PixelLab subscription generations total. One
-invalid Plum style-image-ID request was rejected before job creation and cost
-zero. The final account check showed 1,836.2 of 2,000 generations remaining
-(163.8 used); no dollar credits were spent and the subscription was not
-changed.
+The Gold/Blue and Aqua/Plum batches used 24 PixelLab subscription generations
+in total; the rejected Plum style-image-ID request cost zero and created no
+job. The Blush/Indigo batch used another 12 generations (six each). The latest
+account check showed 1,824.2 of 2,000 generations remaining (175.8 used);
+there were no failed generation jobs, no dollar credits were spent, and the
+subscription was not changed.
