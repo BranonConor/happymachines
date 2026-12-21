@@ -1,6 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
+import { writeGeneratedFileAtomically } from "./write-generated-file.mjs";
 
 const root = new URL("../", import.meta.url);
 const manifestPath = new URL("public/assets/hd2d/happymachines-assets/manifest.json", root);
@@ -206,6 +207,6 @@ if (process.argv.includes("--check")) {
   }
   console.log(`Sprite catalog is current (${assets.length} entries, ${assets.filter((asset) => asset.sceneEligible).length} scene-eligible); PNG pixels, alpha, anchors, and declared frame grids validated.`);
 } else {
-  await writeFile(outputPath, contents);
+  await writeGeneratedFileAtomically(outputPath, contents);
   console.log(`Generated shared sprite catalog with ${assets.length} entries (${assets.filter((asset) => asset.sceneEligible).length} scene-eligible); PNG dimensions, decoded alpha bounds, alpha mode, anchors, frame grids and populated animation frames, and recorded SHA-256 digests validated.`);
 }
