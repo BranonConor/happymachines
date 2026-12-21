@@ -491,6 +491,19 @@ test("queued team work always says whether it awaits a prerequisite or a start",
     "Waiting for this teammate to start the task.");
 });
 
+test("a cancelled teammate stays stopped when its task record is unavailable", () => {
+  const meeting: Meeting = {
+    id: "cancelled-handoff", kind: "meeting", status: "completed", sourceTaskId: "lead-task", sourceAgentId: "lead",
+    participantIds: ["lead", "researcher"], agenda: "Prepare a project update", sharedText: "", summary: "",
+    turns: [], maxTurns: 1, nextIndex: 0, createdAt: 1_000, updatedAt: 2_000,
+    owners: [{ agentId: "researcher", task: "Find evidence", status: "cancelled", taskId: "pruned-task" }],
+  };
+  const update = teamUpdatesByManager({ meetings: [meeting] }).get("lead");
+  assert.equal(update?.updates[0]?.state, "stopped");
+  assert.equal(update?.updates[0]?.teammates?.[0]?.state, "stopped");
+  assert.equal(update?.updates[0]?.counts.stopped, 1);
+});
+
 test("team updates pair delegated success checks with saved human review", () => {
   const meeting: Meeting = {
     id: "reviewed-handoff", kind: "meeting", status: "completed", sourceTaskId: "lead-task", sourceAgentId: "lead",
