@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,6 +72,50 @@ test("Lilac standing sheet remains distinct from the composite runtime work atla
   const mappedIntoAuthoredCharacter = characterDefinitions.some(definition =>
     definition.includes(asset.id) || definition.includes(asset.file));
   assert.equal(mappedIntoAuthoredCharacter, false, "standing art alone must not imply a selectable authored character pack");
+});
+
+test("Seafoam and Violet standing sheets remain review-only and unassigned", async () => {
+  const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
+  const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
+  const expected = [
+    ["seafoam", "seafoam-standing-8dir-review-01", "adult man",
+      "ff8d7943-a43f-4b0b-ac4d-359e108af9cb", "2b06a676-0070-47a6-bf0c-16805beeecd1",
+      "ea89f0dfd3abce5ebc3dbe3ec831d9c67b8b37a2a864c843f2a24135be74407a", 5246, [12, 4, 176, 95],
+      "2026-12-21T21:58:35.497604+00:00"],
+    ["violet", "violet-standing-8dir-review-01", "adult woman",
+      "804413a2-a863-42ca-93a2-7ad48bbbd6f1", "c8a6b6e7-9d85-4069-ac4d-8cc1141a2b42",
+      "e1e23288fb43fc7e781633bb74c1f699064e8f96f82af3d1ff8d54a269bea033", 5434, [12, 5, 180, 95],
+      "2026-12-21T22:12:23.736538+00:00"],
+  ] as const;
+  const characterDirectory = path.join(root, "agent-inc/game/characters");
+  const definitions = await Promise.all((await readdir(characterDirectory, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && entry.name.endsWith(".json"))
+    .map(entry => readFile(path.join(characterDirectory, entry.name), "utf8")));
+  for (const [name, id, description, jobId, characterId, sha256, opaquePixels, bounds, createdAt] of expected) {
+    const asset = manifest.assets.find((entry: { id: string }) => entry.id === id);
+    assert.ok(asset);
+    assert.equal(asset.category, "characters");
+    assert.equal(asset.kind, "spritesheet");
+    assert.equal(asset.status, "review candidate; not approved for scene use");
+    assert.equal(asset.sceneEligible, false);
+    assert.equal(asset.sceneBehavior, undefined);
+    assert.deepEqual(asset.frameGrid, { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 });
+    assert.deepEqual(asset.anchorPixels, [24, 48]);
+    assert.equal(asset.anchorConvention, "Per-frame bottom-center ground anchor; top-left pixel origin");
+    assert.deepEqual([asset.width, asset.height, asset.alphaMode, asset.opaquePixels], [192, 96, "binary", opaquePixels]);
+    assert.deepEqual(asset.boundsInclusive, bounds);
+    assert.equal(asset.source, "Pixel Lab");
+    assert.equal(asset.provenance.tool, "Pixel Lab");
+    assert.equal(asset.provenance.jobId, jobId);
+    assert.equal(asset.provenance.characterId, characterId);
+    assert.equal(asset.provenance.createdAt, createdAt);
+    assert.match(asset.provenance.parameters, /create_character_pro_flash/);
+    assert.match(asset.provenance.prompt, new RegExp(`original ${description}`));
+    assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), sha256);
+
+    assert.equal(definitions.some(definition => definition.includes(id) || definition.includes(asset.file)), false,
+      `${name} standing art must not imply a selectable authored character pack`);
+  }
 });
 
 test("reviewed directional walking sheets retain their grids, anchors, pixels, and provenance", async () => {
@@ -366,6 +410,7 @@ test("catalog validates declared pixel metadata without changing its determinist
     await Promise.all([mkdir(scripts, { recursive: true }), mkdir(assets, { recursive: true }),
       mkdir(path.dirname(output), { recursive: true })]);
     await Promise.all([copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs")),
+      copyFile(path.join(root, "scripts/png-inspection.mjs"), path.join(scripts, "png-inspection.mjs")),
       copyFile(path.join(root, "scripts/write-generated-file.mjs"), path.join(scripts, "write-generated-file.mjs"))]);
     const generate = () => spawnSync(process.execPath, [path.join(scripts, "generate-sprite-catalog.mjs")], { encoding: "utf8" });
     const entry = { id: "pixel-check", file: "pixel-check.png", width: 2, height: 1,
@@ -510,6 +555,7 @@ test("candidate bundle command refreshes the review catalog automatically", asyn
     await writeFile(manifestFile, JSON.stringify({ version: 1, assets: [] }));
     await Promise.all([copyFile(path.join(root, "scripts/create-sprite-candidate.mjs"), path.join(scripts, "create-sprite-candidate.mjs")),
       copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs")),
+      copyFile(path.join(root, "scripts/png-inspection.mjs"), path.join(scripts, "png-inspection.mjs")),
       copyFile(path.join(root, "scripts/write-generated-file.mjs"), path.join(scripts, "write-generated-file.mjs"))]);
     const png = await readFile(sourcePng);
     await writeFile(bundleFile, JSON.stringify({ version: 1, asset: { id: "fern-cli-review", category: "plants",
@@ -564,6 +610,7 @@ test("explicit sprite approval records a checked anchor and unlocks generic room
       "failed catalog generation must roll approval back");
     await Promise.all([copyFile(path.join(root, "scripts/approve-sprite-candidate.mjs"), path.join(scripts, "approve-sprite-candidate.mjs")),
       copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs")),
+      copyFile(path.join(root, "scripts/png-inspection.mjs"), path.join(scripts, "png-inspection.mjs")),
       copyFile(path.join(root, "scripts/write-generated-file.mjs"), path.join(scripts, "write-generated-file.mjs"))]);
     const result = spawnSync(process.execPath, [path.join(scripts, "approve-sprite-candidate.mjs"),
       "--id", candidate.id, "--anchor", "47,129"], { cwd: directory, encoding: "utf8" });
@@ -622,6 +669,7 @@ test("sprite candidate intake records provenance and keeps new art out of produc
     const generatedCatalog = path.join(directory, "agent-inc/game/sprite-catalog.generated.ts");
     await Promise.all([mkdir(scripts, { recursive: true }), mkdir(path.dirname(generatedCatalog), { recursive: true })]);
     await Promise.all([copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs")),
+      copyFile(path.join(root, "scripts/png-inspection.mjs"), path.join(scripts, "png-inspection.mjs")),
       copyFile(path.join(root, "scripts/write-generated-file.mjs"), path.join(scripts, "write-generated-file.mjs"))]);
     const generated = spawnSync(process.execPath, [path.join(scripts, "generate-sprite-catalog.mjs")], { encoding: "utf8" });
     assert.equal(generated.status, 0, generated.stderr || generated.stdout);
