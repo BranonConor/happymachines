@@ -74,7 +74,7 @@ test("Lilac standing sheet remains distinct from the composite runtime work atla
   assert.equal(mappedIntoAuthoredCharacter, false, "standing art alone must not imply a selectable authored character pack");
 });
 
-test("Seafoam and Violet standing sheets remain review-only and unassigned", async () => {
+test("Seafoam and Violet approved standing sheets remain unassigned", async () => {
   const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
   const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
   const expected = [
@@ -96,9 +96,9 @@ test("Seafoam and Violet standing sheets remain review-only and unassigned", asy
     assert.ok(asset);
     assert.equal(asset.category, "characters");
     assert.equal(asset.kind, "spritesheet");
-    assert.equal(asset.status, "review candidate; not approved for scene use");
-    assert.equal(asset.sceneEligible, false);
-    assert.equal(asset.sceneBehavior, undefined);
+    assert.equal(asset.status, "approved for authored character packs");
+    assert.equal(asset.sceneEligible, true);
+    assert.equal(asset.sceneBehavior, "character-sheet");
     assert.deepEqual(asset.frameGrid, { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 });
     assert.deepEqual(asset.anchorPixels, [24, 48]);
     assert.equal(asset.anchorConvention, "Per-frame bottom-center ground anchor; top-left pixel origin");
@@ -111,6 +111,8 @@ test("Seafoam and Violet standing sheets remain review-only and unassigned", asy
     assert.equal(asset.provenance.createdAt, createdAt);
     assert.match(asset.provenance.parameters, /create_character_pro_flash/);
     assert.match(asset.provenance.prompt, new RegExp(`original ${description}`));
+    assert.match(asset.method, /Autonomous quality approval/);
+    assert.match(asset.method, /not a pack or runtime assignment/);
     assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), sha256);
 
     assert.equal(definitions.some(definition => definition.includes(id) || definition.includes(asset.file)), false,

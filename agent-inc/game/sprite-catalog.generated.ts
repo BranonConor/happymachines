@@ -1762,10 +1762,12 @@ export const SPRITE_CATALOG = [
       48
     ],
     "category": "characters",
-    "status": "review candidate; not approved for scene use",
+    "status": "approved for authored character packs",
     "source": "Pixel Lab",
-    "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Review-only; not approved for scene use.",
+    "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Autonomous quality approval (2026-12-21) after full review: compared all eight native 48x48 directions against the 12 prior roster designs; the swept locs/beard and muted sage-gray vertical tunic read as a distinct original coworker. Actual createWorld captures beside approved Copper, Mint, and Lilac are preserved at docs/asset-reviews/seafoam-office-{neutral,morning,evening}.png; their SHA-256 values and the matching 09:00/18:00 lighting record are in prompts.md. Native frames and neutral/morning/evening room views retain a readable silhouette; no speaking or unverified activity is depicted. 192x96 RGBA (4x2 48x48), binary alpha, bottom-center [24,48], lowest pixels at row 47, zero visible off-palette pixels. PXL trace/rebuild matches each of eight authored directions and the full sheet exactly; west is authored, not mirrored. Per-frame/full-sheet heuristic lint was visually assessed (389 orphan flags, 5 jaggies, 5 color-count warnings over flagged directions); no broken exterior contour, detached object, clipping, or fringe was observed. Known export parameters, exact prompt, provider IDs, source/output hashes and unavailable optional metadata are recorded; no missing value is inferred. This approves the standing sheet only, not a pack or runtime assignment.",
     "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
     "sha256": "ea89f0dfd3abce5ebc3dbe3ec831d9c67b8b37a2a864c843f2a24135be74407a",
     "provenance": {
       "tool": "Pixel Lab",
@@ -2880,10 +2882,12 @@ export const SPRITE_CATALOG = [
       48
     ],
     "category": "characters",
-    "status": "review candidate; not approved for scene use",
+    "status": "approved for authored character packs",
     "source": "Pixel Lab",
-    "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Review-only; not approved for scene use.",
+    "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Autonomous quality approval (2026-12-21) after full review: compared all eight native 48x48 directions against the 12 prior roster designs; the short chestnut bob and asymmetric muted-violet wrap tunic read as a distinct original coworker. Actual createWorld captures beside approved Copper, Mint, and Lilac are preserved at docs/asset-reviews/violet-office-{neutral,morning,evening}.png; their SHA-256 values and the matching 09:00/18:00 lighting record are in prompts.md. Native frames and neutral/morning/evening room views retain a readable silhouette; no speaking or unverified activity is depicted. 192x96 RGBA (4x2 48x48), binary alpha, bottom-center [24,48], lowest pixels at row 47, zero visible off-palette pixels. PXL trace/rebuild matches each of eight authored directions and the full sheet exactly; west is authored, not mirrored. Per-frame/full-sheet heuristic lint was visually assessed (460 orphan flags, 2 jaggies, color-count warnings on all eight directions, one repeated near-duplicate pair #6c4738/#6f483a); no broken exterior contour, detached object, clipping, or fringe was observed. Known export parameters, exact prompt, provider IDs, source/output hashes and unavailable optional metadata are recorded; no missing value is inferred. This approves the standing sheet only, not a pack or runtime assignment.",
     "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
     "sha256": "e1e23288fb43fc7e781633bb74c1f699064e8f96f82af3d1ff8d54a269bea033",
     "provenance": {
       "tool": "Pixel Lab",

@@ -84,6 +84,8 @@ export async function approveCharacterSheetCandidate({ id, reviewNotes, manifest
     }
 
     const anchorPixels = [Math.floor(grid.frameWidth / 2), grid.frameHeight];
+    const priorMethod = (asset.method ?? "Character sheet")
+      .replace(/Review-only; not approved for scene use\.?/gi, "").trim();
     const approvedAsset = {
       ...asset,
       anchorPixels,
@@ -95,7 +97,7 @@ export async function approveCharacterSheetCandidate({ id, reviewNotes, manifest
       alphaMode: "binary",
       opaquePixels: pixels.visiblePixels,
       boundsInclusive: pixels.boundsInclusive,
-      method: `${asset.method ?? "Character sheet"}; ${reviewNotes.trim()}`,
+      method: `${priorMethod} ${reviewNotes.trim()}`.trim(),
     };
     manifest.assets[index] = approvedAsset;
     await writeFile(nextManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { flag: "wx" });

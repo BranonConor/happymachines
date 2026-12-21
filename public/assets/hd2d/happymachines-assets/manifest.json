@@ -6488,15 +6488,15 @@
         "columns": 4,
         "rows": 2
       },
-      "status": "review candidate; not approved for scene use",
-      "sceneEligible": false,
+      "status": "approved for authored character packs",
+      "sceneEligible": true,
       "anchorPixels": [
         24,
         48
       ],
       "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
       "source": "Pixel Lab",
-      "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Review-only; not approved for scene use.",
+      "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Autonomous quality approval (2026-12-21) after full review: compared all eight native 48x48 directions against the 12 prior roster designs; the swept locs/beard and muted sage-gray vertical tunic read as a distinct original coworker. Actual createWorld captures beside approved Copper, Mint, and Lilac are preserved at docs/asset-reviews/seafoam-office-{neutral,morning,evening}.png; their SHA-256 values and the matching 09:00/18:00 lighting record are in prompts.md. Native frames and neutral/morning/evening room views retain a readable silhouette; no speaking or unverified activity is depicted. 192x96 RGBA (4x2 48x48), binary alpha, bottom-center [24,48], lowest pixels at row 47, zero visible off-palette pixels. PXL trace/rebuild matches each of eight authored directions and the full sheet exactly; west is authored, not mirrored. Per-frame/full-sheet heuristic lint was visually assessed (389 orphan flags, 5 jaggies, 5 color-count warnings over flagged directions); no broken exterior contour, detached object, clipping, or fringe was observed. Known export parameters, exact prompt, provider IDs, source/output hashes and unavailable optional metadata are recorded; no missing value is inferred. This approves the standing sheet only, not a pack or runtime assignment.",
       "sha256": "ea89f0dfd3abce5ebc3dbe3ec831d9c67b8b37a2a864c843f2a24135be74407a",
       "alphaMode": "binary",
       "opaquePixels": 5246,
@@ -6513,7 +6513,8 @@
         "characterId": "2b06a676-0070-47a6-bf0c-16805beeecd1",
         "prompt": "Seafoam is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult man as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Medium-deep warm brown skin; shoulder-length dark blue-black locs swept back and gathered into one broad low side tie resting over the shoulder, distinctly not a braid, bun, headband, flat twists, short coils or ponytail; a compact, neatly shaped beard and moustache clearly visible in front and side views, no glasses. Wear a muted seafoam-green short-sleeved split-hem tunic over a warm cream undershirt, a narrow dark-charcoal belt, straight charcoal trousers and simple dark shoes; add one small warm-apricot collar stitch. Make the tunic's vertical silhouette distinct from the existing cardigans, jackets, pullovers, vest and pinafore. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. The approved Mint reference guides only native 48 x 48 density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.",
         "createdAt": "2026-12-21T21:58:35.497604+00:00"
-      }
+      },
+      "sceneBehavior": "character-sheet"
     },
     {
       "id": "violet-standing-8dir-review-01",
@@ -6529,15 +6530,15 @@
         "columns": 4,
         "rows": 2
       },
-      "status": "review candidate; not approved for scene use",
-      "sceneEligible": false,
+      "status": "approved for authored character packs",
+      "sceneEligible": true,
       "anchorPixels": [
         24,
         48
       ],
       "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
       "source": "Pixel Lab",
-      "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Review-only; not approved for scene use.",
+      "method": "PixelLab 48x48 directions packed to a 4x2 sheet by scripts/pack-character-appearance.py; palette snap and bottom-center ground alignment verified. PXL rebuild, heuristic lint dispositions, renderer captures and limitations are recorded in prompts.md. Autonomous quality approval (2026-12-21) after full review: compared all eight native 48x48 directions against the 12 prior roster designs; the short chestnut bob and asymmetric muted-violet wrap tunic read as a distinct original coworker. Actual createWorld captures beside approved Copper, Mint, and Lilac are preserved at docs/asset-reviews/violet-office-{neutral,morning,evening}.png; their SHA-256 values and the matching 09:00/18:00 lighting record are in prompts.md. Native frames and neutral/morning/evening room views retain a readable silhouette; no speaking or unverified activity is depicted. 192x96 RGBA (4x2 48x48), binary alpha, bottom-center [24,48], lowest pixels at row 47, zero visible off-palette pixels. PXL trace/rebuild matches each of eight authored directions and the full sheet exactly; west is authored, not mirrored. Per-frame/full-sheet heuristic lint was visually assessed (460 orphan flags, 2 jaggies, color-count warnings on all eight directions, one repeated near-duplicate pair #6c4738/#6f483a); no broken exterior contour, detached object, clipping, or fringe was observed. Known export parameters, exact prompt, provider IDs, source/output hashes and unavailable optional metadata are recorded; no missing value is inferred. This approves the standing sheet only, not a pack or runtime assignment.",
       "sha256": "e1e23288fb43fc7e781633bb74c1f699064e8f96f82af3d1ff8d54a269bea033",
       "alphaMode": "binary",
       "opaquePixels": 5434,
@@ -6554,7 +6555,8 @@
         "characterId": "c8a6b6e7-9d85-4069-ac4d-8cc1141a2b42",
         "prompt": "Violet is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult woman as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Warm light peach skin; short rich chestnut-brown cropped bob with a strong side part and one broad outward-flipped temple lock, distinctly not a bun, ponytail, headband, locs, braids or long waves; no glasses. Wear a muted lavender-violet asymmetrical wrap tunic with a short side-slit hem over a charcoal-violet underlayer, a narrow golden sash at the waist, dark tapered trousers and simple dark shoes; add one tiny pale-gold shoulder clasp. Make the wrap-tunic silhouette distinct from the existing cardigans, jackets, pullovers, vests, overalls/pinafore and Seafoam tunic; no skirt or long coat. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicates, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. The approved Mint reference guides only native 48 x 48 density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.",
         "createdAt": "2026-12-21T22:12:23.736538+00:00"
-      }
+      },
+      "sceneBehavior": "character-sheet"
     }
   ],
   "qa": {

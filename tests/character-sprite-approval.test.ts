@@ -14,6 +14,7 @@ async function createFixture() {
   const approvedAsset = manifest.assets.find((asset: { id: string }) => asset.id === "teammate-mint-celebration-review-01");
   assert.ok(approvedAsset);
   const candidate = { ...approvedAsset, status: "review candidate; not approved for scene use", sceneEligible: false };
+  candidate.method = "Imported review candidate; Review-only; not approved for scene use.";
   delete candidate.sceneBehavior;
   delete candidate.anchorPixels;
   delete candidate.anchorConvention;
@@ -48,6 +49,7 @@ test("dedicated character-sheet approval validates pixels and records the review
     assert.equal(approved.opaquePixels, 9758);
     assert.deepEqual(approved.boundsInclusive, [13, 2, 232, 141]);
     assert.match(approved.method, /Office renderer checked/);
+    assert.doesNotMatch(approved.method, /review-only; not approved for scene use/i);
     const saved = JSON.parse(await readFile(fixture.manifestFile, "utf8"));
     assert.equal(saved.assets[0].sceneEligible, true);
     assert.equal(saved.assets[0].sha256, fixture.candidate.sha256);
