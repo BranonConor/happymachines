@@ -146,24 +146,31 @@ test("a manager's bounded follow-up is labeled separately from normal team deleg
       tasks: [{ brief: "Verify the missing project check." }], status: "accepted", createdAt: 2, updatedAt: 3,
       meetingId: "follow-up-handoff" }],
   };
-  const handoff: Meeting = { id: "follow-up-handoff", kind: "meeting", status: "completed",
-    sourceTaskId: task.id, sourceAgentId: "manager", automaticDelegation: true,
-    agenda: "Prepare a reliable project recommendation.", participantIds: ["manager", "researcher"],
-    sharedText: "Verify the missing project check.", maxTurns: 1, nextIndex: 0, turns: [],
-    summary: "Close a gap in the result.", createdAt: 2, updatedAt: 3,
-    owners: [{ agentId: "researcher", assignmentId: "researcher-assignment", task: "Verify the missing project check.",
-      startApproved: true, status: "completed", queuedAt: 2, completedAt: 3, result: "The project check is present." }] };
-  const html = renderToStaticMarkup(<MessageScrollerProvider><MessageScroller>
-    <ConversationTranscript sessionId="manager-session" name="Manager" artId={0}
-      messages={[{ id: "request", role: "user", content: "Prepare a reliable project recommendation." },
-        { id: "reply", taskId: task.id, role: "assistant", content: "I closed the remaining gap." }]}
-      tasks={[task]} relatedMeetings={[handoff]} showThinking={false} setActionError={() => {}}
-      onRetryTask={async () => false} onReviewTask={() => {}} onRunAutomatedReview={async () => false}
-      onSaveTaskReview={async () => false} onStartTaskRevision={async () => false} />
-  </MessageScroller></MessageScrollerProvider>);
+  const renderFor = (status: NonNullable<Meeting["owners"][number]["status"]>, waitingReason?: string) => {
+    const handoff: Meeting = { id: "follow-up-handoff", kind: "meeting", status: "completed",
+      sourceTaskId: task.id, sourceAgentId: "manager", automaticDelegation: true,
+      agenda: "Prepare a reliable project recommendation.", participantIds: ["manager", "researcher"],
+      sharedText: "Verify the missing project check.", maxTurns: 1, nextIndex: 0, turns: [],
+      summary: "Close a gap in the result.", createdAt: 2, updatedAt: 3,
+      owners: [{ agentId: "researcher", assignmentId: "researcher-assignment", task: "Verify the missing project check.",
+        startApproved: true, status, queuedAt: 2, completedAt: status === "completed" ? 3 : undefined,
+        waitingReason, result: status === "completed" ? "The project check is present." : undefined,
+        error: status === "failed" ? "The workspace check could not start." : undefined }] };
+    return renderToStaticMarkup(<MessageScrollerProvider><MessageScroller>
+      <ConversationTranscript sessionId="manager-session" name="Manager" artId={0}
+        messages={[{ id: "request", role: "user", content: "Prepare a reliable project recommendation." },
+          { id: "reply", taskId: task.id, role: "assistant", content: "I closed the remaining gap." }]}
+        tasks={[task]} relatedMeetings={[handoff]} showThinking={false} setActionError={() => {}}
+        onRetryTask={async () => false} onReviewTask={() => {}} onRunAutomatedReview={async () => false}
+        onSaveTaskReview={async () => false} onStartTaskRevision={async () => false} />
+    </MessageScroller></MessageScrollerProvider>);
+  };
 
-  assert.match(html, /Manager follow-up/);
-  assert.match(html, /reviewing team results/);
+  const completed = renderFor("completed");
+  assert.match(completed, /Manager follow-up/);
+  assert.match(completed, /reviewing team results/);
+  assert.match(renderFor("queued", "Waiting for the teammate's turn."), /waiting for teammate/);
+  assert.match(renderFor("failed"), /team needs attention/);
 });
 
 test("only the latest attempt offers a retry in chat", () => {
