@@ -769,3 +769,59 @@ the hair and face are darker in evening light, as expected, but the
 silhouette remains legible. The desk view is standing, not evidence of a
 seated pose. No evening full-room or animated Rose review was performed.
 Candidate approval covers only the static standing sheet.
+
+### Acceptance evidence follow-up, 2026-12-21
+
+The original review did not establish neutral-light or mirrored-side checks,
+and only the south trace had an independently checked RGBA rebuild. The
+following checks used the merged PNG with the SHA-256 above; no art was
+regenerated, repainted or changed, and no paid calls were made.
+
+- Rebuilt all eight existing packed-frame pxl traces at 48 x 48 and compared
+  every RGBA pixel to the corresponding merged sheet cell. In south, east,
+  north, west, south-east, north-east, north-west and south-west order,
+  differing pixels were `0, 0, 0, 0, 0, 0, 0, 0`. The raw south trace and
+  Mint, Lilac and Copper south comparison traces also each had zero
+  differing RGBA pixels. Trace fidelity does not make the lint findings clean.
+- Rechecked the merged PNG against the 83-color palette specified above:
+  zero off-palette visible pixels; alpha values are exactly 0 and 255.
+  Each frame is 48 x 48 with the declared shared anchor `[24,48]`.
+  The lowest opaque row is y=44 or y=45 (zero-based), leaving 3 or 2
+  transparent rows below the feet respectively. This is a fixed canvas
+  anchor, not exact pixel-level foot contact; Mint has 2-3 rows and Lilac
+  3 rows. Verify ground contact again when defining Rose's actual runtime
+  mapping and animations rather than silently moving the approved art.
+- In the actual Office renderer, a review-only neutral environment set the
+  ambient tint and daylight colors to white and disabled the directional,
+  hemisphere, local, workstation, coffee and game-core lights. This is a
+  controlled ambient-only comparison, not a production lighting preset.
+  Rose was shown between approved Mint and Copper with identical world
+  dimensions and perspective. Her rounded hair is wider, intentionally, but
+  apparent pixel density and figure height are consistent with her neighbors;
+  no mixed-grid or clipping defect was visible. The 09:00 and 18:00
+  renderer reviews used the normal Office lighting, not the neutral override.
+  The 09:00 full-room view preserves a legible head, body and feet silhouette;
+  fine facial features are not expected to remain readable at that zoom.
+- A review-only sheet replaced the west cell with a horizontal mirror of the
+  merged east cell; it was loaded in the actual renderer at neutral, 09:00
+  and 18:00. No held item, lettering, asymmetric accessory or visible
+  mirroring artifact was found. The east mirror differs from the authored
+  west frame at 124 RGBA pixels; the two are not claimed to be identical.
+  The approved sheet retains its original west frame and no runtime mirror
+  or Rose mapping was introduced.
+
+Durable review captures (screen crops in the lighting comparison are enlarged
+3x with nearest-neighbor sampling):
+
+- [Neutral renderer with Mint, Rose and Copper](../../../../docs/asset-reviews/rose-neutral-neighbors.png):
+  SHA-256 `8c55a46ac382c3cfc026b1e1cc91d439370528529b783d03dd1a014e10622f9c`.
+- [Neutral authored and mirrored sides; 09:00/18:00 mirrored side](../../../../docs/asset-reviews/rose-mirror-lighting.png):
+  SHA-256 `c39ba7037568c80236a02d9634350bbbf5db2c1009a4b6001f57acbb3025430e`.
+- [East, mirrored east and authored west at 6x](../../../../docs/asset-reviews/rose-side-frames.png):
+  SHA-256 `6c36ad48b57d9057f0d30e1479132029d54fa15b63103904f5a59d2395e85850`.
+- [09:00 Office room zoom](../../../../docs/asset-reviews/rose-morning-room.png):
+  SHA-256 `bb99985e69fbe88769f8de4c8d33cd3b216ec6d1e6e246461da1d4a5ceb2fcc7`.
+
+The finding remains approval of the standing sheet only, not a completed,
+selectable or animated Rose character. The earlier generation receipt and
+balance above are unchanged; the follow-up used zero subscription units.
