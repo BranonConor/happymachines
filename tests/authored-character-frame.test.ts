@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { authoredCharacterFrameAt, authoredCharacterVisualActivity, characterMugSteamVisible, validateAuthoredCharacterArt, type AuthoredCharacterArtDefinition,
+import { authoredCharacterFrameAt, validateAuthoredCharacterArt, type AuthoredCharacterArtDefinition,
   pingPongFrames, type AuthoredSpriteClip, type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
 import { characterCelebrationMotionFor, characterDefinitionById, characterPoseFor,
   validateCharacterDefinition } from "../agent-inc/game/character-content.js";
@@ -53,53 +53,35 @@ test("an authored idle clip takes priority over its still pose", () => {
   assert.equal(authoredCharacterFrameAt(art, "idle", "idle", "left", 0.6, 0, false), "idle-left-2");
 });
 
-test("coffee is a standing idle visual only and falls back without a facing clip", () => {
-  assert.equal(authoredCharacterVisualActivity("idle", "coffee", false, false), "coffee");
-  assert.equal(authoredCharacterVisualActivity("idle", "coffee", true, false), undefined);
-  assert.equal(authoredCharacterVisualActivity("working", "coffee", false, false), undefined);
-  assert.equal(authoredCharacterVisualActivity("moving", "coffee", false, false), undefined);
-  assert.equal(authoredCharacterVisualActivity("idle", "sitting", false, false), undefined);
-  assert.equal(authoredCharacterVisualActivity("idle", "coffee", false, true), "celebrating");
-  const coffee: CharacterArtworkFrames<string> = { ...art, activityClips: { coffee: {
-    right: { frames: ["holding-low", "holding-high"], framesPerSecond: 2, loop: true },
-  } } };
-  assert.equal(authoredCharacterFrameAt(coffee, "idle", "coffee", "right", 0.6, 0, false, "coffee"), "holding-high");
-  assert.equal(authoredCharacterFrameAt(coffee, "idle", "coffee", "right", 0.6, 0, true, "coffee"), "holding-low");
-  assert.equal(authoredCharacterFrameAt(coffee, "idle", "coffee", "away", 0.6, 0, false, "coffee"), "idle-away-2");
-  assert.equal(authoredCharacterFrameAt(coffee, "moving", "coffee", "right", 0.6, 0, false, "coffee"), "walk-right-2");
-  assert.equal(characterMugSteamVisible(true, true, false, "coffee", true), false);
-  assert.equal(characterMugSteamVisible(true, true, false, "coffee", false), true);
-  assert.equal(characterMugSteamVisible(true, true, false, "celebrating", true), true);
-  assert.equal(characterMugSteamVisible(false, true, false, "coffee", false), false);
-  assert.equal(characterMugSteamVisible(true, false, false, "coffee", false), false);
-  assert.equal(characterMugSteamVisible(true, true, true, "coffee", false), false);
-});
-
-test("Copper coffee maps reviewed side-facing frames and leaves other packs and away facing unchanged", () => {
+test("rejected Copper coffee sheet cannot be selected and standing idle uses the previous fallback", () => {
   const character = characterDefinitionById("happymachines.studio-copper");
   const artwork = character.spriteArt!;
-  const coffee = artwork.activityClips?.coffee;
   assert.equal(characterPoseFor("idle", false, 0, 0, false, character), "coffee");
   assert.equal(characterPoseFor("idle", true, 0, 0, false, character), "sitting");
-  assert.equal(coffee?.assetId, "teammate-copper-break-review-01");
-  assert.deepEqual(coffee?.grid, { frameWidth: 48, frameHeight: 48, columns: 5, rows: 2 });
-  for (const [facing, row] of [["right", 0], ["left", 1]] as const) {
-    const clip: AuthoredSpriteClip | undefined = coffee?.clips[facing];
-    assert.deepEqual(clip, {
-      row, columns: [0, 1, 2, 3, 4], framesPerSecond: 2, loop: true, pingPong: true,
-    });
-    const frames: number[] = pingPongFrames(clip!.columns);
-    assert.deepEqual(frames, [0, 1, 2, 3, 4, 3, 2, 1]);
-    const runtime: CharacterArtworkFrames<string> = { ...art, activityClips: { coffee: {
-      [facing]: { frames: frames.map(String), framesPerSecond: clip!.framesPerSecond, loop: clip!.loop },
-    } } };
-    assert.equal(authoredCharacterFrameAt(runtime, "idle", "coffee", facing, 3, 0, false, "coffee"), "2");
-    assert.equal(authoredCharacterFrameAt(runtime, "idle", "coffee", facing, 3, 0, true, "coffee"), "0");
+  assert.equal(Object.hasOwn(artwork.activityClips ?? {}, "coffee"), false);
+  assert.equal(artwork.poseClips?.coffee, undefined);
+  assert.equal(artwork.idle.poses?.coffee, undefined);
+  assert.equal(artwork.idle.clips, undefined);
+  assert.equal(artwork.idle.assetId, "copper-idle-typing-review-01");
+  assert.deepEqual(artwork.idle.frames, {
+    left: { row: 0, column: 3 }, right: { row: 0, column: 1 }, away: { row: 0, column: 2 },
+  });
+  const fallback: CharacterArtworkFrames<string> = { ...art, idleClips: {}, poses: {}, poseClips: {} };
+  for (const facing of ["left", "right", "away"] as const) {
+    assert.equal(authoredCharacterFrameAt(fallback, "idle", "coffee", facing, 0.6, 0, false), `idle-${facing}`);
+    assert.equal(authoredCharacterFrameAt(fallback, "idle", "coffee", facing, 4, 0, true), `idle-${facing}`);
   }
-  assert.equal(coffee?.clips.away, undefined);
+  assert.throws(() => validateAuthoredCharacterArt({ ...artwork, activityClips: {
+    ...artwork.activityClips,
+    celebrating: {
+      assetId: "teammate-copper-break-review-01",
+      grid: { frameWidth: 48, frameHeight: 48, columns: 5, rows: 2 },
+      clips: { right: { row: 0, columns: [0, 1, 2, 3, 4], framesPerSecond: 2, loop: true } },
+    },
+  } }), /scene-approved character sprite/);
   for (const name of ["mint", "lilac", "coworker"]) {
-    assert.equal(characterDefinitionById(`happymachines.${name === "coworker" ? name : `studio-${name}`}`)
-      .spriteArt?.activityClips?.coffee, undefined);
+    assert.equal(Object.hasOwn(characterDefinitionById(`happymachines.${name === "coworker" ? name : `studio-${name}`}`)
+      .spriteArt?.activityClips ?? {}, "coffee"), false);
   }
   assert.doesNotThrow(() => validateAuthoredCharacterArt(artwork));
 });

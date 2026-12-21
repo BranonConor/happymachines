@@ -2128,12 +2128,10 @@ export const SPRITE_CATALOG = [
       48
     ],
     "category": "characters",
-    "status": "approved for authored character packs",
+    "status": "rejected; prior approval withdrawn after unresolved pxl trace lint findings",
     "source": "Pixel Lab",
     "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Reviewed packed PixelLab transitions and pxl mug in isolated actual Office renderer at close and room scales, both side facings and morning/evening light; compared neutral and raised frames, checked hand contact and stable feet, and suppressed detached fixed steam for the matching clip. Trace lint findings and exact provenance are recorded in prompts.md.",
     "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
-    "sceneEligible": true,
-    "sceneBehavior": "character-sheet",
     "sha256": "41d9761f89f3e45f5b0b1e52064e6e5e0441903c238d7147fb7f2b86b1df80aa",
     "provenance": {
       "tool": "Pixel Lab",
