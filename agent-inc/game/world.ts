@@ -2762,8 +2762,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       });
       agentMeshes.forEach((model, index) => {
         const agent: Agent = simulation.agents[index];
-        model.group.visible = model.shadow.visible = !!agent;
-        if (!agent) return;
+        model.group.visible = model.shadow.visible = !!agent && (!isLive || isSlotActive(index));
+        if (!model.group.visible) {
+          if (model.halo) model.halo.visible = false;
+          if (model.mugSteam) model.mugSteam.visible = false;
+          return;
+        }
         const position = interpolatePosition(previousPositions[index], agent, alpha);
         const atDesk = isLive && agent.target.x === agentDeskPositions[index]?.x &&
           agent.target.z === agentDeskPositions[index]?.z;

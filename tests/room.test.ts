@@ -7246,3 +7246,45 @@ test("a failed state write rejects its edit but does not permanently block later
   await room.close();
   assert.equal((await RoomController.open(new MockAdapter(), store, "/dedicated")).state.personas?.[0].memories.length, 2);
 });
+
+test("hackathon continues the same work item, caps rounds and restores its history", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  const agent = await createReady(room, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  await room.send(agent.id, "/goal Draft the release notes");
+  for (let round = 1; round <= 6; round++) {
+    assert.equal(session.sent.length, round);
+    session.emit(event("assistant.message", { content: `Draft ${round}\nAnother round needed` }));
+    session.emit(event("session.idle"));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(session.sent.length, 6);
+  assert.equal(room.state.workItems!.length, 1);
+  await room.close();
+  const reopened = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  assert.equal(reopened.state.tasks!.at(-1)?.attempt, 6);
+  await reopened.close();
+});
+
+test("hackathons stop on completion, missing status or blockers and standard chat never loops", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  const agent = await createReady(room, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  for (const [prompt, content] of [
+    ["Write a report", "Another round needed"],
+    ["/goal Finish report", "Report attached\nGoal reached"],
+    ["/goal Check results", "Need approval\nGoal paused"],
+    ["/goal Read results", "Another round needed\nActually done."],
+  ]) {
+    const before = session.sent.length;
+    await room.send(agent.id, prompt);
+    session.emit(event("assistant.message", { content }));
+    session.emit(event("session.idle"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(session.sent.length, before + 1);
+  }
+  await room.close();
+});

@@ -1,3 +1,4 @@
+import { goalInstructions, isGoal, outcome, roundLimit } from "../shared/hackathon.js";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { lstat, readFile, realpath } from "node:fs/promises";
@@ -1798,7 +1799,9 @@ export class RoomController {
     if (state.tasks!.some(task => {
       if (!task.retryOfTaskId) return false;
       const previous = tasksById.get(task.retryOfTaskId);
-      const reviewedRevision = previous?.status === "completed" && previous.humanReview?.decision === "changes-requested";
+      const goalRound = previous?.status === "completed" && isGoal(previous.goal) &&
+        outcome(previous.finalSummary) === "Another round needed" && task.attempt! <= roundLimit;
+      const reviewedRevision = goalRound || previous?.status === "completed" && previous.humanReview?.decision === "changes-requested";
       return !!previous && (previous.agentId !== task.agentId || previous.goal !== task.goal ||
         previous.assignmentId !== task.assignmentId ||
         previous.runGroupId !== task.runGroupId || previous.attempt! + 1 !== task.attempt ||
@@ -8170,7 +8173,10 @@ export class RoomController {
     if (retryOfTaskId !== undefined) {
       if (!/^[0-9a-f-]{36}$/i.test(retryOfTaskId)) throw new Error("Invalid previous task ID.");
       retryParent = this.state.tasks?.find(task => task.id === retryOfTaskId);
-      const reviewedRevision = retryParent?.status === "completed" && retryParent.humanReview?.decision === "changes-requested" &&
+      const goalRound = messageRole === "system" && retryParent?.status === "completed" &&
+        isGoal(prompt) && prompt === retryParent.goal && outcome(retryParent.finalSummary) === "Another round needed" &&
+        retryParent.attempt! < roundLimit && !retryParent.sourceMeetingId;
+      const reviewedRevision = goalRound || retryParent?.status === "completed" && retryParent.humanReview?.decision === "changes-requested" &&
         typeof revisionFeedback === "string" && revisionFeedback === retryParent.humanReview.note;
       if (!retryParent || retryParent.agentId !== agentId || retryParent.assignmentId !== agent.assignmentId ||
         retryParent.goal !== prompt && !reviewedRevision ||
@@ -8293,7 +8299,8 @@ export class RoomController {
     const retryingRecap = prompt === TEAM_RECAP_PROMPT && messageRole === "system" &&
       this.state.tasks?.some(task => task.teamRecapRequestId === requestId && task.teamRecapAttempts === 2);
     const visibleMessage = messageRole === "system"
-      ? prompt === TEAM_RECOVERY_PROMPT ? "Reviewing the team handoff and checking for a safe next step."
+      ? retryParent && isGoal(prompt) ? `Hackathon · round ${retryParent.attempt! + 1} of ${roundLimit}`
+        : prompt === TEAM_RECOVERY_PROMPT ? "Reviewing the team handoff and checking for a safe next step."
         : prompt === TEAM_FOLLOWUP_PROMPT ? "Checking whether focused team follow-ups can complete the request."
         : prompt === TEAM_RECAP_PROMPT ? retryingRecap ? "Retrying the team recap." : "Summarizing the latest team progress." : prompt
       : prompt;
@@ -8631,6 +8638,9 @@ ${delegationTeam}
         await this.publish();
       }
       if (this.stopping.has(agentId) || this.stopped.has(agentId)) throw new Error("Turn stopped before the message was sent.");
+      if (isGoal(prompt) && !meetingId && !taskSourceMeetingId) {
+        outgoingPrompt = goalInstructions(task.attempt!) + "\n\n" + outgoingPrompt;
+      }
       await session.send(outgoingPrompt, task.id);
     } catch (error) {
       const wasStopped = this.stopping.has(agentId) || this.stopped.has(agentId);
@@ -8667,6 +8677,7 @@ ${delegationTeam}
     // this, a delayed provider event that loses its turn metadata can mutate the
     // next task. Also reject tagged notifications after their task has ended.
     const activeAttempt = this.activeTask(agentId);
+    let nextRound: AgentTask | undefined;
     if (activeAttempt ? event.taskId !== activeAttempt.id : event.taskId !== undefined) return;
     // The stop/shutdown path owns the terminal state once abort begins. Some
     // providers emit session.idle as a side effect of abort(); accepting that
@@ -8887,6 +8898,10 @@ ${delegationTeam}
             this.recordTaskEvent(completedTask, "task.failed", completedTask.error);
           } else {
             completedTask.status = "completed";
+            if (isGoal(completedTask.goal) && !this.meetingTurns.has(agentId) && !completedTask.sourceMeetingId &&
+              (recapCue?.role === "user" || recapCue?.role === "system" && completedTask.retryOfTaskId) &&
+              outcome(completedTask.finalSummary) === "Another round needed" && completedTask.attempt! < roundLimit &&
+              !completedTask.delegationProposals?.length) nextRound = completedTask;
             this.recordTaskEvent(completedTask, "task.completed", "Agent finished this task.");
           }
         }
@@ -8936,6 +8951,15 @@ ${delegationTeam}
       if (event.type === "session.error") this.scheduleTransientReconnect(agent, agent.activity);
       if (event.type === "session.error") return this.dispatchReadyMeetingFollowUps();
       if (!becameIdle) return undefined;
+      if (nextRound && !this.nextUserPrompt(agent) && !agent.review && !agent.accessRequest &&
+        !this.stopping.has(agentId) && !this.stopped.has(agentId) && !this.shuttingDown &&
+        this.state.tasks?.filter(task => task.agentId === agentId).at(-1) === nextRound) {
+        return this.send(agentId, nextRound.goal, undefined, randomUUID(), nextRound.id,
+          undefined, undefined, false, false, undefined, "system").catch(error => {
+            this.report(error, agent);
+            return this.publish();
+          });
+      }
       return this.dispatchQueuedPrompt(agentId).then(() => this.dispatchReadyMeetingFollowUps());
     })
       .catch(error => console.error("Cannot save SDK event:", error));
