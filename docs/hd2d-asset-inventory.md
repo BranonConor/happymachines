@@ -367,6 +367,7 @@ existing user assignment or persona behavior was changed. The exact prompts,
 PixelLab receipts, source and packed hashes, palette/anchor/trace/lint
 findings, balance, durable Office captures and limitations are in the
 [provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
+
 No interaction-animation scope is included in these appearance batches.
 
 The Gold/Blue and Aqua/Plum batches used 24 PixelLab subscription generations
@@ -416,11 +417,11 @@ Office renderer; the long open clay-rose coat, silver-temple side-wave and
 narrow moustache remain distinguishable from the existing jacket, cardigan,
 vest, pinafore and tunic designs. A second paid PixelLab output repeated the
 same Terracotta prompt and is recorded as a duplicate, not as another identity.
-The intended Olive design was not generated; no Olive identity or prompt is
-claimed as an output.
+The intended Olive design was not generated in that batch; no Olive identity
+or prompt is claimed as its output.
 
-The current documented roster is **15 distinct approved standing designs**,
-one short of 16. Explicit prompt evidence now identifies six adult men (Gold,
+At that checkpoint the documented roster was **15 distinct approved standing designs**,
+one short of 16. Prompt evidence at that checkpoint identified six adult men (Gold,
 Aqua, Indigo, Cedar, Seafoam and Terracotta) and six adult women (Rose, Blue,
 Plum, Blush, Saffron and Violet); Copper, Mint and Lilac remain unclassified.
 No gender is inferred from a name or pixels. An 8/8 roster is not verified:
@@ -442,3 +443,27 @@ before job creation and cost nothing; there were no failed generation jobs or
 post-export rerolls. Full prompts, job/output IDs and hashes, QA dispositions,
 renderer captures and the duplicate-output record are in the
 [provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
+
+## Milestone 5 appearance batch: Olive, 2026-12-21
+
+Olive adds the **16th distinct approved standing design**. The exact prompt
+explicitly describes an adult man; no gender is inferred from appearance or
+name. Documented prompt evidence now identifies seven men and six women;
+Copper, Mint and Lilac remain unclassified. This does not establish an 8/8
+gender split.
+
+Only Copper, Mint and Lilac have complete selectable authored packs. The
+other **13** approved standing sheets, including Olive, have no completed pack
+or runtime mapping. Duplicate-free random assignment is still unimplemented.
+Olive adds no walking, working, coffee or talking animation; existing fallbacks
+remain unchanged.
+
+One six-unit PixelLab generation completed. The account-wide balance changed
+from 1,788.20 remaining / 211.80 used to 1,782.20 remaining / 217.80 used of
+2,000; dollar credits stayed at $0. The output prompt and identity match the
+immutable request; provider metadata does not expose the requested seed.
+No retry or additional paid call was made. See the
+[request](asset-reviews/olive-generation-request.json),
+[result](asset-reviews/olive-generation-result.md), and
+[provenance](../public/assets/hd2d/happymachines-assets/prompts.md) for the
+review and limitations.

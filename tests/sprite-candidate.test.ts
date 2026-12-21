@@ -120,6 +120,38 @@ test("Seafoam and Violet approved standing sheets remain unassigned", async () =
   }
 });
 
+test("Olive standing sheet preserves its request, provider identity and unassigned pack gate", async () => {
+  const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
+  const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
+  const asset = manifest.assets.find((entry: { id: string }) => entry.id === "olive-standing-8dir-review-01");
+  const request = JSON.parse(await readFile(path.join(root, "docs/asset-reviews/olive-generation-request.json"), "utf8"));
+  const metadata = JSON.parse(await readFile(path.join(root, "docs/asset-reviews/olive-provider-metadata.json"), "utf8"));
+  assert.ok(asset);
+  assert.equal(asset.status, "approved for authored character packs");
+  assert.equal(asset.sceneEligible, true);
+  assert.equal(asset.sceneBehavior, "character-sheet");
+  assert.deepEqual(asset.frameGrid, { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 });
+  assert.deepEqual(asset.anchorPixels, [24, 48]);
+  assert.deepEqual([asset.width, asset.height, asset.alphaMode, asset.opaquePixels], [192, 96, "binary", 5089]);
+  assert.deepEqual(asset.boundsInclusive, [12, 5, 178, 95]);
+  assert.equal(asset.provenance.jobId, "7d062ad7-7e71-4d25-bfb3-4f50d6f9306b");
+  assert.equal(asset.provenance.characterId, "c477347b-3233-46c5-8019-d73e6a95f32b");
+  assert.equal(metadata.states[0].character.id, asset.provenance.characterId);
+  assert.equal(metadata.states[0].character.prompt, request.arguments.description);
+  assert.equal(asset.provenance.prompt, request.arguments.description);
+  assert.match(request.arguments.description, /original adult man/);
+  assert.equal(request.arguments.seed, 2026122126);
+  assert.equal(createHash("sha256").update(request.arguments.description).digest("hex"), request.descriptionUtf8Sha256);
+  assert.equal(request.descriptionUtf8Sha256, "ba2b90bbb65898c8ad1ef1c2b0f962d95bc879f913959fae6dcd9bbc561d9404");
+  assert.equal(asset.sha256, "e9a8e4eac1ccc7d82f3385d3106842828ecb9af59eeeff6dccbff70c90f66bfb");
+  assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), asset.sha256);
+  const directory = path.join(root, "agent-inc/game/characters");
+  const definitions = await Promise.all((await readdir(directory, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && entry.name.endsWith(".json"))
+    .map(entry => readFile(path.join(directory, entry.name), "utf8")));
+  assert.equal(definitions.some(definition => definition.includes(asset.id) || definition.includes(asset.file)), false);
+});
+
 test("reviewed directional walking sheets retain their grids, anchors, pixels, and provenance", async () => {
   const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
   const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));

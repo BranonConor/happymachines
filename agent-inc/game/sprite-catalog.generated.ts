@@ -1656,6 +1656,39 @@ export const SPRITE_CATALOG = [
     "sha256": "d71eb5953f18865c5d9ef1efad9bffb44617957c012e69971032c3b6bc55a8a9"
   },
   {
+    "id": "olive-standing-8dir-review-01",
+    "file": "candidates/characters/olive-standing-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs Reviewed native eight-facing sheet and sixteen-design contact sheet; compared authored east/west and mirrored east beside approved Mint and Copper in createWorld at room and focused scales under ambient-focused neutral, 09:00 and 18:00 lighting. Binary alpha, 83-color palette, stable ground anchors, exact PXL trace rebuild and documented heuristic lint reviewed; no animation, pack or runtime assignment added.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "e9a8e4eac1ccc7d82f3385d3106842828ecb9af59eeeff6dccbff70c90f66bfb",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "Pro Flash; 48x48; 8 directions; low top-down; mannequin; requested seed 2026122126; Mint south style reference; color_palette=false; detail/outline/shading=true; deterministic palette snap and ground alignment",
+      "jobId": "7d062ad7-7e71-4d25-bfb3-4f50d6f9306b",
+      "characterId": "c477347b-3233-46c5-8019-d73e6a95f32b",
+      "prompt": "Olive is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult man as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Warm deep-brown skin; a smooth bald head with a neat closely trimmed salt-and-pepper goatee and small round dark-framed glasses, no moustache extending beyond the mouth, no hat or hair. Wear a muted olive-green short-sleeved overshirt with a straight boxy hip-length hem and a broad pale-sage horizontal yoke across the upper chest and shoulders over a warm cream undershirt, dark charcoal straight trousers and simple dark shoes; add one tiny muted-copper chest stitch. The bald head, glasses and horizontal-yoke overshirt should make a distinct silhouette and outfit from the existing jackets, cardigans, vests, pinafore, tunics and long coat. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicate figures, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. Keep every view recognizably the same individual with stable scale and ground-contact line. The approved Mint reference guides only native 48 x 48 pixel density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.",
+      "createdAt": "2026-12-21T23:51:44.090Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "pencil-cup",
     "file": "props/pencil-cup.png",
     "width": 37,
