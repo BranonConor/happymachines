@@ -682,3 +682,90 @@ unchanged 3 x 3 neighborhood. The source inputs themselves contain 47 colors
 and orphan findings, with the left source's inherited jaggy. The raw left
 transition's `#0f2229` / `#142a27` pair did not survive palette snapping;
 it is not the pair in the packed output. The pxl mug alone linted clean.
+
+## Rose standing appearance, 2026-12-21
+
+Approved `teammate-rose-cardigan-8dir-review-01` for future authored character
+packs after the autonomous review below. This is **standing art only**: no
+Rose definition, walking or working clip, automatic selection, or change to
+existing personas is included.
+
+PixelLab `create_character_pro_flash`, 48 x 48, eight directions, low top-down,
+mannequin, seed `2026122107`. The style reference was the approved Mint south
+rotation (character `8d27aac1-76ce-476f-889b-f0fe3eba2fcf`, SHA-256
+`8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274`);
+`color_palette=false`, `detail=true`, `outline=true`, `shading=true`.
+Reference usage: "Match sprite scale, pixel density, outline and shading only;
+use the described distinct person." Character
+`74ef9f72-5a9f-4e6d-80b9-eab4aaec1675`, group
+`78becedf-7f25-4528-8abe-7baeab11f841`, outer job
+`d1787818-76b9-423c-8394-33f517cec6ed`, first-image job
+`5aa7b3bc-a48e-4ead-ab6a-361b344bb657` and rotation stage job
+`7273968b-e5ac-4607-9e0b-151b9831e256`. The exact prompt and parameters
+are recorded in the manifest. The first image cost 5 subscription units;
+the account-wide balance decreased by 6 for the completed character, from
+1866.2 to 1860.2 remaining (133.8 to 139.8 used of 2000). No additional
+generation, failed paid call, dollar-credit spend or subscription change
+was made during this intake and reconsideration.
+
+Reproduce with Pillow: download the eight 48 x 48 original rotations, then run
+`python3 scripts/pack-character-appearance.py <raw-dir> <output.png>
+--appearance-id happymachines.coworker.rose`. The eight raw SHA-256 values
+in south/east/north/west/south-east/north-east/north-west/south-west order:
+`6fc716e23a4809d53b591c248e25d4f6faec13769d458ba478a91c87cd8163c8`,
+`2c99f6b22ca706dc4df7e852e47ffd4113eab852fbf8dd2dfe9e1a3d2c85e694`,
+`dd873048340898e191488b3fc072345b358f43d3fec16b3119897c0ebf4192ce`,
+`44ac1135d7771843b9d7eab102ef02feb66571c50dd6207f7051ab331320725e`,
+`f9da3c67336909884e3808a87de1602a806b0fcb6fe4deaf5b17f49228e2756c`,
+`c7b08b87a97d4142c5715a4fcc5004f0fffb2395012317fb5db986610d5e6d9b`,
+`378acfec9a034735b47216e04a8e5ad5e154ef030bcb3ac51e755ec045c4b065`,
+`095af72d7909830b3b1ae8c146ff4be167b06bef0fd2358739191dcc557ed689`.
+The 83-color palette is the union of approved Copper standing sheet
+(`69a7f061f007146a822d5c3093161e7d2b0d777328c0b13f3331743c2c5b78d4`),
+approved file cabinet (`6c5504ce745fa64bc577e4cf866a6308c411fff45a4de5207ded95820eaf3b8a`)
+and Rose's configured palette from the appearance JSON
+(`3ff7c24ed70ecbb085541956982e98185a409472a461de0114e2bbcea1d8cd26`).
+The deterministic pass changed 5514 visible pixels and removed no alpha
+islands; zero pixels are off that palette. The output has binary alpha,
+5514 opaque pixels, 192 x 96 dimensions, 4 x 2 grid in the order above,
+inclusive bounds `[12,2,180,93]`, and per-frame anchor `[24,48]`.
+SHA-256: `6a35c83d7e7db1c48a629849ce99192fbf951a702d696123e62df10024d98b17`.
+
+**Pixel review and correction of the initial disposition:** the original
+rejection relied too heavily on heuristic lint counts and did not compare
+approved references. `pxl` commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`
+traced the raw and packed south frames with zero reported error. Rebuilding
+both traces and comparing RGBA pixels found zero differing pixels. All eight
+packed rotations were traced and linted at native dimensions with 64 colors;
+each trace reported zero mean error. In direction order the lint flagged
+43, 21, 16, 25, 45, 27, 29 and 48 low-contrast singleton-color pixels.
+The same native trace of approved Mint, Lilac and Copper south frames flagged
+39, 46 and 69 respectively, so counts alone do not establish a defect.
+Raw south had 78 singleton-color pixels, 4 corners, 34 colors and 10
+near-duplicate pairs; after palette snapping it has 43 singleton-color
+pixels and 3 corners, with no color-count or near-duplicate finding.
+The remaining packed views have no color-count or near-duplicate findings.
+
+The packed south corner findings `(29,8)`, `(30,30)` and `(28,32)` occur
+within hair shading and the jacket-fold/hem, not the exterior silhouette.
+The south-east `(32,8)` and south-west `(16,7)` marks are in the hair;
+south-east `(28,34)` is in the trousers; north-east `(17,30)` is on the
+jacket/arm boundary. Inspection of the marked neighborhoods, all eight
+native and 4x views, and approved Mint/Lilac/Copper comparisons found these
+to be minor interior shading/line steps rather than a meaningful silhouette
+or readability defect. The singleton marks include hair, face, collar,
+jacket and trousers; they remain actual lint findings, not a clean lint
+result. Their local contrasts and density are comparable to the references.
+The palette snap also retains some very dark tinted outlines from the
+approved palette; it did not introduce partial alpha or a background fringe.
+
+The review-only fixture injected the packed standing sheet into the actual
+Office renderer with the existing Copper render dimensions, without adding a
+runtime mapping. Right/left/away were inspected close in morning light,
+right/away at noon and evening, plus the full room in morning and a
+workstation approach at morning/evening; Mint was compared at the same scale
+and lighting. The outline, posture and feet remain readable in these views;
+the hair and face are darker in evening light, as expected, but the
+silhouette remains legible. The desk view is standing, not evidence of a
+seated pose. No evening full-room or animated Rose review was performed.
+Candidate approval covers only the static standing sheet.
