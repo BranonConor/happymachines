@@ -7,8 +7,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
-import { CHARACTER_DEFINITION_PACK_CONTENTS } from "../agent-inc/game/character-packs.generated.ts";
-import { COWORKER_APPEARANCES } from "../agent-inc/game/character-appearance-content.ts";
 import { approveSpriteCandidate } from "../scripts/approve-sprite-candidate.mjs";
 import { createSpriteCandidate, createSpriteCandidateBundle } from "../scripts/create-sprite-candidate.mjs";
 
@@ -55,7 +53,8 @@ test("Lilac standing sheet is approved but remains unmapped from authored runtim
   const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
   const asset = manifest.assets.find((entry: { id: string }) => entry.id === "teammate-lilac-cardigan-8dir-review-01");
   assert.ok(asset);
-  assert.equal(COWORKER_APPEARANCES.find(appearance => appearance.id === "happymachines.coworker.lilac")?.silhouette, "long");
+  const appearances = JSON.parse(await readFile(path.join(root, "agent-inc/game/characters/happymachines.coworker-appearances.json"), "utf8"));
+  assert.equal(appearances.appearances.find((appearance: { id: string }) => appearance.id === "happymachines.coworker.lilac")?.silhouette, "long");
   assert.equal(asset.sceneEligible, true);
   assert.equal(asset.sceneBehavior, "character-sheet");
   assert.match(asset.status, /approved for authored character packs/);
@@ -67,9 +66,10 @@ test("Lilac standing sheet is approved but remains unmapped from authored runtim
   assert.equal(asset.provenance.jobId, "2e475fd1-799c-4721-baee-92b57c334fe6");
   assert.equal(asset.sha256, "95acaa392e739f969ebf027a1ae523b22b1a94e374be07529bea20b1d3cb8acd");
   assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), asset.sha256);
-  const mappedIntoAuthoredCharacter = CHARACTER_DEFINITION_PACK_CONTENTS.some(pack =>
-    pack.characters.some(character => JSON.stringify(character).includes(asset.id) ||
-      JSON.stringify(character).includes(asset.file)));
+  const characterDefinitions = await Promise.all(["happymachines.coworker.json", "happymachines.studio-copper.json"].map(
+    file => readFile(path.join(root, "agent-inc/game/characters", file), "utf8")));
+  const mappedIntoAuthoredCharacter = characterDefinitions.some(definition =>
+    definition.includes(asset.id) || definition.includes(asset.file));
   assert.equal(mappedIntoAuthoredCharacter, false, "standing art alone must not imply a selectable authored character pack");
 });
 
