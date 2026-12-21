@@ -1705,6 +1705,30 @@
   min-height: 32px;
 }
 
+/* The work surface is one agent's computer; choose its apps inside the window. */
+.live-shell #system-panel .computer-app-switcher { flex: none; min-width: 0; }
+.live-shell #system-panel .computer-app-switcher-list {
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+}
+.live-shell #system-panel .computer-app-switcher-tab {
+  height: 26px;
+  flex: none;
+  gap: 5px;
+  padding-inline: 8px;
+  font-size: 0.75rem;
+}
+.live-shell #system-panel .computer-app-switcher-tab > svg { width: 14px; height: 14px; }
+@container (max-width: 760px) {
+  .live-shell #system-panel .computer-app-switcher-tab { width: 30px; padding-inline: 0; }
+  .live-shell #system-panel .computer-app-switcher-tab > span { display: none; }
+}
+
 /* File rows touch the file rail edges; only the row contents have padding. */
 .live-shell #system-panel .canvas-diff-files {
   gap: 0;
