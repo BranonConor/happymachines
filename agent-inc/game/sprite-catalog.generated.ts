@@ -2183,6 +2183,39 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "teammate-lilac-cardigan-8dir-review-01",
+    "file": "candidates/characters/teammate-lilac-cardigan-8dir-review-01.png",
+    "width": 192,
+    "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Eight original 48x48 rotations packed without resizing, palette-snapped and checked for small alpha islands by scripts/pack-character-appearance.py; staged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "95acaa392e739f969ebf027a1ae523b22b1a94e374be07529bea20b1d3cb8acd",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "Pro Flash; width=48; height=48; n_directions=8; view=low top-down; template_id=mannequin; seed=20261220; style image=approved Mint south (8d27aac1-76ce-476f-889b-f0fe3eba2fcf); style_options color_palette=false, detail=true, outline=true, shading=true; deterministic palette snap to approved Copper + file cabinet + canonical Lilac appearance; 4 columns x 2 rows, directions south/east/north/west/south-east/north-east/north-west/south-west",
+      "jobId": "2e475fd1-799c-4721-baee-92b57c334fe6",
+      "characterId": "45ec22db-209a-45ec-9f3e-272f145d0905",
+      "prompt": "Lilac, a distinct HappyMachines office coworker appearance. One single full-body humanoid figure per direction, standing upright with feet at the bottom-center ground contact. Warm medium skin, shoulder-length softly layered deep plum hair framing the face (clear long-hair silhouette, not the short side-part from the reference), muted lilac cardigan over a warm cream shirt, dark charcoal trousers, simple dark shoes, and one small apricot accent centered at the collar. Friendly, capable, compact chibi proportions, large readable head and sturdy simple limbs. Keep the same identity, outfit, palette and proportions across all eight directions. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading, transparent binary-alpha background. No additional people, lineup, collage, text, held items, furniture, floor, cast shadow, glow, or baked lighting. Match the reference's apparent sprite scale and pixel discipline while making Lilac clearly different in silhouette, hair, outfit color and details.",
+      "createdAt": "2026-12-21T07:21:10.872Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
     "id": "teammate-mint-cardigan-8dir-review-01",
     "file": "candidates/characters/teammate-mint-cardigan-8dir-review-01.png",
     "width": 192,

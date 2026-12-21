@@ -10,6 +10,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "public/assets/hd2d/happymachines-assets"
 DIRECTIONS = ("south", "east", "north", "west", "south-east", "north-east", "north-west", "south-west")
+DEFAULT_APPEARANCE_ID = "happymachines.coworker.mint"
 
 
 def colors_from_image(path):
@@ -21,13 +22,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="directory containing the eight original 48x48 rotations")
     parser.add_argument("output", type=Path, help="output PNG")
+    parser.add_argument("--appearance-id", default=DEFAULT_APPEARANCE_ID,
+                        help="canonical coworker appearance whose palette should be included")
     args = parser.parse_args()
 
     palette = colors_from_image(ASSETS / "candidates/characters/teammate-copper-cardigan-8dir-review-01.png")
     palette |= colors_from_image(ASSETS / "candidates/furniture/studio-file-cabinet-review-01.png")
     appearances = json.loads((ROOT / "agent-inc/game/characters/happymachines.coworker-appearances.json").read_text())
-    mint = next(item for item in appearances["appearances"] if item["id"] == "happymachines.coworker.mint")
-    palette |= {tuple(bytes.fromhex(value[1:])) for value in mint["palette"].values()}
+    appearance = next((item for item in appearances["appearances"] if item["id"] == args.appearance_id), None)
+    if appearance is None:
+        raise ValueError(f"Unknown coworker appearance: {args.appearance_id}")
+    palette |= {tuple(bytes.fromhex(value[1:])) for value in appearance["palette"].values()}
     palette = sorted(palette)
 
     sheet = Image.new("RGBA", (192, 96))
@@ -74,7 +79,8 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("xb") as output:
         sheet.save(output, format="PNG")
-    print(f"Packed {len(DIRECTIONS)} frames; palette={len(palette)} colors, snapped={changed} pixels, removed={removed} isolated pixels, off-palette=0.")
+    print(f"Packed {len(DIRECTIONS)} frames for {args.appearance_id}; palette={len(palette)} colors, "
+          f"snapped={changed} pixels, removed={removed} isolated pixels, off-palette=0.")
 
 
 if __name__ == "__main__":
