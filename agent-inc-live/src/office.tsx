@@ -1,3 +1,4 @@
+import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppButton, IconButton, Disclosure, SelectField, Toggle } from "./controls";
@@ -690,13 +691,10 @@ function LiveOffice() {
   const [claudeTokenDraft, setClaudeTokenDraft] = useState("");
   const [claudeLabelDraft, setClaudeLabelDraft] = useState("");
   const [chatgptModels, setChatgptModels] = useState<{ id: string; name: string }[]>([]);
-  const [modelDraft, setModelDraft] = useState({
-    id: "", kind: "ollama" as ModelProfile["kind"], model: "", endpoint: "http://127.0.0.1:11434/v1",
-    engine: "" as "" | NonNullable<ModelProfile["engine"]>, connectionId: "",
-    credentialEnv: "", wireApi: "completions" as "completions" | "responses", wireModel: "",
-    maxPromptTokens: "", maxOutputTokens: "", maxContextWindowTokens: "", azureApiVersion: "",
-    supportsVision: false, supportsReasoningEffort: false
-  });
+  const [modelDraft, setModelDraft] = useState(() => newProviderDraft("ollama"));
+  const matchingAccounts = providerConnections.filter(item => item.provider ===
+    (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : "claude"));
+  const missingAccount = !!modelDraft.engine && !matchingAccounts.some(item => item.id === modelDraft.connectionId);
   const [copilotModels, setCopilotModels] = useState<{ id: string; name: string }[] | null>(null);
   const [profileEditingId, setProfileEditingId] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState({
@@ -869,8 +867,8 @@ function LiveOffice() {
       setActionError(error instanceof Error ? error.message : String(error)));
   }, [selected, leftMenuOpen]);
   useEffect(() => {
+    setChatgptModels([]);
     if (modelDraft.engine !== "chatgpt-plan" || !modelDraft.connectionId) {
-      setChatgptModels([]);
       return;
     }
     let live = true;
@@ -879,9 +877,8 @@ function LiveOffice() {
         const result = await response.json() as { id: string; name: string }[] | { error?: string };
         if (!response.ok || !Array.isArray(result)) throw new Error((result as { error?: string }).error ?? "Could not load ChatGPT models.");
         if (live) {
-          setChatgptModels(result);
-          if (result.length && !result.some(item => item.id === modelDraft.model))
-            setModelDraft(draft => ({ ...draft, model: result[0].id }));
+          setChatgptModels(result.filter(item => !retiredChatGPTPlanModels.has(item.id)));
+          setModelDraft(draft => ({ ...draft, model: result.find(item => !retiredChatGPTPlanModels.has(item.id))?.id ?? draft.model }));
         }
       }).catch(error => { if (live) setActionError(error instanceof Error ? error.message : String(error)); });
     return () => { live = false; };
@@ -3579,11 +3576,11 @@ function LiveOffice() {
                 <AppButton type="button" disabled={!sdkRoom} onClick={() => void act("retry", {})}>Retry SDK connection</AppButton>
               </div>}
               <div className="activity-row overview-model">
-                <div className="activity-row-heading"><strong>Subscription-backed accounts</strong>
+                <div className="activity-row-heading"><strong>Connected accounts</strong>
                   <Badge variant="secondary" className="activity-tag">{providerConnections.length} connected</Badge></div>
                 <p>Connect a ChatGPT plan or Claude Code account. Credentials stay local to this HappyMachines installation.</p>
                 <AppButton type="button" className="overview-primary" disabled={providerBusy} onClick={() => void connectChatGPT()}>
-                  {providerBusy ? "Connecting…" : "Continue with ChatGPT"}
+                  <ProviderMark provider="chatgpt-plan" />{providerBusy ? "Connecting…" : "Continue with ChatGPT"}
                 </AppButton>
                 <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
                   <label>Claude Code setup token
@@ -3596,7 +3593,7 @@ function LiveOffice() {
                       onChange={event => setClaudeLabelDraft(event.target.value)} />
                   </label>
                   <AppButton type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim()}>
-                    Connect Claude Code
+                    <ProviderMark provider="claude-code" />Connect Claude Code
                   </AppButton>
                   <small>Create a token with <code>claude setup-token</code>. Disconnecting removes it from this installation; revoke it in Claude account settings too.</small>
                 </form>
@@ -3613,12 +3610,10 @@ function LiveOffice() {
               <Disclosure.Root className="activity-row overview-model">
                 <div className="activity-row-heading"><strong>Model provider</strong>
                   <Badge variant="secondary" className="activity-tag">{sdkRoom?.defaultModelProfileId ?? "copilot"}</Badge></div>
-                <SelectField label="Default for new agents" disabled={!sdkRoom}
+                <ModelPicker label="Default for new agents" disabled={!sdkRoom}
                   value={sdkRoom?.defaultModelProfileId ?? "copilot"}
-                  onValueChange={id => void act("model-default", { id })}
-                  options={(sdkRoom?.modelProfiles ?? [{ id: "copilot", kind: "copilot", model: "auto" }]).map(profile =>
-                    ({ value: profile.id, label: `${profile.id} · ${profile.engine === "chatgpt-plan" ? "Codex / ChatGPT plan" : profile.engine === "claude-code" ? "Claude Code" : profile.kind} / ${profile.model}${profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) ? " (retired)" : ""}`,
-                      disabled: profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) }))} />
+                  onChange={id => void act("model-default", { id })} retired={retiredChatGPTPlanModels}
+                  profiles={sdkRoom?.modelProfiles ?? [{ id: "copilot", kind: "copilot", model: "auto" }]} />
                 <div className="overview-profile-runtime" aria-label="Active provider sessions">
                   {modelProfileRuntimeRows.map(({ id, status }) => <div className="overview-profile-runtime-row" key={id}>
                     <span className="overview-profile-runtime-name">{id}{id === (sdkRoom?.defaultModelProfileId ?? "copilot") ? " · default" : ""}</span>
@@ -3626,12 +3621,12 @@ function LiveOffice() {
                     <small>{status.detail}</small>
                   </div>)}
                 </div>
-                <Disclosure.Trigger className="overview-disclosure">Add a model profile or see provider details</Disclosure.Trigger>
+                <Disclosure.Trigger className="overview-disclosure">Add a model profile</Disclosure.Trigger>
                 <Disclosure.Panel className="ui-disclosure-panel overview-disclosure-panel">
-                  <p>Profiles are immutable. Changing the default affects new agents only; use a new assignment to change an existing agent's model.</p>
-                  <p>Choose a subscription-backed runtime or an API/local model profile. Use an environment variable name, never a key. GitHub authentication and tool permissions remain separate.</p>
+                  <p>Saved profiles are fixed. To change an existing agent’s model, start a new assignment.</p>
                   <form className="overview-model-form" onSubmit={event => {
                   event.preventDefault();
+                  if (missingAccount) return;
                   const profile: ModelProfile = {
                     id: modelDraft.id.trim(),
                     kind: modelDraft.engine === "chatgpt-plan" ? "openai" : modelDraft.engine === "claude-code" ? "anthropic" : modelDraft.kind,
@@ -3653,44 +3648,39 @@ function LiveOffice() {
                   };
                   void act("model-profile", profile);
                 }}>
-                  <h3>Add immutable model profile</h3>
-                  <label>Profile ID <Input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} value={modelDraft.id}
-                    onChange={event => setModelDraft(draft => ({ ...draft, id: event.target.value }))} /></label>
-                  <SelectField label="Agent engine" value={modelDraft.engine} onValueChange={engine => setModelDraft(draft => ({
-                    ...draft, engine, connectionId: "", model: engine === "claude-code" ? "claude-sonnet-4-5" : "",
-                    kind: engine === "chatgpt-plan" ? "openai" : engine === "claude-code" ? "anthropic" : draft.kind,
-                  }))} options={[
-                    { value: "", label: "API, local, or Copilot profile" },
-                    { value: "chatgpt-plan", label: "ChatGPT plan (Codex app-server)" },
-                    { value: "claude-code", label: "Claude Code subscription" },
-                  ]} />
-                  {modelDraft.engine && <SelectField label="Signed-in account" value={modelDraft.connectionId}
-                    onValueChange={connectionId => setModelDraft(draft => ({ ...draft, connectionId, model: "" }))}
-                    options={providerConnections.filter(item => item.provider === (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : "claude"))
-                      .map(item => ({ value: item.id, label: item.name || item.label }))} />}
-                  {!modelDraft.engine && <SelectField label="Provider" value={modelDraft.kind} onValueChange={kind => setModelDraft(draft => ({
-                    ...draft, kind,
-                    endpoint: kind === "ollama" ? "http://127.0.0.1:11434/v1" : ""
-                  }))} options={[
-                    { value: "copilot", label: "Copilot account model" },
-                    { value: "ollama", label: "Local Ollama" },
-                    { value: "openai", label: "OpenAI-compatible HTTPS" },
-                    { value: "anthropic", label: "Anthropic HTTPS" },
-                    { value: "azure", label: "Azure HTTPS" },
-                  ]} />}
-                  {modelDraft.engine === "chatgpt-plan" && chatgptModels.length > 0 ?
+                  <ProviderPicker value={modelDraft.engine || modelDraft.kind} onChange={provider =>
+                    setModelDraft(draft => newProviderDraft(provider, draft.id))} />
+                  {modelDraft.engine && (matchingAccounts.length ?
+                    <SelectField label="Signed-in account" value={modelDraft.connectionId}
+                      onValueChange={connectionId => setModelDraft(draft => ({ ...draft, connectionId, model: "" }))}
+                      options={[{ value: "", label: "Choose an account", disabled: true },
+                        ...matchingAccounts.map(item => ({ value: item.id, label: item.name || item.label }))]} /> :
+                    <p role="status">Connect {modelDraft.engine === "chatgpt-plan" ? "ChatGPT" : "Claude Code"} above to use this provider.</p>)}
+                  {modelDraft.kind === "copilot" && <><AppButton type="button" className="overview-model-list" onClick={() => void apiFetch("/api/copilot-models").then(async response => {
+                  const result: unknown = await response.json();
+                  if (!response.ok) throw new Error((result as { error?: string }).error ?? `Model list returned ${response.status}`);
+                  if (!Array.isArray(result)) throw new Error("Invalid model list.");
+                  setCopilotModels(result as { id: string; name: string }[]);
+                }).catch(error => setActionError(`Copilot model list unavailable: ${error instanceof Error ? error.message : String(error)}`))}>
+                  List Copilot account models</AppButton>
+                    {copilotModels?.length === 0 && <small role="status">No models returned. Enter a model ID below.</small>}
+                    {!!copilotModels?.length && <SelectField label="Copilot models" value={modelDraft.model}
+                      options={[{ value: "", label: "Choose a Copilot model", disabled: true },
+                        ...copilotModels.map(item => ({ value: item.id, label: item.name }))]}
+                      onValueChange={model => setModelDraft(draft => ({ ...draft, model }))} />}
+                  </>}
+                  {!missingAccount && (modelDraft.engine === "chatgpt-plan" && chatgptModels.length > 0 ?
                     <SelectField label="Model" value={modelDraft.model}
                       onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
                       options={chatgptModels.map(item => ({ value: item.id, label: item.name }))} /> :
-                  <label>Model ID <Input required value={modelDraft.model}
-                    onChange={event => setModelDraft(draft => ({ ...draft, model: event.target.value }))} /></label>
-                  }
+                    <label>Model ID <Input required value={modelDraft.model}
+                      onChange={event => setModelDraft(draft => ({ ...draft, model: event.target.value }))} /></label>)}
                   {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>Endpoint <Input required type="url" value={modelDraft.endpoint}
                     onChange={event => setModelDraft(draft => ({ ...draft, endpoint: event.target.value }))} /></label>}
-                  {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>API key environment variable name {modelDraft.kind === "ollama" && "(optional)"}
-                    <Input required={modelDraft.kind !== "ollama"} placeholder="MY_PROVIDER_API_KEY" value={modelDraft.credentialEnv}
+                  {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>Variable name only, never the API key {modelDraft.kind === "ollama" && "(optional)"}
+                    <Input required={modelDraft.kind !== "ollama"} pattern="[A-Z_][A-Z0-9_]*" placeholder="MY_PROVIDER_API_KEY" value={modelDraft.credentialEnv}
                       onChange={event => setModelDraft(draft => ({ ...draft, credentialEnv: event.target.value }))} /></label>}
-                  {["openai", "azure"].includes(modelDraft.kind) && <SelectField label="Wire API"
+                  {!modelDraft.engine && ["openai", "azure"].includes(modelDraft.kind) && <SelectField label="Wire API"
                     value={modelDraft.wireApi} onValueChange={wireApi => setModelDraft(draft => ({ ...draft, wireApi }))}
                     options={[{ value: "completions", label: "Chat completions" },
                       { value: "responses", label: "Responses" }]} />}
@@ -3715,17 +3705,11 @@ function LiveOffice() {
                       <span>Model supports reasoning effort</span></div>
                     </Disclosure.Panel>
                   </Disclosure.Root>}
-                  <AppButton type="submit" className="overview-primary">Save profile (no secrets)</AppButton>
+                  <label>Profile ID <Input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} value={modelDraft.id}
+                    onChange={event => setModelDraft(draft => ({ ...draft, id: event.target.value }))} /></label>
+                  <small>GitHub access and tool permissions stay separate.</small>
+                  <AppButton type="submit" disabled={missingAccount || !modelDraft.model.trim()} className="overview-primary">Save profile</AppButton>
                 </form>
-                <AppButton type="button" className="overview-model-list" onClick={() => void apiFetch("/api/copilot-models").then(async response => {
-                  const result: unknown = await response.json();
-                  if (!response.ok) throw new Error((result as { error?: string }).error ?? `Model list returned ${response.status}`);
-                  if (!Array.isArray(result)) throw new Error("Invalid model list.");
-                  setCopilotModels(result as { id: string; name: string }[]);
-                }).catch(error => setActionError(`Copilot model list unavailable: ${error instanceof Error ? error.message : String(error)}`))}>
-                  List Copilot account models</AppButton>
-                {copilotModels && <p role="status">{copilotModels.length ? copilotModels.map(model => `${model.name} (${model.id})`).join(", ") :
-                  "No Copilot account models returned."}</p>}
                 </Disclosure.Panel>
               </Disclosure.Root>
               <div className="activity-row project-configurations">
@@ -6078,13 +6062,9 @@ function LiveOffice() {
             <Input autoFocus maxLength={240} value={assignmentOutcome}
               onChange={event => setAssignmentOutcome(event.target.value)} placeholder="What did the previous assignment accomplish?" />
           </label>
-          <SelectField label="Model profile for new SDK session"
+          <ModelPicker label="Model for this assignment" profiles={sdkRoom?.modelProfiles ?? []}
             value={assignmentModelProfileId || sdkRoom?.assignments?.find(item => item.id === assignmentAgent?.assignmentId)?.modelProfileId || "copilot"}
-            onValueChange={setAssignmentModelProfileId}
-            options={(sdkRoom?.modelProfiles ?? []).map(profile => ({
-              value: profile.id, label: `${profile.id} · ${profile.kind} / ${profile.model}${profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model) ? " (retired)" : ""}`,
-              disabled: profile.engine === "chatgpt-plan" && retiredChatGPTPlanModels.has(profile.model),
-            }))} />
+            onChange={setAssignmentModelProfileId} retired={retiredChatGPTPlanModels} />
           <DialogFooter className="send-home-buttons">
             <Button size="sm" type="button" disabled={assignmentSubmitting} onClick={() => setAssignmentAgentId(null)}>Cancel</Button>
             <Button size="sm" type="button" disabled={!assignmentAgent || !canStartAssignment(assignmentAgent) || assignmentSubmitting}
