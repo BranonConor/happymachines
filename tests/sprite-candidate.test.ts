@@ -5,11 +5,86 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { deflateSync } from "node:zlib";
 import { approveSpriteCandidate } from "../scripts/approve-sprite-candidate.mjs";
 import { createSpriteCandidate, createSpriteCandidateBundle } from "../scripts/create-sprite-candidate.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourcePng = path.join(root, "public/assets/hd2d/happymachines-assets/plants/floor-plant-01.png");
+
+function pngChunk(type: string, data: Buffer) {
+  const name = Buffer.from(type, "ascii");
+  let crc = 0xffffffff;
+  for (const byte of Buffer.concat([name, data])) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  }
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(data.length);
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE((crc ^ 0xffffffff) >>> 0);
+  return Buffer.concat([size, name, data, checksum]);
+}
+
+function twoPixelPng(alpha: number) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(2, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const row = Buffer.from([0, 40, 50, 60, alpha, 0, 0, 0, 0]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(row)), pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+test("catalog validates declared pixel metadata without changing its deterministic output", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-pixel-validation-"));
+  try {
+    const scripts = path.join(directory, "scripts");
+    const assets = path.join(directory, "public/assets/hd2d/happymachines-assets");
+    const output = path.join(directory, "agent-inc/game/sprite-catalog.generated.ts");
+    const manifestFile = path.join(assets, "manifest.json");
+    await Promise.all([mkdir(scripts, { recursive: true }), mkdir(assets, { recursive: true }),
+      mkdir(path.dirname(output), { recursive: true })]);
+    await Promise.all([copyFile(path.join(root, "scripts/generate-sprite-catalog.mjs"), path.join(scripts, "generate-sprite-catalog.mjs")),
+      copyFile(path.join(root, "scripts/write-generated-file.mjs"), path.join(scripts, "write-generated-file.mjs"))]);
+    const generate = () => spawnSync(process.execPath, [path.join(scripts, "generate-sprite-catalog.mjs")], { encoding: "utf8" });
+    const entry = { id: "pixel-check", file: "pixel-check.png", width: 2, height: 1,
+      rgba: true, alphaMode: "binary", opaquePixels: 1, boundsInclusive: [0, 0, 0, 0] };
+    const writeEntry = (patch: Record<string, unknown>) =>
+      writeFile(manifestFile, JSON.stringify({ version: 1, assets: [{ ...entry, ...patch }] }));
+    await writeFile(path.join(assets, entry.file), twoPixelPng(255));
+    await writeEntry({});
+    let result = generate();
+    assert.equal(result.status, 0, result.stderr);
+    const validOutput = await readFile(output, "utf8");
+    result = generate();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(await readFile(output, "utf8"), validOutput);
+
+    for (const [patch, message] of [
+      [{ rgba: false }, /must declare RGBA/],
+      [{ alphaMode: "unknown" }, /invalid alpha mode/],
+      [{ alphaMode: "opaque" }, /contains transparent pixels/],
+      [{ opaquePixels: 2 }, /visible-pixel count/],
+      [{ boundsInclusive: [0, 0, 1, 0] }, /visible-pixel bounds/],
+    ] as const) {
+      await writeEntry(patch);
+      result = generate();
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, message);
+      assert.equal(await readFile(output, "utf8"), validOutput, "failed validation must not publish a catalog");
+    }
+    await writeEntry({});
+    await writeFile(path.join(assets, entry.file), twoPixelPng(128));
+    result = generate();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /contains partially transparent pixels/);
+    assert.equal(await readFile(output, "utf8"), validOutput);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("sprite showcase bundle stages a safe review candidate without hand-editing the manifest", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-sprite-bundle-"));

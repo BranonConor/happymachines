@@ -76,10 +76,11 @@ function inspectRgbaPng(bytes, id, width, height, frameGrid) {
 }
 
 const ids = new Set();
+const validationMetadata = new Map();
 const assets = manifest.assets
   .filter((asset) => !(asset && typeof asset.id === "string" && asset.id.includes("generative-alternate")))
   .map(({ id, file, width, height, anchorPixels, category, status, sceneEligible, sceneBehavior, sha256, kind, frameGrid,
-    source, method, anchorConvention, provenance }) => {
+    source, method, anchorConvention, provenance, rgba, alphaMode, opaquePixels, boundsInclusive }) => {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(id) || ids.has(id)) {
       throw new Error(`Invalid or duplicate sprite asset ID: ${String(id)}`);
     }
@@ -111,6 +112,10 @@ const assets = manifest.assets
         provenance.characterId !== undefined && (typeof provenance.characterId !== "string" || !provenance.characterId.trim()))) {
       throw new Error(`Sprite ${id} has incomplete asset provenance.`);
     }
+    if (alphaMode !== undefined && !["binary", "opaque"].includes(alphaMode)) {
+      throw new Error(`Sprite ${id} has an invalid alpha mode.`);
+    }
+    validationMetadata.set(id, { rgba, alphaMode, opaquePixels, boundsInclusive });
     if (sceneEligible !== undefined && typeof sceneEligible !== "boolean") {
       throw new Error(`Sprite ${id} has an invalid scene eligibility flag.`);
     }
@@ -157,6 +162,7 @@ const assets = manifest.assets
   .sort((a, b) => a.id.localeCompare(b.id));
 
 for (const asset of assets) {
+  const { rgba, alphaMode, opaquePixels, boundsInclusive } = validationMetadata.get(asset.id);
   const bytes = await readFile(new URL(`public/assets/hd2d/happymachines-assets/${asset.file}`, root));
   const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   if (bytes.length < 24 || !bytes.subarray(0, 8).equals(pngSignature) || bytes.toString("ascii", 12, 16) !== "IHDR") {
@@ -175,18 +181,18 @@ for (const asset of assets) {
   if (asset.sha256 && createHash("sha256").update(bytes).digest("hex") !== asset.sha256.toLowerCase()) {
     throw new Error(`Sprite ${asset.id} no longer matches its manifest SHA-256 digest; review and update the manifest deliberately.`);
   }
-  if (asset.rgba !== undefined && asset.rgba !== true) throw new Error(`Sprite ${asset.id} must declare RGBA when color format metadata is present.`);
+  if (rgba !== undefined && rgba !== true) throw new Error(`Sprite ${asset.id} must declare RGBA when color format metadata is present.`);
   const alpha = inspectRgbaPng(bytes, asset.id, imageWidth, imageHeight, asset.frameGrid);
-  if (asset.opaquePixels !== undefined && alpha.visiblePixels !== asset.opaquePixels) {
-    throw new Error(`Sprite ${asset.id} visible-pixel count does not match the manifest (${alpha.visiblePixels} decoded, ${asset.opaquePixels} declared).`);
+  if (opaquePixels !== undefined && alpha.visiblePixels !== opaquePixels) {
+    throw new Error(`Sprite ${asset.id} visible-pixel count does not match the manifest (${alpha.visiblePixels} decoded, ${opaquePixels} declared).`);
   }
-  if (asset.boundsInclusive !== undefined && JSON.stringify(alpha.boundsInclusive) !== JSON.stringify(asset.boundsInclusive)) {
-    throw new Error(`Sprite ${asset.id} visible-pixel bounds do not match the manifest (${JSON.stringify(alpha.boundsInclusive)} decoded, ${JSON.stringify(asset.boundsInclusive)} declared).`);
+  if (boundsInclusive !== undefined && JSON.stringify(alpha.boundsInclusive) !== JSON.stringify(boundsInclusive)) {
+    throw new Error(`Sprite ${asset.id} visible-pixel bounds do not match the manifest (${JSON.stringify(alpha.boundsInclusive)} decoded, ${JSON.stringify(boundsInclusive)} declared).`);
   }
-  if (asset.alphaMode === "binary" && alpha.hasPartialAlpha) {
+  if (alphaMode === "binary" && alpha.hasPartialAlpha) {
     throw new Error(`Sprite ${asset.id} declares binary alpha but contains partially transparent pixels.`);
   }
-  if (asset.alphaMode === "opaque" && alpha.hasTransparentPixels) {
+  if (alphaMode === "opaque" && alpha.hasTransparentPixels) {
     throw new Error(`Sprite ${asset.id} declares opaque alpha but contains transparent pixels.`);
   }
   if (alpha.frameVisiblePixels?.some((visiblePixels) => visiblePixels === 0)) {
