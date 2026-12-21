@@ -1,6 +1,7 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeGeneratedFileAtomically } from "./write-generated-file.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const contentDirectory = join(root, "agent-inc/game/characters");
@@ -39,6 +40,6 @@ if (process.argv.includes("--check")) {
   }
   console.log(`Character catalog is current (${definitions.length} definition pack(s), ${appearances.length} appearance pack(s)).`);
 } else {
-await writeFile(outputFile, generated);
-console.log(`Discovered ${definitions.length} character definition pack(s) and ${appearances.length} appearance pack(s).`);
+  await writeGeneratedFileAtomically(outputFile, generated);
+  console.log(`Discovered ${definitions.length} character definition pack(s) and ${appearances.length} appearance pack(s).`);
 }
