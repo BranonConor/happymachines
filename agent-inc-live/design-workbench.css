@@ -137,6 +137,11 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-room-label { fill: var(--muted-foreground); font-size: 10px; font-weight: 600; letter-spacing: 1.1px; }
 .hm-room-divider { stroke: var(--border); stroke-width: 4; stroke-dasharray: 8 6; }
 .hm-room-rug { fill: var(--chart-1); opacity: .13; stroke: var(--chart-1); stroke-width: 1; stroke-dasharray: 3 4; }
+.hm-room-rug[role="button"] { cursor: grab; }
+.hm-room-rug[role="button"]:focus-visible, .hm-room-rug.is-dragging { stroke: var(--ring); stroke-width: 2.5; opacity: .28; }
+.hm-room-rug.is-dragging { cursor: grabbing; }
+.hm-environment-rug-list { display: grid; gap: 3px; margin: 6px 0; }
+.hm-environment-rug-row { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 7px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
 .hm-room-obstacle-target { cursor: pointer; outline: none; }
 .hm-room-geometry-target { cursor: pointer; outline: none; }
 .hm-room-wall-detail { cursor: pointer; outline: none; }
