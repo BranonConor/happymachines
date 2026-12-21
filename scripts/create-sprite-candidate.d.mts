@@ -8,7 +8,8 @@ type SpriteCandidateBase = {
   createdAt?: string;
 };
 export type SpriteCandidateOptions = SpriteCandidateBase & (
-  { tool: "pxl" | "Pixel Lab"; parameters: string; prompt: string; jobId?: string; manualSource?: never } |
+  { tool: "pxl" | "Pixel Lab"; parameters: string; prompt: string; jobId?: string; characterId?: string;
+    frameGrid?: { frameWidth: number; frameHeight: number; columns: number; rows: number }; manualSource?: never } |
   { manualSource: string; tool?: never; parameters?: never; prompt?: never; jobId?: never }
 );
 
@@ -19,14 +20,15 @@ export type SpriteCandidateAsset = {
   width: number;
   height: number;
   rgba: true;
-  kind: "sprite";
+  kind: "sprite" | "spritesheet";
+  frameGrid?: { frameWidth: number; frameHeight: number; columns: number; rows: number };
   status: string;
   sceneEligible: false;
   anchorConvention: string;
   source: string;
   method: string;
   sha256: string;
-  provenance: { tool: "pxl" | "Pixel Lab"; parameters: string; jobId?: string; prompt: string; createdAt: string } |
+  provenance: { tool: "pxl" | "Pixel Lab"; parameters: string; jobId?: string; characterId?: string; prompt: string; createdAt: string } |
     { type: "manual import"; origin: string; importedAt: string };
 };
 

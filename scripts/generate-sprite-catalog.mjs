@@ -105,8 +105,10 @@ const assets = manifest.assets
         !["pxl", "Pixel Lab"].includes(provenance.tool) || typeof provenance.parameters !== "string" ||
         !provenance.parameters.trim() || typeof provenance.prompt !== "string" || !provenance.prompt.trim() ||
         typeof provenance.createdAt !== "string" || !Number.isFinite(Date.parse(provenance.createdAt)) ||
-        provenance.jobId !== undefined && typeof provenance.jobId !== "string" ||
-        provenance.tool === "Pixel Lab" && !provenance.jobId)) {
+        provenance.jobId !== undefined && (typeof provenance.jobId !== "string" || !provenance.jobId.trim()) ||
+        provenance.tool === "Pixel Lab" && !((typeof provenance.jobId === "string" && provenance.jobId.trim()) ||
+          (typeof provenance.characterId === "string" && provenance.characterId.trim())) ||
+        provenance.characterId !== undefined && (typeof provenance.characterId !== "string" || !provenance.characterId.trim()))) {
       throw new Error(`Sprite ${id} has incomplete asset provenance.`);
     }
     if (sceneEligible !== undefined && typeof sceneEligible !== "boolean") {
