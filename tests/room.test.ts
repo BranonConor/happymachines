@@ -2329,6 +2329,14 @@ test("team scheduler waits on overlapping files and resumes independent work aft
       "a fresh diff that confirms the declared README scope should release independent work");
     await waitFor(() => sessionFor(deferred).sent.length === 2);
 
+    runningSession.emit(event("tool.execution_start", { toolCallId: "scope-expansion-write", toolName: "write_file",
+      arguments: { path: "docs/out-of-scope.md" } }));
+    await writeFile(join(taskGrant.worktree.path, "docs", "out-of-scope.md"), "An additional changed file.\n");
+    runningSession.emit(event("tool.execution_complete", { toolCallId: "scope-expansion-write", result: "Saved file" }));
+    await waitFor(() => runningTask.diffSnapshot?.files.some(file => file.path === "docs/out-of-scope.md") === true);
+    assert.equal(queuedReadme.status, "queued",
+      "an out-of-scope file in the refreshed diff must keep overlapping work queued until the writer ends");
+
     sessionFor(office.state.agents.find(agent => agent.id === runningReadme.agentId)!)
       .emit({ ...event("session.idle"), taskId: runningTask.id });
     await waitFor(() => queuedReadme.status === "running");
