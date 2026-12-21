@@ -5355,6 +5355,91 @@ test("the combined review shows both saved branches and requires current team ac
   }
 });
 
+test("a manager follow-up adds its teammate branch to the original combined review", { timeout: 180000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-followup-integration-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  const git = (directory: string, ...args: string[]) => execFileSync("git", ["-C", directory, ...args]);
+  const commit = (directory: string, subject: string) =>
+    git(directory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", subject);
+  try {
+    git(root, "init", "-q", "-b", "main");
+    await writeFile(join(root, "plan.md"), "Original plan.\n");
+    await writeFile(join(root, "setup.md"), "Original setup.\n");
+    git(root, "add", "plan.md", "setup.md");
+    commit(root, "Initial fixture");
+    room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+      join(root, "trees"), new FixtureSource(root));
+    const [project] = await room.lookupProject("Fixture/manager-followup");
+    await room.addProject(project, true, true);
+    const manager = await createReady(room, 0);
+    const firstTeammate = await createReady(room, 1);
+    const followupTeammate = await createReady(room, 2);
+    for (const agent of [manager, firstTeammate, followupTeammate]) {
+      await room.setPersonaProject(agent.id, project.fullName, "write");
+    }
+    await room.setDelegationTeam(manager.id, [firstTeammate.id, followupTeammate.id]);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const firstSession = adapter.sessions.get(firstTeammate.sessionId)!;
+    const followupSession = adapter.sessions.get(followupTeammate.sessionId)!;
+
+    await room.send(manager.id, `Improve the project plan in ${project.fullName}.`);
+    const original = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Draft the plan, then fill in its missing setup details.",
+      tasks: [{ brief: "Improve plan.md with the project plan.", suggestedAgentId: firstTeammate.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: original.id });
+    for (let attempt = 0; attempt < 100 && !firstSession.sent.length; attempt++) await delay(10);
+    const firstMeeting = room.state.meetings!.find(meeting => meeting.sourceTaskId === original.id)!;
+    const firstTask = room.state.tasks!.find(task => task.id === firstMeeting.owners[0]?.taskId)!;
+    assert.ok(firstTask.branch && firstTeammate.repository?.worktree?.path);
+    const firstPath = firstTeammate.repository.worktree.path;
+    await writeFile(join(firstPath, "plan.md"), "Improved plan.\n");
+    git(firstPath, "add", "plan.md");
+    commit(firstPath, "Improve project plan");
+    firstSession.emit({ ...event("assistant.message", { content: "The project plan is improved." }), taskId: firstTask.id });
+    firstSession.emit({ ...event("session.idle"), taskId: firstTask.id });
+
+    for (let attempt = 0; attempt < 100 && !managerSession.sent.some(prompt => prompt.startsWith(TEAM_FOLLOWUP_PROMPT)); attempt++) {
+      await delay(10);
+    }
+    const followupDecision = room.state.tasks!.find(task => task.agentId === manager.id &&
+      task.goal === TEAM_FOLLOWUP_PROMPT && task.status === "running")!;
+    const rootWorkItem = room.state.workItems!.find(item => item.id === (original.workItemId ?? original.runGroupId))!;
+    await room.proposeTeamWork(manager.id, { rationale: "Add the setup details the first pass identified.",
+      tasks: [{ brief: "Document setup.md for the project.", suggestedAgentId: followupTeammate.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: followupDecision.id });
+    for (let attempt = 0; attempt < 100 && !followupSession.sent.length; attempt++) await delay(10);
+    const followupMeeting = room.state.meetings!.find(meeting => meeting.sourceTaskId === followupDecision.id)!;
+    const followupTask = room.state.tasks!.find(task => task.id === followupMeeting.owners[0]?.taskId)!;
+    assert.ok(followupTask.branch && followupTeammate.repository?.worktree?.path);
+    const followupPath = followupTeammate.repository.worktree.path;
+    await writeFile(join(followupPath, "setup.md"), "Documented setup steps.\n");
+    git(followupPath, "add", "setup.md");
+    commit(followupPath, "Document project setup");
+    followupSession.emit({ ...event("assistant.message", { content: "Setup steps are documented." }), taskId: followupTask.id });
+    followupSession.emit({ ...event("session.idle"), taskId: followupTask.id });
+
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const integration = room.state.meetings!.find(meeting => meeting.id === firstMeeting.id)?.integrationWorktree;
+      if (integration?.branchCommits.length === 2) break;
+      await delay(10);
+    }
+    const rootIntegration = room.state.meetings!.find(meeting => meeting.id === firstMeeting.id)?.integrationWorktree;
+    assert.ok(rootIntegration, "the original handoff should keep the combined review branch");
+    assert.equal(rootIntegration.branchCommits.length, 2, "the original handoff should contain the follow-up branch too");
+    assert.deepEqual(new Set(rootIntegration.branchCommits.map(item => item.branch)),
+      new Set([firstTask.branch, followupTask.branch]));
+    assert.equal(await readFile(join(rootIntegration.path, "plan.md"), "utf8"), "Improved plan.\n");
+    assert.equal(await readFile(join(rootIntegration.path, "setup.md"), "utf8"), "Documented setup steps.\n");
+    assert.equal(followupMeeting.integrationWorktree, undefined,
+      "a same-request follow-up should not create a second combined delivery branch");
+    assert.equal(rootWorkItem.autonomousFollowUpsUsed, 1);
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("team restart keeps interrupted teammates stopped and resumes only the selected queued retry", { timeout: 60000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "happymachines-team-restart-"));
   const workspace = join(dir, "workspace");
