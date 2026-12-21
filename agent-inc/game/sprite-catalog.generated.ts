@@ -818,15 +818,53 @@ export const SPRITE_CATALOG = [
     "sha256": "33d70f17a8341a08f486a1d198998a24a85ff9997ff838679963644023bd4fb8"
   },
   {
+    "id": "copper-idle-typing-review-01",
+    "file": "candidates/characters/copper-idle-typing-review-01.png",
+    "width": 432,
+    "height": 192,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "per-frame bottom center, 48 px cells",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "b23decb56607626626b92f5eb5213df67cee5cc7fdff525265aa4c8539e60bd0",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "PixMiniMax custom, 9 frames including reference, east/north 68x68 native; crop (10,10)-(58,58), mirror east. Existing 48x48 standing idle row; group f3224ddb-1928-42ae-9ae8-9c0b40c76be0; east job a936bfa8-e02b-4665-9e43-164ba1a80237; north job 3a9aa16b-a8fe-48de-90a9-d5bc037cbb03",
+      "characterId": "9da6c897-72ab-4b8b-a837-402ec987d728",
+      "prompt": "A seated office coworker typing naturally with tiny alternating finger and wrist movements, elbows near torso, upright posture, subtle focus and calm breathing. The seated pose, cardigan, shoes, face, chair contact point and camera direction stay identical. Preserve centered ground anchor, same pixel grid, no moving chair, no desk, no keyboard, no floor or background. Loop smoothly.",
+      "createdAt": "2026-12-21T05:51:44.891Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 9,
+      "rows": 4
+    }
+  },
+  {
     "id": "copper-walk-directions-review-01",
     "file": "candidates/characters/copper-walk-directions-review-01.png",
     "width": 384,
     "height": 192,
+    "anchorPixels": [
+      24,
+      48
+    ],
     "category": "characters",
-    "status": "review candidate; not approved for scene use",
+    "status": "approved for authored character packs",
     "source": "Pixel Lab",
     "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
-    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "anchorConvention": "per-frame bottom center, 48 px cells",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
     "sha256": "145edb851faeac71d6900fb60f055f433f82c489bc2203acce2e2cfc0be882e6",
     "provenance": {
       "tool": "Pixel Lab",
@@ -1775,15 +1813,92 @@ export const SPRITE_CATALOG = [
     "sha256": "cb62576d10c458e2239817a0bac2dc5c834a1a3e7dc60d586737f14bde64a7cf"
   },
   {
+    "id": "studio-bookcase-review-01",
+    "file": "candidates/furniture/studio-bookcase-review-01.png",
+    "width": 80,
+    "height": 96,
+    "anchorPixels": [
+      40,
+      88
+    ],
+    "category": "furniture",
+    "status": "approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "visible ground-contact midpoint",
+    "sceneEligible": true,
+    "sha256": "65910d3b4c3c43d491de2dd21a70de9868bef22c55d8e66a8f9a2450d3992b42",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "{\"width\":80,\"height\":96,\"no_background\":true,\"view\":\"low top-down\",\"direction\":\"south\",\"outline\":\"selective outline\",\"detail\":\"medium detail\",\"shading\":\"medium shading\",\"seed\":225}",
+      "jobId": "4ab689fe-b8da-457d-9b58-e440afc9dc80",
+      "prompt": "Single sleek modern office bookcase facing straight south, upright front with only a narrow glimpse of the top shelf. Warm honey oak frame, dark charcoal shelves and a few thoughtfully arranged books in muted navy, rust, cream paper and charcoal. Narrow vertical silhouette, simple orderly shelf clusters that read at small zoom. No backdrop, no floor, no cast shadow, no text, clean crisp pixel art, selective cool outline, neutral upper-left light.",
+      "createdAt": "2026-12-21T05:50:42.034Z"
+    }
+  },
+  {
+    "id": "studio-coffee-counter-review-01",
+    "file": "candidates/furniture/studio-coffee-counter-review-01.png",
+    "width": 112,
+    "height": 80,
+    "anchorPixels": [
+      55,
+      72
+    ],
+    "category": "furniture",
+    "status": "approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "visible ground-contact midpoint",
+    "sceneEligible": true,
+    "sha256": "9ee22a928f8672267ed4ca5d1574a1059dfb5dda524b4a2791fc7480ecadf0b4",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "{\"width\":112,\"height\":80,\"no_background\":true,\"view\":\"low top-down\",\"direction\":\"south\",\"outline\":\"selective outline\",\"detail\":\"medium detail\",\"shading\":\"medium shading\",\"seed\":229}",
+      "jobId": "683152cb-d88e-4bf4-acb4-3b43f330abcf",
+      "prompt": "Single isolated modern coffee station for a cozy creative office. Front-facing warm oak counter with a dark charcoal frame, slim charcoal espresso machine on top, two cream ceramic cups and a tiny jar, no text. Clean modular cabinetry and restrained pixel art details, low top-down angle shows worktop; horizontal edges. Neutral upper-left highlight, selective tinted outlines, no floor or cast shadow, no background, no people.",
+      "createdAt": "2026-12-21T05:50:44.610Z"
+    }
+  },
+  {
+    "id": "studio-lounge-sofa-review-01",
+    "file": "candidates/furniture/studio-lounge-sofa-review-01.png",
+    "width": 96,
+    "height": 64,
+    "anchorPixels": [
+      48,
+      55
+    ],
+    "category": "furniture",
+    "status": "approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "visible ground-contact midpoint",
+    "sceneEligible": true,
+    "sha256": "f98216adc2ee775147a349212979a6b29d3dbb981aa6cf8c9d5de36629b27df6",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "{\"width\":96,\"height\":64,\"no_background\":true,\"view\":\"low top-down\",\"direction\":\"south\",\"outline\":\"selective outline\",\"detail\":\"medium detail\",\"shading\":\"medium shading\",\"seed\":227}",
+      "jobId": "446ceda1-37fd-496f-9001-60d8fe7bba4c",
+      "prompt": "Single modern low-profile two-seat sofa front view facing south; a refined understated lounge in a contemporary creative studio. Warm charcoal blue fabric, two cinnamon and muted neutral cushions, slim warm oak base, tiny dark metal feet, rounded clean silhouette. Low top-down angle reveals the seat, perfectly horizontal legs and edges. Pixel art at native resolution, clear clustered texture, selective tinted outlines; no floor, shadows cast on ground or background. No person or text.",
+      "createdAt": "2026-12-21T05:50:43.444Z"
+    }
+  },
+  {
     "id": "studio-oak-desk-review-01",
     "file": "candidates/furniture/studio-oak-desk-review-01.png",
     "width": 96,
     "height": 64,
+    "anchorPixels": [
+      48,
+      51
+    ],
     "category": "furniture",
-    "status": "review candidate; not approved for scene use",
+    "status": "approved for scene use",
     "source": "Pixel Lab",
     "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
-    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "anchorConvention": "visible ground-contact midpoint",
+    "sceneEligible": true,
     "sha256": "1cb09fcda527e410df8f83c54c6ca538a0c960d3831923e393d11d5f91ffd240",
     "provenance": {
       "tool": "Pixel Lab",
@@ -1791,6 +1906,54 @@ export const SPRITE_CATALOG = [
       "jobId": "1eb4b29c-25e7-4f33-a8b5-9718f84976f8",
       "prompt": "Single modern studio writing desk facing directly south, front elevation with visible top, perfectly horizontal long edges, no perspective skew. Wide empty warm honey oak slab desktop with softly bevelled edges, two slim charcoal steel inverted U legs, open leg space. Clean clustered pixels, cool brown shadows, warm upper left highlights. Isolated, no chair, no equipment, no floor, no cast shadow.",
       "createdAt": "2026-12-21T05:30:27.285Z"
+    }
+  },
+  {
+    "id": "studio-oak-desk-review-02",
+    "file": "candidates/furniture/studio-oak-desk-review-02.png",
+    "width": 80,
+    "height": 70,
+    "anchorPixels": [
+      40,
+      54
+    ],
+    "category": "furniture",
+    "status": "approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "visible ground-contact midpoint",
+    "sceneEligible": true,
+    "sha256": "a1e26f70500e1fd397b64ad6830e3ff2b69a4fb7d610f7883f8707ff372e3a8a",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "PixFlux, 80x70, south, low top-down, selective outline, medium shading and detail, no background, seed 3151",
+      "jobId": "078cfa90-9215-47f6-b6c6-379df257f81e",
+      "prompt": "One isolated modern studio office desk, straight-on front elevation, low top-down view showing the top surface. IMPORTANT proportion: compact desk approximately 60 pixels wide and 48 pixels high within an 80 by 70 canvas. Tall slim dark charcoal steel legs, length about 32 pixels below the slab, deep honey oak desktop with a bevel and precisely horizontal edges, open leg space, refined clean forms, subtly tinted selective outlines, three-to-five color ramps, warm top-left highlights. No chair, drawers, computer, accessories, floor, shadow on ground or background. Clear silhouette, native sharp pixel art, suited to an HD-2D virtual office.",
+      "createdAt": "2026-12-21T05:47:58.666Z"
+    }
+  },
+  {
+    "id": "studio-task-chair-review-01",
+    "file": "candidates/furniture/studio-task-chair-review-01.png",
+    "width": 80,
+    "height": 80,
+    "anchorPixels": [
+      39,
+      75
+    ],
+    "category": "furniture",
+    "status": "approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "visible ground-contact midpoint",
+    "sceneEligible": true,
+    "sha256": "101c0b2f0b7f2a9bd1fde40a2495dc64ef7c6f38352cbc73038fb34ce336fef2",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "{\"width\":80,\"height\":80,\"no_background\":true,\"style_image\":{\"source_image_id\":\"f4b2f9f8-3d42-5a14-bfb5-253bb720140d\",\"usage_description\":\"Use the matching restrained charcoal steel and warm oak desk palette, selective outlines and clean geometric pixel clusters.\"},\"style_options\":{\"color_palette\":true,\"detail\":true,\"outline\":true,\"shading\":true},\"seed\":221}",
+      "jobId": "e3feb517-c284-420f-93b8-993ad4021ed3",
+      "prompt": "A single beautiful modern ergonomic swivel desk chair from behind (facing north, rear of the chair toward the camera), viewed low top-down in an HD-2D office. Compact gently tapered warm charcoal mesh back, slim black graphite frame with one understated muted amber seam, cushioned seat visible at lower edge, sturdy short five-star rolling base, clear silhouette. Center the chair within the lower two-thirds of the 80×80 canvas, about 36 pixels wide by 52 pixels high, equal native pixel grid, small distinct clusters, clean selective outlines, no floor, no drop shadow, no desk, no human, no text. Transparent background.",
+      "createdAt": "2026-12-21T05:50:40.133Z"
     }
   },
   {
@@ -1937,11 +2100,17 @@ export const SPRITE_CATALOG = [
     "file": "candidates/characters/teammate-copper-cardigan-8dir-review-01.png",
     "width": 192,
     "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
     "category": "characters",
-    "status": "review candidate; not approved for scene use",
+    "status": "approved for authored character packs",
     "source": "Pixel Lab",
     "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
-    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "anchorConvention": "per-frame bottom center, 48 px cells",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
     "sha256": "69a7f061f007146a822d5c3093161e7d2b0d777328c0b13f3331743c2c5b78d4",
     "provenance": {
       "tool": "Pixel Lab",
@@ -1963,11 +2132,17 @@ export const SPRITE_CATALOG = [
     "file": "candidates/characters/teammate-copper-seated-typing-8dir-review-01.png",
     "width": 192,
     "height": 96,
+    "anchorPixels": [
+      24,
+      48
+    ],
     "category": "characters",
-    "status": "review candidate; not approved for scene use",
+    "status": "approved for authored character packs",
     "source": "Pixel Lab",
     "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
-    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "anchorConvention": "per-frame bottom center, 48 px cells",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
     "sha256": "8755526f51fa250956ff06ffc2836bb900607bad625a7a6fd29780f9f025181f",
     "provenance": {
       "tool": "Pixel Lab",

@@ -407,7 +407,10 @@ function updatePersonas(world: World | undefined, room: SdkRoom): void {
   for (const agent of room.agents) {
     if (isActive(agent)) {
       world.setAgentPersona(agent.deskIndex, agentArt(room, agent));
-      const characterId = personaFor(room, agent)?.characterDefinitionId ?? DEFAULT_CHARACTER_DEFINITION_ID;
+      const persona = personaFor(room, agent);
+      const configured = persona?.characterDefinitionId ?? DEFAULT_CHARACTER_DEFINITION_ID;
+      const characterId = configured === DEFAULT_CHARACTER_DEFINITION_ID && persona?.appearanceId === "happymachines.coworker.copper"
+        ? "happymachines.studio-copper" : configured;
       void world.setAgentCharacterDefinition(agent.deskIndex, characterId).catch((error: unknown) => {
         // Authored character art is presentation-only. A bad/missing sheet must
         // leave the existing procedural appearance in place, not leak an

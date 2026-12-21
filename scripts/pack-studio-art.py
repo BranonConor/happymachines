@@ -35,6 +35,36 @@ def walk():
     sheet.save(stage / "copper-walk.png")
 
 
+def seated_typing():
+    # Keep the original pixel grid, same centered crop and foot anchor for every frame.
+    sheet = Image.new("RGBA", (48 * 9, 48 * 4))
+    idle = Image.open(Path(__file__).resolve().parents[1] /
+                      "public/assets/hd2d/happymachines-assets/candidates/characters/teammate-copper-cardigan-8dir-review-01.png").convert("RGBA")
+    # Row zero carries the existing idle directions in the same atlas for the pose clip contracts.
+    for column in range(9):
+        source_column = column % 4
+        sheet.paste(idle.crop((source_column * 48, 0, (source_column + 1) * 48, 48)), (column * 48, 0))
+    with ZipFile(stage / "typing.zip") as archive:
+        for row, direction in enumerate(("east", "north"), start=1):
+            for column in range(9):
+                path = f"seated-typing/animations/office-seated-typing/{direction}/frame_{column:03}.png"
+                with archive.open(path) as raw:
+                    frame = Image.open(raw).convert("RGBA")
+                assert frame.size == (68, 68)
+                assert set(frame.getchannel("A").getdata()) == {0, 255}
+                x, y, right, bottom = frame.getbbox()
+                assert min(x, y) >= 10 and max(right, bottom) <= 58, path
+                cell = frame.crop((10, 10, 58, 58))
+                sheet.paste(cell, (column * 48, row * 48))
+                if direction == "east":
+                    sheet.paste(ImageOps.mirror(cell), (column * 48, 3 * 48))
+    sheet.save(stage / "copper-idle-typing.png")
+
+
 if __name__ == "__main__":
-    desk()
-    walk()
+    import sys
+    if "--typing" in sys.argv:
+        seated_typing()
+    else:
+        desk()
+        walk()
