@@ -1685,6 +1685,99 @@ hashes remain recorded above.
 Approval permits future authored packs only: the two sheets have no animation
 clips, complete packs, character-definition mapping, or runtime assignment.
 
+## Milestone 5 appearance batch: Olive, 2026-12-21
+
+Olive is one distinct standing appearance for future authored packs only.
+The [immutable request](../../../../docs/asset-reviews/olive-generation-request.json)
+contains the exact 1,700-character prompt and all supplied arguments.
+It explicitly describes an adult man. Its UTF-8 prompt SHA-256 is
+`ba2b90bbb65898c8ad1ef1c2b0f962d95bc879f913959fae6dcd9bbc561d9404`.
+The provider export's complete prompt and character ID match that request;
+the exported metadata does not report a seed. Requested seed `2026122126`
+therefore remains unverified on the provider side. The
+[generation receipt](../../../../docs/asset-reviews/olive-generation-result.md)
+records the response, job stages, identity, balance and limitations.
+
+PixelLab Pro Flash returned job `7d062ad7-7e71-4d25-bfb3-4f50d6f9306b`,
+character `c477347b-3233-46c5-8019-d73e6a95f32b`, group
+`9cef71d4-88dd-4119-bd3c-ac7017a77a53`, and image
+`7b6b79ad-24be-577d-b33d-c438673fee4a`. The raw ZIP digest is
+`eb45a24d1fe7e90885203a92fab282946c48042af632151f58f9e42caf5a7057`.
+The approved Mint south style reference digest is
+`8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274`.
+The eight raw 48 x 48 PNG hashes are:
+
+| Facing | Source PNG SHA-256 |
+| --- | --- |
+| South | `a94dfcbf6a97192a689764f0d50b1ec25a8313ba4ad1be50176ee08039fd8f9d` |
+| East | `002065e0a40f279ac08c41d603b6e38016a80a86dfa4c0bc96c75ec8ccca5711` |
+| North | `53b40fa82772379094e0b6762fbdf77b567e6d13e996ded99fba7d6526fe7f97` |
+| West | `a4426331c9ef6f05cae6c1f5a11271a1f1e160bf67dd7c36d54ba2ec06de0352` |
+| South-east | `93a2dfe1c9f8e0a81ff5c99fbe40577ebb37c665a4c03dda9e435fda4c4384f1` |
+| North-east | `61cb321d1648d90aa2823da86ad3d330dbdf54e253b85de5eb6fc272910455df` |
+| North-west | `815cff31f2629eef3bc21146f90e1b79c5549d59d7494b68b0f5e8156aa9a360` |
+| South-west | `82301f5654aca9a9e9b4333b0dfbaaea4cf5dffff2b9200c4b93cc1395aa52e8` |
+
+`scripts/pack-character-appearance.py` used the 83-color
+`happymachines.coworker.olive` palette with ground-contact alignment. The
+192 x 96 packed PNG has digest
+`e9a8e4eac1ccc7d82f3385d3106842828ecb9af59eeeff6dccbff70c90f66bfb`.
+The script snapped 5,089 pixels, removed zero isolated pixels and shifted
+south/east/north/west/south-east/north-east/north-west/south-west by
+`2,2,3,2,2,3,3,2` pixels. Independent inspection found binary alpha,
+5,089 opaque pixels, 41 visible colors, zero pixels outside the allowed
+palette and bottom row 47 occupied in each frame. The anchor is `[24,48]`.
+Both side views are provider-authored, not mirrors.
+
+PXL commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e` traced and rebuilt
+each final frame and the entire sheet with up to 64 colors. All nine rebuilt
+images match their sources byte-for-byte in decoded RGBA pixels. Heuristic
+lint is not clean; counts below are flagged pixels/corners, not errors or a
+zero-lint requirement. The colors flag denotes PXL's small-sprite palette
+heuristic. No pillow-shading finding was reported.
+
+| Facing | Orphan flags | Jaggy flags | Colors flag |
+| --- | ---: | ---: | --- |
+| South | 58 | 2 | yes |
+| East | 40 | 0 | yes |
+| North | 27 | 0 | no |
+| West | 36 | 0 | yes |
+| South-east | 53 | 0 | yes |
+| North-east | 21 | 1 | yes |
+| North-west | 19 | 1 | yes |
+| South-west | 66 | 1 | yes |
+| Full sheet | 320 | 5 | no |
+
+The lint overlay marks face, glasses, beard, clothing and shoe clusters. The
+native sheet and overlay were reviewed: no detached exterior pixels, fringe,
+floor shadow or missing limbs were observed. The
+[16-design contact sheet](../../../../docs/asset-reviews/olive-roster-contact.png)
+(SHA-256 `f68d1b14db612501ffd19476d39963b212c65f0cc3c60cdaf4a49bad93a7d266`)
+shows Olive's distinct bald silhouette beside all previously approved designs.
+
+An isolated fixture used the actual `createWorld` renderer with Olive's
+authored east and west, a mirrored east comparison, and approved Mint and
+Copper, at room and focused scales. The neutral fixture disabled direct sun,
+hemisphere, workstation fill, local point lights, sun shafts and pools and
+used white ambient light; existing floor-lamp, screen and coffee glow remain,
+so it is **ambient-focused**, not a pure ambient-only render. Morning and
+evening use the unmodified room lighting at 09:00 and 18:00. The existing
+idle steam fallback remains visible. Captures had no page errors, browser
+console errors or failed requests.
+
+| View | Capture | SHA-256 |
+| --- | --- | --- |
+| Neutral focused | [PNG](../../../../docs/asset-reviews/olive-office-neutral-close.png) | `e76f4fe0fb9bcfe72ab367e2bc65d1c3b52cbf4a296fc78aa83fbe7c75d27ac8` |
+| Neutral room | [PNG](../../../../docs/asset-reviews/olive-office-neutral-room.png) | `49cb895a19b96a1be7a242e2d0d38ed3c4616a0392a33f8281dbd09c9c721acf` |
+| 09:00 focused | [PNG](../../../../docs/asset-reviews/olive-office-morning-close.png) | `51278d2eb3424d902941da3ff107b489e08c625a185c4062d8d3d52e3448f4a1` |
+| 09:00 room | [PNG](../../../../docs/asset-reviews/olive-office-morning-room.png) | `a2d887390dcd8e2acb435b7d2f92b041ff5b1ddd866a46385a00dc0a5a06285f` |
+| 18:00 focused | [PNG](../../../../docs/asset-reviews/olive-office-evening-close.png) | `947c391f4791f85934557b9edb87d76fe08e583086b0cb07961e2c30849752d4` |
+| 18:00 room | [PNG](../../../../docs/asset-reviews/olive-office-evening-room.png) | `268cd4c06e799bd3d732c9a1a6fc3ac187000e8825e701d5e00bc3d7a318d18b` |
+
+The sheet was promoted through the dedicated character-sheet approval gate.
+It supplies no completed selectable pack, animation, assignment or runtime
+mapping. One six-generation job was used, with no paid retry.
+
 ## Milestone 5 appearance batch: Terracotta, 2026-12-21
 
 This bounded batch yielded one distinct standing design, Terracotta. Its
