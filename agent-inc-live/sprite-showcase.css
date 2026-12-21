@@ -1,8 +1,7 @@
 /* Asset browser: fast, quiet review surfaces with a clear selected-art focus. */
 @layer components {
 
-html.hm-showcase-document,
-html.hm-showcase-document body {
+html.hm-showcase-document {
   width:100%;
   height:auto !important;
   min-height:100%;
@@ -10,15 +9,21 @@ html.hm-showcase-document body {
   overflow-x:hidden !important;
   overflow-y:auto !important;
 }
-/* Keep the document as the only scroll container. The app root must grow with
-   the gallery instead of trapping the page in a second, height-limited scroller. */
+html.hm-showcase-document body {
+  width:100%;
+  height:auto !important;
+  min-height:100%;
+  margin:0;
+  overflow:visible !important;
+}
+/* Let the document own scrolling. Every showcase section follows its content. */
 html.hm-showcase-document #root {
   width:100%;
   height:auto !important;
   min-height:100vh;
   overflow:visible !important;
 }
-.hm-showcase { width:100%; min-height:100vh; padding-bottom:32px; background:var(--background); color:var(--foreground); }
+.hm-showcase { display:flow-root; width:100%; min-height:100vh; padding-bottom:32px; background:var(--background); color:var(--foreground); }
 .hm-showcase-header { min-height:72px; padding:12px clamp(16px,2.5vw,36px); display:flex; align-items:center; gap:20px; background:var(--background); border-bottom:1px solid var(--border); }
 .hm-showcase-brand { display:flex; align-items:center; width:166px; flex:0 0 auto; }
 .hm-showcase-brand img { display:block; width:100%; height:auto; }
@@ -54,8 +59,8 @@ html.hm-showcase-document #root {
 .hm-candidate-bundle-form p { margin:8px 0 0; color:var(--muted-foreground); font-size:11px; line-height:1.5; }
 .hm-candidate-bundle-form [role="alert"] { display:block; margin-top:6px; color:var(--destructive); font-size:11px; }
 @media(max-width:640px) { .hm-candidate-bundle-form { grid-template-columns:minmax(0,1fr); } .hm-candidate-bundle-form .is-wide { grid-column:auto; } }
-.hm-showcase-layout { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr); align-items:start; gap:20px; padding:20px clamp(16px,2.5vw,36px) 30px; }
-.hm-showcase-gallery { min-width:0; }
+.hm-showcase-layout { display:flex; align-items:flex-start; gap:20px; padding:20px clamp(16px,2.5vw,36px) 30px; }
+.hm-showcase-gallery { flex:3 1 0; min-width:0; }
 .hm-showcase-section-title { display:flex; align-items:center; justify-content:space-between; margin:0 0 12px; }
 .hm-showcase-section-title h2 { margin:0; }
 .hm-showcase-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(142px,1fr)); gap:10px; padding:1px 1px 8px; }
@@ -68,7 +73,7 @@ html.hm-showcase-document #root {
 .hm-sprite-card-meta { min-height:49px; display:flex; flex-direction:column; justify-content:center; gap:4px; padding:7px 9px; }
 .hm-sprite-card-meta strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
 .hm-sprite-card-meta small { color:var(--muted-foreground); font-size:10px; }
-.hm-showcase-detail { min-width:0; padding:17px; border:1px solid var(--border); border-radius:var(--radius-xl); background:var(--card); color:var(--card-foreground); box-shadow:0 1px 2px color-mix(in srgb,var(--foreground) 5%,transparent); }
+.hm-showcase-detail { flex:2 1 0; min-width:320px; padding:17px; border:1px solid var(--border); border-radius:var(--radius-xl); background:var(--card); color:var(--card-foreground); box-shadow:0 1px 2px color-mix(in srgb,var(--foreground) 5%,transparent); }
 .hm-showcase-detail-heading { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:14px; }
 .hm-showcase-detail-heading h2 { margin:5px 0 0; }
 .hm-showcase-dimensions { white-space:nowrap; }
@@ -205,7 +210,7 @@ html.hm-showcase-document #root {
 .hm-folio-review-metadata>div { display:grid; grid-template-columns:95px minmax(0,1fr); gap:12px; padding:8px 12px; border-bottom:1px solid var(--border); font-size:11px; }
 .hm-folio-review-metadata dt { color:var(--muted-foreground); }
 .hm-folio-review-metadata dd { min-width:0; margin:0; overflow-wrap:anywhere; }
-@media(max-width:900px) { .hm-showcase-layout { grid-template-columns:1fr; } .hm-showcase-controls { grid-template-columns:minmax(0,1fr) minmax(200px,320px); } }
+@media(max-width:900px) { .hm-showcase-layout { flex-direction:column; } .hm-showcase-gallery,.hm-showcase-detail { flex:none; width:100%; } .hm-showcase-controls { grid-template-columns:minmax(0,1fr) minmax(200px,320px); } }
 @media(max-width:560px) { .hm-showcase-header { min-height:60px; padding:9px 12px; gap:12px; } .hm-showcase-brand { width:112px; } .hm-showcase-title { padding-left:10px; } .hm-showcase-title>span { font-size:9px; } .hm-showcase-title h1 { font-size:16px; } .hm-back-office { padding:7px; } .hm-back-office.is-quiet { display:none; } .hm-showcase-controls { padding:12px; grid-template-columns:1fr; gap:10px; } .hm-showcase-categories { flex-wrap:wrap; overflow:visible; } .hm-showcase-categories button { flex:0 0 auto; } .hm-showcase-layout { padding:14px 12px; gap:15px; } .hm-showcase-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .hm-sprite-card-image { height:90px; } .hm-showcase-detail { padding:11px; } .hm-showcase-comparison { gap:6px; } .hm-showcase-art,.hm-showcase-empty-art,.hm-recreation-canvas { min-height:190px; height:32vh; } .hm-folio-anchor-controls { grid-template-columns:1fr 1fr; } .hm-folio-anchor-controls button { grid-column:1 / -1; } }
 }
 
