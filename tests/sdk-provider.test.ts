@@ -136,6 +136,78 @@ class UnsignedOfficeAdapter extends SdkAdapter {
   }
 }
 
+test("unsigned Copilot agent setup fails with a sign-in instruction instead of a ready session",
+  { timeout: 30_000 }, async () => {
+    const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-unsigned-copilot-")));
+    const adapter = new UnsignedOfficeAdapter(workspace);
+    const room = await RoomController.open(adapter, new FileStore(join(workspace, "state.json")),
+      workspace, join(workspace, "worktrees"));
+    try {
+      await room.connect();
+      assert.equal(room.state.connected, false);
+      assert.equal(room.state.error, null);
+      const agent = await room.create(0, { name: "Unsigned agent", workingStyle: "", instructions: "" });
+      const deadline = Date.now() + 15_000;
+      while (agent.sessionStartup === "starting" && Date.now() < deadline) await delay(50);
+      assert.equal(agent.sessionStartup, "failed");
+      assert.equal(agent.sessionConnection, "failed");
+      assert.match(agent.activity, /Copilot CLI is not signed in/);
+      assert.equal(room.state.connected, false);
+      assert.equal(room.state.agents.length, 1);
+      await assert.rejects(adapter.resume("unsigned-session", workspace, async () => ({ kind: "approve" })),
+        /Copilot CLI is not signed in/);
+    } finally {
+      await room.close();
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+test("Copilot create and resume honor SDK authentication status and propagate probe failures",
+  { timeout: 30_000 }, async () => {
+    const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-copilot-auth-status-")));
+    let statusCalls = 0;
+    let failStatus = false;
+    let createdSession: Awaited<ReturnType<CopilotClient["createSession"]>> | undefined;
+    class AuthStatusAdapter extends UnsignedOfficeAdapter {
+      protected override createCopilotClient(): CopilotClient {
+        const client = super.createCopilotClient();
+        const createSession = client.createSession.bind(client);
+        client.createSession = async config => {
+          createdSession = await createSession(config);
+          return createdSession;
+        };
+        client.resumeSession = async id => {
+          assert.ok(createdSession);
+          assert.equal(id, createdSession.sessionId);
+          return createdSession;
+        };
+        client.getAuthStatus = async () => {
+          statusCalls++;
+          if (failStatus) throw new Error("Auth status unavailable");
+          return { isAuthenticated: true };
+        };
+        return client;
+      }
+    }
+    const adapter = new AuthStatusAdapter(workspace);
+    const permission = async () => ({ kind: "approve" as const });
+    try {
+      const created = await adapter.create(workspace, permission);
+      const id = created.sessionId;
+      const resumed = await adapter.resume(id, workspace, permission);
+      assert.equal(resumed.sessionId, id);
+      await resumed.disconnect();
+      assert.equal(statusCalls, 2);
+      failStatus = true;
+      await assert.rejects(adapter.create(workspace, permission), /Auth status unavailable/);
+      await assert.rejects(adapter.resume(id, workspace, permission), /Auth status unavailable/);
+      assert.equal(statusCalls, 4);
+    } finally {
+      await adapter.stop();
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
 type ModelRequest = {
   model: string;
   messages: { role: string; content?: unknown; tool_call_id?: string }[];

@@ -343,7 +343,7 @@ function setupFailureSummary(detail: string | undefined): string {
   if (detail && /\b(?:EACCES|EPERM)\b|operation not permitted/i.test(detail)) {
     return "The system blocked a step needed to start this agent. Check HappyMachines’ access to its workspace, then retry; your setup is saved.";
   }
-  if (detail && /invalid api key|authentication required|unauthorized|\b401\b/i.test(detail)) {
+  if (detail && /not signed in|invalid api key|authentication required|unauthorized|\b401\b/i.test(detail)) {
     return "The provider did not accept its sign-in. Check the provider account or credentials, then retry; your setup is saved.";
   }
   if (detail && /timeout|timed out|ECONN|network|provider.*(?:offline|unavailable)/i.test(detail)) {
