@@ -1,3 +1,4 @@
+import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { goalCommand, isGoal, outcome, roundLimit } from "../../shared/hackathon";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -573,6 +574,7 @@ function LiveOffice() {
   const [selectedDiffTaskId, setSelectedDiffTaskId] = useState("");
   const selectedDiffBranchRef = useRef("");
   const [leftMenuOpen, setLeftMenuOpen] = useState(false);
+  const [rosterView, setRosterView] = useState<"people" | "organization">("organization");
   const [tab, setTab] = useState<"store" | "agents" | "meetings">("agents");
   const [teamDrilldown, setTeamDrilldown] = useState<{ managerId: string; teammateId: string } | null>(null);
   const [handoffRoute, setHandoffRoute] = useState<HandoffRoute | null>(null);
@@ -5401,13 +5403,28 @@ function LiveOffice() {
             )}
             {!selectedAgent && !agentCreationPending && tab === "agents" && (
               <section className="activity-view conversations-list" aria-label="Agents and conversations">
-                {!!sdkRoom?.agents.length && <div className="agent-roster-search">
+                {!!sdkRoom?.agents.length && <div className="org-roster-toggle" aria-label="Roster view">
+                  <Button size="sm" variant={rosterView === "organization" ? "secondary" : "ghost"}
+                    aria-pressed={rosterView === "organization"} onClick={() => setRosterView("organization")}>Organization</Button>
+                  <Button size="sm" variant={rosterView === "people" ? "secondary" : "ghost"}
+                    aria-pressed={rosterView === "people"} onClick={() => setRosterView("people")}>People</Button>
+                </div>}
+                {rosterView === "organization" && !!sdkRoom?.agents.some(agent => !agent.archived) &&
+                  <Organization members={sdkRoom.agents.filter(agent => !agent.archived).map(agent => ({
+                    id: agent.id, sessionId: agent.sessionId, name: agentName(sdkRoom, agent),
+                    title: personaFor(sdkRoom, agent)?.profile.title ?? "", portrait: agentPortrait(agentArt(sdkRoom, agent)),
+                    phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds
+                  }))} meetings={sdkRoom.meetings ?? []} open={selectActor}
+                    manage={sessionId => { selectActor(sessionId); setSettingsOpen(true); }} />}
+                {rosterView === "people" && !!sdkRoom?.agents.length && <div className="agent-roster-search">
                   <SearchIcon aria-hidden="true" />
                   <Input type="search" value={agentSearch} onChange={event => setAgentSearch(event.target.value)}
                     placeholder="Find an agent…" aria-label="Find an agent" />
                   {agentSearch && <IconButton type="button" className="agent-roster-search-clear"
                     onClick={() => setAgentSearch("")} aria-label="Clear agent search"><XIcon aria-hidden="true" /></IconButton>}
                 </div>}
+                {rosterView === "organization" && !!sdkRoom?.agents.length && !sdkRoom.agents.some(agent => !agent.archived) &&
+                  <p className="org-notice px-4">All agents are archived. Open People to restore them.</p>}
                 {!(sdkRoom?.agents.length) && <Empty className="agents-empty">
                   <EmptyHeader>
                     <EmptyMedia variant="icon"><MenuIcon aria-hidden="true" /></EmptyMedia>
@@ -5415,7 +5432,7 @@ function LiveOffice() {
                     <EmptyDescription>Create an agent to start a conversation or assign work.</EmptyDescription>
                   </EmptyHeader>
                 </Empty>}
-                {[...(sdkRoom?.agents ?? [])].sort((a, b) =>
+                {rosterView === "people" && [...(sdkRoom?.agents ?? [])].sort((a, b) =>
                   Number(a.archived) - Number(b.archived) ||
                   (b.lastUserMessageAt ?? b.createdAt) - (a.lastUserMessageAt ?? a.createdAt) ||
                   (a.deskIndex ?? a.lastDeskIndex ?? 0) - (b.deskIndex ?? b.lastDeskIndex ?? 0) ||

@@ -1,0 +1,63 @@
+import type { Agent, Meeting } from "../../server/types";
+import { teamRapport } from "../../shared/team-rapport";
+import { Button } from "./components/ui/button";
+import { Settings2Icon, UsersIcon } from "lucide-react";
+import "./organization.css";
+
+export type OrganizationMember = {
+  id: string; sessionId: string; name: string; title: string; portrait: string;
+  phase: Agent["phase"]; memberIds?: string[];
+};
+
+export function Organization({ members, meetings, open, manage }: {
+  members: OrganizationMember[]; meetings: readonly Meeting[];
+  open: (sessionId: string) => void; manage: (sessionId: string) => void;
+}) {
+  const byId = new Map(members.map(member => [member.id, member]));
+  const teams = members.filter(member => member.memberIds?.some(id => byId.has(id)));
+  const assigned = new Set(teams.flatMap(member => member.memberIds ?? []));
+  const independent = members.filter(member => !assigned.has(member.id) && !teams.includes(member));
+
+  function person(member: OrganizationMember, description?: string) {
+    return <button className="org-person" type="button" onClick={() => open(member.sessionId)}
+      aria-label={`Open ${member.name}'s conversation`}>
+      <img src={member.portrait} alt="" width="32" height="32" />
+      <span><strong>{member.name}</strong><small>{description || member.title || "Agent"}</small></span>
+      <span className="org-status" data-phase={member.phase}>{member.phase}</span>
+    </button>;
+  }
+
+  return <section className="org-chart" aria-label="Organization chart">
+    <div className="org-ceo"><UsersIcon aria-hidden="true" size={18} />
+      <span><strong>Your office</strong><small>{members.length} {members.length === 1 ? "agent" : "agents"} · {teams.length} {teams.length === 1 ? "team" : "teams"}</small></span>
+    </div>
+    {teams.map(manager => <article className="org-team" key={manager.id}>
+      <div className="org-manager">{person(manager, manager.title || "Manager")}
+        <Button size="icon-sm" variant="ghost" onClick={() => manage(manager.sessionId)}
+          aria-label={`Edit ${manager.name}'s team`}><Settings2Icon /></Button>
+      </div>
+      <ul className="org-reports" aria-label={`${manager.name}'s direct reports`}>
+        {(manager.memberIds ?? []).flatMap(id => {
+          const teammate = byId.get(id);
+          if (!teammate) return [];
+          const rapport = teamRapport(meetings, manager.id, id);
+          return [<li key={id}>{person(teammate)}
+            {rapport.completedHandoffs > 0 && <div className="org-rapport" title={`${rapport.acceptedReviews} accepted reviews`}>
+              {rapport.completedHandoffs} completed {rapport.completedHandoffs === 1 ? "handoff" : "handoffs"}
+              {rapport.acceptedReviews > 0 && ` · ${rapport.acceptedReviews} accepted`}
+            </div>}</li>];
+        })}
+      </ul>
+    </article>)}
+    {!!independent.length && <div className="org-independent">
+      <h3>Independent agents</h3>
+      {independent.map(member => <div className="org-manager" key={member.id}>{person(member)}
+        <Button size="icon-sm" variant="ghost" onClick={() => manage(member.sessionId)}
+          aria-label={`Configure ${member.name}'s team`}><Settings2Icon /></Button>
+      </div>)}
+    </div>}
+    {members.some(member => member.memberIds === undefined) && <p className="org-notice">
+      Agents with office-wide delegation can assign eligible coworkers across the office. Configure a team to limit that access.
+    </p>}
+  </section>;
+}
