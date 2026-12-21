@@ -495,3 +495,79 @@ promoted through `world:character-asset-approve`. Runtime plays columns
 The post-batch balance check reported 1899.40 generations remaining and 100.60
 used of the 2000-generation allowance account-wide. The balance is not a
 measure of this batch alone; the six receipts above are the batch usage record.
+
+## Milestone 9: Copper celebration loop (2026-12-21 UTC)
+
+Tool: PixelLab `animate_image_pixminimax` (PixMiniMax H3). Three completed
+requests at 1 generation each; no retries or failed jobs. The exact motion
+prompt for all three facings was:
+
+> From this exact standing office-coworker pose, make a restrained, readable celebration loop: lift both hands above shoulder height, hold a small upbeat cheer, then lower the arms back to the same neutral standing pose. Feet remain fixed at the bottom-center ground anchor; preserve the character identity, outfit, face, pixel density, silhouette, outline, and existing limited palette. Keep hands empty, body within the 48x48 canvas, with no scene props, effects, or background. Use a simple four-step motion with no camera or scale change.
+
+Common parameters: 48 x 48 RGBA input, `frame_count=4`,
+`no_background=true`, `enhance_prompt=false`, `view="low top-down"`,
+`initial_pose="Standing upright at rest, arms lowered close to the sides, feet planted at the bottom-center ground anchor."`.
+The source input was supplied as `first_frame_base64` (not a URL or upload);
+`last_frame_base64`, `last_frame_url`, `first_frame_url`, and `project_id` were
+omitted. PixelLab returned the source frame unchanged plus four generated
+frames; deterministic packing retained that five-frame order.
+
+The three unmodified 48 x 48 inputs were extracted from approved
+`copper-idle-typing-review-01` (source file
+`public/assets/hd2d/happymachines-assets/candidates/characters/copper-idle-typing-review-01.png`,
+SHA-256 `b23decb56607626626b92f5eb5213df67cee5cc7fdff525265aa4c8539e60bd0`):
+
+| Facing | Input file and SHA-256 | Upload reference | Subject-description summary (not verbatim) | Seed | Job ID | Returned image ID | Cost |
+| --- | --- | --- | --- | ---: | --- | --- | ---: |
+| Right / east | `.local/art-staging/character-celebration-inputs/copper-right.png` — `0a3a8b6c33ede8e1c055350132287745c03fa8740b545c4ac2edb04d6355200b` | Inline PNG; no upload ID | Copper office coworker with warm medium skin, short wavy copper-brown hair, a deep forest-green cardigan, cream shirt, small muted gold collar pin and charcoal trousers | 2026122104 | `598ff9d4-a4d3-43d1-8e42-433e1291b533` | `7a798b95-244e-56a1-853e-b643b5c844fd` | 1 |
+| Away / north | `.local/art-staging/character-celebration-inputs/copper-away.png` — `07315edc834b65030b7c6ae042e06795de0658710a73c78ef1c17c637acaedf6` | Inline PNG; no upload ID | Copper office coworker with warm medium skin, short wavy copper-brown hair, a deep forest-green cardigan, cream shirt, small muted gold collar pin and charcoal trousers | 2026122105 | `3eeca873-c839-4750-975a-4a5b3c7c5e40` | `ff8a98c8-1b56-583e-956c-961f67505a28` | 1 |
+| Left / west | `.local/art-staging/character-celebration-inputs/copper-left.png` — `93a8a4eb364a31de944f14dc3ad6afab530c0fb16f9af40f05738acce8f25f01` | Inline PNG; no upload ID | Copper office coworker with warm medium skin, short wavy copper-brown hair, a deep forest-green cardigan, cream shirt, small muted gold collar pin and charcoal trousers | 2026122106 | `f9b634bb-f5d5-4f88-bd6b-8087cd886d18` | `0346c48e-8c5a-5621-be10-5c583e114aca` | 1 |
+
+The original per-call `subject_description` captions were not retained in the
+session record, and PixelLab's completed-job lookup does not return request
+arguments. The table captions are summaries from the approved Copper identity
+brief, not verified verbatim values; the motion prompt and the other listed
+parameters, input digests, seeds, job IDs, and returned IDs are recorded from
+the batch evidence.
+
+The packed 240 x 144 atlas is 5 columns by 3 rows, SHA-256
+`dea6e7fd1925006115968743769edc1ed9683854d8c95bb9f57d9d558d795bb9`.
+Each facing uses columns `[0, 1, 2, 3, 4]` at 8 fps, looped and ping-ponged
+as `[0, 1, 2, 3, 4, 3, 2, 1]`; runtime rows are right 0, away 1, left 2.
+All frames are 48 x 48 with binary alpha, zero off-palette pixels, and stable
+bottom-center anchors `[24, 48]`. The deterministic palette snap changed 132
+pixels and removed no alpha islands. Source frame 0 is preserved exactly.
+
+The approved atlas was reviewed in the actual Office renderer at close and
+full-room scales, all three facings, and morning and evening light (12 views),
+beside the approved Copper, Mint, and Lilac celebration loops. The review
+confirmed readable raised-arm silhouettes, stable anchors, no fringe or baked
+effects, and no browser errors. It was promoted only through
+`world:character-asset-approve`; its manifest SHA-256 and approval record are
+the production gate. The pack now maps the sheet to Copper's `celebrating`
+activity without replacing its idle, work, or walk art.
+
+The pre-generation balance was **1899.40 generations remaining**. This batch
+used **3 generations** across three successful receipts. The post-generation
+balance check reported **1896.40 generations remaining** and **103.60 used**
+of the 2000-generation allowance. The account-wide used value includes usage
+outside this batch. The `pxl` CLI is unavailable in this worktree. PixelLab's
+animation scores were east 86.1, north 87.2, and west 87.8. A celebration
+key-pose still from each facing passed PixelLab lint with zero errors and zero
+warnings; its informational reports noted small pixel clusters, possible
+pillow shading and, for north, possible banding. The animation lint command
+accepts stills rather than full clips, so the full-loop checks use the
+packer's pixel checks, per-frame visual review and actual renderer evidence
+instead of claiming a `pxl` lint pass.
+
+Remaining authored action coverage for the three selectable authored packs:
+
+| Action family | Studio Copper | Studio Mint | Studio Lilac |
+| --- | --- | --- | --- |
+| Celebration | Complete | Complete | Complete |
+| Coffee / break | Missing | Missing | Missing |
+| Meeting / talking | Missing | Missing | Missing |
+
+The 16 palette/silhouette settings remain appearance choices, not 16 distinct
+authored identities. No coffee/break or meeting/talking generation or
+implementation was started in this milestone.

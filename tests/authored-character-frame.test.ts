@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { authoredCharacterFrameAt, validateAuthoredCharacterArt, type AuthoredCharacterArtDefinition,
-  pingPongFrames, type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
+  pingPongFrames, type AuthoredSpriteClip, type CharacterArtworkFrames } from "../agent-inc/game/authored-character-art.js";
 import { characterCelebrationMotionFor, characterDefinitionById, characterPoseFor,
   validateCharacterDefinition } from "../agent-inc/game/character-content.js";
 import { CHARACTER_DEFINITIONS as selectableCharacterDefinitions } from "../agent-inc/game/character-definition-catalog.js";
@@ -186,6 +186,64 @@ test("Mint and Lilac authored packs select complete work clips without replacing
   }
   assert.equal(characterDefinitionById("happymachines.studio-copper").spriteArt?.idle.assetId,
     "copper-idle-typing-review-01");
+});
+
+test("Copper celebration maps the approved three-facing loop without replacing existing authored art", () => {
+  const character = characterDefinitionById("happymachines.studio-copper");
+  const art = character.spriteArt!;
+  const assetId = "teammate-copper-celebration-review-01";
+  const celebration = art.activityClips?.celebrating;
+  assert.ok(selectableCharacterDefinitions.some(definition => definition.id === character.id));
+  assert.equal(art.idle.assetId, "copper-idle-typing-review-01");
+  assert.equal(art.walking.assetId, "copper-walk-directions-review-01");
+  assert.equal(celebration?.assetId, assetId);
+  assert.deepEqual(celebration?.grid, { frameWidth: 48, frameHeight: 48, columns: 5, rows: 3 });
+  assert.deepEqual(art.poseClips?.working?.left?.columns, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+  const rows: Record<Facing, number> = { left: 2, right: 0, away: 1 };
+  for (const facing of ["left", "right", "away"] as const) {
+    const clip: AuthoredSpriteClip | undefined = celebration?.clips[facing];
+    assert.deepEqual(clip, {
+      row: rows[facing], columns: [0, 1, 2, 3, 4], framesPerSecond: 8, loop: true, pingPong: true,
+    });
+  }
+  assert.doesNotThrow(() => validateAuthoredCharacterArt(art));
+  validateCharacterDefinition(character);
+
+  const runtimeClip = (facing: Facing) => {
+    const clip = celebration!.clips[facing]!;
+    const rowFrames = clip.columns.map(column => `${assetId}:${clip.row}:${column}`);
+    return {
+      frames: pingPongFrames(rowFrames),
+      framesPerSecond: clip.framesPerSecond,
+      loop: clip.loop,
+    };
+  };
+  const runtimeArt: CharacterArtworkFrames<string> = {
+    ...art,
+    idle: { left: "idle-left", right: "idle-right", away: "idle-away" },
+    poses: {},
+    idleClips: {},
+    poseClips: {},
+    walking: {
+      left: { frames: ["walk-left"], framesPerSecond: 10, loop: true },
+      right: { frames: ["walk-right"], framesPerSecond: 10, loop: true },
+      away: { frames: ["walk-away"], framesPerSecond: 10, loop: true },
+    },
+    activityClips: { celebrating: {
+      left: runtimeClip("left"),
+      right: runtimeClip("right"),
+      away: runtimeClip("away"),
+    } },
+  };
+  for (const facing of ["left", "right", "away"] as const) {
+    assert.equal(authoredCharacterFrameAt(runtimeArt, "idle", "idle", facing, 0.25, 0, false, "celebrating"),
+      `${assetId}:${rows[facing]}:2`);
+    assert.equal(authoredCharacterFrameAt(runtimeArt, "idle", "idle", facing, 0.625, 0, false, "celebrating"),
+      `${assetId}:${rows[facing]}:3`);
+    assert.equal(authoredCharacterFrameAt(runtimeArt, "idle", "idle", facing, 1, 0, true, "celebrating"),
+      `${assetId}:${rows[facing]}:0`);
+  }
 });
 
 test("celebration motion is character-authored and older packs keep the established fallback", () => {

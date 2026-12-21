@@ -2151,6 +2151,38 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "teammate-copper-celebration-review-01",
+    "file": "candidates/characters/teammate-copper-celebration-review-01.png",
+    "width": 240,
+    "height": 144,
+    "anchorPixels": [
+      24,
+      48
+    ],
+    "category": "characters",
+    "status": "approved for authored character packs",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Inspected the native 5x3 contact sheet beside approved Copper, Mint, and Lilac celebration sheets. Reviewed in the actual Office renderer at close and full-room scales for left, right, and away facings under morning and evening light (12 views). The 48x48 silhouette and raised-arm action remain readable; all three facing anchors are stable, the first frame preserves the approved Copper idle pose, and no fringe, baked floor shadow, glow, or extra objects appear. Renderer preview completed without browser errors.",
+    "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+    "sceneEligible": true,
+    "sceneBehavior": "character-sheet",
+    "sha256": "dea6e7fd1925006115968743769edc1ed9683854d8c95bb9f57d9d558d795bb9",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "PixMiniMax H3; animate_image_pixminimax; inputs cropped without modification from approved copper-idle-typing-review-01 (SHA-256 b23decb56607626626b92f5eb5213df67cee5cc7fdff525265aa4c8539e60bd0); 48x48 RGBA; 4 generated frames per facing, 5 including unchanged source; no_background=true; enhance_prompt=false; view=low top-down; right=east seed=2026122104, away=north seed=2026122105, left=west seed=2026122106; rows right=0, away=1, left=2; columns=0-4; 1 generation per facing; jobs right=598ff9d4-a4d3-43d1-8e42-433e1291b533, away=3eeca873-c839-4750-975a-4a5b3c7c5e40, left=f9b634bb-f5d5-4f88-bd6b-8087cd886d18; returned image IDs right=7a798b95-244e-56a1-853e-b643b5c844fd, away=ff8a98c8-1b56-583e-956c-961f67505a28, left=0346c48e-8c5a-5621-be10-5c583e114aca",
+      "jobId": "598ff9d4-a4d3-43d1-8e42-433e1291b533",
+      "prompt": "From this exact standing office-coworker pose, make a restrained, readable celebration loop: lift both hands above shoulder height, hold a small upbeat cheer, then lower the arms back to the same neutral standing pose. Feet remain fixed at the bottom-center ground anchor; preserve the character identity, outfit, face, pixel density, silhouette, outline, and existing limited palette. Keep hands empty, body within the 48x48 canvas, with no scene props, effects, or background. Use a simple four-step motion with no camera or scale change.",
+      "createdAt": "2026-12-21T10:25:28.543Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 5,
+      "rows": 3
+    }
+  },
+  {
     "id": "teammate-copper-seated-typing-8dir-review-01",
     "file": "candidates/characters/teammate-copper-seated-typing-8dir-review-01.png",
     "width": 192,

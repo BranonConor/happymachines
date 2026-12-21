@@ -81,6 +81,10 @@ const copperCardiganSceneArt: AuthoredCharacterArtDefinition = {
 };
 
 const celebrationReviewCandidates = {
+  "teammate-copper-celebration-review-01": {
+    appearance: "copper",
+    source: "/assets/hd2d/happymachines-assets/candidates/characters/teammate-copper-celebration-review-01.png",
+  },
   "teammate-mint-celebration-review-01": {
     appearance: "mint",
     source: "/assets/hd2d/happymachines-assets/candidates/characters/teammate-mint-celebration-review-01.png",
@@ -91,7 +95,9 @@ const celebrationReviewCandidates = {
   },
 } as const;
 
-function CharacterCelebrationSceneReview({ appearance, source }: { appearance: "mint" | "lilac"; source: string }) {
+function CharacterCelebrationSceneReview({ appearance, source }: {
+  appearance: "copper" | "mint" | "lilac"; source: string;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [timeOfDay, setTimeOfDay] = useState<"morning" | "evening">("morning");
   const [facing, setFacing] = useState<"left" | "right" | "away">("right");

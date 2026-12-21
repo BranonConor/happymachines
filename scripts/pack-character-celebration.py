@@ -22,7 +22,21 @@ LAYOUT = {
 SOURCE_ASSETS = {
     "happymachines.coworker.mint": "teammate-mint-work-typing-review-01",
     "happymachines.coworker.lilac": "teammate-lilac-work-typing-review-01",
+    "happymachines.studio-copper": "copper-idle-typing-review-01",
 }
+SOURCE_GRIDS = {
+    "happymachines.coworker.mint": {"width": 192, "height": 240,
+                                    "frameGrid": {"frameWidth": 48, "frameHeight": 48, "columns": 4, "rows": 5}},
+    "happymachines.coworker.lilac": {"width": 192, "height": 240,
+                                     "frameGrid": {"frameWidth": 48, "frameHeight": 48, "columns": 4, "rows": 5}},
+    "happymachines.studio-copper": {"width": 432, "height": 192,
+                                    "frameGrid": {"frameWidth": 48, "frameHeight": 48, "columns": 9, "rows": 4}},
+}
+COPPER_PALETTE_ASSETS = (
+    "teammate-copper-cardigan-8dir-review-01",
+    "copper-idle-typing-review-01",
+    "copper-walk-directions-review-01",
+)
 
 work = runpy.run_path(str(ROOT / "scripts/pack-character-work.py"))
 approved_palette = work["approved_palette"]
@@ -30,31 +44,84 @@ frame_anchor = work["frame_anchor"]
 snap_frame = work["snap_frame"]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--appearance-id", required=True, choices=sorted(SOURCE_ASSETS))
-    for facing in LAYOUT:
-        parser.add_argument(f"--{facing}-job", required=True, help=f"PixelLab job ID for {LAYOUT[facing]['direction']}")
-    parser.add_argument("--output", type=Path, required=True, help="New packed PNG; existing files are never overwritten")
-    args = parser.parse_args()
-
-    manifest = json.loads((ASSETS / "manifest.json").read_text())
-    asset_id = SOURCE_ASSETS[args.appearance_id]
+def source_sheet(manifest, appearance_id):
+    asset_id = SOURCE_ASSETS[appearance_id]
     source_asset = next((asset for asset in manifest["assets"] if asset.get("id") == asset_id), None)
     if not source_asset or source_asset.get("sceneEligible") is not True:
         raise ValueError(f"Approved source sheet {asset_id} is missing or not scene-eligible.")
-    if (source_asset.get("width"), source_asset.get("height")) != (192, 240) or \
-            source_asset.get("frameGrid") != {"frameWidth": 48, "frameHeight": 48, "columns": 4, "rows": 5}:
+    expected = SOURCE_GRIDS[appearance_id]
+    if (source_asset.get("width"), source_asset.get("height")) != (expected["width"], expected["height"]) or \
+            source_asset.get("frameGrid") != expected["frameGrid"]:
         raise ValueError(f"Approved source sheet {asset_id} has an unexpected frame grid.")
+    source = Image.open(ASSETS / source_asset["file"]).convert("RGBA")
+    if source.size != (expected["width"], expected["height"]):
+        raise ValueError(f"Approved source sheet must be {expected['width']}x{expected['height']}, "
+                         f"got {source.width}x{source.height}.")
+    return source_asset, source
 
-    source_path = ASSETS / source_asset["file"]
-    source = Image.open(source_path).convert("RGBA")
-    if source.size != (192, 240):
-        raise ValueError(f"Approved source sheet must be 192x240, got {source.width}x{source.height}.")
-    palette = set(approved_palette(args.appearance_id))
+
+def source_frame(source, source_column):
+    return source.crop((source_column * 48, 0, (source_column + 1) * 48, 48))
+
+
+def copper_palette(manifest):
+    asset_files = {asset["id"]: asset["file"] for asset in manifest["assets"]}
+    palette = set()
+    for asset_id in COPPER_PALETTE_ASSETS:
+        asset = next((item for item in manifest["assets"] if item.get("id") == asset_id), None)
+        if not asset or asset.get("sceneEligible") is not True:
+            raise ValueError(f"Approved Copper palette source {asset_id} is missing or not scene-eligible.")
+        image = Image.open(ASSETS / asset_files[asset_id]).convert("RGBA")
+        palette.update(pixel[:3] for pixel in image.getdata() if pixel[3])
+    return palette
+
+
+def prepare_inputs(appearance_id, source):
+    directory = STAGING / "character-celebration-inputs"
+    directory.mkdir(parents=True, exist_ok=True)
+    records = {}
+    label = appearance_id.rsplit(".", 1)[-1]
+    for facing, layout in LAYOUT.items():
+        frame = source_frame(source, layout["source_column"])
+        if frame.size != FRAME_SIZE or any(alpha not in (0, 255) for alpha in frame.getchannel("A").getdata()):
+            raise ValueError(f"{facing}: approved source frame must be 48x48 with binary alpha.")
+        path = directory / f"{label}-{facing}.png"
+        if path.exists():
+            existing = Image.open(path).convert("RGBA")
+            if existing.tobytes() != frame.tobytes():
+                raise FileExistsError(f"Refusing to overwrite different staged source input: {path}")
+        else:
+            with path.open("xb") as output:
+                frame.save(output, format="PNG")
+        records[facing] = {"path": str(path.relative_to(ROOT)),
+                           "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    return records
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--appearance-id", required=True, choices=sorted(SOURCE_ASSETS))
+    parser.add_argument("--prepare-inputs", action="store_true",
+                        help="Extract exact approved idle frames for free PixelLab uploads")
+    for facing in LAYOUT:
+        parser.add_argument(f"--{facing}-job", help=f"PixelLab job ID for {LAYOUT[facing]['direction']}")
+    parser.add_argument("--output", type=Path, help="New packed PNG; existing files are never overwritten")
+    args = parser.parse_args()
+
+    manifest = json.loads((ASSETS / "manifest.json").read_text())
+    source_asset, source = source_sheet(manifest, args.appearance_id)
+    if args.prepare_inputs:
+        print(json.dumps({"source_asset": source_asset["id"], "source_sha256": source_asset["sha256"],
+                          "inputs": prepare_inputs(args.appearance_id, source)}, indent=2))
+        return
+    if not args.output or any(not getattr(args, f"{facing}_job") for facing in LAYOUT):
+        raise ValueError("Packing requires an output path and a job ID for every runtime facing.")
+
+    palette = set(approved_palette(args.appearance_id)) if args.appearance_id != "happymachines.studio-copper" \
+        else copper_palette(manifest)
     packed = Image.new("RGBA", (48 * FRAMES_PER_DIRECTION, 48 * len(LAYOUT)), (0, 0, 0, 0))
     totals = {"snapped": 0, "removed_alpha_islands": 0}
-    report = {"appearance_id": args.appearance_id, "source_asset": asset_id,
+    report = {"appearance_id": args.appearance_id, "source_asset": source_asset["id"],
               "source_sha256": source_asset["sha256"], "canvas": [packed.width, packed.height],
               "grid": {"frameWidth": 48, "frameHeight": 48, "columns": FRAMES_PER_DIRECTION, "rows": len(LAYOUT)},
               "palette_size": len(palette), "directions": {}}
@@ -64,8 +131,7 @@ def main():
         job_id = getattr(args, f"{facing}_job")
         input_path = STAGING / "character-celebration-inputs" / f"{args.appearance_id.rsplit('.', 1)[-1]}-{facing}.png"
         original = Image.open(input_path).convert("RGBA")
-        source_cell = source.crop((layout["source_column"] * 48, 0,
-                                   (layout["source_column"] + 1) * 48, 48))
+        source_cell = source_frame(source, layout["source_column"])
         if original.size != FRAME_SIZE or original.tobytes() != source_cell.tobytes():
             raise ValueError(f"{facing}: prepared input does not match the unchanged approved source frame.")
 
@@ -81,7 +147,10 @@ def main():
                 raise ValueError(f"{path}: alpha must be binary.")
             if index == 0 and frame.tobytes() != original.tobytes():
                 raise ValueError(f"{facing}: PixelLab frame 0 changed its source pose.")
-            frame, changed, removed = snap_frame(path, palette, args.appearance_id)
+            if index == 0:
+                frame, changed, removed = original.copy(), 0, 0
+            else:
+                frame, changed, removed = snap_frame(path, palette, args.appearance_id)
             colors = {pixel[:3] for pixel in frame.getdata() if pixel[3]}
             if colors - palette:
                 raise ValueError(f"{path}: palette snapping left off-palette pixels.")
