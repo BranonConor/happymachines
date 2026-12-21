@@ -65,10 +65,10 @@ const copperCardiganSceneArt: AuthoredCharacterArtDefinition = {
     },
   },
   walking: {
-    source: "/assets/hd2d/happymachines-assets/candidates/characters/teammate-copper-cardigan-8dir-review-01.png",
-    grid: { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 },
-    rows: { left: 0, right: 0, away: 0 },
-    columns: [1], framesPerSecond: 1, loop: true,
+    source: "/assets/hd2d/happymachines-assets/candidates/characters/copper-walk-directions-review-01.png",
+    grid: { frameWidth: 48, frameHeight: 48, columns: 8, rows: 4 },
+    rows: { left: 3, right: 1, away: 2 },
+    columns: [0, 1, 2, 3, 4, 5, 6, 7], framesPerSecond: 10, loop: true,
   },
 };
 
@@ -143,7 +143,7 @@ function CharacterSceneReview() {
 }
 
 function categoryFor(asset: ApprovedSpriteAsset): string {
-  const folder = asset.file.split("/")[0];
+  const folder = asset.file.replace(/^candidates\//, "").split("/")[0];
   const map: Record<string, string> = {
     plants: "Plants", characters: "Characters", computers: "Workstations", furniture: "Furniture",
     props: "Desk accessories", books: "Books & storage", architecture: "Architecture", surfaces: "Other",
@@ -899,7 +899,7 @@ function Showcase() {
             <div className="hm-character-review-art"><img src={approvedSpriteUrl(asset)} alt={`${labelFromId(asset.id)} review candidate`} /></div>
             {asset.id.startsWith("mara-alternate-") && <small>48px static facing · no walk cycle · review only</small>}
             {asset.id === "mara-idle-directions-review-01" && <IdleAtlasMapper source={approvedSpriteUrl(asset)} columns={idleFacingMap} onChange={setIdleFacingMap} />}
-            {asset.id === "mara-walk-directions-review-01" && <div className="hm-walk-preview-grid" aria-label="Animated walking direction preview">{[
+            {(asset.id === "mara-walk-directions-review-01" || asset.id === "copper-walk-directions-review-01") && <div className="hm-walk-preview-grid" data-frames={asset.frameGrid?.columns} aria-label="Animated walking direction preview">{[
               ["South", 0], ["East", 1], ["North", 2], ["West", 3],
             ].map(([direction, row]) => <div className="hm-walk-preview" key={direction}>
               <span className="hm-walk-preview-frame" role="img" aria-label={`${direction} walk animation`} style={{
