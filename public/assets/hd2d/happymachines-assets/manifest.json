@@ -5395,6 +5395,56 @@
         "prompt": "Same coworker identity, hair, face, copper cardigan, shirt, pants, colors, outline and proportions. Create a clear seated typing pose: hips resting on a simple office chair seat, thighs horizontal, knees bent, feet down, torso upright, both forearms reaching forward toward an implied desk keyboard. Hands visible in front of body. No desk, keyboard, monitor, floor, or background; keep transparent background. Show the same unmistakable pose consistently from every direction. Keep exact pixel-art style and character scale.",
         "createdAt": "2026-12-21T02:47:37.435Z"
       }
+    },
+    {
+      "id": "studio-oak-desk-review-01",
+      "file": "candidates/furniture/studio-oak-desk-review-01.png",
+      "category": "furniture",
+      "width": 96,
+      "height": 64,
+      "rgba": true,
+      "kind": "sprite",
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+      "source": "Pixel Lab",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "1cb09fcda527e410df8f83c54c6ca538a0c960d3831923e393d11d5f91ffd240",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "PixFlux, 96x64, south, low top-down, selective outline, medium shading and detail, no background, seed 1773. Floor removed by scripts/pack-studio-art.py",
+        "jobId": "1eb4b29c-25e7-4f33-a8b5-9718f84976f8",
+        "prompt": "Single modern studio writing desk facing directly south, front elevation with visible top, perfectly horizontal long edges, no perspective skew. Wide empty warm honey oak slab desktop with softly bevelled edges, two slim charcoal steel inverted U legs, open leg space. Clean clustered pixels, cool brown shadows, warm upper left highlights. Isolated, no chair, no equipment, no floor, no cast shadow.",
+        "createdAt": "2026-12-21T05:30:27.285Z"
+      }
+    },
+    {
+      "id": "copper-walk-directions-review-01",
+      "file": "candidates/characters/copper-walk-directions-review-01.png",
+      "category": "characters",
+      "width": 384,
+      "height": 192,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 8,
+        "rows": 4
+      },
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+      "source": "Pixel Lab",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "145edb851faeac71d6900fb60f055f433f82c489bc2203acce2e2cfc0be882e6",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "Pixminimax template walking, group 8aeb3879-963b-484c-956d-2f6867423097. 68px canvas cropped to 54px and nearest sampled to 48px by scripts/pack-studio-art.py. Rows south, east, north, mirrored east.",
+        "characterId": "3bf84602-469c-4b76-8ac8-066f7ddf3df2",
+        "prompt": "template_action=walking, animation_name=office-walk",
+        "createdAt": "2026-12-21T05:31:55.487Z"
+      }
     }
   ],
   "qa": {

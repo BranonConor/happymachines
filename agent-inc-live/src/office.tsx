@@ -1,4 +1,5 @@
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
+import { goalCommand, isGoal, outcome, roundLimit } from "../../shared/hackathon";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppButton, IconButton, Disclosure, SelectField, Toggle } from "./controls";
@@ -41,6 +42,8 @@ import type { World } from "../../agent-inc/game/world";
 import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
+import { Homes } from "./homes";
+import { applyShift, nextShiftChange } from "./commute";
 import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "./live-world-simulation";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { findOverlappingTasks } from "./task-conflicts";
@@ -733,6 +736,8 @@ function LiveOffice() {
   const returnStoreFocus = useRef(false);
   const sceneRef = useRef<LiveWorldSceneState | null>(null);
   const worldRef = useRef<World | null>(null);
+  const [homeSlots, setHomeSlots] = useState<number[]>([]);
+  const projectCommute = useCallback((slot: number) => worldRef.current?.projectDesk(slot) ?? null, []);
   const reportSceneFailure = useRef<((error: unknown) => void) | null>(null);
   const refreshWorld = useRef<((room: SdkRoom, updateAppearance?: boolean) => void) | null>(null);
   const preserveFocusUntil = useRef(0);
@@ -1596,7 +1601,10 @@ function LiveOffice() {
         for (const workstation of workstations) actors[workstation.slot] = workstation.actor;
         actorsRef.current = actors;
         activity = reconcileLiveWorldScene(scene, workstations, occupied, activeEnvironment, now);
+        const homes = applyShift(scene, workstations, now);
+        setHomeSlots(previous => previous.join() === homes.join() ? previous : homes);
         nextProjectionAt = Math.min(
+          nextShiftChange(now),
           nextDeskBreak(actors.filter((actor): actor is DeskActor => !!actor), now),
           ...Array.from(activity.values(), intent => intent?.refreshAt ?? Infinity),
         );
@@ -2015,6 +2023,16 @@ function LiveOffice() {
     signKind === "connecting" ? "Connecting…" : "SDK offline";
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
   const draft = selectedAgent ? chatDrafts.get(selectedAgent.id) ?? "" : "";
+  const goalMode = /^\s*\/goal(?:\s|$)/.test(draft);
+  const hackathons = useMemo(() => {
+    const latest = new Map<string, AgentTask>();
+    for (const task of sdkRoom?.tasks ?? []) {
+      if (task.assignmentId === selectedAgent?.assignmentId && isGoal(task.goal) && !task.sourceMeetingId) {
+        latest.set(task.runGroupId ?? task.id, task);
+      }
+    }
+    return [...latest.values()].reverse();
+  }, [selectedAgent?.assignmentId, sdkRoom?.tasks]);
   const returnManager = teamDrilldown && selectedAgent?.id === teamDrilldown.teammateId
     ? sdkRoom?.agents.find(agent => agent.id === teamDrilldown.managerId && !agent.archived) : undefined;
   const selectedAgentBusy = !!selectedAgent && ["thinking", "working", "permission"].includes(selectedAgent.phase);
@@ -3979,6 +3997,10 @@ function LiveOffice() {
       </Drawer>
       <div className="layout">
         <section className="world-panel" aria-label="Live Copilot office">
+          {!sceneAvailability && <Homes residents={(sdkRoom?.agents ?? []).filter(isActive)
+            .filter(agent => homeSlots.includes(agent.deskIndex))
+            .map(agent => ({ slot: agent.deskIndex, name: agentName(sdkRoom, agent), session: agent.sessionId,
+              appearance: agentArt(sdkRoom, agent) }))} project={projectCommute} select={selectActor} />}
           <div ref={host} className="world-host">
             {sceneAvailability && <Alert className="absolute top-1/2 left-1/2 z-10 w-[min(26rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 shadow-sm" role="status">
               <AlertTitle>{sceneAvailability === "context-lost" ? "Reconnecting the 3D office" : "3D office unavailable"}</AlertTitle>
@@ -5887,7 +5909,7 @@ function LiveOffice() {
               selectedAgent.sessionStartup === "failed" ? "Retry agent setup" : "Retry agent connection"}</AppButton>}
           {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && !activeTaskReview && <form className="conversation-composer" onSubmit={event => {
             event.preventDefault();
-            if (!draft.trim()) return;
+            if (!draft.trim() || goalMode && !isGoal(draft.trim())) return;
             const prompt = draft;
             const requestKey = `${selectedAgent.id}:${prompt}`;
             const requestId = sendRequestIds.current.get(requestKey) ?? crypto.randomUUID();
@@ -5921,7 +5943,29 @@ function LiveOffice() {
               else updateChatDraft(selectedAgent.id, prompt, true);
             });
           }}>
-            {shouldRouteToTeamPlanner(draft) && <aside className="team-plan-suggestion" role="note">
+            <section className="hackathon-tools" aria-label="Hackathons">
+              <Button type="button" variant={goalMode ? "secondary" : "ghost"} size="sm"
+                aria-pressed={goalMode} disabled={!goalMode && draft.length + goalCommand.length > 12000}
+                title="Pursue a goal for up to six rounds, using this agent’s permissions"
+                onClick={() => {
+                  updateChatDraft(selectedAgent.id, goalMode ? draft.replace(/^\s*\/goal\s*/, "") : goalCommand + draft);
+                  document.getElementById("chat-prompt")?.focus();
+                }}>⚑ Hackathon</Button>
+              {goalMode && <span>Up to {roundLimit} rounds · stop anytime</span>}
+              {!!hackathons.length && <details key={selectedAgent.id}>
+                <summary>{hackathons[0].status === "running" ? `Round ${hackathons[0].attempt} / ${roundLimit}` : "Goal history"}</summary>
+                <section>
+                  {hackathons.map(task => <article key={task.id}>
+                    <strong>{task.goal.slice(goalCommand.length)}</strong>
+                    <small>Round {task.attempt} · {task.status !== "completed" ? task.status :
+                      outcome(task.finalSummary) === "Goal reached" ? "Reported complete" : "Paused"}</small>
+                    <p>{task.finalSummary ?? task.error}</p>
+                    {task.branch && <code>{task.branch}</code>}
+                  </article>)}
+                </section>
+              </details>}
+            </section>
+            {!goalMode && shouldRouteToTeamPlanner(draft) && <aside className="team-plan-suggestion" role="note">
               <div className="team-plan-suggestion-copy">
                 <strong>{hasAutomaticDelegates
                   ? `Let ${meetingName(selectedAgent.id)} decide whether to bring in the team.`
@@ -5955,7 +5999,7 @@ function LiveOffice() {
                     if (ok) stopRequestIds.current.delete(selectedAgent.id);
                   });
                 }}><SquareIcon aria-hidden="true" /></IconButton> :
-                <IconButton type="submit" disabled={!connected || selectedAgent.sessionStartup === "failed" || !draft.trim() || selectedAgent.phase === "error"}
+                <IconButton type="submit" disabled={!connected || selectedAgent.sessionStartup === "failed" || !draft.trim() || goalMode && !isGoal(draft.trim()) || selectedAgent.phase === "error"}
                   aria-label={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue message" : "Send message"}
                   title={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue for when the agent is ready" : "Send message"}>
                   <ArrowUpRightIcon aria-hidden="true" /></IconButton>}

@@ -125,7 +125,7 @@ html.hm-showcase-document #root {
 .hm-character-motion-frame { background-repeat:no-repeat; }
 .hm-walk-preview-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:8px; border-top:1px solid var(--border); }
 .hm-walk-preview { min-width:0; display:grid; justify-items:center; gap:3px; }
-.hm-walk-preview-frame { display:block; width:68px; height:68px; max-width:100%; background-image:var(--walk-sheet); background-size:600% 400%; background-position:0 var(--walk-row); background-repeat:no-repeat; image-rendering:pixelated; animation:hm-walk-cycle 720ms steps(6,end) infinite; }
+.hm-walk-preview-frame { display:block; width:68px; aspect-ratio:1; max-width:100%; background-image:var(--walk-sheet); background-size:600% 400%; background-position:0 var(--walk-row); background-repeat:no-repeat; image-rendering:pixelated; animation:hm-walk-cycle 720ms steps(6,end) infinite; }
 .hm-walk-preview small { color:var(--muted-foreground); font-size:10px; }
 .hm-clip-tuner { display:grid; gap:9px; padding:10px 12px; border-top:1px solid var(--border); }
 .hm-clip-tuner-heading { display:grid; gap:2px; }
@@ -147,7 +147,15 @@ html.hm-showcase-document #root {
 .hm-clip-tuner-loop { display:flex; align-items:center; gap:7px; font-size:11px; }
 .hm-clip-tuner-config { max-height:95px; overflow:auto; margin:0; padding:7px 9px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--muted); font:10px/1.4 ui-monospace,monospace; }
 .hm-clip-tuner-note { line-height:1.4; }
-@keyframes hm-walk-cycle { to { background-position:100% var(--walk-row); } }
+/* The last step lands just beyond the strip so the last cell gets a full beat. */
+.hm-walk-preview-grid[data-frames="8"] .hm-walk-preview-frame {
+  width:48px;
+  background-size:800% 400%;
+  animation-duration:800ms;
+  animation-timing-function:steps(8,end);
+  --walk-end:114.285714%;
+}
+@keyframes hm-walk-cycle { to { background-position:var(--walk-end,120%) var(--walk-row); } }
 @media(max-width:560px) { .hm-idle-frame-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } .hm-clip-tuner-row-map { grid-template-columns:1fr; } }
 @media(prefers-reduced-motion:reduce) { .hm-walk-preview-frame { animation:none; } }
 .hm-character-review-card>small { display:block; min-height:32px; padding:7px 9px; font-size:10px; }

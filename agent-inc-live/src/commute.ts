@@ -1,0 +1,29 @@
+import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
+import type { WorkstationActorProjection } from "./world-projection";
+
+// The office lighting loops every four minutes. People follow local wall time.
+export function nextShiftChange(now: number): number {
+  const next = new Date(now);
+  const hour = next.getHours();
+  return next.setHours(hour < 8 ? 8 : hour < 17 ? 17 : 32, 0, 0, 0);
+}
+
+export function applyShift(scene: LiveWorldSceneState, workstations: WorkstationActorProjection[], now: number) {
+  const hour = new Date(now).getHours();
+  const homes: number[] = [];
+  if (hour >= 8 && hour < 17) return homes;
+  for (const { slot, actor, destination } of workstations) {
+    const agent = scene.agents[slot];
+    if (!agent || !actor || actor.status !== "idle" || actor.activeTask?.status === "running" ||
+        agent.activity === "celebrating" || agent.taskId !== undefined || !scene.activeAgentSlots.includes(slot)) continue;
+    homes.push(slot);
+    // Keep the invisible model at the arrival point, ready even if scene time is paused.
+    agent.route = [];
+    agent.x = destination.x;
+    agent.z = destination.z;
+    agent.target = { ...destination };
+    agent.state = "idle";
+  }
+  scene.activeAgentSlots = scene.activeAgentSlots.filter(slot => !homes.includes(slot));
+  return homes;
+}

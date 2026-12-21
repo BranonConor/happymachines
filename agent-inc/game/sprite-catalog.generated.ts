@@ -818,6 +818,32 @@ export const SPRITE_CATALOG = [
     "sha256": "33d70f17a8341a08f486a1d198998a24a85ff9997ff838679963644023bd4fb8"
   },
   {
+    "id": "copper-walk-directions-review-01",
+    "file": "candidates/characters/copper-walk-directions-review-01.png",
+    "width": 384,
+    "height": 192,
+    "category": "characters",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "145edb851faeac71d6900fb60f055f433f82c489bc2203acce2e2cfc0be882e6",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "Pixminimax template walking, group 8aeb3879-963b-484c-956d-2f6867423097. 68px canvas cropped to 54px and nearest sampled to 48px by scripts/pack-studio-art.py. Rows south, east, north, mirrored east.",
+      "characterId": "3bf84602-469c-4b76-8ac8-066f7ddf3df2",
+      "prompt": "template_action=walking, animation_name=office-walk",
+      "createdAt": "2026-12-21T05:31:55.487Z"
+    },
+    "kind": "spritesheet",
+    "frameGrid": {
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "columns": 8,
+      "rows": 4
+    }
+  },
+  {
     "id": "cubicle-wall-left",
     "file": "architecture/cubicle-wall-left.png",
     "width": 48,
@@ -1747,6 +1773,25 @@ export const SPRITE_CATALOG = [
     "method": "Unresampled crop; border-connected near-neutral background mask; retained RGB unchanged",
     "anchorConvention": "Top-left origin; provisional bottom-center of visible bounds, not a calibrated world-space anchor",
     "sha256": "cb62576d10c458e2239817a0bac2dc5c834a1a3e7dc60d586737f14bde64a7cf"
+  },
+  {
+    "id": "studio-oak-desk-review-01",
+    "file": "candidates/furniture/studio-oak-desk-review-01.png",
+    "width": 96,
+    "height": 64,
+    "category": "furniture",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "1cb09fcda527e410df8f83c54c6ca538a0c960d3831923e393d11d5f91ffd240",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "PixFlux, 96x64, south, low top-down, selective outline, medium shading and detail, no background, seed 1773. Floor removed by scripts/pack-studio-art.py",
+      "jobId": "1eb4b29c-25e7-4f33-a8b5-9718f84976f8",
+      "prompt": "Single modern studio writing desk facing directly south, front elevation with visible top, perfectly horizontal long edges, no perspective skew. Wide empty warm honey oak slab desktop with softly bevelled edges, two slim charcoal steel inverted U legs, open leg space. Clean clustered pixels, cool brown shadows, warm upper left highlights. Isolated, no chair, no equipment, no floor, no cast shadow.",
+      "createdAt": "2026-12-21T05:30:27.285Z"
+    }
   },
   {
     "id": "task-complete-pop",

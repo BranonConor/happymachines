@@ -117,3 +117,13 @@ Tool: Pixel Lab MCP `get_character` export, character/state ID `9da6c897-72ab-4b
 Parameters: 48×48px cells; 8 directions; 4 columns × 2 rows; transparent RGBA.
 
 Exact state edit prompt: Same coworker identity, hair, face, copper cardigan, shirt, pants, colors, outline and proportions. Create a clear seated typing pose: hips resting on a simple office chair seat, thighs horizontal, knees bent, feet down, torso upright, both forearms reaching forward toward an implied desk keyboard. Hands visible in front of body. No desk, keyboard, monitor, floor, or background; keep transparent background. Show the same unmistakable pose consistently from every direction. Keep exact pixel-art style and character scale.
+
+## Studio desk and copper walk, 2026-12-21 · review candidates
+
+Pixel Lab map object bff29f39-2571-4bbf-bdf8-652eb4061773 returned a white mask and was discarded. PixFlux job 1eb4b29c-25e7-4f33-a8b5-9718f84976f8 produced the oak desk at 96×64, south, low top-down, selective outline, medium shading and detail, seed 1773, transparent background.
+
+Exact prompt: Single modern studio writing desk facing directly south, front elevation with visible top, perfectly horizontal long edges, no perspective skew. Wide empty warm honey oak slab desktop with softly bevelled edges, two slim charcoal steel inverted U legs, open leg space. Clean clustered pixels, cool brown shadows, warm upper left highlights. Isolated, no chair, no equipment, no floor, no cast shadow.
+
+Pixel Lab animate_character on 3bf84602-469c-4b76-8ac8-066f7ddf3df2, template_action=walking, animation_name=office-walk, group 8aeb3879-963b-484c-956d-2f6867423097. Jobs south e8d88671-f323-434e-a4dc-26d3c160c3e1, east 7cf5089e-6c02-40cd-a7b3-f599e4875de6, north 011e8ec7-8265-4f37-be15-1e8211a2fa15. No free-text prompt.
+
+To reproduce, save the character ZIP as .local/art-staging/walk.zip and PixFlux PNG as .local/art-staging/1eb4b29c-25e7-4f33-a8b5-9718f84976f8/desk.png. Run python3 scripts/pack-studio-art.py with Pillow. The desk loses only its single gray floor swatch. The full walk cycle needs 52px vertically, so each 68px frame uses the same centered 54px crop and nearest sampling to 48px. West mirrors east. Manifest holds both SHA-256 digests. Verify motion at room zoom and palette before approval.
