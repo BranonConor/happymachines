@@ -1,28 +1,24 @@
-/* Asset browser: fast, quiet review surfaces with a clear selected-art focus. */
-@layer components {
-
-html.hm-showcase-document {
-  width:100%;
-  height:auto !important;
-  min-height:100%;
-  margin:0;
-  overflow-x:hidden !important;
-  overflow-y:auto !important;
-}
+/* Keep the showcase on the document scroll path. These rules intentionally sit
+   outside the component layer so the app shell's unlayered fixed-height reset
+   cannot silently win the cascade. */
+html.hm-showcase-document,
 html.hm-showcase-document body {
   width:100%;
-  height:auto !important;
+  height:auto;
   min-height:100%;
   margin:0;
-  overflow:visible !important;
+  overflow-x:clip;
+  overflow-y:auto;
 }
-/* Let the document own scrolling. Every showcase section follows its content. */
 html.hm-showcase-document #root {
   width:100%;
-  height:auto !important;
+  height:auto;
   min-height:100vh;
-  overflow:visible !important;
+  overflow:visible;
 }
+
+/* Asset browser: fast, quiet review surfaces with a clear selected-art focus. */
+@layer components {
 .hm-showcase { display:block; width:100%; height:auto; min-height:100vh; overflow:visible; padding-bottom:32px; background:var(--background); color:var(--foreground); }
 .hm-showcase-header { min-height:72px; padding:12px clamp(16px,2.5vw,36px); display:flex; align-items:center; gap:20px; background:var(--background); border-bottom:1px solid var(--border); }
 .hm-showcase-brand { display:flex; align-items:center; width:166px; flex:0 0 auto; }
