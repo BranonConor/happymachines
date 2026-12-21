@@ -5121,6 +5121,76 @@ test("a manager's read-only handoff resumes when a teammate gets project access"
   }
 });
 
+test("project-scoped manager updates hide unrelated and mixed-project details", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-scoped-team-update-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "A local repository fixture.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Initial fixture"]);
+    room = await RoomController.open(adapter, new MemoryStore(), join(root, "workspace"),
+      join(root, "trees"), new FixtureSource(root));
+    const [projectA] = await room.lookupProject("Fixture/guide");
+    const [projectB] = await room.lookupProject("Fixture/guide.tools");
+    await room.addProject(projectA, false);
+    await room.addProject(projectB, false);
+    const manager = await room.create(0, { name: "Manager" });
+    const teammateA = await room.create(1, { name: "A Teammate" });
+    const teammateB = await room.create(2, { name: "B Teammate" });
+    for (let attempt = 0; attempt < 100 && [manager, teammateA, teammateB].some(agent => agent.sessionConnection !== "ready"); attempt++) {
+      await delay(10);
+    }
+    await room.setPersonaProject(manager.id, projectA.fullName, "read");
+    await room.setPersonaProject(manager.id, projectB.fullName, "read");
+    const makeMeeting = (agenda: string, repositories: Array<{ agentId: string; repository: string; summary: string }>, at: number): Meeting => ({
+      id: randomUUID(), kind: "meeting", status: "completed", sourceAgentId: manager.id, sourceTaskId: randomUUID(),
+      agenda, participantIds: [manager.id, ...repositories.map(item => item.agentId)], sharedText: "", maxTurns: 1,
+      nextIndex: 1, turns: [], summary: agenda, createdAt: at, updatedAt: at,
+      owners: repositories.map(item => ({ agentId: item.agentId, task: `Review ${item.repository}.`, status: "completed",
+        outcome: { completedAt: at, finalSummary: item.summary, repository: item.repository } })),
+    });
+    const mixedGoal = "MixedGoalSentinel mentions both projects";
+    const aResult = "AProjectResultSentinel";
+    const bResult = "BProjectResultSentinel";
+    const bOnlyGoal = "BOnlyGoalSentinel";
+    room.state.meetings!.push(
+      makeMeeting(mixedGoal, [
+        { agentId: teammateA.id, repository: projectA.fullName, summary: aResult },
+        { agentId: teammateB.id, repository: projectB.fullName, summary: bResult },
+      ], 2),
+      makeMeeting(bOnlyGoal, [{ agentId: teammateB.id, repository: projectB.fullName, summary: bResult }], 1),
+    );
+
+    await room.send(manager.id, `Give me a team update for ${projectA.fullName}.`);
+    const firstContext = adapter.sessions.get(manager.sessionId)!.sent.at(-1) ?? "";
+    const scopedEvidence = firstContext.match(/<HappyMachinesTeamOutcomes>([\s\S]*?)<\/HappyMachinesTeamOutcomes>/)?.[1] ?? "";
+    assert.ok(scopedEvidence.includes(aResult), "A-matching teammate evidence should remain visible");
+    assert.ok(!scopedEvidence.includes(bResult), "B teammate results must stay out of an A-scoped update");
+    assert.ok(!scopedEvidence.includes(projectB.fullName), "B's repository identifier must stay out of the scoped payload");
+    assert.ok(!scopedEvidence.includes(mixedGoal), "a combined goal must be hidden if it may describe B");
+    assert.ok(!scopedEvidence.includes(bOnlyGoal), "a B-only handoff must not enter the update");
+    const firstTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(firstTask);
+    adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: firstTask.id });
+
+    await room.setPersonaProject(manager.id, projectA.fullName, "remove");
+    await room.send(manager.id, `Give me a team update for ${projectA.fullName}.`);
+    const afterRemoval = adapter.sessions.get(manager.sessionId)!.sent.at(-1) ?? "";
+    assert.ok(!afterRemoval.includes(aResult), "revoked project evidence must not appear in a new update");
+    assert.ok(!afterRemoval.includes("<HappyMachinesTeamOutcomes>"), "the revoked project must not add a team evidence block");
+    const revokedTask = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running");
+    assert.ok(revokedTask);
+    assert.ok(!revokedTask.contextSources?.some(source => source.label === "Team outcomes"),
+      "the saved run must not retain context assembled from the revoked project");
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("the combined review shows both saved branches and requires current team access", { timeout: 180000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-combined-diff-")));
   const adapter = new MockAdapter();
