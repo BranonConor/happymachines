@@ -149,6 +149,11 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-room-geometry-target { cursor: pointer; outline: none; }
 .hm-room-wall-detail { cursor: pointer; outline: none; }
 .hm-room-wall-detail-shape { fill: color-mix(in srgb, var(--chart-5) 28%, var(--background)); stroke: var(--chart-5); stroke-width: 1.5; }
+.hm-room-wall-poster { cursor: pointer; outline: none; }
+.hm-room-wall-poster-shape { fill: color-mix(in srgb, var(--chart-2) 35%, var(--background)); stroke: var(--chart-2); stroke-width: 1.5; }
+.hm-room-wall-poster:hover .hm-room-wall-poster-shape, .hm-room-wall-poster:focus-visible .hm-room-wall-poster-shape, .hm-room-wall-poster.is-selected .hm-room-wall-poster-shape { stroke: var(--ring); stroke-width: 2.5; }
+.hm-environment-map.is-editing .hm-room-wall-poster { cursor: grab; }
+.hm-environment-map.is-editing .hm-room-wall-poster.is-dragging { cursor: grabbing; }
 .hm-room-wall-detail-label { fill: var(--foreground); font-size: 6px; font-weight: 700; letter-spacing: .3px; pointer-events: none; }
 .hm-environment-map .hm-room-wall-detail:hover .hm-room-wall-detail-shape,
 .hm-environment-map .hm-room-wall-detail:focus-visible .hm-room-wall-detail-shape { stroke: var(--ring); stroke-width: 2.5; }

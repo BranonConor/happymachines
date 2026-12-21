@@ -23,7 +23,7 @@ html.hm-showcase-document #root {
   min-height:100vh;
   overflow:visible !important;
 }
-.hm-showcase { display:flow-root; width:100%; min-height:100vh; padding-bottom:32px; background:var(--background); color:var(--foreground); }
+.hm-showcase { display:block; width:100%; height:100%; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; padding-bottom:32px; background:var(--background); color:var(--foreground); }
 .hm-showcase-header { min-height:72px; padding:12px clamp(16px,2.5vw,36px); display:flex; align-items:center; gap:20px; background:var(--background); border-bottom:1px solid var(--border); }
 .hm-showcase-brand { display:flex; align-items:center; width:166px; flex:0 0 auto; }
 .hm-showcase-brand img { display:block; width:100%; height:auto; }
@@ -59,7 +59,7 @@ html.hm-showcase-document #root {
 .hm-candidate-bundle-form p { margin:8px 0 0; color:var(--muted-foreground); font-size:11px; line-height:1.5; }
 .hm-candidate-bundle-form [role="alert"] { display:block; margin-top:6px; color:var(--destructive); font-size:11px; }
 @media(max-width:640px) { .hm-candidate-bundle-form { grid-template-columns:minmax(0,1fr); } .hm-candidate-bundle-form .is-wide { grid-column:auto; } }
-.hm-showcase-layout { display:grid; grid-template-columns:minmax(0,3fr) minmax(320px,2fr); align-items:start; gap:20px; padding:20px clamp(16px,2.5vw,36px) 30px; }
+.hm-showcase-layout { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr); align-items:start; gap:20px; padding:20px clamp(16px,2.5vw,36px) 30px; }
 .hm-showcase-gallery { min-width:0; }
 .hm-showcase-section-title { display:flex; align-items:center; justify-content:space-between; margin:0 0 12px; }
 .hm-showcase-section-title h2 { margin:0; }
@@ -214,22 +214,22 @@ html.hm-showcase-document #root {
 @media(max-width:560px) { .hm-showcase-header { min-height:60px; padding:9px 12px; gap:12px; } .hm-showcase-brand { width:112px; } .hm-showcase-title { padding-left:10px; } .hm-showcase-title>span { font-size:9px; } .hm-showcase-title h1 { font-size:16px; } .hm-back-office { padding:7px; } .hm-back-office.is-quiet { display:none; } .hm-showcase-controls { padding:12px; grid-template-columns:1fr; gap:10px; } .hm-showcase-categories { flex-wrap:wrap; overflow:visible; } .hm-showcase-categories button { flex:0 0 auto; } .hm-showcase-layout { padding:14px 12px; gap:15px; } .hm-showcase-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .hm-sprite-card-image { height:90px; } .hm-showcase-detail { padding:11px; } .hm-showcase-comparison { gap:6px; } .hm-showcase-art,.hm-showcase-empty-art,.hm-recreation-canvas { min-height:190px; height:32vh; } .hm-folio-anchor-controls { grid-template-columns:1fr 1fr; } .hm-folio-anchor-controls button { grid-column:1 / -1; } }
 }
 
-/* Keep this route on the browser's document scroller, outside the app shell. */
+/* /design owns one explicit vertical scroller; its content stays in normal flow. */
 html.hm-showcase-document,
 html.hm-showcase-document body,
 html.hm-showcase-document #root {
-  height: auto !important;
+  height: 100% !important;
   min-height: 100vh;
-  overflow: visible !important;
-}
-html.hm-showcase-document {
-  overflow-x: hidden !important;
-  overflow-y: auto !important;
+  overflow: hidden !important;
 }
 html.hm-showcase-document body,
 html.hm-showcase-document #root {
   width: 100%;
   margin: 0;
+}
+html.hm-showcase-document .hm-showcase {
+  height: 100vh;
+  height: 100dvh;
 }
 
 
