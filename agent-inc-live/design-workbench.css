@@ -142,6 +142,9 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-room-rug.is-dragging { cursor: grabbing; }
 .hm-environment-rug-list { display: grid; gap: 3px; margin: 6px 0; }
 .hm-environment-rug-row { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 7px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.hm-environment-rug-size { display: flex; align-items: center; gap: 3px; color: var(--muted-foreground); font-size: .7rem; }
+.hm-environment-rug-size strong { min-width: 2.2em; color: var(--foreground); text-align: center; font-variant-numeric: tabular-nums; }
+.hm-environment-rug-size > span:not(:first-child) { margin-left: 5px; }
 .hm-room-obstacle-target { cursor: pointer; outline: none; }
 .hm-room-geometry-target { cursor: pointer; outline: none; }
 .hm-room-wall-detail { cursor: pointer; outline: none; }

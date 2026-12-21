@@ -1564,6 +1564,22 @@ function EnvironmentOverview() {
     setRoom(next);
     setPreviewEnvironment(next);
   };
+  const resizeLoungeRug = (rugId: string, axis: 0 | 1, amount: number) => {
+    const current = environmentRef.current;
+    const nextRugs = current.loungeRugs.map(rug => {
+      if (rug.id !== rugId) return rug;
+      const size: [number, number] = [...rug.size];
+      size[axis] = Math.max(axis === 0 ? 0.8 : 0.6, Math.min(axis === 0 ? 8 : 6, size[axis] + amount));
+      const position = {
+        x: Math.max(-current.room.halfWidth + size[0] / 2, Math.min(current.room.halfWidth - size[0] / 2, rug.position.x)),
+        z: Math.max(current.room.back + size[1] / 2, Math.min(current.room.front - size[1] / 2, rug.position.z)),
+      };
+      return { ...rug, size, position };
+    });
+    const next = { ...current, loungeRugs: nextRugs };
+    setRoom(next);
+    setPreviewEnvironment(next);
+  };
   const addNavigationObstacle = () => {
     const current = environmentRef.current;
     const position = findOpenFloorPosition(current, 1, 1);
@@ -3450,7 +3466,11 @@ function EnvironmentOverview() {
         </div> : null}
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Lounge rugs</strong><div className="hm-environment-inline-actions"><Badge variant="outline">{environment.loungeRugs.length}</Badge><AppButton size="sm" variant="outline" onClick={addLoungeRug}><Plus aria-hidden="true" /> Add rug</AppButton></div></div>
         {environment.loungeRugs.length ? <div className="hm-environment-rug-list" aria-label="Lounge rugs">{environment.loungeRugs.map(rug => <div className="hm-environment-rug-row" key={rug.id}>
-          <span className="hm-environment-sprite-copy"><strong>{rug.id}</strong><small>{rug.size[0].toFixed(1)} × {rug.size[1].toFixed(1)} · {rug.position.x.toFixed(1)}, {rug.position.z.toFixed(1)}</small></span>
+          <span className="hm-environment-sprite-copy"><strong>{rug.id}</strong><small>Position {rug.position.x.toFixed(1)}, {rug.position.z.toFixed(1)}</small></span>
+          <div className="hm-environment-rug-size" aria-label={`${rug.id} size`}>
+            <span>W</span><AppButton size="icon-sm" variant="outline" aria-label={`Narrow ${rug.id}`} disabled={rug.size[0] <= 0.8} onClick={() => resizeLoungeRug(rug.id, 0, -0.2)}><Minus aria-hidden="true" /></AppButton><strong>{rug.size[0].toFixed(1)}</strong><AppButton size="icon-sm" variant="outline" aria-label={`Widen ${rug.id}`} disabled={rug.size[0] >= 8} onClick={() => resizeLoungeRug(rug.id, 0, 0.2)}><Plus aria-hidden="true" /></AppButton>
+            <span>D</span><AppButton size="icon-sm" variant="outline" aria-label={`Shallow ${rug.id}`} disabled={rug.size[1] <= 0.6} onClick={() => resizeLoungeRug(rug.id, 1, -0.2)}><Minus aria-hidden="true" /></AppButton><strong>{rug.size[1].toFixed(1)}</strong><AppButton size="icon-sm" variant="outline" aria-label={`Deepen ${rug.id}`} disabled={rug.size[1] >= 6} onClick={() => resizeLoungeRug(rug.id, 1, 0.2)}><Plus aria-hidden="true" /></AppButton>
+          </div>
           <AppButton size="icon-sm" variant="ghost" aria-label={`Remove ${rug.id}`} title={`Remove ${rug.id}`} onClick={() => removeLoungeRug(rug.id)}><Trash2 aria-hidden="true" /></AppButton>
         </div>)}</div> : <p className="hm-environment-props-empty">No rugs in this room yet. Add one, then drag it on the room plan.</p>}
         <div className="hm-environment-map-heading hm-environment-props-heading"><strong>Props</strong><Badge variant="outline">{allSpritePlacements.length}</Badge></div>
