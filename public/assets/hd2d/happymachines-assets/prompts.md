@@ -1,5 +1,33 @@
 # Prompt set
 
+## Studio file cabinet — review candidate
+
+Use case: a compact two-drawer floor cabinet beside the approved studio oak desk.
+This is a review candidate only; it is not eligible for scene placement.
+
+Tool: `pxl` code-as-art DSL at commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`.
+Authored 2026-12-21 in `art-src/studio-file-cabinet.px.js`. Build with
+`node .local/tools/pxl/bin/pxl.js build art-src/studio-file-cabinet.px.js --out .local/art-staging/studio-file-cabinet --only studio-file-cabinet`;
+lint with `node .local/tools/pxl/bin/pxl.js lint art-src/studio-file-cabinet.px.js studio-file-cabinet`.
+The 38 x 48 source canvas becomes a 40 x 50 indexed PNG after the selective
+outline; `scripts/pxl-png-to-rgba.mjs` losslessly expands it to RGBA without
+resizing. Indexed SHA-256: `2e3515b0238fb1d0007c96154d0f416ba6a8de72e5c072a73b8ed1e2a1935b32`.
+RGBA SHA-256: `6c5504ce745fa64bc577e4cf866a6308c411fff45a4de5207ded95820eaf3b8a`.
+No Pixel Lab generations were used.
+
+Palette sampled from `studio-oak-desk-review-02` and `team-handoff-board`:
+`#1e1b1c`, `#2d292a`, `#393537`, `#5b462f`, `#917051`, `#cbd6cf`,
+`#6f483a`, `#a77649`. Measured off-palette pixels: 0; alpha is binary;
+visible bounds are [5, 3, 36, 44] inclusive, with 1,249 opaque pixels.
+Lint returned 0 findings. The provisional bottom-center contact is [20, 45],
+but has not been calibrated in the room. Native and enlarged pixels were
+inspected in the sprite showcase: the silhouette, two drawer pulls and feet
+are legible. The showcase's generic candidate view does not render this asset
+beside the desk in the lit room, so scale, placement and shadows at two times
+of day remain unverified. Do not treat this as approval.
+
+Exact prompt: A compact two-drawer wooden floor cabinet for placement beside the studio oak desk. Upright low-oblique view with shallow visible top and right side, readable drawer pulls and two short feet. Use only colors sampled from approved studio oak desk and team handoff board. Crisp selective tinted outline, transparent background and neutral form shading; no floor, cast shadow, glow, text or baked lighting.
+
 ## Team result badge — review candidate
 
 Use case: possible small world cue for a completed teammate result. Review only; not connected to the live scene and not eligible for room placement.

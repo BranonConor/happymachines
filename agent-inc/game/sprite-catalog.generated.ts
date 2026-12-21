@@ -1861,6 +1861,24 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "studio-file-cabinet-review-01",
+    "file": "candidates/furniture/studio-file-cabinet-review-01.png",
+    "width": 40,
+    "height": 50,
+    "category": "furniture",
+    "status": "review candidate; not approved for scene use",
+    "source": "pxl",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "6c5504ce745fa64bc577e4cf866a6308c411fff45a4de5207ded95820eaf3b8a",
+    "provenance": {
+      "tool": "pxl",
+      "parameters": "pxl c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; 38x48 source, 40x50 outlined output; binary alpha; palette sampled from studio-oak-desk-review-02 and team-handoff-board; no resampling",
+      "prompt": "A compact two-drawer wooden floor cabinet for placement beside the studio oak desk. Upright low-oblique view with shallow visible top and right side, readable drawer pulls and two short feet. Use only colors sampled from approved studio oak desk and team handoff board. Crisp selective tinted outline, transparent background and neutral form shading; no floor, cast shadow, glow, text or baked lighting.",
+      "createdAt": "2026-12-21T06:48:39.367Z"
+    }
+  },
+  {
     "id": "studio-lounge-sofa-review-01",
     "file": "candidates/furniture/studio-lounge-sofa-review-01.png",
     "width": 96,
