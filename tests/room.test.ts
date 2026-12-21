@@ -5976,6 +5976,36 @@ test("a real agent setup error stays visible and can be retried", async () => {
   await room.close();
 });
 
+test("a prompt queued before a sign-in failure is delivered once after setup retry", async () => {
+  const adapter = new MockAdapter();
+  adapter.createError = new Error("GitHub Copilot CLI is not signed in.");
+  let releaseCreate!: () => void;
+  adapter.createGate = new Promise<void>(resolve => { releaseCreate = resolve; });
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  const agent = await room.create(0, { name: "Recoverable" });
+  const prompt = "Start after sign-in.";
+  await room.queuePrompt(agent.id, prompt, randomUUID());
+  releaseCreate();
+  for (let attempt = 0; attempt < 100 && agent.sessionStartup === "starting"; attempt++) await delay(10);
+  assert.equal(agent.sessionStartup, "failed");
+  assert.equal(agent.sessionConnection, "failed");
+  assert.match(agent.activity, /not signed in/);
+  assert.equal(room.state.queuedPrompts?.length, 1);
+
+  adapter.createError = null;
+  adapter.createGate = undefined;
+  await room.retryAgent(agent.id);
+  assert.equal(agent.sessionStartup, undefined);
+  assert.equal(agent.sessionConnection, "ready");
+  assert.equal(adapter.sessions.size, 1);
+  const session = [...adapter.sessions.values()][0]!;
+  for (let attempt = 0; attempt < 100 && session.sent.length === 0; attempt++) await delay(10);
+  assert.equal(session.sent.length, 1);
+  assert.ok(session.sent[0]?.startsWith(prompt));
+  assert.deepEqual(room.state.queuedPrompts, []);
+  await room.close();
+});
+
 test("one failed resume stays visible while other agents recover independently", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();

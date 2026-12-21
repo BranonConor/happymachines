@@ -121,6 +121,10 @@ queries to 200 characters, five results, one request per two seconds, and
   check `codex` availability and that OAuth granted plan usage; for Claude Code,
   reconnect with a fresh `claude setup-token`. For BYOM, check endpoint reachability,
   credentials, streaming, and tool-call support.
+- Copilot sign-in must be available to the HappyMachines server process. If it
+  runs with an isolated home directory or environment, a login in your normal
+  shell may not be visible there. Sign in through the intended environment, then
+  retry the saved agent's setup; don't copy credentials into the workspace.
 - For private repos, check `gh auth login` and access to that exact repo;
   public repo metadata and clone do not require `gh`.
 - If the workspace is refused, choose a fresh empty directory or the exact

@@ -446,6 +446,7 @@ export class SdkAdapter implements Adapter {
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
     }
     const model = sessionModel(profile);
+    if (profile.kind === "copilot") await this.probe(profile);
     const client = await this.ready();
     const sandboxConfig = await copilotSandboxConfig(client, repository);
     const session = await client.createSession({
@@ -490,6 +491,7 @@ export class SdkAdapter implements Adapter {
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
     }
     const model = sessionModel(profile);
+    if (profile.kind === "copilot") await this.probe(profile);
     const client = await this.ready();
     const sandboxConfig = await copilotSandboxConfig(client, repository);
     const session = await client.resumeSession(id, {
