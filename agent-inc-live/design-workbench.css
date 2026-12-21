@@ -1,26 +1,24 @@
-/* Layout and responsive structure only; interactive visuals come from shadcn components. */
+/* Room workbench: measured tools and quiet surfaces around the world editor. */
 @layer components {
-.hm-design {
-  box-sizing: border-box; min-height: 100vh;
-}
+.hm-design { box-sizing: border-box; min-height: 100vh; background: var(--background); color: var(--foreground); }
 .hm-design *, .hm-design *::before, .hm-design *::after { box-sizing: border-box; }
 html.hm-design-document, html.hm-design-document body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
 .hm-design button { cursor: pointer; }
-.hm-design-header { height: 78px; display: flex; align-items: center; gap: 34px; padding: 0 28px; }
+.hm-design-header { height: 78px; position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 28px; padding: 0 clamp(16px,2.2vw,32px); border-bottom: 1px solid var(--border); background: color-mix(in srgb,var(--background) 92%,transparent); backdrop-filter: blur(16px); }
 .hm-brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .hm-brand img { display: block; width: 36px; height: 38px; }
-.hm-header-copy { display: flex; align-items: baseline; gap: 17px; padding-left: 28px; }
-.hm-eyebrow { display: block; }
+.hm-header-copy { display: flex; align-items: baseline; gap: 17px; padding-left: 24px; border-left: 1px solid var(--border); }
+.hm-eyebrow { display: block; color: var(--muted-foreground); font-size: .67rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .hm-header-copy h1 { margin: 0; }
 .hm-build-badge { margin-left: auto; display: flex; gap: 9px; align-items: center; }
 .hm-build-badge i, .hm-live-dot { width: 7px; height: 7px; }
 .hm-build-badge span { padding-left: 10px; }
 .hm-workbench-layout { min-height: calc(100vh - 78px); display: grid; grid-template-columns: 286px minmax(0, 1fr); align-items: start; }
-.hm-library { position: sticky; top: 0; height: calc(100vh - 78px); min-height: 0; display: flex; flex-direction: column; }
+.hm-library { position: sticky; top: 78px; height: calc(100dvh - 78px); min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--sidebar); color: var(--sidebar-foreground); }
 .hm-library-head { display: flex; align-items: center; justify-content: space-between; padding: 22px 18px 13px; }
 .hm-library-head h2 { margin: 4px 0 0; }
 .hm-count { display: grid; width: 25px; height: 25px; place-items: center; }
-.hm-search { margin: 0 14px 14px; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 9px; }
+.hm-search { margin: 0 14px 14px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--input); border-radius: var(--radius-lg); background: var(--background); box-shadow: 0 1px 2px color-mix(in srgb,var(--foreground) 5%,transparent); }
 .hm-search input { min-width: 0; width: 100%; }
 .hm-groups { display: grid; gap: 2px; padding: 0 10px 12px; }
 .hm-asset-list { flex: 1; overflow-y: auto; padding: 7px 9px; }
@@ -32,16 +30,16 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-asset-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hm-compose-add { width: 24px; height: 27px; margin-right: 5px; }
 .hm-library-footer { display: flex; align-items: center; gap: 8px; padding: 11px 13px; }
-.hm-inspector { min-width: 0; min-height: calc(100vh - 78px); padding: 24px 30px 14px; overflow: visible; }
+.hm-inspector { min-width: 0; min-height: calc(100vh - 78px); padding: 24px clamp(16px,2.2vw,32px) 20px; overflow: visible; }
 .hm-asset-titlebar { min-height: 85px; display: flex; align-items: flex-start; justify-content: space-between; gap: 25px; }
-.hm-asset-heading h2 { margin: 3px 0 4px; }
-.hm-asset-heading p { max-width: 720px; margin: 0; }
+.hm-asset-heading h2 { margin: 3px 0 4px; font-size: clamp(1.25rem,1.6vw,1.65rem); }
+.hm-asset-heading p { max-width: 720px; margin: 0; color: var(--muted-foreground); line-height: 1.55; }
 .hm-variant { display: grid; gap: 4px; min-width: 133px; }
-.hm-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 15px; margin: 12px 0 9px; padding-bottom: 9px; }
+.hm-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 15px; margin: 12px 0 9px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .hm-view-tabs { display: flex; gap: 3px; }
 .hm-toolbar-meta { display: flex; gap: 12px; align-items: center; }
 .hm-toolbar-meta code { padding: 4px 6px; }
-.hm-preview-stage { height: min(41vh, 410px); min-height: 285px; display: flex; position: relative; align-items: center; justify-content: center; overflow: hidden; }
+.hm-preview-stage { height: min(41vh, 410px); min-height: 285px; display: flex; position: relative; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); box-shadow: 0 1px 2px color-mix(in srgb,var(--foreground) 5%,transparent); }
 .hm-sprite-view { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: auto; padding: 18px; }
 .hm-pixel-image { display: block; max-width: min(90%, 900px); max-height: 34vh; object-fit: contain; }
 .hm-image-caption { margin-top: 11px; padding: 4px 7px; }
@@ -54,8 +52,8 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-compare-card { display: flex; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 18px; overflow: hidden; }
 .hm-compare-card > span { padding: 4px 7px; }
 .hm-compare-divider { display: grid; place-items: center; }
-.hm-inspector-grid { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(260px,.85fr); gap: 12px; margin-top: 13px; }
-.hm-control-panel, .hm-reference-panel { min-width: 0; padding: 13px 14px; }
+.hm-inspector-grid { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(260px,.85fr); gap: 12px; margin-top: 15px; }
+.hm-control-panel, .hm-reference-panel { min-width: 0; padding: 14px 15px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--card-foreground); }
 .hm-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; }
 .hm-section-heading h3 { margin: 2px 0 0; }
 .hm-small-action { padding: 5px 8px; }

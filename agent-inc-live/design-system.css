@@ -1,4 +1,4 @@
-/* Layout and responsive structure only; interactive visuals come from shadcn components. */
+/* Shared HappyMachines work surfaces, composed from accessible UI primitives. */
 @layer components {
 .live-shell {
   --office-inset: 12px;
@@ -1602,13 +1602,20 @@
 /* Drawer shells retain the floating shadcn geometry and keep a visible outline on every edge. */
 .live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"],
 .live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"] {
-  border: 1px solid var(--border) !important;
+  border: 1px solid color-mix(in srgb, var(--border) 84%, var(--primary) 16%) !important;
   border-radius: var(--radius-xl) !important;
   background: var(--popover);
-  box-shadow: var(--shadow-lg);
+  box-shadow: 0 24px 72px color-mix(in srgb, #000 22%, transparent),
+    0 4px 14px color-mix(in srgb, #000 9%, transparent);
 }
 .live-shell #workspace-navigation.live-left-drawer > [data-slot="drawer-content"],
 .live-shell #system-panel.live-sidebar-popup > [data-slot="drawer-content"] { border-radius: inherit; }
+
+.live-shell #workspace-navigation .workspace-navigation-header,
+.live-shell #system-panel .activity-header,
+.live-shell #system-panel .agent-canvas-heading {
+  background: color-mix(in srgb, var(--card) 96%, var(--primary) 4%);
+}
 
 /* Header actions anchor to the right while the title and status stay grouped on the left. */
 .live-shell #system-panel .activity-title-row { display: flex; width: 100%; align-items: center; gap: 8px; }

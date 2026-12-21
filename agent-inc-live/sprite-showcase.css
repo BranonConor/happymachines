@@ -1,9 +1,9 @@
-/* Asset browsing layout and preview surfaces. */
+/* Asset browser: fast, quiet review surfaces with a clear selected-art focus. */
 @layer components {
 
 html.hm-showcase-document, html.hm-showcase-document body, html.hm-showcase-document #root { width:100%; min-height:100%; margin:0; }
 .hm-showcase { min-height:100vh; padding-bottom:32px; background:var(--background); color:var(--foreground); }
-.hm-showcase-header { min-height:72px; padding:12px clamp(16px,2.5vw,36px); display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:20; background:var(--background); border-bottom:1px solid var(--border); }
+.hm-showcase-header { min-height:72px; padding:12px clamp(16px,2.5vw,36px); display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:20; background:color-mix(in srgb,var(--background) 94%,transparent); backdrop-filter:blur(14px); border-bottom:1px solid var(--border); }
 .hm-showcase-brand { display:flex; align-items:center; width:166px; flex:0 0 auto; }
 .hm-showcase-brand img { display:block; width:100%; height:auto; }
 .hm-showcase-title { padding-left:20px; border-left:1px solid var(--border); }
@@ -13,7 +13,7 @@ html.hm-showcase-document, html.hm-showcase-document body, html.hm-showcase-docu
 .hm-showcase-scene-links { margin-left:auto; display:flex; align-items:center; gap:7px; }
 .hm-showcase-scene-links .hm-back-office { margin-left:0; }
 .hm-back-office span { margin-left:8px; }
-.hm-showcase-controls { padding:12px clamp(16px,2.5vw,36px); display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,340px); align-items:center; gap:10px 18px; position:sticky; top:72px; z-index:19; background:var(--background); border-bottom:1px solid var(--border); box-shadow:0 8px 18px color-mix(in srgb,var(--background) 84%,transparent); }
+.hm-showcase-controls { padding:12px clamp(16px,2.5vw,36px); display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,340px); align-items:center; gap:10px 18px; position:sticky; top:72px; z-index:19; background:color-mix(in srgb,var(--background) 97%,transparent); backdrop-filter:blur(12px); border-bottom:1px solid var(--border); box-shadow:0 8px 18px color-mix(in srgb,var(--foreground) 4%,transparent); }
 .hm-showcase-mode { display:flex; align-items:center; gap:5px; }
 .hm-showcase-mode button,.hm-showcase-categories button { cursor:pointer; }
 .hm-showcase-mode span { margin-left:7px; }
@@ -52,14 +52,16 @@ html.hm-showcase-document, html.hm-showcase-document body, html.hm-showcase-docu
 .hm-sprite-card-meta { min-height:49px; display:flex; flex-direction:column; justify-content:center; gap:4px; padding:7px 9px; }
 .hm-sprite-card-meta strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
 .hm-sprite-card-meta small { color:var(--muted-foreground); font-size:10px; }
-.hm-showcase-detail { min-width:0; padding:17px; }
+.hm-showcase-detail { min-width:0; padding:17px; border:1px solid var(--border); border-radius:var(--radius-xl); background:var(--card); color:var(--card-foreground); box-shadow:0 1px 2px color-mix(in srgb,var(--foreground) 5%,transparent); }
 .hm-showcase-detail-heading { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:14px; }
 .hm-showcase-detail-heading h2 { margin:5px 0 0; }
 .hm-showcase-dimensions { white-space:nowrap; }
 .hm-showcase-comparison { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
-.hm-showcase-preview { min-width:0; }
-.hm-showcase-preview>header { min-height:45px; display:flex; flex-direction:column; justify-content:center; gap:4px; padding:7px 9px; }
-.hm-showcase-art,.hm-showcase-empty-art { height:min(48vh,410px); min-height:220px; display:grid; place-items:center; overflow:hidden; }
+.hm-showcase-preview { min-width:0; overflow:hidden; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--background); }
+.hm-showcase-preview>header { min-height:48px; display:flex; flex-direction:column; justify-content:center; gap:4px; padding:8px 11px; border-bottom:1px solid var(--border); background:color-mix(in srgb,var(--muted) 58%,var(--background)); }
+.hm-showcase-preview>header strong { font-size:11px; letter-spacing:.045em; }
+.hm-showcase-preview>header span { color:var(--muted-foreground); font-size:11px; }
+.hm-showcase-art,.hm-showcase-empty-art { height:min(48vh,410px); min-height:220px; display:grid; place-items:center; overflow:hidden; background-color:var(--muted); background-image:linear-gradient(45deg,var(--background) 25%,transparent 25%),linear-gradient(-45deg,var(--background) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,var(--background) 75%),linear-gradient(-45deg,transparent 75%,var(--background) 75%); background-size:20px 20px; background-position:0 0,0 10px,10px -10px,-10px 0; }
 .hm-showcase-art img { display:block; max-width:90%; max-height:90%; width:auto; height:auto; object-fit:contain; }
 .hm-recreation-canvas { width:100%; height:min(48vh,410px); min-height:220px; display:grid; place-items:center; overflow:hidden; }
 .hm-recreation-canvas canvas { display:block; width:auto; height:88%; max-width:88%; }
