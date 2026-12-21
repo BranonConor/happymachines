@@ -78,7 +78,10 @@ current routing. Never regenerate or overwrite approved work.
    compact contact sheet with approved neighbors at native and room scale,
    including motion, mirrored details, chair overlap and two lighting times.
    Use an authorized renderer preview for placement checks; metadata alone
-   cannot certify them.
+   cannot certify them. Catalog validation checks declared `alphaMode`,
+   `opaquePixels` (nonzero-alpha count) and `boundsInclusive` against decoded
+   pixels; intake does not automatically declare binary alpha, so check new
+   candidates and record that declaration deliberately before approval.
 5. Require explicit user art approval before promotion. `world:asset-approve`
    supports generic room art and the explicit live-completion cue; character
    sheets need their dedicated content review. Scene eligibility, selection
