@@ -4182,11 +4182,21 @@ function LiveOffice() {
               <MonitorIcon className="canvas-heading-code-icon" aria-hidden="true" />
               <span title={combinedHandoff?.agenda}>{combinedReviewMeetingId ? "Team changes" : "Computer"}</span>
               {combinedReviewMeetingId ? <Badge variant="secondary" className="computer-app-indicator">Saved result</Badge> :
-                <Badge variant="secondary" className="computer-app-indicator" aria-label={`Open app: ${computerApp === "code" ? "Code" : computerApp === "history" ? "Run history" : "Preview"}`}>
-                {computerApp === "code" ? <CodeXmlIcon aria-hidden="true" /> : computerApp === "history" ?
-                  <TerminalIcon aria-hidden="true" /> : <MonitorIcon aria-hidden="true" />}
-                {computerApp === "code" ? "Code" : computerApp === "history" ? "Run history" : "Preview"}
-              </Badge>}
+                <Tabs className="computer-app-switcher" value={computerApp} onValueChange={value => {
+                  if (value === "code" || value === "history" || value === "preview") setComputerApp(value);
+                }}>
+                  <TabsList className="computer-app-switcher-list" aria-label="Computer apps">
+                    <TabsTrigger className="computer-app-switcher-tab" value="code" title="Code changes">
+                      <CodeXmlIcon aria-hidden="true" /><span>Code</span>
+                    </TabsTrigger>
+                    <TabsTrigger className="computer-app-switcher-tab" value="history" title="Run history">
+                      <TerminalIcon aria-hidden="true" /><span>History</span>
+                    </TabsTrigger>
+                    <TabsTrigger className="computer-app-switcher-tab" value="preview" title="Branch preview">
+                      <MonitorIcon aria-hidden="true" /><span>Preview</span>
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>}
               <div className="agent-canvas-heading-actions">
                 {computerApp === "code" && reviewableCodeTask && <Button ref={taskReviewTrigger} type="button" size="sm" variant="outline"
                   aria-expanded={!!activeTaskReview} aria-controls={activeTaskReview ? "computer-task-review" : undefined}
@@ -6015,39 +6025,14 @@ function LiveOffice() {
           </div>
           </ResizablePanel>
           </ResizablePanelGroup>
-          {panelOpen && selectedAgent && !setupOpen && !settingsOpen && codeCanvasAvailable && !combinedReviewMeetingId && <nav className="canvas-tabber" aria-label="Agent work panels">
+          {panelOpen && selectedAgent && !setupOpen && !settingsOpen && codeCanvasAvailable && !combinedReviewMeetingId && <nav className="canvas-tabber" aria-label="Computer controls">
             <Button type="button" className="canvas-tabber-button" size="icon-sm" variant="outline"
               aria-expanded={canvasOpen} aria-controls="agent-canvas"
-              aria-pressed={computerApp === "code"}
-              aria-label={`${canvasOpen ? "Close" : "Open"} code changes`}
-              title={canvasOpen ? "Close code changes" : "Open code changes"}
+              aria-label={`${canvasOpen ? "Close" : "Open"} ${agentName(sdkRoom, selectedAgent)}’s computer`}
+              title={`${canvasOpen ? "Close" : "Open"} computer`}
               onPointerDown={() => { preserveFocusUntil.current = Date.now() + 500; }}
-              onClick={() => {
-                if (canvasOpen && computerApp === "code") { toggleCanvas(); return; }
-                setComputerApp("code");
-                if (!canvasOpen) toggleCanvas();
-              }}>
-              <CodeXmlIcon aria-hidden="true" /><span className="sr-only">Code changes</span>
-            </Button>
-            <Button type="button" className="canvas-tabber-button" size="icon-sm" variant="outline"
-              aria-label="Run history panel" aria-pressed={computerApp === "history"} title="Run history"
-              onPointerDown={() => { preserveFocusUntil.current = Date.now() + 500; }}
-              onClick={() => {
-                if (canvasOpen && computerApp === "history") { toggleCanvas(); return; }
-                setComputerApp("history");
-                if (!canvasOpen) toggleCanvas();
-              }}>
-              <TerminalIcon aria-hidden="true" /><span className="sr-only">Run history</span>
-            </Button>
-            <Button type="button" className="canvas-tabber-button" size="icon-sm" variant="outline"
-              aria-label="Preview panel" aria-pressed={computerApp === "preview"} title="Preview"
-              onPointerDown={() => { preserveFocusUntil.current = Date.now() + 500; }}
-              onClick={() => {
-                if (canvasOpen && computerApp === "preview") { toggleCanvas(); return; }
-                setComputerApp("preview");
-                if (!canvasOpen) toggleCanvas();
-              }}>
-              <MonitorIcon aria-hidden="true" /><span className="sr-only">Preview</span>
+              onClick={toggleCanvas}>
+              <MonitorIcon aria-hidden="true" /><span className="sr-only">Computer</span>
             </Button>
           </nav>}
         </DrawerContent>

@@ -1030,7 +1030,8 @@ const server = createServer(async (request, response) => {
       return json(response, 404, { error: "Unknown API route." });
     }
     if (request.method !== "GET" || url.pathname.includes("..")) return json(response, 404, { error: "Not found." });
-    const staticPath = url.pathname === "/" || url.pathname === "/design" || url.pathname === "/design/"
+    const appRoute = url.pathname.replace(/\/$/, "") || "/";
+    const staticPath = appRoute === "/" || appRoute === "/design" || appRoute === "/workbench"
       ? "/index.html" : url.pathname;
     const file = resolve(staticDir, `.${staticPath}`);
     if (!file.startsWith(staticDir + "/")) return json(response, 404, { error: "Not found." });
