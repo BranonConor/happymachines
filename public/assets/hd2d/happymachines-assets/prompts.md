@@ -570,3 +570,92 @@ Remaining authored action coverage for the three selectable authored packs:
 The 16 palette/silhouette settings remain appearance choices, not 16 distinct
 authored identities. No coffee/break or meeting/talking generation or
 implementation was started in this milestone.
+
+## Copper coffee/break candidate (2026-12-21 UTC)
+
+The two side-facing 48 x 48 sequences use approved
+`copper-idle-typing-review-01` (atlas SHA-256
+`b23decb56607626626b92f5eb5213df67cee5cc7fdff525265aa4c8539e60bd0`).
+Right input SHA-256 is `0a3a8b6c33ede8e1c055350132287745c03fa8740b545c4ac2edb04d6355200b`
+(upload `d43c0566-64f5-43e9-b0d9-6ffe0567ddac`); left is
+`93a8a4eb364a31de944f14dc3ad6afab530c0fb16f9af40f05738acce8f25f01`
+(upload `5b0b91ca-91b2-4941-9799-b21c3679af08`). Left is separately
+generated, not a mirrored replacement for the different approved left pose.
+
+PixelLab `inpaint_image_pro_flash` produced an empty-hand key pose for each
+input with this exact `description`:
+
+> Replace only the near arm with a calm bent arm connected to the shoulder and elbow, forearm gently extended forward with an empty hand at lower chest height as if holding a small mug. Preserve the existing forest-green sleeve, outline, pixel style, scale and torso. No mug, no extra hand, no background or effects.
+
+Both requests used the upload above as `image_url`, 48 x 48 canvas,
+`mask_y=26`, `mask_width=22`, `mask_height=14`, `no_background=true`,
+`output_method="Modify current layer"`, `crop_to_mask=true`, and default
+`background_removal_task="remove_simple_background"`; image base64, mask
+image, context image, bounding box, source image ID, and project ID were
+omitted. Right used `mask_x=17`, seed `2026122115`, job
+`ce1c24b5-dc72-423c-9f7f-85f27f4f3568`, asset
+`7bebfb71-e4ea-5c94-b5aa-50823948261c`, and output SHA-256
+`c1dbdd50130eb5c5a9c9407c4da6a702532c03e09947f021e328ce29fe1e1b3b`.
+Left used `mask_x=9`, seed `2026122117`, job
+`d17b74c1-aebc-44e4-aa38-08f281f8eb01`, asset
+`4cf75bd0-26e7-55dd-ab07-56392e81fdb3`, and output SHA-256
+`8edc45aeee025de416fa8151dc463f8d57c2546dfd09ce4ceeb2432e125d12ac`.
+Each cost 5 generations. In both key poses, RGBA pixels outside the mask
+were unchanged; that guarantee does not apply to the generated transitions.
+
+PixelLab `animate_image_pixminimax` then used each corresponding uploaded
+source as `first_frame_url` and its inpaint result as `last_frame_url`. Both
+used `frame_count=4`, `view="low top-down"`, `no_background=true`,
+`enhance_prompt=false`; base64 fields and project ID were omitted. Exact
+parameters:
+
+```text
+description: Gently bend the near elbow and move the empty hand forward to the final pose. Keep head, face, body and feet still; the arm remains connected.
+subject_description: Copper office coworker with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, charcoal trousers, and dark shoes.
+initial_pose: Standing upright at rest, arms lowered close to the sides, feet planted.
+```
+
+Right used `direction="east"`, seed `2026122116`, job
+`d0fd63ed-f6be-479b-944e-6d10d0aa95f5`, asset
+`120ff108-840f-5b90-bdd3-6555211ce8df`; left used `direction="west"`,
+seed `2026122118`, job `834f0ad5-22a7-495b-a789-e09d022432e9`, asset
+`c16ebc43-22cd-52fa-a179-43611ccacc43`. Each cost 1 generation and returned
+five frames including its input. The ordered raw frame SHA-256 values are
+recorded and checked in `scripts/pack-character-break.py`.
+
+The separate 6 x 6 mug overlay was authored in
+`art-src/copper-break-mug.px.js` using pxl commit
+`c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`; source SHA-256
+`184ddb57555be1757fb6d07c4f1a4548120b136dc54e7687764a5b2d9932cb71`,
+built PNG SHA-256
+`02fcecd076ba76df042de0e4aefdbd1450aacc14c87ccd92fb5339051a6ebc28`.
+Colors were sampled from approved office art. pxl lint reported no findings.
+The packer checks input and mug hashes, snaps character colors to the
+approved Copper palette (2 right and 13 left pixels; no alpha islands
+removed), and composites the mug at these frame-local top-left coordinates:
+right `(23,33), (23,33), (26,32), (30,30), (31,29)`; left, with mirrored
+mug, `(20,33), (18,33), (15,32), (13,30), (12,29)`. All ten character
+frames have ground anchor `(23.5,46)` before the overlay.
+
+Tracing the raw final key poses into pxl preserved their pixels exactly.
+Lint reported three categories on the right (orphan pixels, one jaggy,
+47 colors) and four on the left (orphan pixels, one jaggy, 50 colors,
+one near-duplicate pair). The approved right idle source itself reported
+orphan pixels and 47 colors. These are not a clean character lint result;
+the candidate was assessed by native-pixel and renderer review instead.
+
+The packed 240 x 96 candidate SHA-256 is
+`41d9761f89f3e45f5b0b1e52064e6e5e0441903c238d7147fb7f2b86b1df80aa`.
+An isolated actual Office renderer showed both side facings at close and
+room scales in morning and evening light, with frame 0 and frame 4 compared.
+The animated mug replaces the fixed-position procedural steam only while a
+matching authored coffee clip is selected; other facings and characters keep
+their existing fallback. The return is playback of generated frames in
+reverse, not newly generated frames. The approved sheet is mapped for
+standing-idle Copper on the two side facings at 2 fps with ping-pong
+playback; away retains the previous fallback.
+
+This session spent 22.1 generations by receipts, including earlier rejected
+representatives, estimates and retries; these four successful jobs account
+for 12. The account-wide balance after those calls was 1874.30 remaining,
+125.70 used of 2000, and $0.00 credits. Account use may include other work.

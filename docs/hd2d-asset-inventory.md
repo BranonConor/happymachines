@@ -308,3 +308,26 @@ This covers the three currently selectable authored packs, not 16 distinct
 identities implied by the appearance settings. Remaining action batches are
 coffee/break for Copper, Mint and Lilac, and meeting/talking for Copper, Mint
 and Lilac. No other family or character was started in this milestone.
+
+## Copper coffee/break side-facing update
+
+Copper's authored pack maps `teammate-copper-break-review-01` for standing
+idle coffee in the left and right facings. Its five 48 x 48 frames per facing
+(the approved input plus four generated frames) play at 2 fps in a ping-pong loop; reduced motion holds the first
+frame. The mug is a pxl overlay packed at frame-specific hand contacts. The
+fixed procedural steam is hidden only for a matching authored coffee clip;
+away-facing Copper and other characters retain their prior fallback visuals.
+The sheet was reviewed at close and room scales under morning and evening
+lighting, and promoted through the character-sheet gate. Request parameters,
+hashes, limitations, and costs are recorded in
+[prompts.md](../public/assets/hd2d/happymachines-assets/prompts.md).
+
+| Authored action family | Studio Copper | Studio Mint | Studio Lilac |
+| --- | --- | --- | --- |
+| Celebration | Complete | Complete | Complete |
+| Coffee / break | Left and right only; away falls back | Missing | Missing |
+| Meeting / talking | Missing | Missing | Missing |
+
+These are the three selectable authored identities, not the 16
+palette/silhouette settings. Meeting/talking also needs a truthful speaking
+cue; a running meeting alone does not establish that a participant is talking.

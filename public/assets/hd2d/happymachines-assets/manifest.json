@@ -6055,6 +6055,47 @@
         233,
         142
       ]
+    },
+    {
+      "id": "teammate-copper-break-review-01",
+      "file": "candidates/characters/teammate-copper-break-review-01.png",
+      "category": "characters",
+      "width": 240,
+      "height": 96,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 5,
+        "rows": 2
+      },
+      "status": "approved for authored character packs",
+      "sceneEligible": true,
+      "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+      "source": "Pixel Lab",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs; Reviewed packed PixelLab transitions and pxl mug in isolated actual Office renderer at close and room scales, both side facings and morning/evening light; compared neutral and raised frames, checked hand contact and stable feet, and suppressed detached fixed steam for the matching clip. Trace lint findings and exact provenance are recorded in prompts.md.",
+      "sha256": "41d9761f89f3e45f5b0b1e52064e6e5e0441903c238d7147fb7f2b86b1df80aa",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "48x48, right: jobs ce1c24b5-dc72-423c-9f7f-85f27f4f3568 and d0fd63ed-f6be-479b-944e-6d10d0aa95f5; left: jobs d17b74c1-aebc-44e4-aa38-08f281f8eb01 and 834f0ad5-22a7-495b-a789-e09d022432e9; deterministic frame packing with pxl mug; full request parameters in prompts.md",
+        "jobId": "d0fd63ed-f6be-479b-944e-6d10d0aa95f5",
+        "prompt": "Inpaint: Replace only the near arm with a calm bent arm connected to the shoulder and elbow, forearm gently extended forward with an empty hand at lower chest height as if holding a small mug. Preserve the existing forest-green sleeve, outline, pixel style, scale and torso. No mug, no extra hand, no background or effects. Motion: Gently bend the near elbow and move the empty hand forward to the final pose. Keep head, face, body and feet still; the arm remains connected.",
+        "createdAt": "2026-12-21T16:39:10.983Z"
+      },
+      "anchorPixels": [
+        24,
+        48
+      ],
+      "sceneBehavior": "character-sheet",
+      "alphaMode": "binary",
+      "opaquePixels": 6726,
+      "boundsInclusive": [
+        12,
+        1,
+        228,
+        94
+      ]
     }
   ],
   "qa": {
