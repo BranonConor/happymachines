@@ -198,3 +198,23 @@ are recorded in [prompts.md](../public/assets/hd2d/happymachines-assets/prompts.
 The 16 palette/silhouette appearance choices remain choices, not a defined
 roster of 16 unique identities. This update does not add other action families
 or assert coverage for the 13 choices without approved standing sheets.
+
+## Milestone 7 seated-work update
+
+The manifest now includes review-only 192 x 240 work atlases
+`teammate-mint-work-typing-review-01` and
+`teammate-lilac-work-typing-review-01`. Each has four distinct frames for
+east/north/west, shares its approved standing sheet unchanged, and passed
+binary-alpha, palette, and per-facing anchor checks. Both were reviewed in
+the actual Office renderer at close and room scale under morning and evening
+lighting; chair overlap obscures some hand motion, and no baked floor shadow
+was observed.
+
+Neither atlas is approved for scene use or mapped to a runtime character pack.
+The exact PixelLab prompts and request parameters for the source jobs are not
+recoverable from the retained provider history; the manifest records that gap
+instead of a fabricated prompt. Mint and Lilac remain procedural appearance
+choices, and Copper remains the only selectable authored identity. Promoting
+these candidates and adding authored selection requires recovery of the
+original prompts/parameters, then a completed review-to-approval gate and
+runtime pack mapping. See the [milestone 7 provenance and review record](../public/assets/hd2d/happymachines-assets/prompts.md#mint-and-lilac-seated-work-2026-12-21--review-candidates).

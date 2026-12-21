@@ -138,6 +138,65 @@ function solidRgbaPng(width: number, height: number, color: readonly [number, nu
 
 const pillowAvailable = spawnSync("python3", ["-c", "import PIL"], { encoding: "utf8" }).status === 0;
 
+test("Mint and Lilac work atlases retain all facings and anchors while remaining review-only", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
+  const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
+  const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
+  const candidates = [
+    ["mint", "teammate-mint-work-typing-review-01", "teammate-mint-cardigan-8dir-review-01",
+      "9406cf61-c08d-416b-b895-7e29b27ca0b6", "cfd7509910f1864628c8d8d85b27b4391351bdb1c8ea4bbdc7edddb3d619f71b"],
+    ["lilac", "teammate-lilac-work-typing-review-01", "teammate-lilac-cardigan-8dir-review-01",
+      "dac0670e-c5a1-4510-ac3c-16c335ced4c3", "e2cc101da6277dbf5cb2ebadcb8288fa3c36e7a1cb1a43c6bc1a95e5371ff487"],
+  ] as const;
+  for (const [, id, , jobId, hash] of candidates) {
+    const asset = manifest.assets.find((entry: { id: string }) => entry.id === id);
+    assert.ok(asset);
+    assert.equal(asset.status, "review candidate; not approved for scene use");
+    assert.equal(asset.sceneEligible, false);
+    assert.deepEqual(asset.frameGrid, { frameWidth: 48, frameHeight: 48, columns: 4, rows: 5 });
+    assert.equal(asset.provenance.tool, "Pixel Lab");
+    assert.equal(asset.provenance.jobId, jobId);
+    assert.match(asset.provenance.parameters, /Provider request parameters unavailable/);
+    assert.match(asset.provenance.prompt, /NOT RECOVERABLE/);
+    assert.equal(asset.sha256, hash);
+    assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), hash);
+  }
+  const inspected = spawnSync("python3", ["-c", [
+    "import json, runpy, sys",
+    "from pathlib import Path",
+    "from PIL import Image, ImageChops",
+    "root = Path(sys.argv[1])",
+    "manifest = json.loads((root / 'manifest.json').read_text())",
+    "assets = {asset['id']: asset for asset in manifest['assets']}",
+    "repo = root.parents[3]",
+    "palette_for = runpy.run_path(str(repo / 'scripts/pack-character-work.py'))['approved_palette']",
+    "for name, appearance, asset_id, standing_id in [",
+    "    ('mint', 'happymachines.coworker.mint', 'teammate-mint-work-typing-review-01', 'teammate-mint-cardigan-8dir-review-01'),",
+    "    ('lilac', 'happymachines.coworker.lilac', 'teammate-lilac-work-typing-review-01', 'teammate-lilac-cardigan-8dir-review-01'),",
+    "]:",
+    "    sheet = Image.open(root / assets[asset_id]['file']).convert('RGBA')",
+    "    standing = Image.open(root / assets[standing_id]['file']).convert('RGBA')",
+    "    assert sheet.size == (192, 240), (name, sheet.size)",
+    "    assert ImageChops.difference(sheet.crop((0, 0, 192, 96)), standing).getbbox() is None, name",
+    "    assert set(sheet.getchannel('A').getdata()) <= {0, 255}, name",
+    "    palette = set(palette_for(appearance))",
+    "    assert all((r, g, b) in palette for r, g, b, a in sheet.getdata() if a), name",
+    "    for row in (2, 3, 4):",
+    "        frames = [sheet.crop((column * 48, row * 48, (column + 1) * 48, (row + 1) * 48)) for column in range(4)]",
+    "        assert len({frame.tobytes() for frame in frames}) == 4, (name, row, 'duplicate frames')",
+    "        anchors = []",
+    "        for frame in frames:",
+    "            alpha = frame.getchannel('A')",
+    "            bounds = alpha.getbbox()",
+    "            assert bounds, (name, row, 'empty frame')",
+    "            bottom = bounds[3] - 1",
+    "            xs = [x for x in range(48) if alpha.getpixel((x, bottom))]",
+    "            anchors.append((sum(xs) / len(xs), bottom))",
+    "        assert max(x for x, _ in anchors) - min(x for x, _ in anchors) <= 1, (name, row, anchors)",
+    "        assert {y for _, y in anchors} == {47}, (name, row, anchors)",
+  ].join("\n"), assetRoot], { encoding: "utf8" });
+  assert.equal(inspected.status, 0, inspected.stderr || inspected.stdout);
+});
+
 test("walking frames stay centered near their ground anchor and have distinct poses", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
   const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets/candidates/characters");
   for (const name of ["mint", "lilac"]) {
