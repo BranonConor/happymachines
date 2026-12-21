@@ -1057,3 +1057,224 @@ trace lint annotations found mostly isolated internal clothing, hair, and
 shoe clusters, with no broken outer silhouette or distinct noise object
 observed. Approved art bytes did not change; QA scratch files remain local and
 are not committed. No PixelLab requests were made for this follow-up.
+
+## Aqua standing appearance, 2026-12-21
+
+Aqua is an original adult man, as stated explicitly in the generation prompt.
+This is one standing sheet for future authored-pack assembly, not a selectable
+pack: no Aqua runtime definition, walking or working clips, random assignment,
+or persona changes are included. The appearance is distinct from the six
+previous standing designs in its compact flat-twist crown, aqua-teal pullover,
+slate collar panel and ochre collar bar.
+
+PixelLab MCP `create_character_pro_flash`; Pro Flash 48 x 48, eight directions,
+low top-down, mannequin, seed `2026122112`, `color_palette=false`,
+`detail=true`, `outline=true`, `shading=true`. The style image was the approved
+Mint south frame at native 48 x 48, SHA-256
+`8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274`,
+from PixelLab character `8d27aac1-76ce-476f-889b-f0fe3eba2fcf`. It guided
+density, outline, shading and pixel discipline only. PixelLab character ID
+`bb8f3ae6-1b0d-4b03-9fbb-ef8b3790a95a`, outer job
+`87e95d86-3bde-4798-8b70-82be41c4d154`, creator-image stage
+`ee125441-a502-47a2-a94b-6e118b5652ab`, rotation stage
+`e30681bc-cf58-4bba-85e6-a9e6e8ce97eb`. The export ZIP SHA-256 is
+`34b8694b1884d022abd7c0002d374e6da86600eddfe3f192726e95b4bde32ccc`.
+
+The exact generation prompt:
+
+> Aqua is the canonical appearance-slot label only; do not infer this character's gender from that name. Create an original adult man as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom; keep the same identity and outfit across all eight directions. Warm medium-brown skin; short, tightly set dark espresso flat twists with a crisp stepped crown and clean temples, a compact silhouette unlike Copper's short waves, Mint's side part, Lilac's shoulder-length hair, Rose's short curls, Gold's close-cropped crest, and Blue's high braided bun. No glasses, headband, bun, or loose shoulder-length hair. Wear a deep muted aqua-teal knit pullover with a broad slate-blue collar panel over a warm cream shirt, dark charcoal trousers, simple dark shoes, and one small centered pale ochre collar bar. Friendly, grounded expression; compact chibi proportions, large readable head, sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicates, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the approved Mint reference only for 48x48 density, crisp pixel clusters, outline and shading discipline; create a clearly distinct person and outfit.
+
+The original rotations remain in local staging at
+`.local/art-staging/87e95d86-3bde-4798-8b70-82be41c4d154/`. In packer order
+(south, east, north, west, south-east, north-east, north-west, south-west),
+their SHA-256 values are:
+
+`03671f41e8251a465108a7081e7e807b6ea2bde337a5fbddc01a07cb6515af41`,
+`196d0a878c5a089c5f9e7694f76e085b11c7029e34d865ce95edca9a8e564be3`,
+`99d2b10648717a0fe8ad5be437936a42bd740cf7c148acee0f2cf05f48bae178`,
+`0f10704ccacac4a83686820743b4f040670c9164df1fd45143eadd5a70ef8272`,
+`aba3d35aaa7e549afe23b9cecacbb2c98de9b80fd9ac15a90bf2341dbd7bb10f`,
+`cbc5d4a153f4d31869c8218913525b44b28f068c7800011f8a8b373114aa97dd`,
+`f4954420dbb13f5d47811959049cf3c451f0b4f7556082a8964eae1c7170ad28`,
+`e4d66068d7868a94d5986e8956a75a92baf643491915d0f0effbd95e61dceeff`.
+
+Deterministic palette snapping and ground-contact alignment used
+`scripts/pack-character-appearance.py --appearance-id happymachines.coworker.aqua
+--align-ground-contact`. The packed output is 192 x 96, exactly eight 48 x 48
+frames, with binary alpha (`{0,255}`), an 83-color palette union, 5,030
+pixels snapped, zero isolated pixels removed, and zero visible output pixels
+off-palette. Every frame's lowest visible row is y=47 and its fixed
+bottom-center anchor is `[24,48]`; ground-contact shifts were 2 pixels in all
+eight directions. The review-candidate PNG SHA-256 is
+`31ab3ce826067364b98a83f2727eee5e5f6c134543d842f1c5611486c322840a`.
+
+`pxl trace --colors 256` followed by `pxl build` rebuilt each 48 x 48 facing
+and the full 192 x 96 sheet byte-for-byte, including RGBA and transparency.
+Each trace had mean error 0/255 and 100% of pixels within 16. `pxl lint` is
+recorded below as heuristic evidence, not as a zero-findings approval rule:
+
+| Facing | Orphans | Jaggies | Excessive-color heuristic |
+| --- | ---: | ---: | --- |
+| South | 54 | 4 | None |
+| East | 27 | 0 | None |
+| North | 17 | 0 | None |
+| West | 26 | 0 | None |
+| South-east | 34 | 0 | Flagged at 27 colors |
+| North-east | 29 | 1 | None |
+| North-west | 27 | 0 | None |
+| South-west | 41 | 0 | Flagged at 27 colors |
+| Full sheet | 255 | 5 | None |
+
+No pillow-shading, near-duplicate-color, or full-sheet excessive-color finding
+was reported. The nonzero orphan/jaggy and two per-frame color findings were
+inspected on the annotated outputs; they cluster on hair, face, outline,
+clothing and shoe pixels rather than a detached object. They remain real
+heuristic findings, not a clean result or a claim that every marked cluster is
+required. No broken exterior contour, borrowed/overwritten approved art,
+visible fringe, baked shadow or room-scale readability defect was observed.
+The source sheet has eight static directions only; this does not establish
+animation quality or a complete character pack.
+
+The actual Office `createWorld` renderer was reviewed beside approved Mint
+and Gold references. The neutral fixture uses white ambient/daylight colors
+and disables direct sun, hemisphere, local point and workstation lights; it
+is a review-only fixture, not a production lighting preset. The reduced-motion
+media preference froze scene motion during capture. Aqua's left and right
+facings were checked in that fixture. The unmodified Office lighting was
+checked right-facing at 09:00 and 18:00; a separate 09:00 room-scale capture
+checks its relative readability in the whole room. Aqua remained legible
+beside both references at native sprite scale and in the rendered room. No
+walking clip or fake animation was supplied to the renderer.
+
+Durable Office captures (SHA-256):
+
+- [Neutral ambient-only, right-facing](../../../../docs/asset-reviews/milestone5-aqua-render-neutral.png):
+  `8553a95ca84ae794b91b65760547eb0e2192795509448cbf2e229be5e219f121`.
+- [Neutral ambient-only, left-facing](../../../../docs/asset-reviews/milestone5-aqua-render-neutral-left.png):
+  `6b14db8ac3a020351edcf7f4482e8f93b98246b3b1854360c6ec449c9cbe9487`.
+- [Office at 09:00](../../../../docs/asset-reviews/milestone5-aqua-render-09.png):
+  `416d5ba266f757e0bd9545c05a6d3afba645e154294b7344f1a0a79de3ce683c`.
+- [Office at 18:00](../../../../docs/asset-reviews/milestone5-aqua-render-18.png):
+  `7579489b0673ac16812a570a40d08b026604c7fb7bad2b3cfd4081acc2d30d6d`.
+- [Office at 09:00, room scale](../../../../docs/asset-reviews/milestone5-aqua-render-room-09.png):
+  `55a9ca294fd9cd78eeca6292972939feb1c3a8142b5b2baab46708745b371c78`.
+
+Aqua cost 6 subscription generations (5 for the first image and 1 for the
+eight rotations). At that check the account showed 1,842.2 generations
+remaining / 157.8 used of 2,000; no dollar credits were spent and the
+subscription was not changed. The approved status applies to this standing
+sheet for future pack assembly only; no runtime mapping or duplicate-free
+agent-creation assignment is included.
+
+## Plum standing appearance, 2026-12-21
+
+Plum is an original adult woman, as stated explicitly in the generation
+prompt. Its low side braid, deep-plum jacket, cream blouse and small brass
+lapel pin give it a distinct silhouette and outfit beside the seven previous
+designs. This is one standing sheet for future authored-pack assembly, not a
+selectable pack: no Plum runtime definition, walking or working clips, random
+assignment, or persona changes are included.
+
+PixelLab MCP `create_character_pro_flash`; Pro Flash 48 x 48, eight directions,
+low top-down, mannequin, seed `2026122113`, `color_palette=false`,
+`detail=true`, `outline=true`, `shading=true`. The style image was the approved
+Mint south frame at native 48 x 48, SHA-256
+`8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274`,
+from PixelLab character `8d27aac1-76ce-476f-889b-f0fe3eba2fcf`. The initial
+attempt passed that character UUID where this endpoint required an image ID;
+PixelLab rejected it before creating a job and the balance was unchanged. The
+successful request used the exact local Mint crop as base64 style input,
+without resizing or changing its pixels. The completed provider IDs are
+character `886cc643-f3dc-483c-85fa-3befa6df51e9` and outer job
+`19fcf4a3-eb07-4435-bcaa-41906241ee72`. The export ZIP SHA-256 is
+`19a4b78b529bfc8b1bc8bed9d547e6af00780b1eabb62df0744caec70e7de77c`.
+
+The exact generation prompt:
+
+> Plum is the canonical appearance-slot label only; do not infer this character's gender from that name. Create an original adult woman as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom; keep the same identity and outfit across all eight directions. Warm light-brown skin; deep chestnut hair in a thick low side braid that drapes over one shoulder, with a clean curved hairline and a small muted-rose tie, creating a silhouette distinct from Copper's short waves, Mint's side part, Lilac's shoulder-length hair, Rose's short curls, Gold's close-cropped crest, Blue's high braided bun, and Aqua's compact flat twists. Wear a tailored deep-plum jacket over a warm cream blouse, dark charcoal trousers, simple dark shoes, and one small pale brass lapel pin. Friendly, self-assured expression; compact chibi proportions, large readable head, sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicates, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the approved Mint reference only for 48x48 density, crisp pixel clusters, outline and shading discipline; create a clearly distinct person and outfit.
+
+The original rotations remain in local staging at
+`.local/art-staging/19fcf4a3-eb07-4435-bcaa-41906241ee72/`. In packer order
+(south, east, north, west, south-east, north-east, north-west, south-west),
+their SHA-256 values are:
+
+`69b1da4649c0fcc048406af1556722f1f900d6d631adc799fb1c6641d5da3aa1`,
+`df48597844e94d612ac301f4aff95eba3e6475ba45c65534c1d33b716ae8e045`,
+`99bf2cdabbb92b48f646c87d0950fe5fa31a37d72ebe15f0b8189e3d6dae7e98`,
+`f4c295992cb7b31f7bb0baf24d71177f74605550966ca21ef623dddd8897f4bc`,
+`bd26d0a3a63521d95462553e1db5454d0e98f22bd0b6c7d62094e861c98bdd88`,
+`c8f9d5f19c852c4eaac7672a0f6d520ba308312eb6055043c5240e89d1d56549`,
+`9371fe50b3cccf36eea58b9c78a2c9b5947930725be2c0a761018c6f2278e9eb`,
+`d2c92945da73300c7fbaacdbfe8753aff7246831ba925de7e03cf5542fff38b4`.
+
+Deterministic palette snapping and ground-contact alignment used
+`scripts/pack-character-appearance.py --appearance-id happymachines.coworker.plum
+--align-ground-contact`. The packed output is 192 x 96, exactly eight 48 x 48
+frames, with binary alpha (`{0,255}`), an 83-color palette union, 5,222
+pixels snapped, zero isolated pixels removed, and zero visible output pixels
+off-palette. The sheet has 41 visible RGB colors. Every frame's lowest
+visible row is y=47 and its fixed bottom-center anchor is `[24,48]`;
+ground-contact shifts in the same direction order were
+`2, 2, 3, 2, 2, 2, 2, 2`. The review-candidate PNG SHA-256 is
+`8776ec0792ae35b91ce58df43d1fbd3d7da93af8539265ad64765a27e94d9601`.
+
+`pxl trace --colors 256` followed by `pxl build` rebuilt each 48 x 48 facing
+and the full 192 x 96 sheet byte-for-byte, including RGBA and transparency.
+Each trace had mean error 0/255 and 100% of pixels within 16. The per-facing
+`pxl lint` findings are recorded as heuristics, not as a zero-findings
+approval rule:
+
+| Facing | Orphans | Jaggies | Excessive-color heuristic |
+| --- | ---: | ---: | --- |
+| South | 58 | 0 | Flagged at 29 colors |
+| East | 19 | 1 | Flagged at 28 colors |
+| North | 21 | 0 | None |
+| West | 30 | 1 | Flagged at 27 colors |
+| South-east | 46 | 2 | Flagged at 31 colors |
+| North-east | 29 | 0 | None |
+| North-west | 37 | 3 | None |
+| South-west | 39 | 0 | Flagged at 28 colors |
+| Full sheet | 279 | 7 | None |
+
+No pillow-shading, near-duplicate-color or full-sheet excessive-color finding
+was reported. The nonzero orphan/jaggy and five per-frame color findings were
+visually inspected on the individual annotated views and full-sheet
+annotation. Markers cluster on hair, face, outline, collar, clothing and shoe
+pixels; they remain real heuristic findings rather than a clean result. No
+detached object, broken exterior contour, visible fringe, baked shadow or
+room-scale readability defect was observed. For context only, approved Blue
+measured 292 orphan findings / 6 jaggies, Rose 254 / 7, and Aqua 255 / 5 on
+their full sheets under the same trace/lint procedure; these are not pass
+thresholds.
+
+The actual Office `createWorld` renderer showed Plum beside approved Rose and
+Blue references, both standing-sheet references. The neutral fixture uses
+white ambient/daylight colors and disables direct sun, hemisphere, local point
+and workstation lights; it is a review-only fixture, not a production preset.
+The reduced-motion media preference froze scene motion during capture. Plum's
+left and right facings were checked in the fixture; the unmodified Office
+lighting was checked right-facing at 09:00 and 18:00, with an additional
+09:00 room-scale capture. Plum was visually distinct and legible at native
+sprite scale and in the rendered room. No walking clip or fake animation was
+supplied to the renderer.
+
+Durable Office captures (SHA-256):
+
+- [Neutral ambient-only, right-facing](../../../../docs/asset-reviews/milestone5-plum-render-neutral.png):
+  `077738af5936d16203d47700bd7ea84e86c827613263f6a51f6909f556ed5ad7`.
+- [Neutral ambient-only, left-facing](../../../../docs/asset-reviews/milestone5-plum-render-neutral-left.png):
+  `2c1f6686039e4e4a6479d37fd8fe68a8bc5575b14291df07b8a9f986e996de1d`.
+- [Office at 09:00](../../../../docs/asset-reviews/milestone5-plum-render-09.png):
+  `66b2f07abf49cc32829a13043e79ec9704b25147207a0fd7b6295e4f3da534cd`.
+- [Office at 18:00](../../../../docs/asset-reviews/milestone5-plum-render-18.png):
+  `dad98b1c555b365ede2a521d9388d4950fdd17882e1cdb07bf4731917de9ac69`.
+- [Office at 09:00, room scale](../../../../docs/asset-reviews/milestone5-plum-render-room-09.png):
+  `17db3cf6d81827cd4042da63b78b0bf7060b447655b3f85b5223f946716f24c3`.
+
+Plum cost 6 subscription generations: 5 for the first image and 1 for the
+eight rotations. Before the successful call, the account showed 1,842.2
+remaining / 157.8 used; after completion it showed 1,836.2 remaining /
+163.8 used of 2,000. The rejected style-image-ID attempt cost zero and did not
+create a job. No dollar credits were spent and the subscription was not
+changed. The approved status applies to this standing sheet only; no complete
+selectable pack or assignment behavior is implied.
