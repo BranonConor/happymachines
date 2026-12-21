@@ -1006,3 +1006,54 @@ eight rotations); the rejected attempt cost zero. Across Gold and Blue the
 batch used 12 generations total. The account moved from 1,860.2 remaining /
 139.8 used to 1,848.2 remaining / 151.8 used of 2,000. No dollar credits
 were spent and the subscription was not changed.
+
+### Gold independent per-direction trace follow-up, 2026-12-21
+
+The unchanged merged Gold sheet
+`public/assets/hd2d/happymachines-assets/candidates/characters/teammate-gold-jacket-8dir-review-01.png`
+has SHA-256 `d1c8050a1e90f799abcb489ec214f8071f72fdbd0b7306a9ab84f742422f8b5a`,
+identical to the file at `origin/main` when checked. Independently crop the
+192 x 96 sheet into eight 48 x 48 RGBA cells, row-major from the 4 x 2 grid,
+in the order below. For each cell and separately for the full sheet, the
+local QA used the following commands (substitute scratch paths):
+
+```sh
+node .local/tools/pxl/bin/pxl.js trace <input.png> --colors 256
+node .local/tools/pxl/bin/pxl.js build <input.px.js> --out <scratch-build-dir>
+node .local/tools/pxl/bin/pxl.js lint <input.px.js>
+```
+
+Compare the built PNG's decoded RGBA bytes with the input, including dimensions
+and transparent pixels. All eight 48 x 48 cells rebuilt byte-for-byte exactly;
+each trace reported mean error 0/255 and 100.0% of pixels within 16.
+Per-facing results:
+
+| Facing | Trace colors | Orphan | Jaggy | Excessive colors |
+| --- | ---: | ---: | ---: | ---: |
+| south | 16 | 19 | 0 | 0 |
+| east | 21 | 22 | 1 | 0 |
+| north | 14 | 8 | 0 | 0 |
+| west | 22 | 14 | 1 | 0 |
+| south-east | 27 | 26 | 0 | 1 |
+| north-east | 25 | 29 | 0 | 1 |
+| north-west | 22 | 17 | 0 | 0 |
+| south-west | 27 | 35 | 0 | 1 |
+| Total | — | 170 | 2 | 3 |
+
+The full-sheet trace used 35 colors, reported mean error 0/255 and 100.0%
+within 16, and rebuilt all 192 x 96 RGBA bytes exactly. Its lint reported
+170 orphan and 2 jaggy findings, with no pillow-shading, near-duplicate-color,
+or excessive-color finding. These are **nonzero lint findings, not a clean
+result**. Lint consumes traced DSL rather than the PNG; the independently
+verified exact RGBA roundtrips make those traces faithful lint inputs.
+
+The three per-frame excessive-color flags are local frame lint heuristics, not
+full-sheet flags. Comparable approved standing sheets also exceed 16 colors
+per 48 x 48 frame in the same order: Mint `[25,27,19,26,31,24,24,30]`,
+Lilac `[26,27,22,28,30,28,25,30]`, and Rose
+`[23,23,16,21,24,19,19,22]`; Copper is higher still. They are recorded as
+heuristic findings rather than a new defect. Visual inspection of the exact
+trace lint annotations found mostly isolated internal clothing, hair, and
+shoe clusters, with no broken outer silhouette or distinct noise object
+observed. Approved art bytes did not change; QA scratch files remain local and
+are not committed. No PixelLab requests were made for this follow-up.
