@@ -243,7 +243,7 @@ test("walking frames stay centered near their ground anchor and have distinct po
   }
 });
 
-test("character appearance packer uses the selected canonical palette", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
+test("character appearance packer uses the selected canonical palette and can align ground contact", { skip: pillowAvailable ? false : "Python Pillow is unavailable" }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "happymachines-character-appearance-"));
   try {
     const source = path.join(directory, "directions");
@@ -263,6 +263,41 @@ test("character appearance packer uses the selected canonical palette", { skip: 
       output], { cwd: root, encoding: "utf8" });
     assert.equal(inspected.status, 0, inspected.stderr || inspected.stdout);
     assert.deepEqual(JSON.parse(inspected.stdout), { size: [192, 96], alphas: [255], colors: [[0xb2, 0x9a, 0xcb]] });
+
+    const floatingSource = path.join(directory, "floating");
+    const alignedOutput = path.join(directory, "aligned.png");
+    await mkdir(floatingSource);
+    const createFrames = spawnSync("python3", ["-c", [
+      "from PIL import Image",
+      "from pathlib import Path",
+      "import sys",
+      "source=Path(sys.argv[1])",
+      "directions=('south','east','north','west','south-east','north-east','north-west','south-west')",
+      "for direction in directions:",
+      " im=Image.new('RGBA',(48,48),(0,0,0,0))",
+      " for y in range(10,40):",
+      "  for x in range(12,36): im.putpixel((x,y),(178,154,203,255))",
+      " im.save(source/f'{direction}.png')",
+    ].join("\n"), floatingSource], { cwd: root, encoding: "utf8" });
+    assert.equal(createFrames.status, 0, createFrames.stderr);
+    const aligned = spawnSync("python3", [path.join(root, "scripts/pack-character-appearance.py"),
+      "--appearance-id", "happymachines.coworker.lilac", "--align-ground-contact", floatingSource, alignedOutput],
+    { cwd: root, encoding: "utf8" });
+    assert.equal(aligned.status, 0, aligned.stderr || aligned.stdout);
+    assert.match(aligned.stdout, /ground-shifts=8,8,8,8,8,8,8,8/);
+    const anchors = spawnSync("python3", ["-c", [
+      "from PIL import Image",
+      "import json,sys",
+      "im=Image.open(sys.argv[1]).convert('RGBA')",
+      "rows=[]",
+      "for i in range(8):",
+      " x=(i%4)*48; y=(i//4)*48",
+      " visible=[py-y for py in range(y,y+48) for px in range(x,x+48) if im.getpixel((px,py))[3]]",
+      " rows.append([min(visible),max(visible)])",
+      "print(json.dumps(rows))",
+    ].join("\n"), alignedOutput], { cwd: root, encoding: "utf8" });
+    assert.equal(anchors.status, 0, anchors.stderr);
+    assert.deepEqual(JSON.parse(anchors.stdout), Array.from({ length: 8 }, () => [18, 47]));
 
     const unknownAppearance = spawnSync("python3", [path.join(root, "scripts/pack-character-appearance.py"),
       "--appearance-id", "happymachines.coworker.unknown", source, path.join(directory, "unknown.png")],

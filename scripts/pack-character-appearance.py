@@ -24,6 +24,8 @@ def main():
     parser.add_argument("output", type=Path, help="output PNG")
     parser.add_argument("--appearance-id", default=DEFAULT_APPEARANCE_ID,
                         help="canonical coworker appearance whose palette should be included")
+    parser.add_argument("--align-ground-contact", action="store_true",
+                        help="shift each frame down so its lowest visible pixel meets the bottom row")
     args = parser.parse_args()
 
     palette = colors_from_image(ASSETS / "candidates/characters/teammate-copper-cardigan-8dir-review-01.png")
@@ -38,6 +40,7 @@ def main():
     sheet = Image.new("RGBA", (192, 96))
     changed = 0
     removed = 0
+    ground_shifts = []
     for index, direction in enumerate(DIRECTIONS):
         image = Image.open(args.source / f"{direction}.png").convert("RGBA")
         if image.size != (48, 48):
@@ -74,13 +77,25 @@ def main():
                 nearest = min(palette, key=lambda color: ((color[0] - r) ** 2 + (color[1] - g) ** 2 + (color[2] - b) ** 2, color))
                 changed += nearest != (r, g, b)
                 pixels[x, y] = (*nearest, 255)
+        shift = 0
+        if args.align_ground_contact:
+            opaque_rows = [y for y in range(48) for x in range(48) if pixels[x, y][3]]
+            if not opaque_rows:
+                raise ValueError(f"{direction}: cannot align an empty character frame")
+            shift = 47 - max(opaque_rows)
+            if shift:
+                aligned = Image.new("RGBA", image.size)
+                aligned.paste(image, (0, shift))
+                image = aligned
+        ground_shifts.append(shift)
         sheet.paste(image, ((index % 4) * 48, (index // 4) * 48))
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("xb") as output:
         sheet.save(output, format="PNG")
     print(f"Packed {len(DIRECTIONS)} frames for {args.appearance_id}; palette={len(palette)} colors, "
-          f"snapped={changed} pixels, removed={removed} isolated pixels, off-palette=0.")
+          f"snapped={changed} pixels, removed={removed} isolated pixels, "
+          f"ground-shifts={','.join(map(str, ground_shifts))}, off-palette=0.")
 
 
 if __name__ == "__main__":

@@ -6137,6 +6137,90 @@
         180,
         93
       ]
+    },
+    {
+      "id": "teammate-gold-jacket-8dir-review-01",
+      "file": "candidates/characters/teammate-gold-jacket-8dir-review-01.png",
+      "category": "characters",
+      "width": 192,
+      "height": 96,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 4,
+        "rows": 2
+      },
+      "status": "approved for authored character packs",
+      "sceneEligible": true,
+      "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+      "source": "Pixel Lab",
+      "method": "Eight original PixelLab 48x48 rotations; palette-snapped and per-frame ground-row aligned without resizing by scripts/pack-character-appearance.py; staged by scripts/create-sprite-candidate.mjs; Written QA in prompts.md: binary alpha; 83-color snap with zero off-palette pixels; all eight frames ground at y=47 with bottom-center anchor. pxl trace rebuilt RGBA exactly. Lint findings (170 orphan, 2 jaggies) were assessed and recorded, not called clean. Native sheet and actual Office renderer reviewed beside approved Copper, Mint, Lilac and Rose references; both neutral side facings and 09:00/18:00 lighting passed silhouette, scale and legibility review. Standing sheet only; no Gold runtime mapping or selectable pack.",
+      "sha256": "d1c8050a1e90f799abcb489ec214f8071f72fdbd0b7306a9ab84f742422f8b5a",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "Pro Flash character; 48x48; n_directions=8; low top-down; template_id=mannequin; seed=2026122110; Mint south style reference character 8d27aac1-76ce-476f-889b-f0fe3eba2fcf, SHA-256 8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274; style_options color_palette=false, detail=true, outline=true, shading=true; deterministic palette snap and per-frame ground-row alignment via scripts/pack-character-appearance.py --appearance-id happymachines.coworker.gold --align-ground-contact; shifts south/east/north/west/south-east/north-east/north-west/south-west=3,2,4,2,2,3,3,2",
+        "jobId": "291ddf68-d260-4907-a8f9-5cd842cebeb4",
+        "characterId": "d3297e60-6e69-44cd-be14-1e7b1ad46a31",
+        "prompt": "Gold is the canonical appearance-slot label only; do not infer this character's gender from that name. Create an original adult man as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom; keep the same identity and outfit across all eight directions. Deep warm-brown skin; close-cropped charcoal curls with a high swept front crest and clean-shaven temples, creating a distinctive angular head silhouette, plus small square warm-tinted glasses. Wear a cropped ochre-gold work jacket over a warm cream shirt, dark charcoal trousers, simple dark shoes, and one muted sage collar pin. Friendly, thoughtful expression; compact chibi proportions, large readable head, sturdy simple limbs. Make the silhouette clearly distinct from the approved short side-part Mint, shoulder-length Lilac, curly Rose, and short-wavy Copper; do not copy their faces or hairstyles. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicates, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the Mint reference only for 48x48 density, outline, shading, and pixel discipline, not its person or outfit.",
+        "createdAt": "2026-12-21T18:58:51.832Z"
+      },
+      "anchorPixels": [
+        24,
+        48
+      ],
+      "sceneBehavior": "character-sheet",
+      "alphaMode": "binary",
+      "opaquePixels": 4776,
+      "boundsInclusive": [
+        12,
+        5,
+        176,
+        95
+      ]
+    },
+    {
+      "id": "teammate-blue-jacket-8dir-review-01",
+      "file": "candidates/characters/teammate-blue-jacket-8dir-review-01.png",
+      "category": "characters",
+      "width": 192,
+      "height": 96,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 4,
+        "rows": 2
+      },
+      "status": "approved for authored character packs",
+      "sceneEligible": true,
+      "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+      "source": "Pixel Lab",
+      "method": "Eight original PixelLab 48x48 rotations; palette-snapped and per-frame ground-row aligned without resizing by scripts/pack-character-appearance.py; staged by scripts/create-sprite-candidate.mjs; Written QA in prompts.md: binary alpha; 83-color snap with zero off-palette pixels; all eight frames ground at y=47 with bottom-center anchor. pxl trace rebuilt RGBA exactly. Lint findings (292 orphan, 6 jaggies) were assessed against approved Lilac/Rose references and recorded, not called clean. Native sheet and actual Office renderer reviewed beside approved Copper, Mint, Lilac and Rose references; both neutral side facings and 09:00/18:00 lighting passed silhouette, scale and legibility review. Standing sheet only; no Blue runtime mapping or selectable pack.",
+      "sha256": "fc75bb436043cc547bc42f8a10e389947eab9f63f85a99c1d7058a0683503520",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "Pixel Lab create_character_pro_flash; Pro Flash; width=48; height=48; n_directions=8; view=low top-down; template_id=mannequin; seed=2026122111; name=Blue; style_options color_palette=false, detail=true, outline=true, shading=true; style_image is the approved Mint south cell (48x48 native crop from teammate-mint-cardigan-8dir-review-01.png), crop SHA-256 3fb460057a62d830a75c13e6b45171f63b08ba846a67af8919f0bee491fce6ef; style usage: Match the approved Mint coworker's 48x48 pixel density, crisp pixel clusters, selective outline and neutral shading discipline only; create a distinct person and outfit; first-image stage a09d8bb8-0f39-4bb6-abbe-5c0f6c9c10c3; rotation stage 9c464891-5ba7-451f-bb9d-8f56801b9aa8; downloaded ZIP SHA-256 30537b3bd48e789bf52632f520375a969e9b00e075e708f311d248009556b810; deterministic palette snap and ground-row alignment via scripts/pack-character-appearance.py --appearance-id happymachines.coworker.blue --align-ground-contact, shifts south/east/north/west/south-east/north-east/north-west/south-west=1,1,2,1,1,1,1,1",
+        "jobId": "89272eb7-16ac-491e-ad81-8c08c13634f0",
+        "characterId": "8b48ee8f-04d4-467c-8a8b-7b2ef9d9bfa1",
+        "prompt": "Blue is the canonical appearance-slot label only; do not infer this character's gender from that name. Create an original adult woman as a HappyMachines office coworker: one complete human figure, upright and full-body, centered, with feet at a consistent ground-contact line near the canvas bottom; keep the same identity and outfit across all eight directions. Medium olive skin; deep midnight-blue hair with a distinct high rounded braided bun, short neat fringe, and two compact curls framing the temples, creating a silhouette unlike the approved short-wavy Copper, short side-part Mint, shoulder-length Lilac, short-curly Rose, and close-cropped Gold. Wear a tailored muted indigo-blue jacket over a warm cream blouse, dark charcoal trousers, simple dark shoes, and one small pale terracotta collar pin. Friendly, confident expression; compact chibi proportions, large readable head, sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No other people, duplicates, text, held items, furniture, floor, cast shadow, halo, glow, or baked directional lighting. Match the approved Mint reference only for 48x48 density, outline, shading, and pixel discipline, not its person or outfit.",
+        "createdAt": "2026-12-21T19:16:10.122Z"
+      },
+      "anchorPixels": [
+        24,
+        48
+      ],
+      "sceneBehavior": "character-sheet",
+      "alphaMode": "binary",
+      "opaquePixels": 5065,
+      "boundsInclusive": [
+        13,
+        2,
+        179,
+        95
+      ]
     }
   ],
   "qa": {
