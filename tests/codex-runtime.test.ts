@@ -8,6 +8,124 @@ import { validateProfile } from "../server/providers.js";
 import { SdkAdapter } from "../server/sdk.js";
 import type { LiveSession } from "../server/types.js";
 
+test("Codex associates notifications with the acknowledged turn across completion, cancellation, and restart", { timeout: 20_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-codex-turns-"));
+  const binary = join(root, "mock-codex.mjs");
+  const original = process.env.HAPPYMACHINES_CODEX_PATH;
+  await writeFile(binary, `#!/usr/bin/env node
+import readline from "node:readline";
+import { appendFileSync } from "node:fs";
+const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+const notify = (method, params) => send({ jsonrpc: "2.0", method, params });
+let turn = 0;
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") send({ id: message.id, result: {} });
+  else if (message.method === "thread/start" || message.method === "thread/resume")
+    send({ id: message.id, result: { thread: { id: "thread-test" } } });
+  else if (message.method === "turn/start") {
+    turn++;
+    const id = "turn-" + turn;
+    if (turn === 5) {
+      notify("item/agentMessage/delta", { turnId: id, delta: "unacknowledged" });
+      send({ id: message.id, result: {} });
+      continue;
+    }
+    if (turn > 1) {
+      notify("turn/started", { turn: { id: "turn-" + (turn - 1) } });
+      notify("item/agentMessage/delta", { turnId: "turn-" + (turn - 1), delta: "stale-before-response" });
+    }
+    notify("turn/started", { turn: { id } });
+    notify("item/agentMessage/delta", { turnId: id, delta: "early-" + turn });
+    if (turn === 4) {
+      setTimeout(() => send({ id: message.id, result: { turn: { id } } }), 50);
+    } else {
+      send({ id: message.id, result: { turn: { id } } });
+    }
+    if (turn !== 2 && turn !== 4) {
+      notify("turn/completed", { turn: { id, status: "completed" } });
+    } else if (turn === 2) {
+      notify("item/agentMessage/delta", { turnId: "turn-1", delta: "stale" });
+      notify("item/agentMessage/delta", { turnId: "unknown", delta: "unknown" });
+      notify("item/completed", { turnId: "turn-1", item: { type: "agentMessage", text: "stale final" } });
+      notify("turn/completed", { turn: { id: "turn-1", status: "completed" } });
+      notify("turn/started", { turn: { id: "unknown" } });
+      notify("item/agentMessage/delta", { turnId: id, delta: "current" });
+      notify("item/agentMessage/delta", { delta: "legacy" });
+      notify("item/completed", { turnId: id, item: { type: "agentMessage", text: "current final" } });
+    }
+  } else if (message.method === "turn/interrupt") {
+    appendFileSync("interrupts", message.params.turnId + "\\n");
+    send({ id: message.id, result: {} });
+    notify("turn/completed", { turn: { id: message.params.turnId, status: "interrupted" } });
+    notify("item/agentMessage/delta", { turnId: message.params.turnId, delta: "after-cancel" });
+  }
+}
+`);
+  await chmod(binary, 0o700);
+  process.env.HAPPYMACHINES_CODEX_PATH = binary;
+  const session = await CodexAppServerSession.start({ cwd: root, codexHome: join(root, "home"), model: "test",
+    token: "token", getToken: async () => "token", permission: async () => ({ kind: "reject", feedback: "Not permitted" }) });
+  const events: { type: string; taskId?: string; text?: string }[] = [];
+  session.onEvent(event => events.push({ type: event.type, taskId: event.taskId,
+    ...(event.type === "assistant.message_delta" ? { text: event.data.deltaContent } :
+      event.type === "assistant.message" ? { text: event.data.content } : {}) }));
+  const waitFor = (type: string, taskId: string) => new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { off(); reject(new Error(`Timed out waiting for ${type} on ${taskId}.`)); }, 5_000);
+    const off = session.onEvent(event => {
+      if (event.type !== type || event.taskId !== taskId) return;
+      clearTimeout(timer);
+      off();
+      resolve();
+    });
+  });
+  try {
+    const firstDone = waitFor("session.idle", "task-1");
+    await session.send("first", "task-1");
+    await firstDone;
+    const secondFinal = waitFor("assistant.message", "task-2");
+    await session.send("second", "task-2");
+    await secondFinal;
+    await session.abort();
+    assert.equal(await readFile(join(root, "interrupts"), "utf8"), "turn-2\n");
+    const thirdDone = waitFor("session.idle", "task-3");
+    await session.send("after cancellation", "task-3");
+    await thirdDone;
+    assert.deepEqual(events, [
+      { type: "assistant.message_delta", taskId: "task-1", text: "early-1" },
+      { type: "session.idle", taskId: "task-1" },
+      { type: "assistant.message_delta", taskId: "task-2", text: "early-2" },
+      { type: "assistant.message_delta", taskId: "task-2", text: "current" },
+      { type: "assistant.message_delta", taskId: "task-2", text: "legacy" },
+      { type: "assistant.message", taskId: "task-2", text: "current final" },
+      { type: "assistant.message_delta", taskId: "task-3", text: "early-3" },
+      { type: "session.idle", taskId: "task-3" },
+    ]);
+    const starting = session.send("cancel while starting", "task-4");
+    const cancelling = session.abort();
+    await Promise.all([starting, cancelling]);
+    assert.equal(await readFile(join(root, "interrupts"), "utf8"), "turn-2\nturn-4\n");
+    await assert.rejects(session.send("missing turn ID", "task-5"), /did not return a turn ID/);
+    const recoveryDone = waitFor("session.idle", "task-6");
+    await session.send("after failed start", "task-6");
+    await recoveryDone;
+    assert.ok(!events.some(event => event.text === "unacknowledged"));
+    await session.setWorkingDirectory(join(root, "home"));
+    const restartDone = waitFor("session.idle", "task-7");
+    await session.send("after restart", "task-7");
+    await restartDone;
+    assert.deepEqual(events.slice(-2), [
+      { type: "assistant.message_delta", taskId: "task-7", text: "early-1" },
+      { type: "session.idle", taskId: "task-7" },
+    ]);
+  } finally {
+    await session.disconnect();
+    if (original === undefined) delete process.env.HAPPYMACHINES_CODEX_PATH;
+    else process.env.HAPPYMACHINES_CODEX_PATH = original;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Codex app-server streams turns, applies room permission decisions, and resumes on repository changes", { timeout: 20_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-codex-"));
   const binary = join(root, "mock-codex.mjs");
