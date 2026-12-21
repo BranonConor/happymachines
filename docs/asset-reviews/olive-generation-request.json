@@ -1,0 +1,33 @@
+{
+  "recordVersion": 1,
+  "purpose": "One standing character candidate; no animation, pack or runtime assignment.",
+  "tool": "pixelabs-create_character_pro_flash",
+  "plannedGenerationCount": 1,
+  "estimatedSubscriptionUnits": 6,
+  "descriptionUtf8Sha256": "ba2b90bbb65898c8ad1ef1c2b0f962d95bc879f913959fae6dcd9bbc561d9404",
+  "approvedStyleReference": {
+    "characterId": "8d27aac1-76ce-476f-889b-f0fe3eba2fcf",
+    "direction": "south",
+    "sha256": "8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274"
+  },
+  "arguments": {
+    "name": "Olive studio coworker",
+    "description": "Olive is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult man as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Warm deep-brown skin; a smooth bald head with a neat closely trimmed salt-and-pepper goatee and small round dark-framed glasses, no moustache extending beyond the mouth, no hat or hair. Wear a muted olive-green short-sleeved overshirt with a straight boxy hip-length hem and a broad pale-sage horizontal yoke across the upper chest and shoulders over a warm cream undershirt, dark charcoal straight trousers and simple dark shoes; add one tiny muted-copper chest stitch. The bald head, glasses and horizontal-yoke overshirt should make a distinct silhouette and outfit from the existing jackets, cardigans, vests, pinafore, tunics and long coat. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicate figures, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. Keep every view recognizably the same individual with stable scale and ground-contact line. The approved Mint reference guides only native 48 x 48 pixel density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.",
+    "width": 48,
+    "height": 48,
+    "n_directions": 8,
+    "view": "low top-down",
+    "template_id": "mannequin",
+    "seed": 2026122126,
+    "style_image": {
+      "url": "https://backblaze.pixellab.ai/file/pixellab-characters/b74b3a3e-c7f0-4e8b-8300-a5622f49b226/8d27aac1-76ce-476f-889b-f0fe3eba2fcf/rotations/south.png?t=1797836568",
+      "usage_description": "Match only native pixel density, crisp clusters, outline and shading; do not copy the person's identity, outfit or palette."
+    },
+    "style_options": {
+      "color_palette": false,
+      "detail": true,
+      "outline": true,
+      "shading": true
+    }
+  }
+}
