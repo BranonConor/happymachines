@@ -6557,6 +6557,48 @@
         "createdAt": "2026-12-21T22:12:23.736538+00:00"
       },
       "sceneBehavior": "character-sheet"
+    },
+    {
+      "id": "terracotta-standing-8dir-review-01",
+      "file": "candidates/characters/terracotta-standing-8dir-review-01.png",
+      "category": "characters",
+      "width": 192,
+      "height": 96,
+      "rgba": true,
+      "kind": "spritesheet",
+      "frameGrid": {
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "columns": 4,
+        "rows": 2
+      },
+      "status": "approved for authored character packs",
+      "sceneEligible": true,
+      "anchorConvention": "Per-frame bottom-center ground anchor; top-left pixel origin",
+      "source": "Pixel Lab",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs Reviewed native 48x48 pixels and all eight facings against the 14 existing approved standing identities. The silver-temple side-wave, narrow moustache, and long open clay-rose coat remain visually distinct from the existing jacket, cardigan, vest, pinafore, and tunic silhouettes. Inspected all PXL heuristic overlays: S 47/1, E 23/0, N 33/2, W 35/1, SE 50/0, NE 33/2, NW 33/1, SW 50/0 orphan/jaggy flags; full sheet 304/7. Findings are heuristic, not a clean-lint claim; marks are in internal hair, face, clothing, outline, and shoe detail, with no broken contour, detached object, clipping, or fringe. The 192x96 sheet has binary alpha, 28 visible colors from the 83-color allowed palette, zero off-palette pixels, and all frame ground contacts on y=47 for anchor [24,48]. PXL trace/build decoded RGBA exactly rebuilds each of the eight packed facings and the full sheet. Reviewed the actual createWorld Office renderer beside approved Mint and Copper in both authored east/west views, focused and room scale, neutral ambient-only, 09:00, and 18:00; six durable captures are in docs/asset-reviews. Browser console/page errors and failed requests: none. Existing idle steam fallback is visible and is not new animation. Standing appearance only; no complete pack, runtime mapping, or assignment is implied.",
+      "sha256": "af4e68af3ec4a3e9765644b5d5dedfc77a7c9e53bdd900eec77ec7607478c676",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "create_character_pro_flash; width=48,height=48,n_directions=8,view=low top-down,template_id=mannequin,seed=2026122118; style_image=approved Mint south frame SHA-256 8762e7428ad97eba0d0877936e5f926c1e19fab6084592c71af80156f75c8274 used only for native density, clusters, outline and shading; style_options color_palette=false,detail=true,outline=true,shading=true; 6 generations",
+        "jobId": "e6b8c436-43ce-44e7-9363-ef1501e71eb0",
+        "characterId": "d0277f7a-028d-462f-bdd4-b81e820bd3d1",
+        "prompt": "Terracotta is a palette-slot label only; do not infer gender from the name or appearance. Create one original adult man as a HappyMachines office coworker: one complete standing human figure centered in each single 48 x 48 view, same identity and outfit across all eight directions, feet consistently at the bottom ground-contact line. Warm medium-brown skin; short dark charcoal hair swept into a soft high side wave with a few silver-gray temple pixels, distinctly not a bun, braid, locs, high crest, ponytail or shoulder-length style; neatly trimmed narrow moustache, no beard and no glasses. Wear a muted clay-rose longline open coat that ends clearly above the knees, with broad simple lapels and two clean square lower pockets over a pale warm-cream shirt, dark charcoal straight trousers and simple dark shoes; add one small pale-sky-blue collar tab. The long outer layer should create a distinctive vertical silhouette, visibly different from short jackets, cardigans, sleeveless vests, pinafore, split-hem tunic and wrap tunic; keep the hem clear of the feet. Friendly, grounded expression, compact chibi proportions, large readable head and sturdy simple limbs. Low top-down office view, crisp chunky pixel clusters, selective tinted outlines, neutral form shading with warm upper-left highlights, transparent background. No additional people, duplicate figures, lineup, collage, text, held items, furniture, floor, cast shadow, halo, glow or baked directional lighting. Keep every view recognizably the same individual with stable scale and ground-contact line. The approved Mint reference guides only native 48 x 48 pixel density, outline and shading discipline, not this person's face, hair, outfit or palette. Standing appearance only; no animation or completed selectable pack.",
+        "createdAt": "2026-12-21T23:18:25.281Z"
+      },
+      "anchorPixels": [
+        24,
+        48
+      ],
+      "sceneBehavior": "character-sheet",
+      "alphaMode": "binary",
+      "opaquePixels": 4993,
+      "boundsInclusive": [
+        13,
+        4,
+        176,
+        95
+      ]
     }
   ],
   "qa": {

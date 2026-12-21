@@ -406,3 +406,39 @@ total; the verified balance moved from 1,812.2 to 1,800.2 remaining (199.8 of
 was unchanged. Exact prompts, provider IDs, source/output hashes, pixel and
 renderer review evidence, and heuristic lint dispositions are in the
 [provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
+
+## Milestone 5 appearance batch: Terracotta, 2026-12-21
+
+The next bounded batch adds one distinct approved standing design, Terracotta,
+whose exact prompt explicitly describes an adult man. Review compared the
+design with all 14 previously approved standing identities and in the actual
+Office renderer; the long open clay-rose coat, silver-temple side-wave and
+narrow moustache remain distinguishable from the existing jacket, cardigan,
+vest, pinafore and tunic designs. A second paid PixelLab output repeated the
+same Terracotta prompt and is recorded as a duplicate, not as another identity.
+The intended Olive design was not generated; no Olive identity or prompt is
+claimed as an output.
+
+The current documented roster is **15 distinct approved standing designs**,
+one short of 16. Explicit prompt evidence now identifies six adult men (Gold,
+Aqua, Indigo, Cedar, Seafoam and Terracotta) and six adult women (Rose, Blue,
+Plum, Blush, Saffron and Violet); Copper, Mint and Lilac remain unclassified.
+No gender is inferred from a name or pixels. An 8/8 roster is not verified:
+the three historical unknowns remain unresolved, and one additional standing
+design alone cannot establish the requested gender counts.
+
+Copper, Mint and Lilac remain the only three designs with complete selectable
+authored packs. The other **12** standing sheets are art coverage only; they
+have no completed packs or runtime mappings. Duplicate-free random assignment
+at agent creation remains unimplemented. Terracotta adds no walking, working,
+coffee or talking animation and does not change existing fallbacks or persona
+behavior.
+
+The two completed Terracotta jobs used 12 subscription generations total. The
+account-wide balance moved from 1,800.20 remaining / 199.80 used to 1,788.20
+remaining / 211.80 used of 2,000; no dollar credits were spent and the
+subscription was unchanged. One earlier style-image fetch returned HTTP 404
+before job creation and cost nothing; there were no failed generation jobs or
+post-export rerolls. Full prompts, job/output IDs and hashes, QA dispositions,
+renderer captures and the duplicate-output record are in the
+[provenance record](../public/assets/hd2d/happymachines-assets/prompts.md).
