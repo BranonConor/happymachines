@@ -517,18 +517,17 @@ The three unmodified 48 x 48 inputs were extracted from approved
 `public/assets/hd2d/happymachines-assets/candidates/characters/copper-idle-typing-review-01.png`,
 SHA-256 `b23decb56607626626b92f5eb5213df67cee5cc7fdff525265aa4c8539e60bd0`):
 
-| Facing | Input file and SHA-256 | Upload reference | Subject-description summary (not verbatim) | Seed | Job ID | Returned image ID | Cost |
+| Facing | Input file and SHA-256 | Upload reference | Exact `subject_description` | Seed | Job ID | Returned image ID | Cost |
 | --- | --- | --- | --- | ---: | --- | --- | ---: |
-| Right / east | `.local/art-staging/character-celebration-inputs/copper-right.png` — `0a3a8b6c33ede8e1c055350132287745c03fa8740b545c4ac2edb04d6355200b` | Inline PNG; no upload ID | Copper office coworker with warm medium skin, short wavy copper-brown hair, a deep forest-green cardigan, cream shirt, small muted gold collar pin and charcoal trousers | 2026122104 | `598ff9d4-a4d3-43d1-8e42-433e1291b533` | `7a798b95-244e-56a1-853e-b643b5c844fd` | 1 |
-| Away / north | `.local/art-staging/character-celebration-inputs/copper-away.png` — `07315edc834b65030b7c6ae042e06795de0658710a73c78ef1c17c637acaedf6` | Inline PNG; no upload ID | Copper office coworker with warm medium skin, short wavy copper-brown hair, a deep forest-green cardigan, cream shirt, small muted gold collar pin and charcoal trousers | 2026122105 | `3eeca873-c839-4750-975a-4a5b3c7c5e40` | `ff8a98c8-1b56-583e-956c-961f67505a28` | 1 |
-| Left / west | `.local/art-staging/character-celebration-inputs/copper-left.png` — `93a8a4eb364a31de944f14dc3ad6afab530c0fb16f9af40f05738acce8f25f01` | Inline PNG; no upload ID | Copper office coworker with warm medium skin, short wavy copper-brown hair, a deep forest-green cardigan, cream shirt, small muted gold collar pin and charcoal trousers | 2026122106 | `f9b634bb-f5d5-4f88-bd6b-8087cd886d18` | `0346c48e-8c5a-5621-be10-5c583e114aca` | 1 |
+| Right / east | `.local/art-staging/character-celebration-inputs/copper-right.png` — `0a3a8b6c33ede8e1c055350132287745c03fa8740b545c4ac2edb04d6355200b` | Inline PNG; no upload ID | Copper office coworker with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, a small muted gold collar pin, charcoal trousers, and dark shoes. | 2026122104 | `598ff9d4-a4d3-43d1-8e42-433e1291b533` | `7a798b95-244e-56a1-853e-b643b5c844fd` | 1 |
+| Away / north | `.local/art-staging/character-celebration-inputs/copper-away.png` — `07315edc834b65030b7c6ae042e06795de0658710a73c78ef1c17c637acaedf6` | Inline PNG; no upload ID | Copper office coworker with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, a small muted gold collar pin, charcoal trousers, and dark shoes. | 2026122105 | `3eeca873-c839-4750-975a-4a5b3c7c5e40` | `ff8a98c8-1b56-583e-956c-961f67505a28` | 1 |
+| Left / west | `.local/art-staging/character-celebration-inputs/copper-left.png` — `93a8a4eb364a31de944f14dc3ad6afab530c0fb16f9af40f05738acce8f25f01` | Inline PNG; no upload ID | Copper office coworker with warm medium-brown skin, short wavy copper-brown hair, deep forest-green cardigan over a cream shirt, a small muted gold collar pin, charcoal trousers, and dark shoes. | 2026122106 | `f9b634bb-f5d5-4f88-bd6b-8087cd886d18` | `0346c48e-8c5a-5621-be10-5c583e114aca` | 1 |
 
-The original per-call `subject_description` captions were not retained in the
-session record, and PixelLab's completed-job lookup does not return request
-arguments. The table captions are summaries from the approved Copper identity
-brief, not verified verbatim values; the motion prompt and the other listed
-parameters, input digests, seeds, job IDs, and returned IDs are recorded from
-the batch evidence.
+The exact per-call `subject_description` values above were recovered from this
+session's retained `events.jsonl` tool-request events by filtering for
+`animate_image_pixminimax` and the three job-request entries. Only the
+requested prompt parameters were read; authorization headers, image payloads
+and signed download URLs were not output or copied.
 
 The packed 240 x 144 atlas is 5 columns by 3 rows, SHA-256
 `dea6e7fd1925006115968743769edc1ed9683854d8c95bb9f57d9d558d795bb9`.
