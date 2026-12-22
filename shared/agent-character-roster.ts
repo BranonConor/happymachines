@@ -62,7 +62,7 @@ export function chooseAvailableAgentCharacterDefinitionId(
   const reserved = reservedAgentCharacterDefinitionIds(personas);
   const available = SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS.filter(id => !reserved.has(id));
   if (!available.length) {
-    throw new Error("No authored character identities remain. Change an existing agent to an available identity before creating another agent.");
+    throw new Error("No authored character identities remain. To release one, change an existing agent to the Coworker style with a non-Copper appearance before creating another agent.");
   }
   const value = random();
   if (!Number.isFinite(value) || value < 0 || value >= 1) {

@@ -40,7 +40,7 @@ import { nextDeskBreak } from "../../agent-inc/game/desk-behavior";
 import { agentPortrait, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
 import { characterAppearanceFor, characterAppearanceIndexById, COWORKER_APPEARANCES } from "../../agent-inc/game/character-appearance-content";
 import { CHARACTER_DEFINITIONS, DEFAULT_CHARACTER_DEFINITION_ID } from "../../agent-inc/game/character-definition-catalog";
-import { isSelectableAgentCharacterDefinition, reservedAgentCharacterDefinitionIds } from "../../shared/agent-character-roster";
+import { effectiveAgentCharacterDefinitionId, isSelectableAgentCharacterDefinition, reservedAgentCharacterDefinitionIds } from "../../shared/agent-character-roster";
 import type { World } from "../../agent-inc/game/world";
 import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
@@ -409,9 +409,7 @@ function updatePersonas(world: World | undefined, room: SdkRoom): void {
     if (isActive(agent)) {
       world.setAgentPersona(agent.deskIndex, agentArt(room, agent));
       const persona = personaFor(room, agent);
-      const configured = persona?.characterDefinitionId ?? DEFAULT_CHARACTER_DEFINITION_ID;
-      const characterId = configured === DEFAULT_CHARACTER_DEFINITION_ID && persona?.appearanceId === "happymachines.coworker.copper"
-        ? "happymachines.studio-copper" : configured;
+      const characterId = effectiveAgentCharacterDefinitionId(persona ?? {});
       void world.setAgentCharacterDefinition(agent.deskIndex, characterId).catch((error: unknown) => {
         // Authored character art is presentation-only. A bad/missing sheet must
         // leave the existing procedural appearance in place, not leak an
@@ -3035,9 +3033,13 @@ function LiveOffice() {
     }
   };
   const profileEditor = (persona: AgentPersona) => {
-    const currentCharacterDefinitionId = persona.characterDefinitionId ?? DEFAULT_CHARACTER_DEFINITION_ID;
+    const currentCharacterDefinitionId = effectiveAgentCharacterDefinitionId(persona);
     const reservedCharacterDefinitions = reservedAgentCharacterDefinitionIds(
       (sdkRoom?.personas ?? []).filter(other => other.id !== persona.id));
+    const identityInUse = (characterDefinitionId: string, appearanceId: string) => {
+      const effectiveId = effectiveAgentCharacterDefinitionId({ characterDefinitionId, appearanceId });
+      return effectiveId !== currentCharacterDefinitionId && reservedCharacterDefinitions.has(effectiveId);
+    };
     return <form className="persona-form" onSubmit={event => {
       event.preventDefault();
       void saveProfile(persona);
@@ -3056,7 +3058,8 @@ function LiveOffice() {
           if (appearanceId) setProfileDraft({ ...profileDraft, appearanceId });
         }}>
           <SelectTrigger size="sm" aria-label="Agent appearance"><SelectValue /></SelectTrigger>
-          <SelectContent>{COWORKER_APPEARANCES.map(appearance => <SelectItem key={appearance.id} value={appearance.id}>
+          <SelectContent>{COWORKER_APPEARANCES.map(appearance => <SelectItem key={appearance.id} value={appearance.id}
+            disabled={identityInUse(profileDraft.characterDefinitionId, appearance.id)}>
             {appearanceName(appearance.id)}
           </SelectItem>)}</SelectContent>
         </Select></label>
@@ -3068,10 +3071,11 @@ function LiveOffice() {
             <SelectContent>{CHARACTER_DEFINITIONS.map(definition => {
               const reserved = isSelectableAgentCharacterDefinition(definition.id) &&
                 reservedCharacterDefinitions.has(definition.id);
+              const unavailable = identityInUse(definition.id, profileDraft.appearanceId);
               return <SelectItem key={definition.id} value={definition.id}
-                disabled={reserved && definition.id !== currentCharacterDefinitionId}>
+                disabled={unavailable}>
                 {appearanceName(definition.id)}{definition.staticFallback ? " · standing only" : ""}
-                {reserved ? " · in use" : ""}
+                {reserved || unavailable ? " · in use" : ""}
               </SelectItem>;
             })}</SelectContent>
           </Select>

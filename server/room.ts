@@ -1042,6 +1042,9 @@ export class RoomController {
   private pending = new Map<string, Pending>();
   private access = new Map<string, PendingAccess>();
   private saving: Promise<void> = Promise.resolve();
+  /** Keep reservation changes and room snapshots ordered through durable save or rollback. */
+  private characterIdentityQueue: Promise<void> = Promise.resolve();
+  private characterIdentitySave?: Promise<void>;
   private connecting: Promise<void> | null = null;
   private forcedConnect: Promise<void> | null = null;
   private creating = new Set<number>();
@@ -2333,7 +2336,23 @@ export class RoomController {
     }
   }
 
-  private persistCurrentState(): Promise<void> {
+  private withCharacterIdentitySave<T>(operation: () => Promise<T>): Promise<T> {
+    const pending = this.characterIdentityQueue.then(async () => {
+      await this.economyQueue;
+      let release!: () => void;
+      this.characterIdentitySave = new Promise<void>(resolve => { release = resolve; });
+      try { return await operation(); }
+      finally {
+        this.characterIdentitySave = undefined;
+        release();
+      }
+    });
+    this.characterIdentityQueue = pending.then(() => undefined, () => undefined);
+    return pending;
+  }
+
+  private async persistCurrentState(): Promise<void> {
+    while (this.characterIdentitySave) await this.characterIdentitySave;
     this.syncAssignmentMessages();
     const persisted = structuredClone(this.state);
     omitDuplicateActiveTranscripts(persisted);
@@ -2344,8 +2363,11 @@ export class RoomController {
     return this.saving;
   }
 
-  private async publish(fromEconomy = false): Promise<void> {
-    if (!fromEconomy) await this.economyQueue;
+  private async publish(fromEconomy = false, fromCharacterIdentity = false): Promise<void> {
+    if (!fromEconomy && !fromCharacterIdentity) await this.economyQueue;
+    if (!fromCharacterIdentity) {
+      while (this.characterIdentitySave) await this.characterIdentitySave;
+    }
     this.flushStreamUpdates();
     if (this.streamSaveTimer) clearTimeout(this.streamSaveTimer);
     this.streamSaveTimer = undefined;
@@ -3184,24 +3206,24 @@ export class RoomController {
   }
 
   async create(deskIndex: number, newProfile?: NewAgentProfile, requestId?: string): Promise<Agent> {
-    if (requestId === undefined) return this.createAgent(deskIndex, newProfile);
+    if (requestId === undefined) return this.withCharacterIdentitySave(() => this.createAgent(deskIndex, newProfile));
     if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new Error("Invalid agent creation request ID.");
     const fingerprint = createHash("sha256").update(JSON.stringify([
       deskIndex, newProfile?.name?.trim() ?? "", newProfile?.workingStyle?.trim() ?? "",
       newProfile?.instructions?.trim() ?? "", newProfile?.project?.fullName?.trim().toLocaleLowerCase() ?? "",
       newProfile?.project?.access ?? "",
     ])).digest("hex");
-    const saved = this.state.agents.find(agent => agent.creationRequestId === requestId);
-    if (saved) {
-      if (saved.creationRequestFingerprint !== fingerprint) throw new Error("This agent creation request ID was already used for different setup details.");
-      return saved;
-    }
     const inFlight = this.createRequests.get(requestId);
     if (inFlight) {
       if (inFlight.fingerprint !== fingerprint) throw new Error("This agent creation request ID was already used for different setup details.");
       return inFlight.pending;
     }
-    const pending = this.createAgent(deskIndex, newProfile, requestId, fingerprint);
+    const saved = this.state.agents.find(agent => agent.creationRequestId === requestId);
+    if (saved) {
+      if (saved.creationRequestFingerprint !== fingerprint) throw new Error("This agent creation request ID was already used for different setup details.");
+      return saved;
+    }
+    const pending = this.withCharacterIdentitySave(() => this.createAgent(deskIndex, newProfile, requestId, fingerprint));
     this.createRequests.set(requestId, { fingerprint, pending });
     try { return await pending; }
     finally { if (this.createRequests.get(requestId)?.pending === pending) this.createRequests.delete(requestId); }
@@ -3266,7 +3288,7 @@ export class RoomController {
       const previousUsageStale = this.state.usage?.stale;
       if (this.state.usage) this.state.usage.stale = true;
       this.lifecycle.add(id);
-      try { await this.publish(); }
+      try { await this.publish(false, true); }
       catch (error) {
         this.lifecycle.delete(id);
         this.state.agents = this.state.agents.filter(item => item.id !== id);
@@ -7223,6 +7245,13 @@ export class RoomController {
     name: string; artId: number; appearanceId?: string; characterDefinitionId?: string; instructions: string; workingStyle: string;
     specialties: string[]; title: string; rank: string
   }): Promise<void> {
+    return this.withCharacterIdentitySave(() => this.editPersonaProfile(personaId, input));
+  }
+
+  private async editPersonaProfile(personaId: string, input: {
+    name: string; artId: number; appearanceId?: string; characterDefinitionId?: string; instructions: string; workingStyle: string;
+    specialties: string[]; title: string; rank: string
+  }): Promise<void> {
     const persona = this.persona(personaId);
     const name = input.name.trim();
     let artId = input.artId;
@@ -7245,9 +7274,10 @@ export class RoomController {
     if (this.state.personas!.some(other => other.id !== personaId &&
       other.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error("Persona name must be unique.");
     const currentCharacterDefinitionId = effectiveAgentCharacterDefinitionId(persona);
-    if (characterDefinitionId !== currentCharacterDefinitionId && isSelectableAgentCharacterDefinition(characterDefinitionId) &&
+    const proposedCharacterDefinitionId = effectiveAgentCharacterDefinitionId({ characterDefinitionId, appearanceId });
+    if (proposedCharacterDefinitionId !== currentCharacterDefinitionId && isSelectableAgentCharacterDefinition(proposedCharacterDefinitionId) &&
       this.state.personas!.some(other => other.id !== personaId &&
-        effectiveAgentCharacterDefinitionId(other) === characterDefinitionId)) {
+        effectiveAgentCharacterDefinitionId(other) === proposedCharacterDefinitionId)) {
       throw new Error("That authored character identity is already reserved by another agent. Choose an available identity or keep this agent's current character.");
     }
     const agent = this.state.agents.find(item => item.personaId === personaId);
@@ -7259,6 +7289,9 @@ export class RoomController {
     if (personaGuidance({ profile: nextProfile, memories: persona.memories }).length > MAX_GUIDANCE_LENGTH) {
       throw new Error("Persona guidance exceeds the assignment limit.");
     }
+    const previousPersona = { name: persona.name, artId: persona.artId, appearanceId: persona.appearanceId,
+      characterDefinitionId: persona.characterDefinitionId, profile: persona.profile, updatedAt: persona.updatedAt };
+    const previousAgent = agent && { name: agent.name, persona: agent.persona, updatedAt: agent.updatedAt };
     persona.name = name;
     persona.artId = artId;
     persona.appearanceId = appearanceId;
@@ -7266,7 +7299,12 @@ export class RoomController {
     persona.profile = nextProfile;
     persona.updatedAt = Date.now();
     if (agent) { agent.name = name; agent.persona = artId; agent.updatedAt = persona.updatedAt; }
-    await this.publish();
+    try { await this.publish(false, true); }
+    catch (error) {
+      Object.assign(persona, previousPersona);
+      if (agent && previousAgent) Object.assign(agent, previousAgent);
+      throw error;
+    }
   }
 
   private wakeQueuedTeamWork(reason: string): void {
@@ -7453,6 +7491,7 @@ export class RoomController {
   }
 
   async restore(agentId: string, deskIndex?: number): Promise<void> {
+    while (this.characterIdentitySave) await this.characterIdentitySave;
     const agent = this.agent(agentId);
     if (!agent.archived) throw new Error("This agent is already in the office.");
     this.availableForLifecycle(agent);

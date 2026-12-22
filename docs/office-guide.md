@@ -14,7 +14,8 @@ Each new agent is assigned a random unused authored character identity from
 the 16 selectable styles. Copper, Mint, and Lilac have walking animation; the
 other 13 are standing-only. An agent keeps its identity when archived, and
 retired personas keep theirs while their records remain. If all identities
-are reserved, change an existing agent's character style before creating
+are reserved, change an existing agent to the Coworker style with a
+non-Copper appearance to release its authored identity before creating
 another. The profile picker marks identities already in use; the currently
 selected identity remains available to that agent. Existing saved appearance
 IDs are not reassigned.
