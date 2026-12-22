@@ -139,6 +139,9 @@ privileged processes, backups, or every filesystem/platform. The current UI
 does not obtain explicit informed consent to plaintext storage. A Claude
 setup token is entered in the local browser form and sent to the server;
 connection list responses omit it, but it does transit that form/request.
+Loading a valid existing connection file hardens its permissions without
+rewriting its contents; explicit account changes and token refresh can still
+write credentials without informed storage consent.
 ChatGPT access and refresh tokens are held server-side; an authorization URL
 can include a retained ID-token hint and must not be logged. Neither provider's
 credentials belong in room state, logs, or transcript. An OS-backed credential store is a candidate,

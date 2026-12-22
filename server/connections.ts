@@ -34,13 +34,17 @@ export class ConnectionStore {
 
   async init(): Promise<void> {
     if (!this.initialized) this.initialized = (async () => {
+      let needsInitialWrite = true;
       try {
         const data = JSON.parse(await readFile(this.file, "utf8")) as CredentialFile;
-        if (typeof data.hostId === "string" && Array.isArray(data.credentials)) this.data = { ...data, claudeCredentials: Array.isArray(data.claudeCredentials) ? data.claudeCredentials : [] };
+        if (typeof data.hostId === "string" && Array.isArray(data.credentials)) {
+          this.data = { ...data, claudeCredentials: Array.isArray(data.claudeCredentials) ? data.claudeCredentials : [] };
+          needsInitialWrite = false;
+        }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Provider credential file is unreadable; refusing to replace it.");
       }
-      await this.persist();
+      if (needsInitialWrite) await this.persist();
       await chmod(dirname(this.file), 0o700);
       await chmod(this.file, 0o600);
     })();
