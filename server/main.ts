@@ -13,6 +13,7 @@ import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { safeProviderError } from "./providers.js";
 import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
+import { blocksProviderEntryRequest, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction } from "./connection-actions.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
 import type { NewAgentProfile } from "./types.js";
@@ -176,6 +177,15 @@ const server = createServer(async (request, response) => {
       const cookies = request.headers.cookie?.split(";").map(item => item.trim()) ?? [];
       if (!cookies.includes(`deskbound=${token}`)) return json(response, 403, { error: "Open the app at the printed URL first." });
       if (request.method === "POST" && request.headers.origin !== origin) return json(response, 403, { error: "Invalid request origin." });
+      if (blocksProviderEntryRequest(room.providerEntryLocked(), request.method, url.pathname)) {
+        return json(response, 409, { error: "Choose a provider, account and model before entering the office." });
+      }
+      if (url.pathname === "/api/provider-entry" && request.method === "POST") {
+        const body = await payload(request);
+        await selectProviderEntry(room, chatGPTSignIn, body);
+        void room.connect(true).catch(error => console.error("Selected provider connection:", error));
+        return json(response, 200, room.state);
+      }
       if (url.pathname === "/api/environment-packs" && request.method === "GET") {
         const sources = await readEnvironmentPackSources();
         const manifest = await readFile(environmentManifestPath, "utf8");
@@ -534,10 +544,13 @@ const server = createServer(async (request, response) => {
         if (typeof body.id !== "string") throw new Error("Choose an account to disconnect.");
         const provider = connectionStore.list().find(item => item.id === body.id)?.provider;
         if (!provider) throw new Error("Selected account was not found.");
-        await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" : "claude-code", body.id);
-        const remoteRevoked = provider === "chatgpt" ? await chatGPTSignIn.revoke(body.id) : null;
-        await connectionStore.remove(body.id);
-        return json(response, 200, { connections: connectionStore.list(), remoteRevoked });
+        await connectionStore.beginDisconnect(body.id);
+        try {
+          await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" : "claude-code", body.id);
+          const remoteRevoked = provider === "chatgpt" ? await chatGPTSignIn.revoke(body.id) : null;
+          await connectionStore.remove(body.id);
+          return json(response, 200, { connections: connectionStore.list(), remoteRevoked });
+        } finally { await connectionStore.endDisconnect(body.id); }
       }
       if (url.pathname === "/api/connections/chatgpt/models" && request.method === "GET") {
         const id = url.searchParams.get("id");

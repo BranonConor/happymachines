@@ -19,6 +19,12 @@ import type { Agent, AgentTask, Meeting } from "../server/types.js";
 import { WebSearch } from "../server/web-search.js";
 import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
 
+async function openReturningRoom(...args: Parameters<typeof RoomController.open>): Promise<RoomController> {
+  const [, store, workspace] = args;
+  if (!await store.read()) await store.write({ workspace, agents: [], connected: false, error: null, revision: 0 });
+  return RoomController.open(...args);
+}
+
 test("meeting guard blocks even permission-free custom tools before external calls", async () => {
   let called = 0;
   let meeting = true;
@@ -140,7 +146,7 @@ test("unsigned Copilot agent setup fails with a sign-in instruction instead of a
   { timeout: 30_000 }, async () => {
     const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-unsigned-copilot-")));
     const adapter = new UnsignedOfficeAdapter(workspace);
-    const room = await RoomController.open(adapter, new FileStore(join(workspace, "state.json")),
+    const room = await openReturningRoom(adapter, new FileStore(join(workspace, "state.json")),
       workspace, join(workspace, "worktrees"));
     try {
       await room.connect();
@@ -362,7 +368,7 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
       assert.fail(`Timed out waiting for ${description}. Room error: ${room?.state.error ?? "none"}`);
     }
 
-    const openRoom = () => RoomController.open(new UnsignedOfficeAdapter(workspace), new FileStore(stateFile),
+    const openRoom = () => openReturningRoom(new UnsignedOfficeAdapter(workspace), new FileStore(stateFile),
       workspace, join(workspace, "worktrees"));
     try {
       await new Promise<void>((resolve, reject) => {
@@ -611,7 +617,7 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
       });
       const address = mock.address();
       assert.ok(address && typeof address !== "string");
-      const office: RoomController = await RoomController.open(new UnsignedOfficeAdapter(workspace),
+      const office: RoomController = await openReturningRoom(new UnsignedOfficeAdapter(workspace),
         new FileStore(join(root, "state.json")), workspace, join(root, "worktrees"), source);
       room = office;
       await office.addModelProfile({ id: "local-fixture", kind: "ollama", model,
