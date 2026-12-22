@@ -1,10 +1,83 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGPTSignIn, ConnectionStore } from "../server/connections.js";
+
+test("initializing an existing legacy connection file preserves its bytes and hardens permissions", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-legacy-connections-"));
+  const directory = join(root, "local");
+  const file = join(directory, "connections.json");
+  const legacy = `{
+  "hostId": "urn:uuid:existing-host",
+  "credentials": [{
+    "id": "legacy-account", "provider": "chatgpt", "clientId": "client", "subject": "subject",
+    "idToken": "fake-id", "accessToken": "fake-access", "refreshToken": "fake-refresh",
+    "scopes": ["openid"], "expiresAt": 123, "updatedAt": 100
+  }]
+}
+`;
+  try {
+    await mkdir(directory);
+    await writeFile(file, legacy);
+    await chmod(directory, 0o755);
+    await chmod(file, 0o644);
+    const store = new ConnectionStore(file);
+    await store.init();
+    await store.init();
+    const restored = new ConnectionStore(file);
+    await restored.init();
+    assert.equal(await readFile(file, "utf8"), legacy);
+    assert.equal(restored.hostId(), "urn:uuid:existing-host");
+    assert.equal(restored.get("legacy-account")?.refreshToken, "fake-refresh");
+    if (process.platform !== "win32") {
+      assert.equal((await stat(directory)).mode & 0o777, 0o700);
+      assert.equal((await stat(file)).mode & 0o777, 0o600);
+    }
+    const claude = await restored.saveClaude("fake-claude-token");
+    const updated = await readFile(file, "utf8");
+    const reopened = new ConnectionStore(file);
+    await reopened.init();
+    assert.equal(await readFile(file, "utf8"), updated);
+    assert.equal(reopened.hostId(), "urn:uuid:existing-host");
+    assert.equal(reopened.get("legacy-account")?.refreshToken, "fake-refresh");
+    assert.equal(reopened.getClaude(claude.id)?.token, "fake-claude-token");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("initializing a missing connection file persists a stable host ID", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-new-connections-"));
+  const file = join(root, "local", "connections.json");
+  try {
+    const store = new ConnectionStore(file);
+    await store.init();
+    const initial = await readFile(file, "utf8");
+    assert.equal(JSON.parse(initial).hostId, store.hostId());
+    const reopened = new ConnectionStore(file);
+    await reopened.init();
+    assert.equal(reopened.hostId(), store.hostId());
+    assert.equal(await readFile(file, "utf8"), initial);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("initializing an unreadable connection file reports an error without replacing it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-invalid-connections-"));
+  const file = join(root, "connections.json");
+  const invalid = "{ not valid json";
+  try {
+    await writeFile(file, invalid);
+    await assert.rejects(new ConnectionStore(file).init(), /unreadable; refusing to replace/);
+    assert.equal(await readFile(file, "utf8"), invalid);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("provider vault persists credentials privately while exposing only public connection metadata", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-connections-"));
