@@ -120,6 +120,17 @@ diff or generated output; verification does not award XP. Each assignment can
 retain 5,016 such records; when full, further verification is refused rather
 than silently discarding earlier evidence.
 
+The optional **Human-accepted handoffs** disclosure in the career panel shows
+the 20 most recently reviewed handoff tasks accepted as of their last saved
+branch snapshot, with their
+meeting and task IDs and any retained review note. It is derived from saved
+handoffs, not a new reward: completed tasks without a human acceptance, stale
+reviews, and older reviews whose freshness is unknown are excluded. It does not
+recheck branches live. It awards
+no XP or credits and does not affect teammate eligibility or access. The list
+reflects current retained handoff records, not a permanent audit log; a retry,
+reassignment, later review, or removed handoff can change what appears.
+
 Objectives persist in room state. After a restart, running work becomes
 paused for explicit review and resume; an uncertain provider turn is never
 automatically replayed. Legacy hackathons also recover paused, never as
@@ -195,10 +206,12 @@ uses only that roster. An empty selected roster starts with no suggestions, but
 you can still choose coworkers manually. Review and change participants before
 creating the handoff.
 
-You can confirm an assignment outcome, a recorded manual review, or an
+You can explicitly confirm an assignment outcome, a recorded manual review, or an
 attributed merged GitHub PR to earn XP and credits; an assignment gets its
 outcome *or* PR reward, not both. Merged PRs need authenticated GitHub
-verification. Promotions at 40/100/200 XP are cosmetic, not permissions.
+verification. An assignment prompt and response are eligibility checks, not
+proof of an accomplishment: inspect the work before entering your evidence and
+confirming it. Promotions at 40/100/200 XP are cosmetic, not permissions.
 **Manage agents → Overview → Open Store** offers decor purchased with earned
 credits. SDK usage is shown separately and is **not money or credits**.
 [Reward rules and usage details](technical-reference.md#install-and-run).

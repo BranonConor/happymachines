@@ -11,6 +11,7 @@ import { uniqueAgentName } from "../agent-inc-live/src/room.js";
 import { teamUpdatesByManager } from "../agent-inc-live/src/team-updates.js";
 import { contractorsFor } from "../agent-inc-live/src/contractors.js";
 import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT } from "../shared/team-recap.js";
+import { acceptedHandoffHistory } from "../shared/achievement-history.js";
 import { readWorktreeDiff, validateResearchWorktree, type RepositoryGrant } from "../server/repository.js";
 import { CURRENT_ROOM_SCHEMA_VERSION, MAX_AGENTS, type Adapter, type Agent, type AgentPermissionDecision, type AgentPermissionRequest,
   type AgentDelegationProposalInput, type AgentRuntimeEvent, type AgentTask, type LegacyRoom, type LiveSession, type Meeting,
@@ -1163,6 +1164,9 @@ test("a manager delegates editing and Read-only review with committed changes as
       newerDiff.contentFingerprint);
     await office.reviewTask(writerTaskId, "accepted", criteria, "", acceptedRequest, newerDiff);
     assert.equal(writerTask.events?.filter(event => event.type === "review.accepted").length, 1);
+    assert.equal(acceptedHandoffHistory(office.state.meetings!, writer.id).records
+      .filter(record => record.taskId === writerTaskId).length, 1);
+    assert.equal(office.state.progression!.length, 0, "accepted handoffs do not create rewards");
     assert.throws(() => office.reviewTask(writerTaskId, "accepted", criteria, "", acceptedRequest, visibleDiff),
       /different review details/);
 
@@ -1231,6 +1235,9 @@ test("a manager delegates editing and Read-only review with committed changes as
     await office.close();
     room = await RoomController.open(adapter, store, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
     assert.deepEqual(room.state.meetings![0].owners.map(owner => owner.repositoryAccess), ["edit", "read"]);
+    assert.equal(acceptedHandoffHistory(room.state.meetings!, writer.id).records
+      .filter(record => record.taskId === writerTaskId).length, 1, "accepted handoff survives restart");
+    assert.equal(room.state.progression!.length, 0);
     assert.equal(teamUpdatesByManager({ meetings: room.state.meetings }).get(lead.id)?.updates[0].teammates
       ?.find(item => item.agentId === reviewer.id)?.usedEarlierCode, true);
     const reopenedResult = await room.getMeetingIntegrationDiff(meeting.id);
@@ -1299,6 +1306,8 @@ test("a manager delegates editing and Read-only review with committed changes as
     await room.reviewTask(currentWriterTask.id, "changes-requested",
       currentWriterTask.reviewCriteria?.map(() => "needs-work" as const) ?? [],
       "Update the recommendation to include the new evidence.", randomUUID(), currentWriterDiff);
+    assert.equal(acceptedHandoffHistory(room.state.meetings!, writer.id).total, 0,
+      "a superseded acceptance is not presented as current");
     const revisionRequestId = currentWriterTask.humanReview?.revisionRequestId;
     assert.ok(revisionRequestId);
     const requestedRevision = room.state.tasks!.find(item => item.requestId === revisionRequestId)!;
