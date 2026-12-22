@@ -12,7 +12,8 @@ import { TaskCheckRunner } from "./task-checks.js";
 import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { safeProviderError } from "./providers.js";
-import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
+import { ChatGPTSignIn } from "./connections.js";
+import { openOwnedConnectionStore } from "./connection-ownership.js";
 import { blocksProviderEntryRequest, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction } from "./connection-actions.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
@@ -74,8 +75,7 @@ if (!Number.isInteger(maxTaskHistory) || maxTaskHistory < 50 || maxTaskHistory >
 }
 process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
-const connectionStore = new ConnectionStore(resolve(root, "../.local/connections.json"));
-await connectionStore.init();
+const connectionStore = await openOwnedConnectionStore(resolve(root, "../.local/connections.json"));
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
 const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
   id => chatGPTSignIn.planAccessToken(id));
@@ -149,12 +149,14 @@ const mime: Record<string, string> = {
 };
 const environmentPacksDir = resolve(root, "../agent-inc/game/environments");
 const environmentManifestPath = resolve(root, "../agent-inc/game/world-content-manifest.json");
+const eventStreams = new Set<ServerResponse>();
 async function readEnvironmentPackSources(): Promise<EnvironmentPackSource[]> {
   const names = (await readdir(environmentPacksDir)).filter(name => name.endsWith(".json")).sort();
   return Promise.all(names.map(async fileName => ({ fileName, content: await readFile(join(environmentPacksDir, fileName), "utf8") })));
 }
 const server = createServer(async (request, response) => {
   try {
+    if (shutdownOperation) return json(response, 503, { error: "HappyMachines is shutting down." });
     if (request.headers.host !== `127.0.0.1:${port}`) return json(response, 403, { error: "Use the printed loopback URL." });
     const url = new URL(request.url ?? "/", origin);
     if (url.pathname === "/auth/openai/callback" && request.method === "GET") {
@@ -232,6 +234,7 @@ const server = createServer(async (request, response) => {
         return json(response, 201, { environment, fileName });
       }
       if (url.pathname === "/api/events" && request.method === "GET") {
+        eventStreams.add(response);
         response.writeHead(200, {
           "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform",
           Connection: "keep-alive", "X-Accel-Buffering": "no"
@@ -240,7 +243,7 @@ const server = createServer(async (request, response) => {
         const unsubscribeStream = room.subscribeStream(update =>
           response.write(`event: stream-message\ndata: ${JSON.stringify(update)}\n\n`));
         const heartbeat = setInterval(() => response.write(": heartbeat\n\n"), 20_000);
-        request.on("close", () => { clearInterval(heartbeat); unsubscribe(); unsubscribeStream(); });
+        response.once("close", () => { eventStreams.delete(response); clearInterval(heartbeat); unsubscribe(); unsubscribeStream(); });
         return;
       }
       if (url.pathname === "/api/state" && request.method === "GET") return json(response, 200, room.state);
@@ -1066,6 +1069,7 @@ function shutdown(): Promise<void> {
 
 async function closeServerResources(): Promise<void> {
   if (server.listening) server.close();
+  for (const stream of eventStreams) stream.end();
   try {
     await taskChecks.stopAll();
   } catch (error) {
