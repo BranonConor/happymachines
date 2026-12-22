@@ -588,3 +588,38 @@ provider or generation calls.
 | Transit away | [room](asset-reviews/milestone5-indigo-cedar-transit-away.png) · `17e33c15cc9eba1f7a2f6bd665c2d07568be13830995b9e83a770e3875e08655` | [focused](asset-reviews/milestone5-indigo-cedar-transit-away-character-scale.png) · `eac911cd65d4d59e334fec2f748946bab4a6788be94790e0ac0dc38f010a6226` |
 | Work | [room](asset-reviews/milestone5-indigo-cedar-working.png) · `a7f2746b15636c39a5991a833dc1fbc1abd1eb7e06f9423e47a326e623513692` | [focused](asset-reviews/milestone5-indigo-cedar-working-character-scale.png) · `d6e643a7964a6ac40c42b4482b55eb7f490721a9ed059d070e1ae81a1b82923e` |
 | Unsupported action | [room](asset-reviews/milestone5-indigo-cedar-unsupported-action.png) · `514093435d43aa2c759ef8b9ff8b1203b67d6f734034f7f73b2b8d12d3a8d71d` | [focused](asset-reviews/milestone5-indigo-cedar-unsupported-action-character-scale.png) · `28f8c4f5309cba8e47fa8591f0a5ba67045b96f640f5e12a1cf74d79ab4423b7` |
+
+## Milestone 5 appearance integration: Saffron and Seafoam, 2026-12-21
+
+Saffron (`happymachines.studio-saffron`) and Seafoam
+(`happymachines.studio-seafoam`) are selectable **standing only** styles using
+their own approved `saffron-standing-8dir-review-01` and
+`seafoam-standing-8dir-review-01` sheets. Their native left, right and away
+frames remain in use during idle, transit, work and unsupported actions; neither
+pack supplies animation clips or borrows another identity. World translation and
+idle steam remain unchanged.
+
+Coverage is **13 selectable authored styles**: three animated packs (Copper,
+Mint and Lilac) and ten standing-only styles (Rose, Gold, Blue, Aqua, Plum,
+Blush, Indigo, Cedar, Saffron and Seafoam). Three of 16 approved standing
+designs remain unintegrated: Violet, Terracotta and Olive. This is not full
+animation coverage. Explicit prompt evidence remains seven men, six women and
+three unclassified; an 8/8 split is unverified. Saved appearance IDs and
+creation defaults are unchanged; random duplicate-free assignment is separate.
+
+Actual Chromium `createWorld` captures below show both identities at room and
+focused character scales. In each transit direction both positions changed;
+the intended facing and ground contact were visually checked. Working and
+unsupported celebration use the standing frame, and the idle steam is the
+existing fallback. Both approved sheets returned HTTP 200 (subsequent cached
+requests returned 304); no page/console errors or failed requests were observed.
+The isolated fixture made no provider or generation calls.
+
+| Renderer evidence | Room capture · SHA-256 | Focused capture · SHA-256 |
+| --- | --- | --- |
+| Idle | [room](asset-reviews/milestone5-saffron-seafoam-idle-room.png) · `272d1a833bbffd7584c9b1c8fc85f5580f662dbdfafd32c462fc406669a1fdd0` | [focused](asset-reviews/milestone5-saffron-seafoam-idle-character-scale.png) · `6f87276e67868103686bd0bbaec220e186132c56c9710c33c5daf436bc75e4e5` |
+| Transit left | [room](asset-reviews/milestone5-saffron-seafoam-left-room.png) · `98fd0468e660cc6ef87d3e15a7d670a2ccca01e95b0322b1eb0f4cf5a10a4591` | [focused](asset-reviews/milestone5-saffron-seafoam-left-character-scale.png) · `0cf4c79e9be9792ed26cd8590834e57f3a68fe0a0ef17e36a8027e0e230bd55e` |
+| Transit right | [room](asset-reviews/milestone5-saffron-seafoam-right-room.png) · `eb03b178dca050a8e03e6bdd173ac6351b83709bebfee10d6b0250282b856c74` | [focused](asset-reviews/milestone5-saffron-seafoam-right-character-scale.png) · `8b094dd51421a8820bdac17478da37e9a493c0b718e80f9c5303b40d11fc057f` |
+| Transit away | [room](asset-reviews/milestone5-saffron-seafoam-away-room.png) · `51f39cf825a55fbb2fdea9c1f9bb05e5c0c36a7a2831ff97b8c867e8fe074792` | [focused](asset-reviews/milestone5-saffron-seafoam-away-character-scale.png) · `97ba5671feefe0e0229eda14d447a601b870db4b6364df2f4038895deb33d30f` |
+| Work | [room](asset-reviews/milestone5-saffron-seafoam-working-room.png) · `7a6aa4a0e9d028864d2ca4a368b5751159be9e7e9064ef076cdcd44fe8adc173` | [focused](asset-reviews/milestone5-saffron-seafoam-working-character-scale.png) · `1fd76175b66104722023d1bf2eb17b2f151a88a5eb1ffde9b59dc996404f038a` |
+| Unsupported action | [room](asset-reviews/milestone5-saffron-seafoam-unsupported-action-room.png) · `a6aeb1e9e1f6990f0e613cd36927c9bcb03512cbfb202296238be58416e20e1c` | [focused](asset-reviews/milestone5-saffron-seafoam-unsupported-action-character-scale.png) · `293c10621f295b78fbe140ed84394fda5fac4d89c845d1f36673fad9f621da3f` |

@@ -11,7 +11,9 @@ import pack8 from "./characters/happymachines.studio-lilac.json";
 import pack9 from "./characters/happymachines.studio-mint.json";
 import pack10 from "./characters/happymachines.studio-plum.json";
 import pack11 from "./characters/happymachines.studio-rose.json";
-import pack12 from "./characters/happymachines.coworker-appearances.json";
+import pack12 from "./characters/happymachines.studio-saffron.json";
+import pack13 from "./characters/happymachines.studio-seafoam.json";
+import pack14 from "./characters/happymachines.coworker-appearances.json";
 
-export const CHARACTER_DEFINITION_PACK_CONTENTS: readonly unknown[] = [pack0, pack1, pack2, pack3, pack4, pack5, pack6, pack7, pack8, pack9, pack10, pack11];
-export const CHARACTER_APPEARANCE_PACK_CONTENTS: readonly unknown[] = [pack12];
+export const CHARACTER_DEFINITION_PACK_CONTENTS: readonly unknown[] = [pack0, pack1, pack2, pack3, pack4, pack5, pack6, pack7, pack8, pack9, pack10, pack11, pack12, pack13];
+export const CHARACTER_APPEARANCE_PACK_CONTENTS: readonly unknown[] = [pack14];

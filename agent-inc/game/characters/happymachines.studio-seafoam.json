@@ -1,0 +1,40 @@
+{
+  "id": "happymachines.studio-seafoam",
+  "version": 1,
+  "characters": [
+    {
+      "id": "happymachines.studio-seafoam",
+      "version": 1,
+      "frame": { "width": 48, "height": 48 },
+      "render": { "width": 0.95, "height": 1.32, "y": 0.67, "z": 0 },
+      "facings": ["left", "right", "away"],
+      "poses": ["idle", "stepA", "stepB", "working", "coffee", "sitting"],
+      "activityPoses": {
+        "idle": { "standing": "coffee", "seated": "sitting" },
+        "working": "working",
+        "moving": "walking"
+      },
+      "clips": {},
+      "activityMotion": {
+        "thinking": { "bobAmplitude": 0, "swayAmplitude": 0, "speed": 0, "tiltAmplitude": 0 },
+        "working": { "bobAmplitude": 0, "swayAmplitude": 0, "speed": 0, "tiltAmplitude": 0 },
+        "blocked": { "bobAmplitude": 0, "swayAmplitude": 0, "speed": 0, "tiltAmplitude": 0 },
+        "celebrating": { "bobAmplitude": 0, "speed": 0 }
+      },
+      "idle": { "bobAmplitude": 0, "swayAmplitude": 0, "speed": 0 },
+      "spriteArt": {
+        "render": { "width": 0.95, "height": 1.32, "y": 0.67, "z": 0 },
+        "staticFallback": "standing",
+        "idle": {
+          "assetId": "seafoam-standing-8dir-review-01",
+          "grid": { "frameWidth": 48, "frameHeight": 48, "columns": 4, "rows": 2 },
+          "frames": {
+            "left": { "row": 0, "column": 3 },
+            "right": { "row": 0, "column": 1 },
+            "away": { "row": 0, "column": 2 }
+          }
+        }
+      }
+    }
+  ]
+}
