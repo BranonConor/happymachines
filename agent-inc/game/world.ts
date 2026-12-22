@@ -2890,7 +2890,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const activityTilt = activityMotion
           ? (index % 2 ? -1 : 1) * activityMotion.tiltAmplitude * activityBlend : 0;
         model.group.rotation.z = reducedMotion ? 0 : idleSway + activitySway + activityTilt;
-        model.shadow.position.set(position.x, 0.095, position.z);
+        model.shadow.position.set(position.x, floorRecipe.contactY, position.z);
         model.shadow.scale.setScalar(index === selectedAgent && isLive ? 1.22 : 1);
         (model.shadow.material as THREE.MeshBasicMaterial).opacity =
           (index === selectedAgent && isLive ? 0.7 : 0.54) * (0.72 + daylightShadow * 0.28);
