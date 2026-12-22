@@ -71,17 +71,19 @@ never removed to satisfy that limit.
 
 ## Choose a model
 
-Open **Manage agents → Overview → Model provider → Add a model profile or see
-provider details**. Add a named Copilot, OpenAI-compatible HTTPS, Anthropic
+Open **Overview → Model provider → Add a model profile**. Add a named Copilot, OpenAI-compatible HTTPS, Anthropic
 HTTPS, Azure HTTPS, or local Ollama profile, then select a default for **new
 agents**. Ollama's default loopback endpoint is
 `http://127.0.0.1:11434/v1` and needs no key by default. Remote endpoints
 must use HTTPS, without URL credentials or query parameters.
 
 For subscription-backed engines, first connect an account in the
-**Subscription-backed accounts** section. ChatGPT opens its OAuth consent
-screen; choose an account with plan usage enabled, then add a **ChatGPT plan ·
-Responses API** profile and select one of that account's offered models. For
+**Connected accounts** section. ChatGPT opens its OAuth consent
+screen; choose an account with plan usage enabled, then add a **ChatGPT**
+profile and select one of that account's offered models. If the list fails or
+is empty, check the selected account's connection and use **Retry model list**.
+The profile cannot be saved until an offered model is selected; retrying the
+list does not sign in or change existing assignments. For
 Claude Code, run `claude setup-token` and paste the generated token into the
 local settings form, then add a **Claude Code subscription** profile. Both
 profiles can be selected for new agents or a new assignment on an existing
