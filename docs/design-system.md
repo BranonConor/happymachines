@@ -18,19 +18,21 @@ legacy pixel badges used by the office world, not the modern face. The root
 `favicon.svg` mirrors the light face for direct requests; the app selects the
 light or dark face for its browser tab according to its theme.
 
-The exact core fills from the supplied assets are charcoal `#25282A` and warm cream `#F8F3E5`. Supporting neutrals and semantic status colors are defined in `agent-inc-live/design-system.css` and are UI decisions, not additional logo colors.
+The exact core fills from the supplied assets are charcoal `#25282A` and warm cream `#F8F3E5`. Supporting neutrals and semantic status colors are UI decisions, not additional logo colors.
 
 ## Foundations
 
-`agent-inc-live/design-system.css` is the central home for semantic UI tokens. Components should consume the `--hm-*` tokens directly or the existing `--office-*` compatibility aliases defined on `.live-shell`. Avoid adding new component-specific color literals when a semantic token is appropriate.
+`agent-inc-live/src/shadcn.css` defines the active semantic UI tokens; application layout lives in `agent-inc-live/design-system.css` and feature stylesheets. Avoid adding new component-specific color literals when a semantic token is appropriate.
 
-The light theme uses warm cream page surfaces, soft ivory raised surfaces, charcoal text, and quiet neutral borders. The dark theme uses charcoal as the page color, subtly lifted charcoal surfaces, and warm cream text. Both themes use near-monochrome neutral interaction states; semantic info, success, warning, and danger colors stay distinct and restrained. Focus indicators use the `--hm-focus` token.
+The Overview drawer is the first scoped visual anchor: a quiet white surface and soft botanical-neutral summary in light mode, with charcoal `#25282A` and a lifted botanical-neutral summary in dark mode. Its `--hm-anchor-*` tokens are intentionally separate from shared shadcn colors, so other panels retain their current theme semantics. Text and borders use paired roles; status, error, disabled, and focus states continue to use existing accessible controls. Keep the drawer floating and its content left-aligned, with restrained accents rather than a global recolor.
+
+The canonical light/dark wordmarks and faces in the repository remain authoritative. No branding archive was supplied to this session or found in the worktree; the anchor uses the verified charcoal and existing assets, not an inferred archive identity. Other current surfaces use the neutral shadcn tokens in `shadcn.css`, and semantic status colors remain distinct.
 
 The rendered office artwork and its lighting remain unchanged. The app surround follows the active light/dark theme. Do not route scene materials or lighting through application theme tokens.
 
 ## Typography
 
-Martian Mono is for the wordmark, headings, navigation, section labels, and compact technical identifiers. Inter is for body copy, forms, help text, and longer reading. Use a readable body size and line height; reserve the monospaced face for hierarchy and brand character instead of applying it indiscriminately.
+The wordmark is artwork. The Overview header follows the existing system-monospace panel heading; body copy and controls retain the existing system sans stack. Use a readable body size and line height; reserve the monospaced face for hierarchy and compact identifiers.
 
 ## Layout and components
 
