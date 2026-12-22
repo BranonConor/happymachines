@@ -4,6 +4,11 @@
 
 ## Desks and conversations
 
+Open **Overview** from the office HUD for the office summary and configuration.
+From there, **Open Store** shows decorative upgrades; use **Back to Overview**
+or Escape to return to the Store entry. Escape closes Overview and returns
+focus to its HUD control.
+
 There are **16 desks**. Use **+ Add agent** in the HUD to open agent setup,
 enter a name and optional working instructions, then choose **Save & start
 chat**. A new agent takes an open desk automatically. Closing setup keeps the

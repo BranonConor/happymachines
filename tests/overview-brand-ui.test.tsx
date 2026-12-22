@@ -23,7 +23,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
       revision: 1, workspace: "/synthetic/fixture", connected: false, error: "Synthetic connection error",
       agents: [], personas: [], assignments: [], progression: [], projects: [], meetings: [], worktrees: [],
     };
-    for (const width of [320, 1280]) {
+    for (const width of [320, 540, 720, 1280]) {
       for (const theme of ["light", "dark"]) {
         const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
         const page = await context.newPage();
@@ -32,6 +32,15 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
         page.on("pageerror", error => errors.push(error.message));
         await page.addInitScript(`localStorage.setItem("agentcorp-harness-theme", "${theme}");
           window.EventSource = class { onmessage = null; addEventListener() {} close() {} };`);
+        if (width === 320 && theme === "light") {
+          await page.addInitScript(`(() => {
+            const getContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (...args) {
+              if (args[0] === "webgl" || args[0] === "webgl2") return null;
+              return getContext.apply(this, args);
+            };
+          })();`);
+        }
         await page.route("http://office.test/**", async route => {
           const path = new URL(route.request().url()).pathname;
           if (route.request().method() !== "GET") {
@@ -55,13 +64,39 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
         });
         try {
           await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-          const open = page.getByRole("button", { name: "Open workspace navigation" });
+          const open = page.getByRole("button", { name: "Open Overview" });
+          assert.ok(await open.evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return rect.left >= 0 && rect.right <= innerWidth && (hit === element || element.contains(hit));
+          }), "Overview entry point is visible and reachable");
+          assert.equal(await page.locator(".identity").evaluate(element => getComputedStyle(element).backgroundColor),
+            theme === "light" ? "rgb(255, 255, 255)" : "rgb(37, 40, 42)");
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "HUD fits viewport");
+          assert.equal(await page.locator(".navigation-toggle-label").isVisible(), width > 900);
+          for (const control of await page.locator(".identity button, .top-stats button").all()) {
+            assert.ok(await control.evaluate(element => {
+              const rect = element.getBoundingClientRect();
+              const parent = element.closest(".identity, .top-stats")!.getBoundingClientRect();
+              const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+              return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight &&
+                rect.left >= parent.left && rect.right <= parent.right &&
+                (hit === element || element.contains(hit));
+            }), `HUD control is in bounds and uncovered: ${await control.getAttribute("aria-label")}`);
+          }
+          if (process.env.OFFICE_SCREENSHOT_DIR) {
+            await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `hud-${theme}-${width}.png`) });
+          }
           await page.keyboard.press("Tab");
           await open.focus();
           await page.keyboard.press("Enter");
           const panel = page.locator("#workspace-navigation");
           const summary = panel.locator(".overview-office");
           await summary.waitFor();
+          await page.waitForFunction(() => {
+            const rect = document.querySelector("#workspace-navigation")?.getBoundingClientRect();
+            return rect && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+          });
           assert.equal(await page.locator("html").getAttribute("data-office-theme"), theme);
           assert.ok(await panel.evaluate(element => {
             const rect = element.getBoundingClientRect();
@@ -119,9 +154,56 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           if (process.env.OFFICE_SCREENSHOT_DIR) {
             await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `overview-${theme}-${width}-expanded.png`) });
           }
+          const storeEntry = panel.getByRole("button", { name: "Open Store" });
+          await storeEntry.scrollIntoViewIfNeeded();
+          await storeEntry.focus();
+          await page.keyboard.press("Enter");
+          const storeBack = page.getByRole("button", { name: "Back to Overview" });
+          await storeBack.waitFor();
+          await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Back to Overview");
+          if (process.env.OFFICE_SCREENSHOT_DIR) {
+            await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `store-${theme}-${width}.png`) });
+          }
+          await page.keyboard.press("Escape");
+          await storeEntry.waitFor();
+          await page.waitForFunction(() => document.activeElement?.textContent === "Open Store →");
+          await page.waitForFunction(() => {
+            const element = document.activeElement;
+            if (!(element instanceof HTMLElement)) return false;
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return hit === element || element.contains(hit);
+          });
+          const returnedFocus = await storeEntry.evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            const style = getComputedStyle(element);
+            const visibleFocus = style.outlineStyle !== "none" && style.outlineWidth !== "0px" || style.boxShadow !== "none";
+            return { visibleFocus, inBounds: rect.top >= 0 && rect.bottom <= innerHeight,
+              uncovered: hit === element || element.contains(hit), focusVisible: element.matches(":focus-visible") };
+          });
+          assert.ok(returnedFocus.visibleFocus && returnedFocus.inBounds && returnedFocus.uncovered,
+            `Returned focus at ${width}px in ${theme}: ${JSON.stringify(returnedFocus)}`);
+          if (process.env.OFFICE_SCREENSHOT_DIR) {
+            await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `overview-${theme}-${width}-return.png`) });
+          }
+          await page.keyboard.press("Enter");
+          await storeBack.waitFor();
+          await storeBack.click();
+          await storeEntry.waitFor();
+          await page.waitForFunction(() => document.activeElement?.textContent === "Open Store →");
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open Overview");
+          await open.click();
+          await summary.waitFor();
           await close.click();
-          assert.equal(await page.getByRole("button", { name: "Open workspace navigation" }).getAttribute("aria-expanded"), "false");
-          await page.getByRole("button", { name: /Manage agents/ }).click();
+          assert.equal(await page.getByRole("button", { name: "Open Overview" }).getAttribute("aria-expanded"), "false");
+          if (width === 320 && theme === "light") {
+            await page.getByText("3D office unavailable").waitFor();
+            await page.getByRole("button", { name: "Manage agents", exact: true }).click();
+          } else {
+            await page.getByRole("button", { name: /Manage agents/ }).click();
+          }
           const otherPanel = page.locator("#system-panel");
           await otherPanel.waitFor({ state: "visible" });
           assert.equal(await otherPanel.evaluate(element => {
