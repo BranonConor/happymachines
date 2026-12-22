@@ -100,7 +100,29 @@ from observed workspace, tool, verification, or diff events. The conversation
 shows that checkpoint so an interrupted task can be retried with its last known
 progress in view. Provider accounts live separately from room state
 in `.local/connections.json`; include it only in encrypted local backups and do
-not commit it. A migration from an older supported state keeps a
+not commit it. Only one server may use the installation's credential store at a
+time, even when servers use different workspaces, `--state` files, or ports.
+The store is the `connections.json` in the `.local` directory beside the
+running server's installation, with its parent directory resolved to its
+real path. Credential-file symbolic links and hard links are not supported.
+An exclusive `.local/connections.json.owner` marker is held until the server
+process exits, including while provider work is still in flight. A second
+server fails before loading the credential file or contacting a provider.
+This is a cooperative protocol for updated HappyMachines servers on a local
+filesystem; stop older versions before starting an updated one. It does not
+coordinate separate copies of the credential file containing the same tokens.
+
+An unclean exit can leave that marker behind; it is **not** automatically
+reclaimed based on a PID or age. To recover, first stop and verify that every
+HappyMachines server using this installation's credential store has exited,
+then remove only `.local/connections.json.owner` and restart. Never remove,
+rename, or replace a marker while an owner may still be running; doing so
+defeats the coordination. The marker is not a security boundary against other
+processes running as the same user. A crash or local write failure after a
+provider rotates a token can leave the saved token unusable; reconnecting may
+be necessary, and recovery is not guaranteed.
+
+A migration from an older supported state keeps a
 non-overwritten versioned backup alongside the state file. Unknown versions and invalid ledgers are
 refused. To roll back: stop the server, copy newer state somewhere safe,
 restore the matching backup to the state path, and run the older release.

@@ -133,8 +133,12 @@ guidance](https://developers.openai.com/api/docs/guides/rate-limits).
 Waiting for an already-running refresh is separately capped
 at 15 seconds. The credential mutation queue is not held during network
 requests or backoff. A failed local write is reported; after rename, a failed
-directory sync reports unconfirmed durability. Refresh serialization is not
-a cross-process lock. These are mock-tested integration behaviors, not live
+directory sync reports unconfirmed durability. Servers sharing a credential
+store are excluded for the lifetime of the owning process, independently of
+room state and port; a crashed owner's marker requires manual offline recovery
+as described in [safety and data](safety-and-data.md). This coordination does
+not recover a token when the provider rotates it but local persistence fails.
+These are mock-tested integration behaviors, not live
 provider verification. A restart during an unfinished turn and entitlement
 changes remain unverified.
 
