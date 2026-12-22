@@ -1694,6 +1694,8 @@
   to { opacity: 1; transform: translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"],
+  .live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"] { transition-duration: 50ms !important; }
   .live-shell #system-panel .activity-view,
   .live-shell #workspace-navigation .workspace-navigation-content > * { animation: none; }
 }

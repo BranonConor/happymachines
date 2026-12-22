@@ -41,7 +41,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             };
           })();`);
         }
-        await page.route("http://office.test/**", async route => {
+        await context.route("http://office.test/**", async route => {
           const path = new URL(route.request().url()).pathname;
           if (route.request().method() !== "GET") {
             writes.push(path);
@@ -93,6 +93,17 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           const panel = page.locator("#workspace-navigation");
           const summary = panel.locator(".overview-office");
           await summary.waitFor();
+          const reducedOverviewMotion = await panel.evaluate(element => {
+            const style = getComputedStyle(element);
+            return {
+              property: style.transitionProperty,
+              durationMs: Number.parseFloat(style.transitionDuration) *
+                (style.transitionDuration.endsWith("ms") ? 1 : 1000),
+            };
+          });
+          assert.ok(reducedOverviewMotion.durationMs <= 50, "Overview drawer respects reduced motion");
+          assert.ok(reducedOverviewMotion.property.split(",").map(property => property.trim()).includes("transform"),
+            "Overview drawer retains its transform transition property");
           await page.waitForFunction(() => {
             const rect = document.querySelector("#workspace-navigation")?.getBoundingClientRect();
             return rect && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
@@ -173,6 +184,19 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             const rect = element.getBoundingClientRect();
             const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
             return hit === element || element.contains(hit);
+          }, null, { timeout: 2_000 }).catch(async error => {
+            const state = await page.evaluate(() => {
+              const element = document.activeElement;
+              const drawer = document.querySelector<HTMLElement>("#workspace-navigation");
+              const rect = element instanceof HTMLElement ? element.getBoundingClientRect() : null;
+              return {
+                rect: rect?.toJSON(),
+                expanded: document.querySelector(".navigation-toggle")?.getAttribute("aria-expanded"),
+                transform: drawer ? getComputedStyle(drawer).transform : null,
+                transitionDuration: drawer ? getComputedStyle(drawer).transitionDuration : null,
+              };
+            });
+            throw new Error(`${width}px ${theme}: Store focus did not return visibly: ${JSON.stringify(state)}; ${error}`);
           });
           const returnedFocus = await storeEntry.evaluate(element => {
             const rect = element.getBoundingClientRect();
@@ -200,12 +224,27 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           assert.equal(await page.getByRole("button", { name: "Open Overview" }).getAttribute("aria-expanded"), "false");
           if (width === 320 && theme === "light") {
             await page.getByText("3D office unavailable").waitFor();
-            await page.getByRole("button", { name: "Manage agents", exact: true }).click();
-          } else {
-            await page.getByRole("button", { name: /Manage agents/ }).click();
           }
+          const manageButton = page.locator(".system-toggle");
+          await manageButton.focus();
+          await page.keyboard.press("Enter");
           const otherPanel = page.locator("#system-panel");
           await otherPanel.waitFor({ state: "visible" });
+          await page.waitForFunction(() => {
+            const panel = document.querySelector("#system-panel");
+            return !!panel && panel.contains(document.activeElement);
+          });
+          const reducedManagementMotion = await otherPanel.evaluate(element => {
+            const style = getComputedStyle(element);
+            return {
+              property: style.transitionProperty,
+              durationMs: Number.parseFloat(style.transitionDuration) *
+                (style.transitionDuration.endsWith("ms") ? 1 : 1000),
+            };
+          });
+          assert.ok(reducedManagementMotion.durationMs <= 50, "Management drawer respects reduced motion");
+          assert.ok(reducedManagementMotion.property.split(",").map(property => property.trim()).includes("transform"),
+            "Management drawer retains its transform transition property");
           assert.equal(await otherPanel.evaluate(element => {
             const probe = document.createElement("div");
             probe.style.backgroundColor = "var(--popover)";
@@ -214,6 +253,47 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             probe.remove();
             return same;
           }), true, "Unselected drawer retains its popover surface");
+          await page.keyboard.press("Escape");
+          await otherPanel.waitFor({ state: "hidden" });
+          await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Manage agents"));
+          if (width === 1280 && theme === "light") {
+            const standardPage = await context.newPage();
+            await standardPage.emulateMedia({ reducedMotion: "no-preference" });
+            await standardPage.addInitScript(`localStorage.setItem("agentcorp-harness-theme", "${theme}");
+              window.EventSource = class { onmessage = null; addEventListener() {} close() {} };`);
+            standardPage.on("pageerror", error => errors.push(error.message));
+            await standardPage.goto("http://office.test/", { waitUntil: "domcontentloaded" });
+            await standardPage.getByRole("button", { name: "Open Overview" }).click();
+            const standardOverview = standardPage.locator("#workspace-navigation");
+            await standardOverview.waitFor({ state: "visible" });
+            const standardOverviewMotion = await standardOverview.evaluate(element => {
+              const style = getComputedStyle(element);
+              return {
+                property: style.transitionProperty,
+                durationMs: Number.parseFloat(style.transitionDuration) *
+                  (style.transitionDuration.endsWith("ms") ? 1 : 1000),
+              };
+            });
+            assert.equal(standardOverviewMotion.durationMs, 240, "Overview drawer keeps its normal transition");
+            assert.equal(standardOverviewMotion.property, reducedOverviewMotion.property,
+              "Overview drawer preserves transition properties between motion preferences");
+            await standardOverview.getByRole("button", { name: "Close Overview" }).click();
+            await standardPage.getByRole("button", { name: "Open Overview" }).waitFor();
+            await standardPage.getByRole("button", { name: /Manage agents/ }).click();
+            const standardManagement = standardPage.locator("#system-panel");
+            await standardManagement.waitFor({ state: "visible" });
+            const standardManagementMotion = await standardManagement.evaluate(element => {
+              const style = getComputedStyle(element);
+              return {
+                property: style.transitionProperty,
+                durationMs: Number.parseFloat(style.transitionDuration) *
+                  (style.transitionDuration.endsWith("ms") ? 1 : 1000),
+              };
+            });
+            assert.equal(standardManagementMotion.durationMs, 240, "Management drawer keeps its normal transition");
+            assert.equal(standardManagementMotion.property, reducedManagementMotion.property,
+              "Management drawer preserves transition properties between motion preferences");
+          }
           assert.deepEqual(writes, []);
           assert.deepEqual(errors, []);
         } finally {
