@@ -1,6 +1,6 @@
 # Provider authentication and runtime contract findings
 
-**Snapshot:** 2026-12-22, based on repository revision
+**Snapshot:** 2026-12-22, originally based on repository revision
 `bf020612ff926e5af4a67081bab6bbaf09409cf1`. Provider documentation can
 change. This is a source and implementation review, not a signed-in
 acceptance test. No provider login, account status probe, consent, model
@@ -135,25 +135,30 @@ describe those two routes as the same implementation.
 `server/connections.ts` atomically writes `.local/connections.json` with
 owner-only directory/file modes on Unix. It is **plaintext JSON, not
 encrypted**, and permissions do not protect against the same OS user,
-privileged processes, backups, or every filesystem/platform. The current UI
-does not obtain explicit informed consent to plaintext storage. A Claude
+privileged processes, backups, or every filesystem/platform. The Connected accounts UI discloses plaintext storage and requires affirmative
+consent before a new ChatGPT sign-in or Claude token save. ChatGPT consent is
+bound to the pending sign-in attempt; the server also enforces consent before
+credential writes. Existing records are not presumed to have consent: their
+owners can explicitly allow storage for each account without reauthorizing.
+An expired ChatGPT credential cannot be refreshed until that account's
+storage consent is recorded. A Claude
 setup token is entered in the local browser form and sent to the server;
 connection list responses omit it, but it does transit that form/request.
 Loading a valid existing connection file hardens its permissions without
-rewriting its contents; explicit account changes and token refresh can still
-write credentials without informed storage consent.
+rewriting its contents or inferring consent. Consent is recorded as nonsecret
+per-account policy metadata and does not authorize provider usage or tools.
 Explicit credential changes are serialized and staged: a failure before the
 atomic rename leaves the prior in-memory and on-disk records intact. If the
 rename succeeds but the directory sync fails, the new record is visible in
 memory and on disk, but the operation reports that durability is unconfirmed.
-This transaction handling does not provide storage consent or encryption.
+This transaction handling does not provide encryption.
 ChatGPT access and refresh tokens are held server-side; an authorization URL
 can include a retained ID-token hint and must not be logged. Neither provider's
 credentials belong in room state, logs, or transcript. An OS-backed credential store is a candidate,
 not an implemented guarantee: validate availability, access, failure, and
 account ownership on each supported platform. If plaintext is unavoidable,
 explain the risk and obtain explicit consent **before** writing credentials;
-decline must leave no credential stored. Recovery and backups need equally
+decline leaves existing credentials unchanged and stores no new credential. Recovery and backups need equally
 clear protection and deletion semantics.
 
 Connection identifies a provider account, not the person authenticated to
