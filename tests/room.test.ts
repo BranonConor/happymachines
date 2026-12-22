@@ -9,6 +9,7 @@ import { RoomController } from "../server/room.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
 import { teamUpdatesByManager } from "../agent-inc-live/src/team-updates.js";
+import { contractorsFor } from "../agent-inc-live/src/contractors.js";
 import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT } from "../shared/team-recap.js";
 import { readWorktreeDiff, validateResearchWorktree, type RepositoryGrant } from "../server/repository.js";
 import { CURRENT_ROOM_SCHEMA_VERSION, MAX_AGENTS, type Adapter, type Agent, type AgentPermissionDecision, type AgentPermissionRequest,
@@ -219,6 +220,41 @@ test("provider tool progress keeps safe tool status and drops narration before i
     assert.equal(savedTask.trace.at(-1)?.title, "Delegated work");
   } finally {
     await room.close();
+  }
+});
+
+test("contractor observations recover under their owner without inventing a running worker outcome", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  const completedOwner = await createReady(room, 0);
+  const interruptedOwner = await createReady(room, 1);
+  await room.send(completedOwner.id, "First task");
+  await room.send(interruptedOwner.id, "Second task");
+  const completed = adapter.sessions.get(completedOwner.sessionId)!;
+  const interrupted = adapter.sessions.get(interruptedOwner.sessionId)!;
+  completed.emit(event("tool.execution_start", { toolCallId: "codex-contractor:done", toolName: "task" }));
+  completed.emit(event("tool.execution_complete", { toolCallId: "codex-contractor:done", result: { status: "completed" } }));
+  completed.emit(event("session.idle"));
+  interrupted.emit(event("tool.execution_start", { toolCallId: "claude-task:open", toolName: "task" }));
+  interrupted.emit(event("tool.execution_start", { toolCallId: "codex-contractor:unknown", toolName: "task" }));
+  interrupted.emit(event("tool.execution_complete", { toolCallId: "codex-contractor:unknown", unknown: true }));
+  assert.equal(contractorsFor(room.state.tasks!, interruptedOwner.id).find(item => item.source === "Codex")?.status, "unknown");
+  await room.close();
+
+  const recovered = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const finished = contractorsFor(recovered.state.tasks!, completedOwner.id);
+    const unknown = contractorsFor(recovered.state.tasks!, interruptedOwner.id);
+    assert.equal(finished.length, 1);
+    assert.equal(finished[0].status, "done");
+    assert.equal(finished[0].source, "Codex");
+    assert.equal(unknown.length, 2);
+    assert.equal(unknown.find(item => item.source === "Claude")?.status, "unknown");
+    assert.equal(unknown.find(item => item.source === "Codex")?.status, "unknown");
+    assert.notEqual(finished[0].id, unknown[0].id);
+  } finally {
+    await recovered.close();
   }
 });
 

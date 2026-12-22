@@ -1,6 +1,7 @@
 import type { AgentTask, AgentTraceStep } from "../../server/types";
 
-export type Contractor = { id: string; status: AgentTraceStep["status"]; startedAt: number };
+export type Contractor = { id: string; status: AgentTraceStep["status"]; startedAt: number;
+  source: "Codex" | "Claude" | "Provider"; progressToolName?: string };
 
 /** Provider-native delegation has a durable tool trace, independent of office personas. */
 export function contractorsFor(tasks: readonly AgentTask[], agentId: string): Contractor[] {
@@ -15,6 +16,10 @@ export function contractorsFor(tasks: readonly AgentTask[], agentId: string): Co
       result.set(id, {
         id, startedAt: step.startedAt,
         status: task.status !== "running" && step.status === "running" ? "unknown" : step.status,
+        source: step.toolCallId?.startsWith("codex-contractor:") ? "Codex" :
+          step.toolCallId?.startsWith("claude-task:") ? "Claude" : "Provider",
+        ...(step.status === "running" && task.status === "running" && step.progressToolName &&
+          /^[\w.:/-]{1,64}$/.test(step.progressToolName) ? { progressToolName: step.progressToolName } : {}),
       });
     }
   }
@@ -33,7 +38,8 @@ export function ContractorList({ contractors }: { contractors: readonly Contract
     <ul>
       {contractors.map((contractor, index) => <li key={contractor.id}>
         <span className="contractor-indicator" data-status={contractor.status} aria-hidden="true" />
-        <span>Contractor {index + 1}</span><small>{statusLabel[contractor.status]}</small>
+        <span>Contractor {index + 1}</span><small>{contractor.source}-reported · {statusLabel[contractor.status]}
+          {contractor.progressToolName ? ` · Using ${contractor.progressToolName}` : ""}</small>
       </li>)}
     </ul>
   </details>;

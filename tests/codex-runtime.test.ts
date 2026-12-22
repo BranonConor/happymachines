@@ -45,6 +45,16 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     if (turn !== 2 && turn !== 4) {
       notify("turn/completed", { turn: { id, status: "completed" } });
     } else if (turn === 2) {
+      for (const params of [
+        { threadId: "thread-test", item: { id: "untagged", senderThreadId: "thread-test", type: "collabAgentToolCall", tool: "spawnAgent", status: "completed", receiverThreadIds: ["untagged"], agentsStates: { untagged: { status: "running" } } } },
+        { threadId: "other-thread", turnId: id, item: { id: "wrong-thread", senderThreadId: "thread-test", type: "collabAgentToolCall", tool: "spawnAgent", status: "completed", receiverThreadIds: ["wrong-thread"], agentsStates: { "wrong-thread": { status: "running" } } } },
+        { threadId: "thread-test", turnId: "turn-1", item: { id: "stale", senderThreadId: "thread-test", type: "collabAgentToolCall", tool: "spawnAgent", status: "completed", receiverThreadIds: ["stale"], agentsStates: { stale: { status: "running" } } } },
+        { threadId: "thread-test", turnId: id, item: { id: "wrong-sender", senderThreadId: "other-thread", type: "collabAgentToolCall", tool: "spawnAgent", status: "completed", receiverThreadIds: ["wrong-sender"], agentsStates: { "wrong-sender": { status: "running" } } } },
+        { threadId: "thread-test", turnId: id, item: { id: "current", senderThreadId: "thread-test", type: "collabAgentToolCall", tool: "spawnAgent", status: "completed", receiverThreadIds: ["current"], agentsStates: { current: { status: "running" } } } }
+      ]) {
+        notify("item/started", params);
+        notify("item/completed", params);
+      }
       notify("item/agentMessage/delta", { turnId: "turn-1", delta: "stale" });
       notify("item/agentMessage/delta", { turnId: "unknown", delta: "unknown" });
       notify("item/completed", { turnId: "turn-1", item: { type: "agentMessage", text: "stale final" } });
@@ -67,9 +77,16 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   const session = await CodexAppServerSession.start({ cwd: root, codexHome: join(root, "home"), model: "test",
     token: "token", getToken: async () => "token", permission: async () => ({ kind: "reject", feedback: "Not permitted" }) });
   const events: { type: string; taskId?: string; text?: string }[] = [];
-  session.onEvent(event => events.push({ type: event.type, taskId: event.taskId,
+  const contractorEvents: { taskId?: string; id?: string }[] = [];
+  session.onEvent(event => {
+    if (event.type === "tool.execution_start") {
+      contractorEvents.push({ taskId: event.taskId, id: event.data.toolCallId });
+      return;
+    }
+    events.push({ type: event.type, taskId: event.taskId,
     ...(event.type === "assistant.message_delta" ? { text: event.data.deltaContent } :
-      event.type === "assistant.message" ? { text: event.data.content } : {}) }));
+      event.type === "assistant.message" ? { text: event.data.content } : {}) });
+  });
   const waitFor = (type: string, taskId: string) => new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => { off(); reject(new Error(`Timed out waiting for ${type} on ${taskId}.`)); }, 5_000);
     const off = session.onEvent(event => {
@@ -86,6 +103,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     const secondFinal = waitFor("assistant.message", "task-2");
     await session.send("second", "task-2");
     await secondFinal;
+    assert.deepEqual(contractorEvents, [{ taskId: "task-2", id: "codex-contractor:current" }]);
     await session.abort();
     assert.equal(await readFile(join(root, "interrupts"), "utf8"), "turn-2\n");
     const thirdDone = waitFor("session.idle", "task-3");
@@ -156,10 +174,12 @@ for await (const line of rl) {
   } else if (message.id >= 901 && message.result?.decision === "accept") {
     const current = message.id - 900;
     for (const [tool, status] of [["spawnAgent", "running"], ["wait", "completed"]]) {
-      send({ jsonrpc: "2.0", method: "item/completed", params: {
-        turnId: "turn-" + current, item: { type: "collabAgentToolCall", id: tool + current, tool, status: "completed",
+      const params = {
+        threadId: "thread-test", turnId: "turn-" + current, item: { type: "collabAgentToolCall", id: tool + current, senderThreadId: "thread-test", tool, status: "completed",
           receiverThreadIds: ["contractor-" + current], agentsStates: { ["contractor-" + current]: { status } } }
-      } });
+      };
+      send({ jsonrpc: "2.0", method: "item/started", params });
+      send({ jsonrpc: "2.0", method: "item/completed", params });
     }
     send({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { delta: "Codex turn " + current } });
     send({ jsonrpc: "2.0", method: "item/completed", params: { item: { type: "agentMessage", id: "message-" + current, text: "Codex turn " + current } } });
@@ -202,13 +222,13 @@ for await (const line of rl) {
       });
     });
     const first = completed("Codex turn 1");
-    await session.send("first turn");
+    await session.send("first turn", "task-first");
     await first;
     const newRepository = join(root, "new-repository");
     await mkdir(newRepository);
     await session.setWorkingDirectory(newRepository);
     const second = completed("Codex turn 1");
-    await session.send("resumed turn");
+    await session.send("resumed turn", "task-resumed");
     await second;
   } finally {
     await session.disconnect();

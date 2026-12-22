@@ -97,6 +97,24 @@ have different native tool sets and permission behavior; custom tool parity
 does not make their filesystem sandboxes equivalent.
 Review the Agent SDK's Anthropic Commercial Terms before redistributing the app.
 
+## Provider-native contractors
+
+The team surfaces show provider-reported contractor observations from the owning
+agent's durable task trace, not office teammates or separately granted agents.
+Copilot SDK subagent start, completion and failure notifications, Claude SDK
+task start, progress and terminal notifications, and Codex collab agent state
+reports feed the existing shared tool trace. Claude's reported tool name can
+appear as progress; provider prompts, status messages and private narration are
+not displayed as contractor progress. Codex requires matching parent thread,
+sender thread, turn and an observed call start; late and duplicate call events
+cannot supersede newer call observations. A spawn acknowledgement or pending
+initialization alone is not evidence that a worker is running. Missing or
+unrecognized observations are omitted; a previously running worker reported
+as not found and an unfinished trace after its parent turn ends are
+unconfirmed, not successful. Other lifecycle
+and progress states are not inferred. The adapters and recovery behavior are
+covered by synthetic tests, not authenticated live-provider verification.
+
 ## Migration sequence
 
 1. **Implemented foundation:** application-owned runtime events and permission decisions; Copilot translation at the adapter boundary.
