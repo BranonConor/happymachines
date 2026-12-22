@@ -6227,6 +6227,17 @@ export class RoomController {
     return undefined;
   }
 
+  private delegationManagerRepositoryWait(meeting: Meeting, owner: Meeting["owners"][number]): string | undefined {
+    if (!meeting.automaticDelegation || !meeting.repository) return undefined;
+    const manager = this.state.agents.find(agent => agent.id === meeting.sourceAgentId);
+    const access = this.meetingRepositoryScope(meeting, owner) === "edit" ? "Edit" : "Read";
+    if (!manager || !this.canRead(manager, meeting.repository) ||
+      access === "Edit" && !this.canWrite(manager, meeting.repository)) {
+      return `Waiting for the manager to regain ${access} access to ${meeting.repository}.`;
+    }
+    return undefined;
+  }
+
   private meetingFollowUpEdits(meeting: Meeting, agent: Agent, repository: string, owner?: Meeting["owners"][number],
     previous?: AgentTask): boolean {
     const scope = this.meetingRepositoryScope(meeting, owner);
@@ -6828,6 +6839,11 @@ export class RoomController {
         updateWaitingReason(meeting, owner, ownerWait);
         continue;
       }
+      const managerAccessWait = this.delegationManagerRepositoryWait(meeting, owner);
+      if (managerAccessWait) {
+        updateWaitingReason(meeting, owner, managerAccessWait);
+        continue;
+      }
       const agent = this.state.agents.find(item => item.id === owner.agentId);
       // Retire stale handoffs before they consume a worker slot or reserve
       // repository paths. The dispatcher repeats this check to cover races
@@ -6978,6 +6994,7 @@ export class RoomController {
     if (!this.meetingOwnerHasCurrentAssignment(agent, owner) || agent.phase !== "idle" || !this.sessions.has(agentId) ||
       this.lifecycle.has(agentId) || this.meetingTurns.has(agentId) || agent.review || agent.accessRequest ||
       this.nextUserPrompt(agent) || this.delegationOwnerWait(meeting, owner) || this.meetingRepositoryWait(meeting, agent, owner) ||
+      this.delegationManagerRepositoryWait(meeting, owner) ||
       meeting.status !== "completed" || !meeting.owners.includes(owner) || owner.status !== "queued" || !owner.startApproved ||
       changesRequestedMeetingDependency(meeting.owners, agentId) || failedMeetingDependency(meeting.owners, agentId) ||
       (owner.dependsOn ?? []).some(id => meeting.owners.find(candidate => candidate.agentId === id)?.status !== "completed")) return;
