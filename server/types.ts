@@ -20,7 +20,7 @@ export const MAX_AGENTS = 16;
 /** One manager plus the largest team that can fit in the office. */
 export const MAX_TEAM_DELEGATION_TASKS = MAX_AGENTS - 1;
 /** Latest room state schema; migrations and the saved-state type advance together. */
-export const CURRENT_ROOM_SCHEMA_VERSION = 38 as const;
+export const CURRENT_ROOM_SCHEMA_VERSION = 39 as const;
 export type PersonaMemory = { id: string; text: string; provenance: string; approvedAt: number };
 export type AgentPersona = {
   id: string; name: string; artId: number; appearanceId?: string; characterDefinitionId?: string; createdAt: number; updatedAt: number;
@@ -186,6 +186,9 @@ export type Assignment = {
   repository?: RepositoryGrant; startedAt: number; endedAt?: number; outcome?: string;
   status: "active" | "completed" | "interrupted"; messages: Message[];
   retention?: "keep" | "delete-sdk";
+  /** Human verification, retained independently of the bounded task history. No XP is awarded. */
+  verifiedObjectives?: { workItemId: string; taskId: string; agentId: string; assignmentId: string;
+    goal: string; evidence: string; verifiedAt: number }[];
   followUps?: { meetingId: string; task: string }[];
 };
 export type MeetingIntegrationWorktree = { repository: string; path: string; branch: string; baseCommit: string; mergedTree?: string;
@@ -302,7 +305,7 @@ export type ProviderReconnectPreset = "quick" | "steady" | "patient";
 export type QueuedPrompt = { agentId: string; assignmentId: string; requestId: string; prompt: string; createdAt: number;
   /** Delivery may have reached the provider before a crash or connection failure. Never replay it automatically. */
   deliveryState?: "needs-review"; recoveryTaskId?: string; deliveryError?: string };
-export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | typeof CURRENT_ROOM_SCHEMA_VERSION; personas?: AgentPersona[]; assignments?: Assignment[];
+export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | typeof CURRENT_ROOM_SCHEMA_VERSION; personas?: AgentPersona[]; assignments?: Assignment[];
   tasks?: AgentTask[];
   workItems?: AgentWorkItem[];
   /** User messages waiting for an agent's active or starting turn to finish. */
