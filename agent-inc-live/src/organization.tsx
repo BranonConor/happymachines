@@ -15,7 +15,7 @@ export function Organization({ members, meetings, open, manage }: {
   open: (sessionId: string) => void; manage: (sessionId: string) => void;
 }) {
   const byId = new Map(members.map(member => [member.id, member]));
-  const teams = members.filter(member => member.memberIds?.some(id => byId.has(id)));
+  const teams = members.filter(member => member.memberIds !== undefined);
   const assigned = new Set(teams.flatMap(member => member.memberIds ?? []));
   const independent = members.filter(member => !assigned.has(member.id) && !teams.includes(member));
 
@@ -38,12 +38,21 @@ export function Organization({ members, meetings, open, manage }: {
           aria-label={`Edit ${manager.name}'s team`}><Settings2Icon /></Button>
       </div>
       <ContractorList contractors={manager.contractors} />
+      {manager.memberIds?.length === 0 && <p className="org-notice">
+        No teammates selected. New automatic assignments are paused.
+      </p>}
+      {!!manager.memberIds?.some(id => !byId.has(id)) && <p className="org-notice">
+        Some saved teammates are no longer active. Edit this team to review them.
+      </p>}
       <ul className="org-reports" aria-label={`${manager.name}'s direct reports`}>
         {(manager.memberIds ?? []).flatMap(id => {
           const teammate = byId.get(id);
           if (!teammate) return [];
           const rapport = teamRapport(meetings, manager.id, id);
-          return [<li key={id}>{person(teammate)}
+          return [<li key={id}><div className="org-manager">{person(teammate)}
+            <Button size="icon-sm" variant="ghost" onClick={() => manage(teammate.sessionId)}
+              aria-label={`Configure ${teammate.name}'s team`}><Settings2Icon /></Button>
+          </div>
             {rapport.completedHandoffs > 0 && <div className="org-rapport" title={`${rapport.acceptedReviews} accepted reviews`}>
               {rapport.completedHandoffs} completed {rapport.completedHandoffs === 1 ? "handoff" : "handoffs"}
               {rapport.acceptedReviews > 0 && ` · ${rapport.acceptedReviews} accepted`}
