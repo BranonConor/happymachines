@@ -9,7 +9,7 @@ import { build } from "vite";
 
 const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
-test("fresh entry is keyboard accessible and does not request provider data before action", {
+test("fresh entry is keyboard accessible and does not request model catalogs before action", {
   skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-entry-ui-"));
@@ -39,6 +39,11 @@ test("fresh entry is keyboard accessible and does not request provider data befo
           return route.fulfill({ json: ["a", "b"].map(id => ({ id, provider: "chatgpt", label: `Account ${id}`,
             connectedAt: 1, planUsage: true, storageConsentRequired: false })) });
         }
+        if (path === "/api/connections/copilot/status") {
+          requests.push(path);
+          return route.fulfill({ json: { configured: false,
+            accountRuntimeMessage: "Copilot account runtime is disabled pending token-isolation verification." } });
+        }
         if (path === "/api/connections/chatgpt/models") {
           const id = url.searchParams.get("id");
           requests.push(`models:${id}`);
@@ -63,13 +68,16 @@ test("fresh entry is keyboard accessible and does not request provider data befo
       try {
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
         await page.getByRole("heading", { name: "Choose how your office works" }).waitFor();
-        assert.deepEqual(requests, []);
+        assert.ok(requests.every(path => path === "/api/connections"),
+          `Only local connection metadata may load before provider selection: ${requests.join(", ")}`);
         assert.equal(await page.locator("canvas").count(), 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         const copilot = page.getByRole("radio", { name: "GitHub Copilot" });
         await copilot.focus();
         await page.keyboard.press("Space");
-        await page.getByText(/Interactive Copilot sign-in has not been validated/).waitFor();
+        await page.getByRole("region", { name: "GitHub Copilot account sign-in" }).waitFor();
+        await page.getByText(/GitHub Copilot sign-in is not configured for this server/).waitFor();
+        await page.getByText(/Copilot account runtime is disabled pending token-isolation verification/).waitFor();
         await page.getByRole("radio", { name: "Claude Code" }).check();
         await page.getByText(/may require Anthropic approval/).waitFor();
         await page.getByRole("radio", { name: "ChatGPT" }).check();

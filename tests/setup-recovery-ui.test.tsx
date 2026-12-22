@@ -119,7 +119,8 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
           assert.match(await help.innerText(), /Copilot Requests/);
           assert.match(await help.innerText(), /Classic tokens are not supported/);
           assert.match(await help.innerText(), /restart HappyMachines/i);
-          assert.ok((await help.getByRole("link").getAttribute("href"))?.startsWith("https://docs.github.com/"));
+          assert.ok((await help.getByRole("link", { name: "GitHub's one-time device flow" }).getAttribute("href"))
+            ?.startsWith("https://docs.github.com/"));
           assert.equal(await help.locator("input").count(), 0, "No credential entry in the browser");
           assert.ok(await help.evaluate(element => {
             const rect = element.getBoundingClientRect();

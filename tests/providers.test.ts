@@ -4,6 +4,10 @@ import { COPILOT_PROFILE, safeProviderError, sessionModel, validateProfile } fro
 
 test("Copilot account remains auto and supports explicit account models", () => {
   assert.deepEqual(sessionModel(COPILOT_PROFILE), { model: "auto" });
+  const defaultProfile = validateProfile(COPILOT_PROFILE);
+  assert.notEqual(defaultProfile, COPILOT_PROFILE);
+  defaultProfile.model = "mutated-test-model";
+  assert.equal(COPILOT_PROFILE.model, "auto");
   assert.deepEqual(sessionModel(validateProfile({ id: "account-sonnet", kind: "copilot", model: "claude-sonnet-5" })),
     { model: "claude-sonnet-5" });
 });

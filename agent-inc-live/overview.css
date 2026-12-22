@@ -43,6 +43,28 @@
   border-radius: var(--radius);
 }
 .provider-entry :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.copilot-device-signin { display: grid; justify-items: start; gap: 12px; min-width: 0; }
+.copilot-device-code {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  max-width: 100%;
+  padding: 14px 16px;
+  border-inline-start: 3px solid var(--primary);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: color-mix(in srgb, var(--primary) 7%, var(--background));
+}
+.copilot-device-code strong {
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.5rem;
+  letter-spacing: 0.12em;
+  overflow-wrap: anywhere;
+}
+.copilot-device-code a { color: var(--foreground); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.copilot-device-signin p,
+.copilot-device-code small { max-width: 68ch; margin: 0; overflow-wrap: anywhere; }
+.copilot-device-signin :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 
 .live-shell .overview-list {
   display: grid;

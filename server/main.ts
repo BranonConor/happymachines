@@ -1,11 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, realpathSync } from "node:fs";
 import { readFile, mkdir, readdir, realpath, writeFile, link, unlink } from "node:fs/promises";
 import { resolve, join, extname, dirname, parse } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { FileStore, StoreConflictError } from "./storage.js";
 import { SdkAdapter } from "./sdk.js";
+import { CopilotClient } from "@github/copilot-sdk";
 import { RoomController } from "./room.js";
 import { TaskPreviewManager } from "./task-preview.js";
 import { TaskCheckRunner } from "./task-checks.js";
@@ -13,8 +15,9 @@ import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { safeProviderError } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
+import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE, CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
 import { openOwnedConnectionStore } from "./connection-ownership.js";
-import { blocksProviderEntryRequest, saveModelProfile, selectProviderEntry } from "./provider-entry.js";
+import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction } from "./connection-actions.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
 import type { NewAgentProfile } from "./types.js";
@@ -77,8 +80,34 @@ process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
 const connectionStore = await openOwnedConnectionStore(resolve(root, "../.local/connections.json"));
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
+const copilotSignIn = new CopilotSignIn(connectionStore, {
+  clientId: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID,
+  clientSecret: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET
+});
+const copilotRuntimeRoot = resolve(root, "../.local/copilot-accounts");
 const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
-  id => chatGPTSignIn.planAccessToken(id));
+  id => chatGPTSignIn.planAccessToken(id), {
+    contextForProfile: profile => {
+      if (profile.engine !== "github-copilot") return { id: "ambient" };
+      if (!profile.connectionId) throw new Error("GitHub Copilot account profiles must name a connected local account.");
+      return { id: `copilot-account:${profile.connectionId}` };
+    },
+    createClient: context => {
+      if (context.id === "ambient") return new CopilotClient({ workingDirectory: workspace });
+      const match = /^copilot-account:([a-f0-9]{24})$/.exec(context.id);
+      if (!match) throw new Error("Invalid Copilot account runtime context.");
+      const baseDirectory = resolve(copilotRuntimeRoot, match[1]);
+      mkdirSync(baseDirectory, { recursive: true, mode: 0o700 });
+      chmodSync(baseDirectory, 0o700);
+      if (realpathSync(baseDirectory) !== baseDirectory) throw new Error("Copilot account runtime directory moved or became a symlink.");
+      return new CopilotClient({ workingDirectory: workspace, baseDirectory, useLoggedInUser: false,
+        env: copilotRuntimeEnvironment(baseDirectory), logLevel: "none", mode: "empty" });
+    },
+    tokenProviderForProfile: profile => profile.engine === "github-copilot" && profile.connectionId
+      ? copilotSignIn.tokenProvider(profile.connectionId) : undefined,
+    tokenForProfile: profile => profile.engine === "github-copilot" && profile.connectionId
+      ? copilotSignIn.accessToken(profile.connectionId) : Promise.resolve(undefined)
+  });
 const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
 const statePath = resolve(value("--state") ?? resolve(root, "../.local/happymachines-dev-state.json"));
 const removedRuntimeHomes = await cleanAbandonedPrivateRuntimeHomes();
@@ -185,7 +214,9 @@ const server = createServer(async (request, response) => {
       }
       if (url.pathname === "/api/provider-entry" && request.method === "POST") {
         const body = await payload(request);
-        await selectProviderEntry(room, chatGPTSignIn, body);
+        if (body.provider === "copilot") {
+          await selectCopilotProviderEntry(room, copilotSignIn, profile => adapter.listModels(profile), body);
+        } else await selectProviderEntry(room, chatGPTSignIn, body);
         void room.connect(true).catch(error => console.error("Selected provider connection:", error));
         return json(response, 200, room.state);
       }
@@ -539,9 +570,15 @@ const server = createServer(async (request, response) => {
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
+      if (url.pathname === "/api/connections/copilot/status" && request.method === "GET") {
+        return json(response, 200, { configured: copilotSignIn.configured(),
+          accountRuntimeMessage: COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE });
+      }
       if (request.method === "POST" && ["/api/connections/chatgpt/start", "/api/connections/chatgpt/cancel", "/api/connections/storage-consent",
+        "/api/connections/copilot/start", "/api/connections/copilot/poll", "/api/connections/copilot/cancel",
         "/api/connections/claude/connect"].includes(url.pathname)) {
-        return json(response, 200, await connectionAction(url.pathname, await payload(request), connectionStore, chatGPTSignIn, origin));
+        return json(response, 200, await connectionAction(url.pathname, await payload(request), connectionStore,
+          chatGPTSignIn, copilotSignIn, origin));
       }
       if (url.pathname === "/api/connections/disconnect" && request.method === "POST") {
         const body = await payload(request);
@@ -550,12 +587,16 @@ const server = createServer(async (request, response) => {
         if (!provider) throw new Error("Selected account was not found.");
         await connectionStore.beginDisconnect(body.id);
         try {
-          await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" : "claude-code", body.id);
-          const remoteRevoked = provider === "chatgpt" ? await chatGPTSignIn.revoke(body.id) : null;
+          await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" :
+            provider === "copilot" ? "github-copilot" : "claude-code", body.id);
+          if (provider === "copilot") await adapter.disconnectCopilotAccount(body.id);
+          const remoteRevoked = provider === "chatgpt" ? await chatGPTSignIn.revoke(body.id) :
+            provider === "copilot" ? await copilotSignIn.revoke(body.id) : null;
           await connectionStore.remove(body.id);
           return json(response, 200, { connections: connectionStore.list(), remoteRevoked });
         } finally {
           if (provider === "chatgpt") chatGPTSignIn.endDisconnect(body.id);
+          if (provider === "copilot") copilotSignIn.endDisconnect(body.id);
           await connectionStore.endDisconnect(body.id);
         }
       }
@@ -563,6 +604,13 @@ const server = createServer(async (request, response) => {
         const id = url.searchParams.get("id");
         if (!id) throw new Error("Choose a ChatGPT account.");
         return json(response, 200, await chatGPTSignIn.models(id));
+      }
+      if (url.pathname === "/api/connections/copilot/models" && request.method === "GET") {
+        const id = url.searchParams.get("id");
+        if (!id) throw new Error("Choose a GitHub Copilot account.");
+        const profile = { id: "copilot-account", kind: "copilot", engine: "github-copilot",
+          connectionId: id, model: "auto" } as const;
+        return json(response, 200, await adapter.listModels(profile));
       }
       if (url.pathname === "/api/search-capability" && request.method === "GET") return json(response, 200, adapter.search.capability);
       if (url.pathname === "/api/create" && request.method === "POST") {
@@ -831,7 +879,7 @@ const server = createServer(async (request, response) => {
       }
       if (url.pathname === "/api/model-profile" && request.method === "POST") {
         const body = await payload(request);
-        await saveModelProfile(room, connectionStore, chatGPTSignIn, body);
+        await saveModelProfile(room, connectionStore, chatGPTSignIn, body, copilotSignIn, profile => adapter.listModels(profile));
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/model-default" && request.method === "POST") {

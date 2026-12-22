@@ -1,7 +1,8 @@
 import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
+import { CopilotSignIn } from "./copilot-auth.js";
 
 export async function connectionAction(path: string, body: Record<string, unknown>, store: ConnectionStore,
-  signIn: ChatGPTSignIn, origin: string): Promise<unknown> {
+  signIn: ChatGPTSignIn, copilotSignIn: CopilotSignIn, origin: string): Promise<unknown> {
   if (path === "/api/connections/chatgpt/start") {
     if (body.connectionId !== undefined && typeof body.connectionId !== "string") throw new Error("Invalid ChatGPT account selection.");
     if (body.storageConsent !== true) throw new Error("Plaintext credential storage consent is required. Review and allow storage for this account in Connected accounts.");
@@ -15,8 +16,23 @@ export async function connectionAction(path: string, body: Record<string, unknow
       typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/.test(body.attemptId)) throw new Error("Invalid sign-in attempt.");
     return signIn.cancel(body.browserId, body.attemptId);
   }
+  if (path === "/api/connections/copilot/start") {
+    if (body.storageConsent !== true) throw new Error("Plaintext credential storage consent is required. Review and allow storage for this account in Connected accounts.");
+    if (typeof body.browserId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.browserId)) throw new Error("Invalid sign-in client.");
+    if (typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.attemptId)) {
+      throw new Error("Invalid sign-in attempt.");
+    }
+    return copilotSignIn.start(body.browserId, true, body.attemptId);
+  }
+  if (path === "/api/connections/copilot/poll" || path === "/api/connections/copilot/cancel") {
+    if (typeof body.browserId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.browserId) ||
+      typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/.test(body.attemptId)) throw new Error("Invalid sign-in attempt.");
+    return path.endsWith("/poll")
+      ? copilotSignIn.poll(body.browserId, body.attemptId)
+      : copilotSignIn.cancel(body.browserId, body.attemptId);
+  }
   if (path === "/api/connections/storage-consent") {
-    if (typeof body.id !== "string" || (body.provider !== "chatgpt" && body.provider !== "claude")) throw new Error("Choose an account.");
+    if (typeof body.id !== "string" || (body.provider !== "chatgpt" && body.provider !== "claude" && body.provider !== "copilot")) throw new Error("Choose an account.");
     await store.allowStorage(body.id, body.provider, body.storageConsent);
     return { connections: store.list() };
   }

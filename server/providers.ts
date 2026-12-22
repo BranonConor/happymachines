@@ -15,7 +15,7 @@ export type ModelProfile = {
   supportsVision?: boolean;
   supportsReasoningEffort?: boolean;
   /** Selects a native subscription-backed agent runtime instead of a Copilot model endpoint. */
-  engine?: "chatgpt-plan" | "claude-code";
+  engine?: "chatgpt-plan" | "claude-code" | "github-copilot";
   /** Local account record used by the selected engine. */
   connectionId?: string;
 };
@@ -38,11 +38,18 @@ export function validateProfile(input: unknown): ModelProfile {
     !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(value.model)) throw new Error("Invalid model profile fields.");
   const profile = value as ModelProfile;
   if (profile.kind === "copilot") {
-    if (Object.keys(value).some(key => !["id", "kind", "model"].includes(key)) ||
+    if (profile.engine === "github-copilot") {
+      if (!profile.connectionId || !/^[a-zA-Z0-9_-]{1,64}$/.test(profile.connectionId) ||
+        Object.keys(value).some(key => !["id", "kind", "model", "engine", "connectionId"].includes(key))) {
+        throw new Error("GitHub Copilot account profiles must name a connected local account.");
+      }
+      return { ...profile };
+    }
+    if (profile.engine !== undefined || Object.keys(value).some(key => !["id", "kind", "model"].includes(key)) ||
       (profile.id === "copilot" && profile.model !== "auto")) {
       throw new Error("Copilot profiles have only an ID and model; the built-in default is immutable.");
     }
-    return profile.id === "copilot" ? COPILOT_PROFILE : { ...profile };
+    return { ...profile };
   }
   if (profile.engine !== undefined) {
     const expectedKind = profile.engine === "chatgpt-plan" ? "openai" : profile.engine === "claude-code" ? "anthropic" : undefined;

@@ -4,7 +4,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGPTSignIn, ConnectionStore } from "../server/connections.js";
-import { blocksProviderEntryRequest, saveModelProfile, selectProviderEntry } from "../server/provider-entry.js";
+import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE, CopilotSignIn } from "../server/copilot-auth.js";
+import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "../server/provider-entry.js";
 import { validateProfile, type ModelProfile } from "../server/providers.js";
 import type { Room } from "../server/types.js";
 
@@ -14,7 +15,8 @@ test("entry route blocks office mutations without blocking account setup", () =>
     assert.equal(blocksProviderEntryRequest(false, "POST", path), false, path);
   }
   for (const path of ["/api/provider-entry", "/api/connections/chatgpt/start",
-    "/api/connections/chatgpt/cancel", "/api/connections/disconnect", "/api/connections/storage-consent"]) {
+    "/api/connections/chatgpt/cancel", "/api/connections/copilot/start", "/api/connections/copilot/poll",
+    "/api/connections/copilot/cancel", "/api/connections/disconnect", "/api/connections/storage-consent"]) {
     assert.equal(blocksProviderEntryRequest(true, "POST", path), false, path);
   }
   assert.equal(blocksProviderEntryRequest(true, "GET", "/api/copilot-models"), true);
@@ -79,6 +81,7 @@ test("saved subscription profiles validate the live account binding and ChatGPT 
       await waiting;
       return Response.json({ models: [{ slug: "supported-model", visibility: "list" }] });
     });
+
     const pending = saveModelProfile(room, store, delayedSignin, { id: "chatgpt-raced", kind: "openai",
       model: "supported-model", engine: "chatgpt-plan", connectionId: "chatgpt-account" });
     await requestStarted;
@@ -89,4 +92,44 @@ test("saved subscription profiles validate the live account binding and ChatGPT 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("Copilot account entry and profile save fail before token, catalog, or office side effects", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-copilot-profile-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    const now = Date.now();
+    const credential = { id: "copilot-account", provider: "copilot" as const, clientId: "oauth-client",
+      subject: "12345", login: "fixture-user", accessToken: "fake-access-token-for-offline-tests",
+      refreshToken: "fake-refresh-token-for-offline-tests", expiresAt: now + 8 * 60 * 60_000,
+      refreshExpiresAt: now + 30 * 24 * 60 * 60_000, updatedAt: now };
+    await store.saveCopilot(credential, true);
+    let networkCalls = 0;
+    let modelCalls = 0;
+    const signIn = new CopilotSignIn(store, { clientId: "oauth-client", clientSecret: "fake-secret" }, async () => {
+      networkCalls++;
+      throw new Error("No provider request is allowed before the runtime gate.");
+    });
+    const models = async () => {
+      modelCalls++;
+      return [{ id: "gpt-6.1-sol", name: "GPT-6.1 Sol" }];
+    };
+    const profiles: ModelProfile[] = [];
+    const room = {
+      assertProviderEntryRequired() {},
+      async completeProviderEntryProfile(input: unknown) { profiles.push(validateProfile(input)); },
+      async addModelProfile(input: unknown) { profiles.push(validateProfile(input)); }
+    };
+    await assert.rejects(selectCopilotProviderEntry(room, signIn, models, {
+      provider: "copilot", accountId: "copilot-account", model: "gpt-6.1-sol"
+    }), error => error instanceof Error && error.message === COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
+    await assert.rejects(saveModelProfile(room, store, new ChatGPTSignIn(store, "fixture"), {
+      id: "copilot-saved", kind: "copilot", model: "gpt-6.1-sol", engine: "github-copilot",
+      connectionId: "copilot-account"
+    }, signIn, models), error => error instanceof Error && error.message === COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
+    assert.equal(networkCalls, 0);
+    assert.equal(modelCalls, 0);
+    assert.equal(profiles.length, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

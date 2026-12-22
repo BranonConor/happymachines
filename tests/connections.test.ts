@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGPTSignIn, ConnectionStore } from "../server/connections.js";
 import { connectionAction } from "../server/connection-actions.js";
+import { CopilotSignIn } from "../server/copilot-auth.js";
 import { SdkAdapter } from "../server/sdk.js";
 import { validateProfile } from "../server/providers.js";
 
@@ -334,10 +335,18 @@ test("connection API actions require affirmative consent and do not claim failed
     const store = new ConnectionStore(file);
     await store.init();
     const signIn = new ChatGPTSignIn(store, "test");
-    const invoke = (path: string, body: Record<string, unknown>) => connectionAction(path, body, store, signIn, "http://127.0.0.1:1234");
+    const copilotSignIn = new CopilotSignIn(store, {});
+    const invoke = (path: string, body: Record<string, unknown>) =>
+      connectionAction(path, body, store, signIn, copilotSignIn, "http://127.0.0.1:1234");
     const claude = { token: "fake-claude-token-with-thirty-characters" };
     const before = await readFile(file, "utf8");
     await assert.rejects(invoke("/api/connections/chatgpt/start", {}), /storage consent is required/i);
+    await assert.rejects(invoke("/api/connections/copilot/start", { browserId: "test-browser" }), /storage consent is required/i);
+    await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "invalid browser" }), /sign-in client/i);
+    await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser" }), /sign-in attempt/i);
+    await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser",
+      attemptId: "11111111-1111-4111-8111-111111111111" }), /not configured/i);
+    await assert.rejects(invoke("/api/connections/copilot/poll", { browserId: "test-browser", attemptId: "bad" }), /sign-in attempt/i);
     await assert.rejects(invoke("/api/connections/claude/connect", claude), /storage consent is required/i);
     await assert.rejects(invoke("/api/connections/claude/connect", { ...claude, storageConsent: "true" }), /storage consent is required/i);
     assert.equal(await readFile(file, "utf8"), before);

@@ -2,6 +2,7 @@ import { contractorsFor, ContractorList } from "./contractors";
 import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
+import { CopilotSignIn } from "./copilot-sign-in";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -284,7 +285,7 @@ function explicitMeetingActionItems(sources: readonly string[], participants: re
   }
   return items;
 }
-type ProviderConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number;
+type ProviderConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number;
   planUsage: boolean; storageConsentRequired: boolean; disconnected?: boolean; email?: string; name?: string };
 type AgentDiffSnapshot = { available: boolean; reason?: string; repository?: string; branch?: string; taskId?: string; integrationId?: string; contentFingerprint?: string;
   files?: CodeDiffFile[]; truncated?: boolean; fileListTruncated?: boolean; headCommit?: string; workingTreeDirty?: boolean; pullRequestUrl?: string;
@@ -723,7 +724,7 @@ function LiveOffice() {
   const [chatgptCatalogAttempt, setChatgptCatalogAttempt] = useState(0);
   const [modelDraft, setModelDraft] = useState(() => newProviderDraft("ollama"));
   const matchingAccounts = providerConnections.filter(item => !item.disconnected && item.provider ===
-    (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : "claude"));
+    (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : modelDraft.engine === "github-copilot" ? "copilot" : "claude"));
   const missingAccount = !!modelDraft.engine && !matchingAccounts.some(item => item.id === modelDraft.connectionId);
   const currentChatgptCatalog = chatgptCatalog?.accountId === modelDraft.connectionId &&
     chatgptCatalog.attempt === chatgptCatalogAttempt ? chatgptCatalog : null;
@@ -732,6 +733,7 @@ function LiveOffice() {
   const chatgptModelAvailable = modelDraft.engine !== "chatgpt-plan" ||
     (currentChatgptCatalog?.status === "ready" &&
       currentChatgptCatalog.models.some(item => item.id === modelDraft.model));
+  const copilotModelAvailable = modelDraft.engine !== "github-copilot";
   const [copilotModels, setCopilotModels] = useState<{ id: string; name: string }[] | null>(null);
   const [profileEditingId, setProfileEditingId] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState({
@@ -902,6 +904,10 @@ function LiveOffice() {
     if (!response.ok) throw new Error("Could not load provider connections.");
     setProviderConnections(await response.json() as ProviderConnection[]);
   };
+  const onCopilotConnected = async (id?: string) => {
+    await refreshProviderConnections();
+    if (id) setModelDraft(draft => draft.engine === "github-copilot" ? { ...draft, connectionId: id, model: "" } : draft);
+  };
   useEffect(() => {
     const browserKey = "happymachines.chatgpt.browser";
     const attemptKey = "happymachines.chatgpt.attempt";
@@ -937,6 +943,10 @@ function LiveOffice() {
     if (!selected && leftMenuOpen) void refreshProviderConnections().catch(error =>
       setActionError(error instanceof Error ? error.message : String(error)));
   }, [selected, leftMenuOpen]);
+  useEffect(() => {
+    if (sdkRoom?.providerEntry === "required") void refreshProviderConnections().catch(error =>
+      setActionError(error instanceof Error ? error.message : String(error)));
+  }, [sdkRoom?.providerEntry]);
   useEffect(() => {
     if (modelDraft.engine !== "chatgpt-plan" || !modelDraft.connectionId || missingAccount) {
       return;
@@ -993,6 +1003,9 @@ function LiveOffice() {
       const provider = providerConnections.find(item => item.id === id)?.provider;
       if (provider === "claude") setActionError("Disconnected locally. Revoke the Claude Code setup token from Claude account Settings → Claude Code.");
       else if (result.remoteRevoked === false) setActionError("Disconnected locally. OpenAI could not confirm remote token revocation; you can also remove HappyMachines in ChatGPT Settings.");
+      if (provider === "copilot" && result.remoteRevoked === false) {
+        setActionError("Disconnected locally. GitHub could not confirm token revocation; remove HappyMachines from your GitHub application authorizations if you want to revoke it remotely.");
+      }
     } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
     finally { setProviderBusy(false); }
   };
@@ -3744,6 +3757,7 @@ function LiveOffice() {
                   <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
                 <p>Credentials are stored unencrypted in a local plaintext file. File permissions do not protect them from other processes running as your user, administrators, or backups.</p>
                 <CopilotSetupHelp />
+                <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy} />
                 <label className="overview-storage-consent"><input type="checkbox" checked={chatgptStorageConsent} onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
                 <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT()}>
                   <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
@@ -3776,7 +3790,8 @@ function LiveOffice() {
                 {providerConnections.map(item => <div className="activity-row overview-connected-account" key={`${item.provider}:${item.id}`}>
                   <div className="activity-row-heading"><strong>{item.disconnected ? item.label : item.name || item.label}</strong>
                     <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
-                      item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" : "Claude Code connected"}</Badge></div>
+                      item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" :
+                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected · Copilot unavailable" : "Claude Code connected"}</Badge></div>
                   {item.storageConsentRequired && <>
                     <p>Storage consent is required before this account's credentials can be updated. Existing credentials remain unchanged until then.</p>
                     <label className="overview-storage-consent"><input type="checkbox" checked={accountStorageConsent[`${item.provider}:${item.id}`] === true}
@@ -3809,7 +3824,8 @@ function LiveOffice() {
                   <p>Saved profiles are fixed. To change an existing agent’s model, start a new assignment.</p>
                   <form className="overview-model-form" onSubmit={event => {
                   event.preventDefault();
-                  if (missingAccount || chatgptCatalogLoading || !chatgptModelAvailable) return;
+                  if (missingAccount || chatgptCatalogLoading ||
+                    !chatgptModelAvailable || !copilotModelAvailable) return;
                   const profile: ModelProfile = {
                     id: modelDraft.id.trim(),
                     kind: modelDraft.engine === "chatgpt-plan" ? "openai" : modelDraft.engine === "claude-code" ? "anthropic" : modelDraft.kind,
@@ -3838,8 +3854,9 @@ function LiveOffice() {
                       onValueChange={connectionId => setModelDraft(draft => ({ ...draft, connectionId, model: "" }))}
                       options={[{ value: "", label: "Choose an account", disabled: true },
                         ...matchingAccounts.map(item => ({ value: item.id, label: item.name || item.label }))]} /> :
-                    <p role="status">Connect {modelDraft.engine === "chatgpt-plan" ? "ChatGPT" : "Claude Code"} above to use this provider.</p>)}
-                  {modelDraft.kind === "copilot" && <><AppButton type="button" className="overview-model-list" onClick={() => void apiFetch("/api/copilot-models").then(async response => {
+                    <p role="status">Connect {modelDraft.engine === "chatgpt-plan" ? "ChatGPT" :
+                      modelDraft.engine === "github-copilot" ? "GitHub Copilot" : "Claude Code"} above to use this provider.</p>)}
+                  {!modelDraft.engine && modelDraft.kind === "copilot" && <><AppButton type="button" className="overview-model-list" onClick={() => void apiFetch("/api/copilot-models").then(async response => {
                   const result: unknown = await response.json();
                   if (!response.ok) throw new Error((result as { error?: string }).error ?? `Model list returned ${response.status}`);
                   if (!Array.isArray(result)) throw new Error("Invalid model list.");
@@ -3852,6 +3869,9 @@ function LiveOffice() {
                         ...copilotModels.map(item => ({ value: item.id, label: item.name }))]}
                       onValueChange={model => setModelDraft(draft => ({ ...draft, model }))} />}
                   </>}
+                  {modelDraft.engine === "github-copilot" && <p role="status">
+                    GitHub account models and profiles are unavailable until Copilot runtime token isolation is verified.
+                  </p>}
                   {modelDraft.engine === "chatgpt-plan" && !missingAccount && <>
                     {chatgptCatalogLoading && <p role="status">Loading models for the selected account…</p>}
                     {currentChatgptCatalog?.status === "error" && <>
@@ -3904,7 +3924,8 @@ function LiveOffice() {
                   <label>Profile ID <Input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} value={modelDraft.id}
                     onChange={event => setModelDraft(draft => ({ ...draft, id: event.target.value }))} /></label>
                   <small>GitHub access and tool permissions stay separate.</small>
-                  <AppButton type="submit" disabled={missingAccount || chatgptCatalogLoading || !chatgptModelAvailable || !modelDraft.model.trim()} className="overview-primary">Save profile</AppButton>
+                  <AppButton type="submit" disabled={missingAccount || chatgptCatalogLoading ||
+                    !chatgptModelAvailable || !copilotModelAvailable || !modelDraft.model.trim()} className="overview-primary">Save profile</AppButton>
                 </form>
                 </Disclosure.Panel>
               </Disclosure.Root>
@@ -4007,11 +4028,31 @@ function LiveOffice() {
           ["claude", "Claude Code", "claude-code"]
         ] as const).map(([id, label, mark]) => <label key={id}>
           <input type="radio" name="entry-provider" value={id} checked={entryProvider === id}
-            onChange={() => { setEntryProvider(id); setModelDraft(newProviderDraft(id === "chatgpt" ? "chatgpt-plan" : id === "claude" ? "claude-code" : "copilot")); }} />
+            onChange={() => { setEntryProvider(id); setModelDraft(newProviderDraft(id === "chatgpt" ? "chatgpt-plan" :
+              id === "claude" ? "claude-code" : "github-copilot")); }} />
           <ProviderMark provider={mark} /><span>{label}</span>
         </label>)}
       </fieldset>
-      {entryProvider === "copilot" && <p>Interactive Copilot sign-in has not been validated here and is not available for office entry yet.</p>}
+      {entryProvider === "copilot" && <div className="provider-entry-form">
+        <p>Credentials are stored unencrypted in a local plaintext file. Owner-only file permissions do not protect them from other processes running as your user, administrators, or backups.</p>
+        <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entrySubmitting} />
+        <label>GitHub account
+          <select aria-label="GitHub account" value={modelDraft.connectionId} onChange={event =>
+            setModelDraft(draft => ({ ...draft, connectionId: event.target.value, model: "" }))}>
+            <option value="">Choose an account</option>
+            {providerConnections.filter(item => item.provider === "copilot" && !item.disconnected).map(item =>
+              <option value={item.id} key={item.id}>{item.name || item.label}</option>)}
+          </select>
+        </label>
+        <p role="status">Office entry with a GitHub account is unavailable until Copilot runtime token isolation is verified. Choose another provider to enter.</p>
+        <AppButton type="button" disabled={entrySubmitting || providerBusy || missingAccount ||
+          !copilotModelAvailable || !modelDraft.model}
+          onClick={() => {
+            setEntrySubmitting(true);
+            void act("provider-entry", { provider: "copilot", accountId: modelDraft.connectionId, model: modelDraft.model })
+              .finally(() => setEntrySubmitting(false));
+          }}>{entrySubmitting ? "Entering…" : "Enter office"}</AppButton>
+      </div>}
       {entryProvider === "claude" && <p>Third-party Claude subscription use may require Anthropic approval. This route is not available for office entry.</p>}
       {entryProvider === "chatgpt" && <div className="provider-entry-form">
         <p>Credentials are stored unencrypted in a local plaintext file. Owner-only file permissions do not protect them from other processes running as your user, administrators, or backups.</p>

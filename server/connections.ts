@@ -19,10 +19,15 @@ type ChatGPTCredential = {
   storageConsent?: typeof STORAGE_CONSENT;
 };
 type ChatGPTRegistration = { id: string; clientId: string; subject: string; email?: string; name?: string };
-type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; registrations?: ChatGPTRegistration[]; claudeCredentials?: ClaudeCredential[] };
 type ClaudeCredential = { id: string; provider: "claude"; token: string; label: string; updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
-type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[] };
-export type PublicConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number; planUsage: boolean;
+export type CopilotCredential = { id: string; provider: "copilot"; clientId: string; subject: string; login: string;
+  name?: string; accessToken: string; refreshToken: string; expiresAt: number; refreshExpiresAt: number;
+  updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
+type CopilotRegistration = { id: string; clientId: string; subject: string; login: string; name?: string };
+type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; registrations?: ChatGPTRegistration[];
+  claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[]; copilotRegistrations?: CopilotRegistration[] };
+type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[] };
+export type PublicConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number; planUsage: boolean;
   storageConsentRequired: boolean; disconnected?: boolean; email?: string; name?: string };
 type AttemptStatus = "pending" | "exchanging" | "cancelled" | "completed" | "failed";
 type PendingAuthorization = { id: string; owner: string; state: string; nonce: string; verifier: string; redirectUri: string;
@@ -56,7 +61,8 @@ export class ConnectionStore {
       try {
         const data = JSON.parse(await readFile(this.file, "utf8")) as CredentialFile;
         if (typeof data.hostId === "string" && Array.isArray(data.credentials)) {
-          this.data = { ...data, claudeCredentials: Array.isArray(data.claudeCredentials) ? data.claudeCredentials : [] };
+          this.data = { ...data, claudeCredentials: Array.isArray(data.claudeCredentials) ? data.claudeCredentials : [],
+            copilotCredentials: Array.isArray(data.copilotCredentials) ? data.copilotCredentials : [] };
           needsInitialWrite = false;
         }
       } catch (error) {
@@ -120,6 +126,13 @@ export class ConnectionStore {
       })), ...(this.data.claudeCredentials ?? []).map(item => ({
       id: item.id, provider: item.provider, label: item.label, connectedAt: item.updatedAt, planUsage: true,
       storageConsentRequired: item.storageConsent !== STORAGE_CONSENT
+    })), ...(this.data.copilotCredentials ?? []).map(item => ({
+      id: item.id, provider: item.provider, label: item.name ?? item.login, connectedAt: item.updatedAt,
+      planUsage: true, storageConsentRequired: item.storageConsent !== STORAGE_CONSENT
+    })), ...(this.data.copilotRegistrations ?? []).filter(item =>
+      !(this.data.copilotCredentials ?? []).some(credential => credential.id === item.id)).map(item => ({
+      id: item.id, provider: "copilot" as const, label: item.name ?? item.login, connectedAt: 0,
+      planUsage: false, storageConsentRequired: false, disconnected: true
     }))];
   }
   get(id: string): ChatGPTCredential | undefined {
@@ -156,15 +169,46 @@ export class ConnectionStore {
       const credential = current.credentials.find(item => item.id === id);
       const registration = credential && { id: credential.id, clientId: credential.clientId, subject: credential.subject,
         ...(credential.email ? { email: credential.email } : {}), ...(credential.name ? { name: credential.name } : {}) };
+      const copilotCredential = (current.copilotCredentials ?? []).find(item => item.id === id);
+      const copilotRegistration = copilotCredential && { id: copilotCredential.id, clientId: copilotCredential.clientId,
+        subject: copilotCredential.subject, login: copilotCredential.login, ...(copilotCredential.name ? { name: copilotCredential.name } : {}) };
       return { snapshot: { ...current,
       credentials: current.credentials.filter(item => item.id !== id),
       registrations: registration ? [...(current.registrations ?? []).filter(item => item.id !== id), registration] : current.registrations,
-      claudeCredentials: (current.claudeCredentials ?? []).filter(item => item.id !== id) }, result: undefined };
+      claudeCredentials: (current.claudeCredentials ?? []).filter(item => item.id !== id),
+      copilotCredentials: (current.copilotCredentials ?? []).filter(item => item.id !== id),
+      copilotRegistrations: copilotRegistration ? [...(current.copilotRegistrations ?? []).filter(item => item.id !== id), copilotRegistration] : current.copilotRegistrations
+      }, result: undefined };
     });
   }
   getClaude(id: string): ClaudeCredential | undefined {
     const credential = (this.data.claudeCredentials ?? []).find(item => item.id === id);
     return credential ? { ...credential } : undefined;
+  }
+  getCopilot(id: string): CopilotCredential | undefined {
+    const credential = (this.data.copilotCredentials ?? []).find(item => item.id === id);
+    return credential ? { ...credential } : undefined;
+  }
+  async saveCopilot(credential: CopilotCredential, storageConsent?: boolean, guard?: () => void,
+    committed?: () => void, failed?: (error: unknown) => void): Promise<void> {
+    const record = { ...credential, storageConsent: STORAGE_CONSENT };
+    await this.mutate(current => {
+      guard?.();
+      if (this.disconnecting.has(record.id)) throw new Error("This account is being disconnected.");
+      const existing = (current.copilotCredentials ?? []).find(item => item.id === record.id);
+      const registration = (current.copilotRegistrations ?? []).find(item => item.id === record.id);
+      if ((registration && (registration.clientId !== record.clientId || registration.subject !== record.subject)) ||
+        (existing && (existing.clientId !== record.clientId || existing.subject !== record.subject))) {
+        throw new Error("The selected Copilot account identity changed.");
+      }
+      if (storageConsent !== true && existing?.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
+      const publicRegistration: CopilotRegistration = { id: record.id, clientId: record.clientId, subject: record.subject,
+        login: record.login, ...(record.name ? { name: record.name } : {}) };
+      return { snapshot: { ...current,
+        copilotRegistrations: [...(current.copilotRegistrations ?? []).filter(item => item.id !== record.id), publicRegistration],
+        copilotCredentials: [...(current.copilotCredentials ?? []).filter(item => item.id !== record.id), record]
+      }, result: undefined };
+    }, committed, failed);
   }
   async saveClaude(token: string, label = "Claude Code account", storageConsent?: boolean): Promise<PublicConnection> {
     const id = createHash("sha256").update(token).digest("hex").slice(0, 24);
@@ -176,15 +220,17 @@ export class ConnectionStore {
         result: { id, provider: record.provider, label, connectedAt: record.updatedAt, planUsage: true, storageConsentRequired: false } };
     });
   }
-  async allowStorage(id: string, provider: "chatgpt" | "claude", storageConsent: unknown): Promise<void> {
+  async allowStorage(id: string, provider: "chatgpt" | "claude" | "copilot", storageConsent: unknown): Promise<void> {
     if (storageConsent !== true) throw new Error(CONSENT_REQUIRED);
     await this.mutate(current => {
       const found = provider === "chatgpt" ? current.credentials.some(item => item.id === id)
-        : (current.claudeCredentials ?? []).some(item => item.id === id);
+        : provider === "claude" ? (current.claudeCredentials ?? []).some(item => item.id === id)
+          : (current.copilotCredentials ?? []).some(item => item.id === id);
       if (!found) throw new Error("Selected account was not found.");
       return { snapshot: { ...current,
         credentials: current.credentials.map(item => provider === "chatgpt" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item),
-        claudeCredentials: (current.claudeCredentials ?? []).map(item => provider === "claude" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item)
+        claudeCredentials: (current.claudeCredentials ?? []).map(item => provider === "claude" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item),
+        copilotCredentials: (current.copilotCredentials ?? []).map(item => provider === "copilot" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item)
       }, result: undefined };
     });
   }
@@ -194,7 +240,7 @@ export class ConnectionStore {
   beginDisconnect(id: string): Promise<void> {
     return this.serialize(() => {
       if (this.disconnecting.has(id)) throw new Error("This account is already being disconnected.");
-      if (!this.get(id) && !this.getClaude(id)) throw new Error("Selected account was not found.");
+      if (!this.get(id) && !this.getClaude(id) && !this.getCopilot(id)) throw new Error("Selected account was not found.");
       this.disconnecting.add(id);
       this.disconnectEpochs.set(id, this.epoch(id) + 1);
       this.generation++;
