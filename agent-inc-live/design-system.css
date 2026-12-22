@@ -639,6 +639,7 @@
 .live-shell .canvas-check-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .live-shell .canvas-check-note { flex: 1 1 100%; color: var(--muted-foreground); font-size: 12px; }
 .live-shell .canvas-check-select { width: min(220px, 34vw); }
+.live-shell .canvas-check-result { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; justify-content: flex-start; }
 .live-shell .canvas-check-output { flex: none; max-height: 180px; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .live-shell .canvas-check-output summary { cursor: pointer; font-size: .875rem; }
 .live-shell .canvas-check-output pre { margin: 8px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
