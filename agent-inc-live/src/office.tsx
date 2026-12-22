@@ -703,11 +703,22 @@ function LiveOffice() {
   const [outcomeConfirmed, setOutcomeConfirmed] = useState(false);
   const [claudeTokenDraft, setClaudeTokenDraft] = useState("");
   const [claudeLabelDraft, setClaudeLabelDraft] = useState("");
-  const [chatgptModels, setChatgptModels] = useState<{ id: string; name: string }[]>([]);
+  const [chatgptCatalog, setChatgptCatalog] = useState<{
+    accountId: string; attempt: number; status: "loading" | "error" | "ready";
+    models: { id: string; name: string }[];
+  } | null>(null);
+  const [chatgptCatalogAttempt, setChatgptCatalogAttempt] = useState(0);
   const [modelDraft, setModelDraft] = useState(() => newProviderDraft("ollama"));
   const matchingAccounts = providerConnections.filter(item => item.provider ===
     (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : "claude"));
   const missingAccount = !!modelDraft.engine && !matchingAccounts.some(item => item.id === modelDraft.connectionId);
+  const currentChatgptCatalog = chatgptCatalog?.accountId === modelDraft.connectionId &&
+    chatgptCatalog.attempt === chatgptCatalogAttempt ? chatgptCatalog : null;
+  const chatgptCatalogLoading = modelDraft.engine === "chatgpt-plan" && !missingAccount &&
+    (!currentChatgptCatalog || currentChatgptCatalog.status === "loading");
+  const chatgptModelAvailable = modelDraft.engine !== "chatgpt-plan" ||
+    (currentChatgptCatalog?.status === "ready" &&
+      currentChatgptCatalog.models.some(item => item.id === modelDraft.model));
   const [copilotModels, setCopilotModels] = useState<{ id: string; name: string }[] | null>(null);
   const [profileEditingId, setProfileEditingId] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState({
@@ -884,22 +895,28 @@ function LiveOffice() {
       setActionError(error instanceof Error ? error.message : String(error)));
   }, [selected, leftMenuOpen]);
   useEffect(() => {
-    setChatgptModels([]);
-    if (modelDraft.engine !== "chatgpt-plan" || !modelDraft.connectionId) {
+    if (modelDraft.engine !== "chatgpt-plan" || !modelDraft.connectionId || missingAccount) {
       return;
     }
     let live = true;
+    const accountId = modelDraft.connectionId;
+    const attempt = chatgptCatalogAttempt;
+    setChatgptCatalog({ accountId, attempt, status: "loading", models: [] });
     void apiFetch(`/api/connections/chatgpt/models?id=${encodeURIComponent(modelDraft.connectionId)}`, { cache: "no-store" })
       .then(async response => {
         const result = await response.json() as { id: string; name: string }[] | { error?: string };
-        if (!response.ok || !Array.isArray(result)) throw new Error((result as { error?: string }).error ?? "Could not load ChatGPT models.");
+        if (!response.ok || !Array.isArray(result)) throw new Error("Could not load ChatGPT models.");
         if (live) {
-          setChatgptModels(result.filter(item => !retiredChatGPTPlanModels.has(item.id)));
-          setModelDraft(draft => ({ ...draft, model: result.find(item => !retiredChatGPTPlanModels.has(item.id))?.id ?? draft.model }));
+          const models = result.filter(item => !retiredChatGPTPlanModels.has(item.id));
+          setChatgptCatalog({ accountId, attempt, status: "ready", models });
+          setModelDraft(draft => draft.engine === "chatgpt-plan" && draft.connectionId === accountId &&
+            !models.some(item => item.id === draft.model) ? { ...draft, model: "" } : draft);
         }
-      }).catch(error => { if (live) setActionError(error instanceof Error ? error.message : String(error)); });
+      }).catch(() => {
+        if (live) setChatgptCatalog({ accountId, attempt, status: "error", models: [] });
+      });
     return () => { live = false; };
-  }, [modelDraft.engine, modelDraft.connectionId]);
+  }, [modelDraft.engine, modelDraft.connectionId, missingAccount, chatgptCatalogAttempt]);
   const connectChatGPT = async (connectionId?: string) => {
     const popup = window.open("about:blank", "happymachines-chatgpt-auth", "popup,width=520,height=720");
     if (!popup) { setActionError("Allow pop-ups to connect a ChatGPT account."); return; }
@@ -3708,6 +3725,7 @@ function LiveOffice() {
                   value={sdkRoom?.defaultModelProfileId ?? "copilot"}
                   onChange={id => void act("model-default", { id })} retired={retiredChatGPTPlanModels}
                   profiles={sdkRoom?.modelProfiles ?? [{ id: "copilot", kind: "copilot", model: "auto" }]} />
+                <p>Changing the default affects new agents only. Existing agents keep their assignment; choose a different profile in a new assignment.</p>
                 <div className="overview-profile-runtime" aria-label="Active provider sessions">
                   {modelProfileRuntimeRows.map(({ id, status }) => <div className="overview-profile-runtime-row" key={id}>
                     <span className="overview-profile-runtime-name">{id}{id === (sdkRoom?.defaultModelProfileId ?? "copilot") ? " · default" : ""}</span>
@@ -3720,7 +3738,7 @@ function LiveOffice() {
                   <p>Saved profiles are fixed. To change an existing agent’s model, start a new assignment.</p>
                   <form className="overview-model-form" onSubmit={event => {
                   event.preventDefault();
-                  if (missingAccount) return;
+                  if (missingAccount || chatgptCatalogLoading || !chatgptModelAvailable) return;
                   const profile: ModelProfile = {
                     id: modelDraft.id.trim(),
                     kind: modelDraft.engine === "chatgpt-plan" ? "openai" : modelDraft.engine === "claude-code" ? "anthropic" : modelDraft.kind,
@@ -3763,10 +3781,23 @@ function LiveOffice() {
                         ...copilotModels.map(item => ({ value: item.id, label: item.name }))]}
                       onValueChange={model => setModelDraft(draft => ({ ...draft, model }))} />}
                   </>}
-                  {!missingAccount && (modelDraft.engine === "chatgpt-plan" && chatgptModels.length > 0 ?
+                  {modelDraft.engine === "chatgpt-plan" && !missingAccount && <>
+                    {chatgptCatalogLoading && <p role="status">Loading models for the selected account…</p>}
+                    {currentChatgptCatalog?.status === "error" && <>
+                      <p role="alert">Could not load models for this account. Check its connection above, then retry. No profile was saved.</p>
+                      <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>
+                    </>}
+                    {currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length === 0 &&
+                      <p role="status">No available models were returned for this account. Check the account connection above, then retry.</p>}
+                    {currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length === 0 &&
+                      <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>}
+                  </>}
+                  {!missingAccount && (modelDraft.engine === "chatgpt-plan" ?
+                    currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length > 0 &&
                     <SelectField label="Model" value={modelDraft.model}
                       onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
-                      options={chatgptModels.map(item => ({ value: item.id, label: item.name }))} /> :
+                      options={[{ value: "", label: "Choose a model", disabled: true },
+                        ...currentChatgptCatalog.models.map(item => ({ value: item.id, label: item.name }))]} /> :
                     <label>Model ID <Input required value={modelDraft.model}
                       onChange={event => setModelDraft(draft => ({ ...draft, model: event.target.value }))} /></label>)}
                   {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>Endpoint <Input required type="url" value={modelDraft.endpoint}
@@ -3802,7 +3833,7 @@ function LiveOffice() {
                   <label>Profile ID <Input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} value={modelDraft.id}
                     onChange={event => setModelDraft(draft => ({ ...draft, id: event.target.value }))} /></label>
                   <small>GitHub access and tool permissions stay separate.</small>
-                  <AppButton type="submit" disabled={missingAccount || !modelDraft.model.trim()} className="overview-primary">Save profile</AppButton>
+                  <AppButton type="submit" disabled={missingAccount || chatgptCatalogLoading || !chatgptModelAvailable || !modelDraft.model.trim()} className="overview-primary">Save profile</AppButton>
                 </form>
                 </Disclosure.Panel>
               </Disclosure.Root>
