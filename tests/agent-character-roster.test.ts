@@ -7,6 +7,7 @@ import {
   SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS,
   SELECTABLE_AGENT_CHARACTER_DEFINITIONS,
 } from "../shared/agent-character-roster.js";
+import { COWORKER_APPEARANCES } from "../agent-inc/game/character-appearance-content.js";
 
 test("the selectable roster is exactly the approved authored set with its animation distinction", () => {
   assert.deepEqual(SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS, [
@@ -61,4 +62,9 @@ test("legacy Copper appearance mapping reserves the authored Copper identity wit
     SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[1]);
   assert.equal(legacyPersona.characterDefinitionId, "happymachines.coworker");
   assert.equal(legacyPersona.appearanceId, "happymachines.coworker.copper");
+  for (const appearance of COWORKER_APPEARANCES) {
+    const effective = effectiveAgentCharacterDefinitionId({ appearanceId: appearance.id });
+    assert.equal(effective, appearance.id === legacyPersona.appearanceId
+      ? SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[0] : "happymachines.coworker");
+  }
 });

@@ -7173,6 +7173,10 @@ test("new agents reserve unique authored identities across sequential and concur
   await restarted.restore(agents[0]!.id);
   assert.equal(restarted.state.agents.find(agent => agent.id === agents[0]!.id)?.archived, false);
   assert.equal(restarted.state.personas!.find(persona => persona.id === agents[0]!.id)?.characterDefinitionId, archivedIdentity);
+  await restarted.archive(agents[0]!.id);
+  await setCharacterDefinition(restarted, agents[0]!.id, DEFAULT_CHARACTER_DEFINITION_ID, "happymachines.coworker.lilac");
+  const replacement = await restarted.create(0);
+  assert.equal(restarted.state.personas!.find(persona => persona.id === replacement.id)?.characterDefinitionId, archivedIdentity);
   await restarted.close();
 });
 
@@ -7212,6 +7216,132 @@ test("profile edits reserve authored identities, allow self-selection, and relea
   await room.restore(first.id);
   assert.equal(firstPersona.characterDefinitionId, releasedIdentity);
   await room.close();
+});
+
+test("legacy Copper aliases cannot claim a reserved identity or change state on rejection", async () => {
+  const room = await RoomController.open(new MockAdapter(), new MemoryStore(), "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const first = await createReady(room, 0);
+  const second = await createReady(room, 1);
+  await room.archive(first.id);
+  const persona = room.state.personas!.find(item => item.id === second.id)!;
+  const before = structuredClone(persona);
+  const agentBefore = structuredClone(room.state.agents.find(item => item.id === second.id)!);
+  const input = {
+    name: persona.name, artId: 0, appearanceId: "happymachines.coworker.copper",
+    instructions: persona.profile.instructions, workingStyle: persona.profile.workingStyle,
+    specialties: persona.profile.specialties, title: persona.profile.title, rank: persona.profile.rank,
+  };
+  await assert.rejects(room.editPersona(second.id, { ...input, characterDefinitionId: DEFAULT_CHARACTER_DEFINITION_ID }), /already reserved/);
+  await assert.rejects(room.editPersona(second.id, input), /already reserved/);
+  assert.deepEqual(persona, before);
+  assert.deepEqual(room.state.agents.find(item => item.id === second.id), agentBefore);
+  await setCharacterDefinition(room, second.id, DEFAULT_CHARACTER_DEFINITION_ID, "happymachines.coworker.lilac");
+  const procedural = structuredClone(persona);
+  await assert.rejects(setCharacterDefinition(room, second.id, DEFAULT_CHARACTER_DEFINITION_ID,
+    "happymachines.coworker.copper"), /already reserved/);
+  assert.deepEqual(persona, procedural);
+  await setCharacterDefinition(room, first.id, DEFAULT_CHARACTER_DEFINITION_ID, "happymachines.coworker.lilac");
+  await setCharacterDefinition(room, second.id, DEFAULT_CHARACTER_DEFINITION_ID, "happymachines.coworker.copper");
+  assert.equal(persona.appearanceId, "happymachines.coworker.copper");
+  await room.close();
+});
+
+test("legacy duplicate Copper aliases allow unchanged edits and self-reselection", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const first = await createReady(room, 0);
+  const second = await createReady(room, 1);
+  await room.archive(first.id);
+  const persona = room.state.personas!.find(item => item.id === second.id)!;
+  persona.characterDefinitionId = DEFAULT_CHARACTER_DEFINITION_ID;
+  persona.appearanceId = "happymachines.coworker.copper";
+  await room.close();
+  const recovered = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  await setCharacterDefinition(recovered, second.id, DEFAULT_CHARACTER_DEFINITION_ID, "happymachines.coworker.copper");
+  await setCharacterDefinition(recovered, second.id, SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[0], "happymachines.coworker.copper");
+  assert.equal(recovered.state.personas!.find(item => item.id === second.id)!.characterDefinitionId,
+    SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[0]);
+  await recovered.close();
+});
+
+test("failed profile edit restores the prior character reservation", async () => {
+  const store = new MemoryStore();
+  const room = await RoomController.open(new MockAdapter(), store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const agent = await createReady(room, 0);
+  const persona = room.state.personas!.find(item => item.id === agent.id)!;
+  const before = structuredClone(persona);
+  const agentBefore = structuredClone(room.state.agents.find(item => item.id === agent.id)!);
+  store.failNextWrite = true;
+  await assert.rejects(setCharacterDefinition(room, agent.id, SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[1]), /test persistence failure/);
+  assert.deepEqual(persona, before);
+  assert.deepEqual(room.state.agents.find(item => item.id === agent.id), agentBefore);
+  await room.close();
+});
+
+test("failed in-flight identity edit cannot leak through concurrent saves or creation", async () => {
+  class DelayedFailureStore extends MemoryStore {
+    blockNext = false;
+    entered!: () => void;
+    release!: () => void;
+    started = new Promise<void>(resolve => { this.entered = resolve; });
+    blocked = new Promise<void>(resolve => { this.release = resolve; });
+    override async write(room: Room): Promise<void> {
+      if (this.blockNext) {
+        this.blockNext = false;
+        this.entered();
+        await this.blocked;
+        throw new Error("delayed persistence failure");
+      }
+      await super.write(room);
+    }
+  }
+  const store = new DelayedFailureStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const first = await createReady(room, 0);
+  store.blockNext = true;
+  const edit = setCharacterDefinition(room, first.id, SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[1]);
+  const rejected = assert.rejects(edit, /delayed persistence failure/);
+  await store.started;
+  const note = room.addMemory(first.id, "Concurrent note", "User");
+  const creation = room.create(1);
+  store.release();
+  await rejected;
+  await note;
+  const second = await creation;
+  assert.equal(room.state.personas!.find(item => item.id === first.id)!.characterDefinitionId,
+    SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[0]);
+  assert.equal(room.state.personas!.find(item => item.id === second.id)!.characterDefinitionId,
+    SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[1]);
+  await room.close();
+  const recovered = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  assert.equal(recovered.state.personas!.find(item => item.id === first.id)!.characterDefinitionId,
+    SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[0]);
+  assert.equal(recovered.state.personas!.find(item => item.id === second.id)!.characterDefinitionId,
+    SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[1]);
+  assert.equal(recovered.state.personas!.find(item => item.id === first.id)!.memories[0]?.text, "Concurrent note");
+  await recovered.close();
+
+  const creationStore = new DelayedFailureStore();
+  const emptyRoom = await RoomController.open(new MockAdapter(), creationStore, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const requestId = randomUUID();
+  creationStore.blockNext = true;
+  const firstRequest = emptyRoom.create(0, undefined, requestId);
+  const firstRejection = assert.rejects(firstRequest, /delayed persistence failure/);
+  await creationStore.started;
+  const retryRejection = assert.rejects(emptyRoom.create(0, undefined, requestId), /delayed persistence failure/);
+  creationStore.release();
+  await Promise.all([firstRejection, retryRejection]);
+  assert.equal(emptyRoom.state.personas!.length, 0);
+  await emptyRoom.close();
 });
 
 test("legacy duplicate character identities remain unchanged and restore reports the conflict", async () => {
