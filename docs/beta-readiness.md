@@ -2,9 +2,9 @@
 
 **Snapshot:** 2026-12-22
 
-**Reviewed revision:** [`5de3274`](https://github.com/BranonConor/happymachines/commit/5de3274907170ea05856b553d9a1a131276dcdb0)
+**Milestone 41 source revision:** [`dd95066`](https://github.com/BranonConor/happymachines/commit/dd95066a4f2b441aeb8c410b273bee3a32d84b12)
 
-**Disposition:** Automated app checks passed on the merged PR's source head. A live-provider beta is **not ready to claim**: the bounded live scenario has not run and remains blocked on authorization and isolation prerequisites.
+**Disposition:** Milestone 41 bounded provider-neutral onboarding and continuity acceptance **passes for synthetic local evidence only**. It is not a live-provider acceptance or a live-beta readiness claim. Live acceptance remains **not authorized / not run**, with provider authorization, policy, protocol, and isolation prerequisites unresolved.
 
 This is a point-in-time handoff, not a general release certification. Keep
 automated, scripted/mock, and live-provider evidence separate. A test pass does
@@ -16,7 +16,55 @@ For later provider-policy and plaintext-storage findings, see the dated
 historical prerequisite table below is not evidence that a subscription route
 is approved for this product.
 
-## Evidence at this snapshot
+## Milestone 41 bounded acceptance
+
+The source revision is the current `main` merge commit for PR #141. At the start
+of this acceptance, local `HEAD` and `origin/main` both resolved to
+`dd95066a4f2b441aeb8c410b273bee3a32d84b12`; its parents are
+`495e720b9b33347f9e05abae4287e2fb8bae45c2` and
+`1f1188e42a64cbec25a0c6e141c6dcd4436ea0bf`. The focused command below passed
+**248 tests, 0 failed** on that source revision:
+
+```sh
+npm test -- tests/provider-entry.test.ts tests/connections.test.ts tests/connection-ownership.test.ts tests/providers.test.ts tests/codex-runtime.test.ts tests/claude-runtime.test.ts tests/room.test.ts
+```
+
+These are local fixtures, temporary credential files, fake account/model
+responses, and scripted runtimes. They make no real provider requests. The
+matrix records the test evidence by provider and journey; absence of a test
+result is not treated as a pass.
+
+| Provider | Onboarding and account lifecycle | Returning, model, and assignment continuity | Runtime, tools, and result |
+| --- | --- | --- | --- |
+| ChatGPT plan / Codex | **Synthetic PASS:** `tests/provider-entry.test.ts` — `entry route rejects unsupported and stale selections before account calls`, `saved subscription profiles validate the live account binding and ChatGPT model catalog`; `tests/connections.test.ts` — `connection API actions require affirmative consent and do not claim failed saves`, `denial, wrong identity, wrong registration and failed writes retain previous credentials`, `cancelling an exchanging ChatGPT attempt prevents a late credential write`, `supersession is limited to the same browser and selected account`, `legacy credentials require explicit account consent before refresh or replacement`, `a server restart reports an unknown attempt without modifying existing records`, `an attempt that expires during token exchange cannot commit`, and `ChatGPT refresh is single-flight and disconnect revokes the rotated refresh token`. These are fake OAuth/callback and store cases, not account sign-in. | **Synthetic PASS:** `tests/room.test.ts` — `fresh rooms require explicit provider entry across restart`, `legacy empty rooms with and without the foundation marker remain returning`, `provider entry foundation preserves legacy agents, assignments and model bindings`, `the default model and assigned model provenance survive restart and assignment switch`, and `disconnecting one subscription account aborts only matching agent sessions and preserves assignment history`. These tests cover local state and mocks, not account sign-in or model use. | **Synthetic PASS:** `tests/codex-runtime.test.ts` — `Codex app-server streams turns, applies room permission decisions, and resumes on repository changes`, `Codex associates notifications with the acknowledged turn across completion, cancellation, and restart`, and `Codex app-server routes autonomous team delegation through the room tool`. A real Codex binary/protocol and signed-in turn are **unverified**. |
+| Claude Code | **Synthetic PASS:** `tests/connections.test.ts` — `connection API actions require affirmative consent and do not claim failed saves`; `tests/provider-entry.test.ts` — `saved subscription profiles validate the live account binding and ChatGPT model catalog` also checks that a Claude profile requires an active local connection. This does not resolve Anthropic's third-party subscription approval or establish a supported HappyMachines sign-in route. | **Limited:** The profile requires a connected local record. Claude token expiry/refresh, remote revoke, and account identity are not managed/verified by this app; no live reconnect was run. | **Synthetic PASS:** `tests/claude-runtime.test.ts` — `Claude runtime streams replies, gates tools through room permission, and resumes in the selected directory`, `Claude runtime denies tools during a meeting without requesting user approval`, and `Claude MCP tools accept ordered manager plans longer than three tasks`. A signed-in Claude turn is **not run**. |
+| GitHub Copilot | **Unsupported for first-entry sign-in:** schema-41 entry has no Copilot default or interactive account flow. `tests/providers.test.ts` — `Copilot account remains auto and supports explicit account models` covers profile selection only; it is not account onboarding or authorization evidence. | **Returning existing profiles only:** generic room assignment provenance and switch history remain covered by `tests/room.test.ts`; no Copilot account connection, refresh, disconnect, expiry, or restart journey was accepted. | **Limited:** `tests/room.test.ts` — `Copilot model-list failures surface and provider credential is never recorded in a message` covers a safe error boundary. Copilot interactive/account authentication and a signed-in runtime turn are **unverified**. |
+
+| Provider-neutral journey | Synthetic evidence and result |
+| --- | --- |
+| Fresh, legacy-empty, and old-foundation rooms | **PASS:** `tests/room.test.ts` — `fresh rooms require explicit provider entry across restart`, `legacy empty rooms with and without the foundation marker remain returning`, and `provider entry foundation preserves legacy agents, assignments and model bindings` prove first-use entry remains explicit while existing offices remain returning. |
+| Profile selection, account/model binding, and history | **PASS:** `tests/provider-entry.test.ts` — `entry revalidates the catalog and serializes account changes with commit`; `tests/room.test.ts` — `the default model and assigned model provenance survive restart and assignment switch`, `disconnecting one subscription account aborts only matching agent sessions and preserves assignment history`. |
+| Identity, team, context/memory, scheduling, and scene attribution | **PASS as persisted harness behavior, not provider parity:** `tests/room.test.ts` — `profile, curated memory, independent sequential assignment and permission isolation survive restart`, `team membership and an empty team persist through a file-backed restart`, `a manager delegates dependent work in order while enough teammates handle independent work`, `team restart keeps interrupted teammates stopped and resumes only the selected queued retry`, `v2 policy migration preserves sixteen distinct sessions, assignments, memories and remote grants`, and `real tool lifecycle events drive only the owning sprite`. |
+| Common harness permissions, cancellation, tools, and objective budgets | **PASS:** `tests/room.test.ts` — `per-agent permission is one-time, rejects cross-agent decisions and denies when the browser leaves`, `STOP aborts only the active SDK turn, rejects pending permission and reports failure`, `verified research policy authorizes only selected read-only SDK tool, never shell or writes`, `objective provider-turn budget is durable across crash recovery and cannot be extended by resume`, and `objective shell actions always need explicit human permission, including within an Edit workspace`; Codex and Claude adapter-specific cases are listed above. |
+| Credential-store lifetime and offline crash handling | **PASS:** all four tests in `tests/connection-ownership.test.ts`, including `one process owns a canonical credential store until exit; another store remains usable` and `startup failure releases ownership, while a crash requires explicit offline recovery`. This does not demonstrate OS-level isolation. |
+
+**Explicitly not accepted:** real account authorization, live catalog/model calls,
+paid provider requests, live refresh/disconnect/reconnect, provider session
+restart, Copilot interactive sign-in, Claude subscription-route approval,
+Codex executable/protocol compatibility, multi-account live switching, or
+enforceable OS/provider/network/spend boundaries. The synthetic account
+supersession and assignment-switch tests are not evidence of live multi-account
+model switching. No browser/headless-browser or live-provider test was run.
+
+**Disposition:** the local onboarding/continuity regressions in this bounded
+matrix are accepted as tested at `dd95066`; Milestone 41 live acceptance and
+Milestone 36 live beta remain blocked. A live run requires an explicitly
+authorized, owner-controlled disposable remote; an approved official
+authorization route for each provider tested; a pinned and verified Codex
+runtime where applicable; and demonstrated enforceable isolation and exercise
+limits. Do not infer any of those prerequisites from this test pass.
+
+## Historical evidence at 5de3274
 
 | Area | Status | Evidence and scope |
 | --- | --- | --- |
@@ -121,6 +169,8 @@ tasks. Stop before sending if these limits cannot be enforced.
 - The unrelated panel UI fixture CSS omission has not been shown to cause a
   release-blocking product failure; do not treat it as a blocker without
   specific reproduction evidence.
-- No additional local checks were run for this documentation-only handoff.
-  The merge commit has no independently observed check-run record; the passing
-  CI evidence cited above belongs to PR head `9d79f7a`.
+- Historical Milestone 36 note: no additional local checks were run for that
+  documentation-only handoff. Its merge commit had no independently observed
+  check-run record; the cited passing CI evidence belonged to PR head
+  `9d79f7aa8df0cfd9f98d320ae6b705a8c9d567e5`. This is superseded for the
+  Milestone 41 source by the focused synthetic test run recorded above.
