@@ -452,8 +452,8 @@ export function teamUpdatesByManager(room: TeamUpdateRoom | undefined,
         actionableReviewTask?.repository && actionableReviewTask.branch ?
         { taskId: actionableReviewTask.id, repository: actionableReviewTask.repository, branch: actionableReviewTask.branch } : undefined;
       const connection = room?.agentReconnects?.find(agent => agent.id === owner.agentId);
-      const reconnecting = !!connection?.providerReconnect;
-      const reconnectAvailable = connection?.phase === "error" && !reconnecting;
+      const reconnecting = connection?.sessionConnection !== "paused" && !!connection?.providerReconnect;
+      const reconnectAvailable = connection?.sessionConnection === "paused" || connection?.phase === "error" && !reconnecting;
       if (reconnectAvailable && outcome.state === "queued") {
         outcome = { ...outcome, state: "attention" };
       }

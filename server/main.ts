@@ -48,8 +48,8 @@ const value = (flag: string): string | undefined => {
   const at = args.indexOf(flag);
   return at < 0 ? undefined : args[at + 1];
 };
-if (args.some(arg => arg.startsWith("--") && !["--workspace", "--port", "--state", "--max-team-tasks", "--max-task-history"].includes(arg))) {
-  throw new Error("Use npm run dev, or pass --workspace ./sandbox [--port 4174] [--state .local/state.json] [--max-team-tasks 3] [--max-task-history 500].");
+if (args.some(arg => arg.startsWith("--") && !["--workspace", "--port", "--state", "--max-team-tasks", "--max-task-history", "--manual-provider-startup"].includes(arg))) {
+  throw new Error("Use npm run dev, or pass --workspace ./sandbox [--port 4174] [--state .local/state.json] [--max-team-tasks 3] [--max-task-history 500] [--manual-provider-startup].");
 }
 // A clean, app-owned default lets the common `npm run dev` workflow work
 // without making the repository itself the agent's writable workspace.
@@ -85,7 +85,8 @@ const removedRuntimeHomes = await cleanAbandonedPrivateRuntimeHomes();
 if (removedRuntimeHomes) console.log(`Cleaned up ${removedRuntimeHomes} abandoned private check/preview ${removedRuntimeHomes === 1 ? "folder" : "folders"}.`);
 const releaseStateOwnership = await FileStore.acquireOwnership(statePath);
 const room = await RoomController.open(adapter, new FileStore(statePath),
-  workspace, resolve(root, "../.local/worktrees"), repositories, undefined, undefined, maxTeamTasks, maxTaskHistory);
+  workspace, resolve(root, "../.local/worktrees"), repositories, undefined, undefined, maxTeamTasks, maxTaskHistory,
+  undefined, args.includes("--manual-provider-startup"));
 const taskPreviews = new TaskPreviewManager();
 const taskChecks = new TaskCheckRunner();
 
@@ -1109,6 +1110,7 @@ server.on("error", (error: NodeJS.ErrnoException) => {
 });
 server.listen(port, "127.0.0.1", () => {
   console.log(`HappyMachines SDK office: ${origin}\nTool workspace: ${workspace}\nRuntime: Node.js ${process.versions.node} (${process.execPath})`);
+  if (args.includes("--manual-provider-startup")) console.log("Provider session restoration is paused until an explicit reconnect.");
   void room.connect().catch(error => console.error("SDK connection:", error));
 });
 process.on("SIGINT", () => { void shutdown(); });

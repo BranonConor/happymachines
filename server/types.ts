@@ -271,7 +271,7 @@ export type Agent = {
   /** Provider session bootstrap is asynchronous; the agent remains visible while it starts. */
   sessionStartup?: "starting" | "failed";
   /** Connection state of this process's live provider session; reset when the server starts. */
-  sessionConnection?: "starting" | "ready" | "failed";
+  sessionConnection?: "starting" | "ready" | "failed" | "paused";
   /** False while the dedicated scratch directory is being created; older saved agents are ready by default. */
   workspaceReady?: false;
   /** Bounded provider reconnect retry survives a server restart; it never resumes task execution. */

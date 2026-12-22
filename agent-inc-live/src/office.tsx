@@ -330,6 +330,7 @@ function isActive(agent: SdkAgent): agent is SdkAgent & { deskIndex: number } {
 }
 function delegationAvailability(agent: SdkAgent, persona?: AgentPersona): string {
   if (agent.archived) return "Archived";
+  if (agent.sessionConnection === "paused") return "Connection paused";
   if (agent.sessionStartup === "failed") return "Setup failed";
   if (agent.workspaceReady === false) return "Preparing workspace";
   if (persona?.setupCompleted === false) return "Setup needed";
@@ -369,9 +370,9 @@ function providerProfileRuntime(room: SdkRoom | null, profileId: string): { labe
 
   // Count each session in exactly one bucket: provider reconnect state takes
   // precedence, then setup, then a usable session or one needing attention.
-  const reconnecting = assignedAgents.filter(agent => agent.providerReconnect ||
-    agent.phase === "error" && /^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(agent.activity)).length;
-  const starting = assignedAgents.filter(agent => !agent.providerReconnect &&
+  const reconnecting = assignedAgents.filter(agent => agent.sessionConnection !== "paused" && (agent.providerReconnect ||
+    agent.phase === "error" && /^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(agent.activity))).length;
+  const starting = assignedAgents.filter(agent => agent.sessionConnection !== "paused" && !agent.providerReconnect &&
     (agent.sessionConnection === "starting" || agent.sessionStartup === "starting")).length;
   // A healthy-looking phase is only a saved conversation state. Call a
   // provider ready after this server process has actually attached its session.
@@ -1959,23 +1960,24 @@ function LiveOffice() {
       const task = tasks.filter(item => item.agentId === (agent.personaId ?? agent.id) &&
         (!agent.assignmentId || item.assignmentId === agent.assignmentId))
         .sort((a, b) => b.updatedAt - a.updatedAt)[0];
-      const reconnecting = agent.phase === "error" && /^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(agent.activity);
+      const reconnecting = agent.sessionConnection !== "paused" && agent.phase === "error" && /^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(agent.activity);
       const hasFailure = agent.phase === "permission" || agent.phase === "interrupted" ||
         (agent.phase === "error" && !reconnecting) || task?.status === "interrupted" || task?.status === "failed";
       const staleMinutes = task?.status === "running" && (agent.phase === "thinking" || agent.phase === "working")
         ? Math.floor(Math.max(0, recoveryNow - task.updatedAt) / 60_000) : 0;
       const stale = !hasFailure && staleMinutes >= 3;
-      const recovery = agent.phase === "permission" ? "Permission needed" :
+      const recovery = agent.sessionConnection === "paused" ? "Connection paused" : agent.phase === "permission" ? "Permission needed" :
         agent.phase === "interrupted" ? "Work interrupted" : reconnecting ? "Reconnecting" :
           agent.phase === "error" ? "Agent needs attention" :
         task?.status === "interrupted" ? "Work interrupted" : task?.status === "failed" ? "Work failed" :
         stale ? "No recent update" : null;
       if (!recovery) return [];
-      const detail = stale ? `No new activity for ${staleMinutes} minutes. Long operations can take time; this task is still running.` :
+      const detail = agent.sessionConnection === "paused" ? "Reconnect to restore this session; queued messages and eligible team work may resume." :
+        stale ? `No new activity for ${staleMinutes} minutes. Long operations can take time; this task is still running.` :
         agent.phase === "permission" || agent.phase === "error" || agent.phase === "interrupted" ? agent.activity :
         task?.error || task?.checkpoint?.summary || task?.goal || "Open the conversation to review this work.";
       return [{ id: agent.id, sessionId: agent.sessionId, name: agentName(sdkRoom, agent), recovery,
-        canReconnect: agent.phase === "error" && !reconnecting,
+        canReconnect: agent.sessionConnection === "paused" || agent.phase === "error" && !reconnecting,
         detail: detail.length > 180 ? `${detail.slice(0, 177)}…` : detail, stale,
         updatedAt: Math.max(agent.updatedAt, task?.updatedAt ?? 0) }];
     }).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -4742,6 +4744,7 @@ function LiveOffice() {
               {selectedAgent && !(showTeamUpdate && selectedAgent.phase === "idle") &&
                 <Badge variant="secondary" className={`activity-tag chat-status status-${selectedActor?.status}`}>
                   {selectedAgent.archived ? "Archived" :
+                    selectedAgent.sessionConnection === "paused" ? "Connection paused" :
                     selectedAgent.sessionStartup === "starting" || selectedAgent.sessionConnection === "starting" ? "Starting" :
                       selectedAgent.sessionStartup === "failed" ? "Setup failed" :
                         selectedAgent.phase === "error" && /^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity) ?
@@ -5619,7 +5622,7 @@ function LiveOffice() {
                               onClick={() => void retryTeamOwner(currentMeeting.id, owner.agentId, retry.taskId)}>
                               {retryingTeamOwner === `${currentMeeting.id}:${owner.agentId}` ? "Retrying…" : ownerAgent?.providerReconnect ? "Queue retry" : "Retry task"}
                             </Button>}
-                            {ownerAgent?.phase === "error" && !ownerAgent.providerReconnect && <Button type="button" size="sm" variant="outline"
+                            {(ownerAgent?.sessionConnection === "paused" || ownerAgent?.phase === "error" && !ownerAgent.providerReconnect) && <Button type="button" size="sm" variant="outline"
                               disabled={!connected || recoveryRetryingId !== null}
                               onClick={() => void reconnectTeamOwner(owner.agentId)}>
                               {recoveryRetryingId === owner.agentId ? "Reconnecting…" : "Reconnect agent"}
@@ -6179,7 +6182,12 @@ function LiveOffice() {
           <MessageScrollerButton direction="end" aria-label="Scroll to latest activity" />
           </MessageScroller>
           </MessageScrollerProvider>}
-          {selectedAgent && (selectedAgent.sessionStartup === "failed" || selectedCopilotAuthFailure) && !selectedAgent.archived && <Alert variant="destructive"
+          {selectedAgent?.sessionConnection === "paused" && !selectedAgent.archived && <Alert className="conversation-setup-failure" role="status">
+            <AlertTitle>Agent connection paused</AlertTitle>
+            <AlertDescription>Provider sessions were not restored at startup. Reconnecting this agent may send its queued messages and resume eligible team work.</AlertDescription>
+            <AppButton type="button" onClick={() => void act("retry", { agentId: selectedAgent.id })}>Reconnect agent</AppButton>
+          </Alert>}
+          {selectedAgent && selectedAgent.sessionConnection !== "paused" && (selectedAgent.sessionStartup === "failed" || selectedCopilotAuthFailure) && !selectedAgent.archived && <Alert variant="destructive"
             className="conversation-setup-failure" role="alert">
             <AlertTitle>{selectedCopilotAuthFailure ? "Copilot needs authentication" : `Could not start ${selectedActor?.name ?? "agent"}`}</AlertTitle>
             <AlertDescription>{setupFailureSummary(selectedAgent.activity)}</AlertDescription>
@@ -6206,7 +6214,7 @@ function LiveOffice() {
             <small>Expires in 90 seconds. Worktrees are not OS sandboxes; inspect paths and commands before allowing once.</small>
           </Alert>}
           {selectedAgent?.archived && <p className="archived-chat-notice">Archived · open Agents to restore this agent before sending a message.</p>}
-          {selectedAgent?.phase === "error" && !selectedCopilotAuthFailure && selectedAgent.sessionStartup !== "failed" &&
+          {selectedAgent?.phase === "error" && selectedAgent.sessionConnection !== "paused" && !selectedCopilotAuthFailure && selectedAgent.sessionStartup !== "failed" &&
             selectedAgent.sessionStartup !== "starting" && selectedAgent.sessionConnection !== "starting" &&
             !selectedAgent.archived && <AppButton type="button" className="focus-button"
             disabled={/^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity)}
@@ -6329,7 +6337,7 @@ function LiveOffice() {
               }} rows={2} maxLength={12000} placeholder={selectedAgent.sessionStartup === "starting" || selectedAgent.sessionConnection === "starting"
                 ? "Write a message to send when they’re ready…"
                 : selectedAgentBusy ? "Queue a message for after this turn…" : "Ask something, or start a task…"}
-              disabled={!connected || selectedAgent.sessionStartup === "failed" || selectedAgent.phase === "error"} />
+              disabled={!connected || selectedAgent.sessionConnection === "paused" || selectedAgent.sessionStartup === "failed" || selectedAgent.phase === "error"} />
               {selectedAgentBusy ? <IconButton type="button" aria-label="Stop agent response" title="Stop agent response"
                 onClick={() => {
                   const requestId = stopRequestIds.current.get(selectedAgent.id) ?? crypto.randomUUID();
@@ -6338,7 +6346,7 @@ function LiveOffice() {
                     if (ok) stopRequestIds.current.delete(selectedAgent.id);
                   });
                 }}><SquareIcon aria-hidden="true" /></IconButton> :
-                <IconButton type="submit" disabled={!connected || selectedAgent.sessionStartup === "failed" || !draft.trim() || goalMode && !isGoal(draft.trim()) || selectedAgent.phase === "error"}
+                <IconButton type="submit" disabled={!connected || selectedAgent.sessionConnection === "paused" || selectedAgent.sessionStartup === "failed" || !draft.trim() || goalMode && !isGoal(draft.trim()) || selectedAgent.phase === "error"}
                   aria-label={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue message" : "Send message"}
                   title={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue for when the agent is ready" : "Send message"}>
                   <ArrowUpRightIcon aria-hidden="true" /></IconButton>}

@@ -69,6 +69,17 @@ app's `.local/` state are gitignored.
 `npm start` serves an already-built UI. Use `--port 4173` to change the port or
 `--state .local/other-state.json` for an isolated state file. Don't run two
 servers on the same state path.
+
+To open an existing office without automatically restoring provider sessions,
+start with `npm run dev -- --manual-provider-startup` (or add that flag to
+`npm start --`). Saved agents show **Connection paused**; open an agent and
+select **Reconnect agent** when ready. Reconnecting can send that agent's saved
+queued messages and resume eligible team work. Other paused sessions remain
+offline until explicitly reconnected. Saved conversations, assignments, and
+default models are retained. The usual startup behavior remains automatic when
+the flag is omitted. This mode is not a network sandbox: explicit account,
+model, agent, and repository actions can still contact external services.
+
 Team follow-ups run up to three ready tasks at once by default; tune that with
 `--max-team-tasks 1` through `--max-team-tasks 8`. Task-attempt history keeps
 the latest 500 attempts by default; use `--max-task-history 50` through

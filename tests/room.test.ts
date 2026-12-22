@@ -4830,6 +4830,45 @@ test("a completed manager handoff saved before restart starts after agents recon
   }
 });
 
+test("manual startup holds a saved manager handoff until agents are explicitly reconnected", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await openReturningRoom(adapter, store, "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.send(manager.id, "Prepare a short summary.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Ask for a review.",
+      tasks: [{ brief: "Review the summary for missing points." }] });
+    source.status = "completed";
+    source.completedAt = Date.now();
+    source.updatedAt = source.completedAt;
+    const workItem = room.state.workItems!.find(item => item.id === (source.workItemId ?? source.runGroupId))!;
+    workItem.activeRunId = undefined;
+    workItem.status = "completed";
+    const snapshot = structuredClone(room.state);
+    await room.close();
+    store.saved = snapshot;
+    adapter.resumed = [];
+    room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, true);
+    await room.connect();
+    await room.setTeamConcurrency(2);
+    await delay(50);
+    assert.deepEqual(adapter.resumed, []);
+    assert.equal(room.state.meetings?.length, 0);
+    assert.equal(adapter.sessions.get(teammate.sessionId)!.sendCalls, 0);
+    await room.retryAgent(manager.id);
+    await room.retryAgent(teammate.id);
+    for (let i = 0; i < 100 && !adapter.sessions.get(teammate.sessionId)!.sent.length; i++) await delay(10);
+    assert.match(adapter.sessions.get(teammate.sessionId)!.sent[0] ?? "", /Review the summary for missing points/);
+  } finally {
+    await room.close();
+  }
+});
+
 test("a saved manager handoff survives manager interruption and starts once after restart", async () => {
   const adapter = new MockAdapter();
   const store = new MemoryStore();
@@ -6685,6 +6724,88 @@ test("disconnecting an account during server restore discards the late session",
   assert.equal(restored.state.agents[0].sessionConnection, "failed");
   assert.match(restored.state.agents[0].activity, /Provider disconnected/);
   await restored.close();
+});
+
+test("manual provider startup holds restored sessions, retries and queued work until an explicit reconnect", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const first = await openReturningRoom(adapter, store, "/dedicated");
+  const agent = await createReady(first, 0);
+  const other = await createReady(first, 1);
+  await first.send(agent.id, "History stays");
+  await first.close();
+  const saved = store.saved as Room;
+  const pending = saved.agents.find(item => item.id === agent.id)!;
+  pending.phase = "error";
+  pending.sessionStartup = undefined;
+  pending.activity = "Connection interrupted · reconnecting (1/3)";
+  pending.providerReconnect = { assignmentId: pending.assignmentId!, attempt: 1, nextAttemptAt: Date.now() - 1 };
+  const secondPending = saved.agents.find(item => item.id === other.id)!;
+  secondPending.phase = "error";
+  secondPending.activity = "Connection interrupted · reconnecting (1/3)";
+  secondPending.providerReconnect = { assignmentId: secondPending.assignmentId!, attempt: 1, nextAttemptAt: Date.now() - 1 };
+  saved.queuedPrompts = [{ agentId: agent.id, assignmentId: agent.assignmentId!,
+    requestId: randomUUID(), prompt: "Queued work", createdAt: Date.now() }];
+  adapter.resumed = [];
+  adapter.probed = undefined;
+  let denyProvider = true;
+  let deniedCalls = 0;
+  const probe = adapter.probe.bind(adapter);
+  const resume = adapter.resume.bind(adapter);
+  const create = adapter.create.bind(adapter);
+  const listModels = adapter.listModels.bind(adapter);
+  const denyUntilReconnect = () => {
+    if (denyProvider) {
+      deniedCalls++;
+      throw new Error("Unexpected provider call before user intent");
+    }
+  };
+  adapter.probe = async (...args) => { denyUntilReconnect(); return probe(...args); };
+  adapter.resume = async (...args) => { denyUntilReconnect(); return resume(...args); };
+  adapter.create = async (...args) => { denyUntilReconnect(); return create(...args); };
+  adapter.listModels = async (...args) => { denyUntilReconnect(); return listModels(...args); };
+  const sentBefore = adapter.sessions.get(agent.sessionId)!.sendCalls;
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined, true);
+  assert.equal(room.state.agents[0].sessionConnection, "paused");
+  assert.equal(room.state.agents[1].sessionConnection, "paused");
+  assert.equal((store.saved as Room).agents[0].sessionConnection, undefined);
+  assert.equal((store.saved as Room).agents[0].providerReconnect?.attempt, 1);
+  await room.connect();
+  await room.chooseDefaultModelProfile(room.state.defaultModelProfileId!);
+  await room.setTeamConcurrency(2);
+  await delay(50);
+  assert.deepEqual(adapter.resumed, []);
+  assert.equal(adapter.probed, undefined);
+  assert.equal(deniedCalls, 0);
+  assert.equal(adapter.sessions.get(agent.sessionId)!.sendCalls, sentBefore);
+  assert.equal(room.state.agents[0].providerReconnect?.attempt, 1);
+  assert.equal(room.state.agents[0].messages[0].content, "History stays");
+  denyProvider = false;
+  await room.retryAgent(agent.id);
+  for (let i = 0; i < 100 && adapter.sessions.get(agent.sessionId)!.sendCalls === sentBefore; i++) await delay(10);
+  assert.equal(room.state.agents[0].sessionConnection, "ready");
+  assert.equal(room.state.agents[1].sessionConnection, "paused");
+  assert.deepEqual(adapter.resumed, [agent.sessionId]);
+  assert.match(adapter.sessions.get(agent.sessionId)!.sent.at(-1)!, /^Queued work(?:\n|$)/);
+  assert.equal(adapter.sessions.get(other.sessionId)!.sendCalls, 0);
+  await room.chooseDefaultModelProfile(room.state.defaultModelProfileId!);
+  await delay(50);
+  assert.deepEqual(adapter.resumed, [agent.sessionId]);
+  assert.equal(room.state.agents[1].providerReconnect?.attempt, 1);
+  await room.close();
+});
+
+test("manual startup leaves a new office at explicit entry without probing a provider", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated", undefined, undefined,
+    undefined, undefined, undefined, undefined, undefined, true);
+  await room.connect();
+  assert.equal(room.state.providerEntry, "required");
+  assert.equal(adapter.probed, undefined);
+  assert.deepEqual(adapter.resumed, []);
+  assert.equal(adapter.sessions.size, 0);
+  await room.close();
 });
 
 test("one failed resume stays visible while other agents recover independently", async () => {
