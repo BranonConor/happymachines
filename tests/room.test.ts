@@ -7093,9 +7093,10 @@ test("profile, curated memory, independent sequential assignment and permission 
   await restarted.close();
 });
 
-test("Blue, Aqua, Plum and Blush character styles persist without changing saved appearance IDs", async () => {
+test("standing-only character styles persist without changing saved appearance IDs", async () => {
   for (const characterDefinitionId of ["happymachines.studio-blue", "happymachines.studio-aqua",
-    "happymachines.studio-plum", "happymachines.studio-blush"]) {
+    "happymachines.studio-plum", "happymachines.studio-blush",
+    "happymachines.studio-indigo", "happymachines.studio-cedar"]) {
     const store = new MemoryStore();
     const adapter = new MockAdapter();
     const room = await RoomController.open(adapter, store, "/dedicated");
