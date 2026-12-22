@@ -45,13 +45,14 @@ export class CodexContractors {
       if (!prior && this.states.size >= 128) continue;
       if (prior && prior.order > call.order) continue;
       const previous = prior?.state;
-      const state = observedState(reported[id]?.status);
+      const rawStatus = reported[id]?.status;
+      const state = observedState(rawStatus) ?? (typeof rawStatus === "string" ? "unknown" : undefined);
       if (!state) continue;
       if (state === "unknown") {
         if (previous === "running") {
           events.push({ type: "tool.execution_complete", data: { toolCallId: `codex-contractor:${id}`, unknown: true } });
-          this.states.set(id, { state, order: call.order });
         }
+        this.states.set(id, { state: previous && previous !== "running" ? previous : state, order: call.order });
         continue;
       }
       if (previous && previous !== "running" && previous !== "unknown" && state === "running" &&

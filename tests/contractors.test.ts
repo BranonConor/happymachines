@@ -71,6 +71,32 @@ test("Codex keeps newer overlapping call observations over older late completion
   assert.deepEqual(tracker.observe(call("new", "completed"), "completed"), []);
 });
 
+test("Codex does not let older calls supersede a newer unconfirmed observation", () => {
+  for (const status of ["pendingInit", "notFound", "futureStatus"]) {
+    const tracker = new CodexContractors();
+    const item = (id: string, workerStatus?: string) => ({
+      type: "collabAgentToolCall", id, tool: "wait",
+      receiverThreadIds: ["worker-1"], agentsStates: workerStatus ? { "worker-1": { status: workerStatus } } : {},
+    });
+    assert.deepEqual(tracker.observe(item("old"), "started"), []);
+    assert.deepEqual(tracker.observe(item("new", status), "started"), []);
+    assert.deepEqual(tracker.observe(item("old", "running"), "completed"), []);
+    assert.equal(tracker.observe(item("new", "running"), "completed").length, 1);
+  }
+});
+
+test("Codex preserves terminal state and its high-water mark after a newer unknown report", () => {
+  const tracker = new CodexContractors();
+  const item = (id: string, workerStatus?: string) => ({
+    type: "collabAgentToolCall", id, tool: "wait",
+    receiverThreadIds: ["worker-1"], agentsStates: workerStatus ? { "worker-1": { status: workerStatus } } : {},
+  });
+  assert.equal(tracker.observe(item("initial", "completed"), "started").length, 2);
+  assert.deepEqual(tracker.observe(item("old"), "started"), []);
+  assert.deepEqual(tracker.observe(item("new", "notFound"), "started"), []);
+  assert.deepEqual(tracker.observe(item("old", "errored"), "completed"), []);
+});
+
 test("Codex marks a previously running worker unconfirmed when the provider cannot find it", () => {
   const tracker = new CodexContractors();
   const item = (id: string, status: string) => ({
