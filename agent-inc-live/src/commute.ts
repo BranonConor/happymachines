@@ -13,6 +13,16 @@ export function isOfficeHours(now: number): boolean {
   return hour >= 8 && hour < 17;
 }
 
+export type HomeResidentIdentity = { id: string; slot: number; session: string };
+export type HomeProjection = { revision: number; residents: HomeResidentIdentity[] };
+
+/** Never apply home eligibility from a different room snapshot or shift. */
+export function isVisibleHome(projection: HomeProjection | null, revision: number, now: number,
+  resident: HomeResidentIdentity & { archived: boolean }): boolean {
+  return !!projection && projection.revision === revision && !isOfficeHours(now) && !resident.archived &&
+    projection.residents.some(home => home.slot === resident.slot && home.session === resident.session && home.id === resident.id);
+}
+
 /** Also detect a changed local shift after a clock or timezone adjustment. */
 export function shiftProjectionDue(now: number, nextProjectionAt: number, projectedOfficeHours: boolean | null): boolean {
   return now >= nextProjectionAt || projectedOfficeHours !== null && isOfficeHours(now) !== projectedOfficeHours;

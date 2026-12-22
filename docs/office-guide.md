@@ -39,6 +39,20 @@ Refreshing or restarting reconstructs it from the current room and local time.
 The office time control can lock or preview lighting independently; it never
 changes the actual shift clock.
 
+After hours, the home strip shows only coworkers currently projected home.
+Each home disappears when its coworker returns or is recalled; chat and task
+history remain available in the usual panels. The scene is fictional and
+does not use a local home directory or a real-world location. The office time
+menu can turn the brief visual commute effect off for the current page; it is
+also suppressed by the system reduced-motion preference.
+
+The home illustrations reuse the scene-eligible `studio-lounge-sofa-review-01`,
+`studio-bookcase-review-01`, and `office-monstera-01` catalog assets and each
+coworker's existing character art. Their original sources, prompts, dimensions,
+job IDs and hashes remain in the asset manifest; no new art was generated for
+these compositions. The monstera is scene-eligible but retains its existing
+proposed status rather than being newly approved.
+
 Inside the computer, **Code** shows the selected task branch, changed files,
 and any pull request. **Terminal** is a read-only history of shell commands
 and output already recorded for that task; it does not start commands. In

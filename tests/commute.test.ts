@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LIVE_OFFICE_ENVIRONMENT as office } from "../agent-inc/game/environment-content.js";
-import { applyShift, isOfficeHours, localClockTime, nextShiftChange, shiftProjectionDue } from "../agent-inc-live/src/commute.js";
+import { applyShift, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue } from "../agent-inc-live/src/commute.js";
 import { createLiveWorldScene, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
 import type { WorkstationActorProjection } from "../agent-inc-live/src/world-projection.js";
 
 const hour = (h: number) => new Date(2026, 6, 7, h).getTime();
+test("home visibility is bound to the projected snapshot and occupant", () => {
+  const identity = { id: "agent-lee", slot: 0, session: "lee", archived: false };
+  const projection = { revision: 3, residents: [identity] };
+  assert.equal(isVisibleHome(projection, 3, hour(18), identity), true);
+  assert.equal(isVisibleHome(projection, 4, hour(18), identity), false, "new room revokes stale homes");
+  assert.equal(isVisibleHome(projection, 3, hour(8), identity), false, "morning revokes homes");
+  assert.equal(isVisibleHome(null, 3, hour(18), identity), false);
+  assert.equal(isVisibleHome(projection, 3, hour(18), { ...identity, session: "replacement" }), false);
+  assert.equal(isVisibleHome(projection, 3, hour(18), { ...identity, id: "replacement" }), false);
+  assert.equal(isVisibleHome(projection, 3, hour(18), { ...identity, slot: 1 }), false);
+  assert.equal(isVisibleHome(projection, 3, hour(18), { ...identity, archived: true }), false);
+});
 test("local shift changes are exact even without room events", () => {
   assert.equal(nextShiftChange(hour(7)), hour(8));
   assert.equal(nextShiftChange(hour(8)), hour(17));
@@ -36,6 +48,30 @@ test("idle agents go home, work recalls them immediately, morning restores norma
   assert.deepEqual(project(hour(31)), [0]);
   assert.deepEqual(project(hour(32)), []);
   assert.deepEqual(scene.agents[0]!.target, office.coffee!.breakSpots[0]);
+});
+
+test("selected home is revoked on work or meeting recall before and after reprojection", () => {
+  const scene = createLiveWorldScene(office);
+  const workstation: WorkstationActorProjection = {
+    slot: 0, workstationRecipeId: office.desks[0]!.workstationId, destination: { x: 1, z: 1 },
+    actor: { name: "Lee", key: "lee", sessionTitle: "Lee", helper: false, activity: "", status: "idle", idleSince: hour(16) },
+  };
+  const identity = { id: "agent-lee", session: "lee", slot: 0, archived: false };
+  const project = (revision: number) => {
+    reconcileLiveWorldScene(scene, [workstation], [], office, hour(18));
+    const homes = applyShift(scene, [workstation], hour(18));
+    return { revision, residents: homes.includes(0) ? [identity] : [] };
+  };
+  for (const recall of ["work", "meeting"] as const) {
+    workstation.actor!.status = "idle";
+    workstation.actor!.meetingTurn = false;
+    const atHome = project(1);
+    assert.equal(isVisibleHome(atHome, 1, hour(18), identity), true);
+    if (recall === "work") workstation.actor!.status = "thinking";
+    else workstation.actor!.meetingTurn = true;
+    assert.equal(isVisibleHome(atHome, 2, hour(18), identity), false, "new snapshot closes stale selection before reprojection");
+    assert.equal(isVisibleHome(project(2), 2, hour(18), identity), false);
+  }
 });
 
 test("office clock follows the same local wall time as shift scheduling", () => {

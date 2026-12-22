@@ -45,9 +45,9 @@
   filter: drop-shadow(0 2px 1px #22172080);
 }
 .home-plant { width: 40px; height: 48px; bottom: 8px; left: 4px; }
+.home-bookcase { width: 40px; height: 62px; bottom: 8px; left: 4px; }
 .home-sofa { width: 82px; height: 44px; bottom: 9px; right: 5px; }
 .home-resident { left: 25px; width: 48px; height: 60px; bottom: 1px; }
-.home-child { right: 18px; width: 32px; height: 40px; bottom: 0; }
 .commute-wire {
   position: fixed;
   pointer-events: none;
