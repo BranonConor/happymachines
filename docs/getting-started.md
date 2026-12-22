@@ -32,9 +32,8 @@ prove that the sandbox contains every attempted escape; use the release
 scenarios for that. The doctor reports issues without changing your workspace
 or agent state; it never removes branches or files.
 
-For the default **Copilot account** profile, sign in to Copilot in the
-HappyMachines server's environment using the
-[Copilot SDK setup guide](https://github.com/github/copilot-sdk/blob/main/docs/getting-started.md).
+For the default **Copilot account** profile, configure authentication for the
+HappyMachines server process; see [Copilot authentication recovery](#copilot-authentication-recovery).
 The SDK includes a runtime; a separate `copilot` executable on `PATH` is not
 required to start it. A **BYOM** profile uses the bundled SDK runtime without
 Copilot sign-in; the endpoint must support the
@@ -93,10 +92,49 @@ For other providers, set the API key securely in the **server process
 environment** and enter only the **environment variable name** in the form.
 Never paste a key into a profile, chat, tracked file, or shell history. Model
 IDs, wire deployment/API settings, token limits, and supported capabilities
-must match your provider; listing Copilot models requires CLI login. Profiles
+must match your provider; listing Copilot models requires server-side Copilot authentication. Profiles
 are immutable. A changed default affects new agents; use **New assignment**
 to choose a different profile for an existing agent. External endpoints receive
 the prompt, context, and tool content.
+
+## Copilot authentication recovery
+
+Open **Copilot setup help** in a failed Copilot conversation or under
+**Subscription-backed accounts**. Both a failed new setup and a restored
+connection expose this help. **Retry setup** / **Retry agent connection** checks
+again; it does not sign in, modify credentials, or change the saved profile.
+Your persona, workspace, and conversation remain saved after an auth failure.
+
+HappyMachines runs the bundled Copilot SDK in **empty mode**, which disables
+system keychain access. A normal terminal's `copilot login` may store its
+credential in that keychain, so repeating it is not a reliable recovery path
+for this server. HappyMachines has no Copilot login or token-entry form.
+
+The person running the server must configure a supported credential locally:
+
+1. Follow [GitHub's environment authentication instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli#authenticating-with-environment-variables).
+   One supported option is a fine-grained personal access token with your
+   **personal account** as resource owner and the **Account → Copilot Requests**
+   permission. Classic PATs are not supported. Do not expand repository access
+   just to resolve authentication; Copilot account entitlement and organization
+   policies still apply.
+2. Use the local launcher's protected secret/environment configuration to pass
+   `COPILOT_GITHUB_TOKEN` to the actual HappyMachines server process. An isolated
+   launcher, such as one using `env -i`, must explicitly pass the variable
+   through. Exporting it in an unrelated terminal cannot update a running
+   server. Never paste the value into chat, this UI, command arguments, logs,
+   shell history, or project files.
+3. Restart HappyMachines using the **same workspace and state paths**, then
+   retry the saved agent's setup or connection. If another person owns the
+   server, ask them to configure it locally; browser access does not give you
+   access to their process environment. If no secure launcher configuration is
+   available, authentication remains blocked rather than falling back to
+   another user's credentials.
+
+ChatGPT and Claude Code account connections are separate providers; neither
+authenticates Copilot. Changing the default model profile affects new agents
+only, not existing assignments. A successful auth probe or ready session is
+not proof that an authorized model request has completed.
 
 ## Optional web search
 

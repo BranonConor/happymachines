@@ -205,7 +205,15 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
       assert.equal(statusCalls, 4);
       failStatus = false;
       authenticated = false;
-      await assert.rejects(adapter.create(workspace, permission), /not signed in/);
+      await assert.rejects(adapter.create(workspace, permission), error => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /not signed in/);
+        assert.match(error.message, /COPILOT_GITHUB_TOKEN/);
+        assert.match(error.message, /restart HappyMachines, then retry/);
+        assert.match(error.message, /Retry does not sign in/);
+        assert.doesNotMatch(error.message, /copilot login|Sign in there/);
+        return true;
+      });
       authenticated = true;
       const retried = await adapter.create(workspace, permission);
       assert.equal(statusCalls, 6, "retry checks current auth status instead of caching failure");
