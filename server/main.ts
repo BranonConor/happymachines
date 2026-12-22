@@ -550,7 +550,10 @@ const server = createServer(async (request, response) => {
           const remoteRevoked = provider === "chatgpt" ? await chatGPTSignIn.revoke(body.id) : null;
           await connectionStore.remove(body.id);
           return json(response, 200, { connections: connectionStore.list(), remoteRevoked });
-        } finally { await connectionStore.endDisconnect(body.id); }
+        } finally {
+          if (provider === "chatgpt") chatGPTSignIn.endDisconnect(body.id);
+          await connectionStore.endDisconnect(body.id);
+        }
       }
       if (url.pathname === "/api/connections/chatgpt/models" && request.method === "GET") {
         const id = url.searchParams.get("id");

@@ -113,12 +113,30 @@ Connecting an account does not select it as the default model.
 `CodexAppServerSession` launches with the documented Responses configuration
 and restarts/resumes when a subsequent send observes a changed token.
 Disconnect stops affected room sessions, attempts remote revocation, then
-removes the local record and reports whether revocation was confirmed.
-Unlike OpenAI's current sign-out guidance, local removal also removes the
-account/client mapping; revocation has no backoff retry. Refresh serialization
-is not a cross-process lock. These are integration gaps, not live failures
-demonstrated here. A restart during an unfinished turn and entitlement changes
-remain unverified.
+clears the local tokens and reports whether revocation was confirmed. It
+retains the selected registration's client ID, verified subject, local ID and
+account display information, along with the host ID; no access, refresh or ID
+token is retained in that registration. A disconnected registration can be
+selected for a fresh, consented sign-in using its original client and host;
+the newly verified subject must match. Existing tokens are not used as hints
+after disconnect. A disconnect reservation invalidates earlier sign-ins and
+refresh writes for that account.
+
+Revocation retries network failures and HTTP 5xx up to three attempts per
+discovery or revocation request, with exponential backoff and jitter, within
+a shared 12-second network budget and a three-second per-request timeout.
+It honors a longer `Retry-After` when it fits the budget; otherwise it stops
+unconfirmed. It does not retry 429, since the revocation response does not
+establish that a rate limit is temporary rather than a permanent quota or
+policy condition; see OpenAI's [rate-limit
+guidance](https://developers.openai.com/api/docs/guides/rate-limits).
+Waiting for an already-running refresh is separately capped
+at 15 seconds. The credential mutation queue is not held during network
+requests or backoff. A failed local write is reported; after rename, a failed
+directory sync reports unconfirmed durability. Refresh serialization is not
+a cross-process lock. These are mock-tested integration behaviors, not live
+provider verification. A restart during an unfinished turn and entitlement
+changes remain unverified.
 
 ### Claude Agent SDK
 
