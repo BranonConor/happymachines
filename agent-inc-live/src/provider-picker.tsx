@@ -7,6 +7,7 @@ const providers = {
   "chatgpt-plan": ["ChatGPT", "Codex · Plan", "openai"],
   "claude-code": ["Claude Code", "Subscription", "claude-color"],
   copilot: ["GitHub Copilot", "Account", "githubcopilot"],
+  "github-copilot": ["GitHub Copilot", "Signed-in account", "githubcopilot"],
   ollama: ["Ollama", "Local", "ollama"],
   openai: ["OpenAI", "Compatible API", "openai"],
   anthropic: ["Anthropic", "API", "anthropic"],
@@ -14,8 +15,9 @@ const providers = {
 } satisfies Record<Provider, string[]>;
 
 export function newProviderDraft(provider: Provider, id = "") {
-  const engine = provider === "chatgpt-plan" || provider === "claude-code" ? provider : "";
-  const kind = provider === "chatgpt-plan" ? "openai" : provider === "claude-code" ? "anthropic" : provider;
+  const engine = provider === "chatgpt-plan" || provider === "claude-code" || provider === "github-copilot" ? provider : "";
+  const kind = provider === "chatgpt-plan" ? "openai" : provider === "claude-code" ? "anthropic" :
+    provider === "github-copilot" ? "copilot" : provider;
   return {
     id, kind: kind as ModelProfile["kind"], engine: engine as "" | NonNullable<ModelProfile["engine"]>,
     model: "", connectionId: "", endpoint: kind === "ollama" ? "http://127.0.0.1:11434/v1" : "",

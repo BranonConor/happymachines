@@ -4,9 +4,9 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ModelPicker, newProviderDraft, ProviderPicker } from "../agent-inc-live/src/provider-picker";
 
-test("provider grid exposes seven choices with exactly one selected", () => {
+test("provider grid exposes eight choices with exactly one selected", () => {
   const html = renderToStaticMarkup(<ProviderPicker value="ollama" onChange={() => {}} />);
-  assert.equal(html.match(/role="radio"/g)?.length, 7);
+  assert.equal(html.match(/role="radio"/g)?.length, 8);
   assert.equal(html.match(/aria-checked="true"/g)?.length, 1);
   assert.match(html, /githubcopilot.svg/);
   assert.match(html, /Ollama/);

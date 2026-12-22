@@ -3,16 +3,18 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CopilotClient, type CopilotSession } from "@github/copilot-sdk";
+import { CopilotClient, type CopilotSession, type ResumeSessionConfig, type SessionConfig } from "@github/copilot-sdk";
 import { SdkAdapter, type CopilotClientRouting } from "../server/sdk.js";
+import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE } from "../server/copilot-auth.js";
 import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
 import { WebSearch } from "../server/web-search.js";
 
-type EventHandler = (event: { data: { content?: string } }) => void;
+type EventHandler = (event: { type: string; data: { content?: string; message?: string } }) => void;
 
 class FixtureClient extends CopilotClient {
   readonly calls: string[] = [];
   readonly token: string;
+  readonly sessionConfigs: (SessionConfig | ResumeSessionConfig | undefined)[] = [];
   startGate?: Promise<void>;
   startError?: Error;
   stopError?: Error;
@@ -39,25 +41,34 @@ class FixtureClient extends CopilotClient {
     return [{ id: `model-${this.context}`, name: this.context }] as Awaited<ReturnType<CopilotClient["listModels"]>>;
   }
   private fixtureSession(id: string): CopilotSession {
-    const handlers = new Map<string, EventHandler>();
+    const handlers = new Set<EventHandler>();
     return {
       sessionId: id,
-      on: (event: string, handler: EventHandler) => { handlers.set(event, handler); return () => handlers.delete(event); },
+      on: (eventOrHandler: string | EventHandler, handler?: EventHandler) => {
+        const listener = typeof eventOrHandler === "string"
+          ? (event: Parameters<EventHandler>[0]) => { if (event.type === eventOrHandler) handler?.(event); }
+          : eventOrHandler;
+        handlers.add(listener);
+        return () => handlers.delete(listener);
+      },
       send: async ({ prompt }: { prompt: string }) => {
         this.calls.push(`send:${this.token}`);
         const content = prompt === "plan" ? '{"tasks":[]}' :
           '{"outcome":"inconclusive","summary":"fixture","criteria":[{"status":"unclear","note":"fixture"}],"findings":[]}';
-        handlers.get("assistant.message")?.({ data: { content } });
-        handlers.get("session.idle")?.({ data: {} });
+        for (const handler of handlers) handler({ type: "assistant.message", data: { content } });
+        for (const handler of handlers) handler({ type: "session.idle", data: {} });
       },
       disconnect: async () => { this.calls.push(`disconnect:${id}`); }
     } as unknown as CopilotSession;
   }
-  override async createSession(): Promise<CopilotSession> {
+  override async createSession(config?: SessionConfig): Promise<CopilotSession> {
+    this.sessionConfigs.push(config);
     this.calls.push(`create:${this.token}`);
-    return this.fixtureSession(`${this.context}-session`);
+    const id = `${this.context}-session`;
+    return this.fixtureSession(id);
   }
-  override async resumeSession(id: string): Promise<CopilotSession> {
+  override async resumeSession(id: string, config?: ResumeSessionConfig): Promise<CopilotSession> {
+    this.sessionConfigs.push(config);
     this.calls.push(`resume:${id}:${this.token}`);
     return this.fixtureSession(id);
   }
@@ -137,6 +148,53 @@ test("default routing preserves one ambient client across existing profiles", as
   }
 });
 
+test("GitHub Copilot account runtime operations fail closed until token isolation is verified", async () => {
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-account-context-")));
+  const clients = new Map<string, FixtureClient>();
+  let contextLookups = 0;
+  let clientCreations = 0;
+  let tokenRequests = 0;
+  const accountProfile: ModelProfile = {
+    id: "profile-account-a", kind: "copilot", engine: "github-copilot", connectionId: "account-a", model: "fixture-model"
+  };
+  const routing: CopilotClientRouting = {
+    contextForProfile: selected => { contextLookups++; return { id: `copilot-account:${selected.connectionId}` }; },
+    createClient: context => {
+      clientCreations++;
+      const client = new FixtureClient(context.id);
+      clients.set(context.id, client);
+      return client;
+    },
+    tokenProviderForProfile: () => async () => {
+      tokenRequests++;
+      return { kind: "token", accessToken: "fake-account-token", expiresIn: 28_800 };
+    },
+    tokenForProfile: async () => {
+      tokenRequests++;
+      return "fake-account-token";
+    }
+  };
+  const adapter = new SdkAdapter(workspace, new WebSearch({}), undefined, undefined, routing);
+  const rejectsAsDisabled = (operation: Promise<unknown>) => assert.rejects(operation, error =>
+    error instanceof Error && error.message === COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
+  try {
+    await rejectsAsDisabled(adapter.probe(accountProfile));
+    await rejectsAsDisabled(adapter.listModels(accountProfile));
+    await rejectsAsDisabled(adapter.create(workspace, permission, undefined, undefined, undefined, undefined, accountProfile));
+    await rejectsAsDisabled(adapter.resume("existing-session", workspace, permission, undefined, undefined, undefined, accountProfile));
+    await rejectsAsDisabled(adapter.draftMeetingPlan(accountProfile, "harmless fixture"));
+    await rejectsAsDisabled(adapter.reviewTaskDiff(accountProfile, "harmless fixture"));
+    await rejectsAsDisabled(adapter.deleteSession("existing-session", accountProfile));
+    assert.equal(contextLookups, 0);
+    assert.equal(clientCreations, 0);
+    assert.equal(tokenRequests, 0);
+    assert.equal(clients.size, 0);
+  } finally {
+    await adapter.stop();
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
 test("shutdown awaits all in-flight starts and stops all clients even if one stop fails", async () => {
   const clients = new Map<string, FixtureClient>();
   let release!: () => void;
@@ -192,13 +250,17 @@ test("concurrent operations share one startup and invalid contexts do not fall b
   const client = new FixtureClient("a");
   client.startGate = gate;
   const adapter = new SdkAdapter("/fixture", new WebSearch({}), undefined, undefined, {
-    contextForProfile: selected => ({ id: selected.id === "invalid" ? "" : selected.id }),
+    contextForProfile: selected => ({ id: selected.id === "invalid" ? "" :
+      selected.engine === "github-copilot" && !selected.connectionId ? "ambient" : selected.id }),
     createClient: () => { created++; return client; }
   });
   try {
     const first = adapter.probe(profile("a"));
     const second = adapter.probe(profile("a"));
     await assert.rejects(adapter.probe(profile("invalid")), /Invalid Copilot runtime context/);
+    await assert.rejects(adapter.deleteSession("legacy-id", {
+      id: "copilot-missing", kind: "copilot", engine: "github-copilot", model: "fixture-model"
+    }), /account runtimes are disabled/i);
     release();
     await Promise.all([first, second]);
     assert.equal(created, 1);

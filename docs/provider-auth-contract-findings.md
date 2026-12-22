@@ -3,16 +3,19 @@
 **Snapshot:** 2026-12-22, originally based on repository revision
 `bf020612ff926e5af4a67081bab6bbaf09409cf1`. Provider documentation can
 change. This is a source and implementation review, not a signed-in
-acceptance test. No provider login, account status probe, consent, model
-request, or paid task was performed for this review.
+acceptance test. No provider login, real-account status probe, user consent,
+successful model request, or paid task was performed. A single fixed harmless
+prompt was sent through the pinned runtime using a synthetic invalid token to
+exercise the session-token callback; it failed with a `ResponseError` before
+any model result.
 
 ## Evidence and versions
 
 | Evidence | What it establishes | What it does not establish |
 | --- | --- | --- |
 | Official provider documentation linked below | Published routes, policy, and protocol requirements at this snapshot | That HappyMachines is approved, correctly integrated, or entitled for a particular account |
-| `package-lock.json` and published versioned package files | Copilot SDK `1.0.34`, bundled runtime `1.0.112`; Claude Agent SDK `0.3.295`, bundled Claude Code `2.1.295` | That dependencies were installed or those binaries were executed in this worktree |
-| Repository source and existing mock tests | The code paths and assertions described below | Successful authentication, refresh, model use, or sandbox enforcement against a live provider |
+| `package-lock.json` and versioned package files | Copilot SDK `1.0.34`, bundled runtime `1.0.112`; Claude Agent SDK `0.3.295`, bundled Claude Code `2.1.295`; one isolated Copilot runtime fake-token probe | That a real account authenticated or a model request succeeded |
+| Repository source, mock tests, and the one-off runtime probe | The code paths and assertions described below; the pinned runtime invoked the session token callback once | Successful authentication, refresh, model use, or sandbox enforcement against a live provider |
 
 The manifest pins Copilot exactly but uses `^0.3.295` for Claude; the lockfile
 resolves Claude to `0.3.295`. The versioned [Copilot package
@@ -34,51 +37,111 @@ version-specific proof for that executable.
 ### GitHub Copilot
 
 [GitHub's SDK authentication guide](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate)
-documents a CLI signed-in user, an authorized GitHub OAuth/GitHub App user
-token passed explicitly, and supported environment tokens, subject to account
-entitlement and policy. It describes system-keychain storage for interactive
-CLI sign-in and explicit session-scoped token providers for rotating
+documents a CLI signed-in user, GitHub OAuth App/GitHub App user tokens passed
+explicitly, and supported environment tokens, subject to account entitlement
+and policy. It documents session-scoped token providers for rotating
 credentials. Current documentation is not by itself proof that every current
 feature works in the pinned runtime.
 
-HappyMachines constructs a single Copilot client with `mode: "empty"` and
-`useLoggedInUser: true`; it has no Copilot account connection or login UI.
-The pinned client implementation sets `COPILOT_DISABLE_KEYTAR=1` in empty
-mode, so a normal CLI login
-in a different home or keychain is not evidence that this process can see it.
-The supported environment-token recovery requires configuration by the server
-owner in the actual server process. An environment variable is not a secure
-vault or an OS sandbox, and the app does not manage its lifetime, refresh,
-revocation, or owner identity. Those remain the credential owner's and
-provider's responsibility. The Copilot auth probe is not model-use proof.
+The original review found one ambient Copilot client and no app-managed
+Copilot account connection. The implementation uses a **GitHub OAuth App**,
+not a GitHub App, with OAuth 2.0 Device Authorization Grant. GitHub's
+[OAuth App authorization guide](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
+documents device flow for headless apps, scopes, and `offline_access` refresh
+tokens. The app requests `read:user` to verify identity and `offline_access`
+to opt in to expiring tokens; the user approves on GitHub. GitHub's
+[GitHub App user-token guide](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+specifies app-registration permissions instead of OAuth scopes (with only
+`offline_access` supported as a scope), so those two app types are not
+interchangeable for this implementation.
 
-The pinned generated RPC declarations contain **experimental** login steps,
-including account selection and plaintext-storage consent. This is a lead,
-not evidence that the bundled runtime implements the flow, that it works in
-empty mode, that credentials survive restart, or that GitHub supports it as
-HappyMachines' sign-in design. Do not silently persist plaintext or fall back
-to another account. Establish a supported, account-bound path and test
-cancel, expiry, refresh, revoke, and restart before offering interactive
-Copilot connections. A chosen account must not silently become the ambient
-CLI, environment, or another user's account.
+The operator must register an OAuth App with device flow enabled and set
+`HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID`. A client secret is not required for
+OAuth device-code exchange or refresh of a device-flow token. GitHub's
+[OAuth App authorization guide](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
+states that both web and device flows support expiring tokens; requesting
+`offline_access` opts an individual authorization into an eight-hour access
+token and a six-month refresh token, with refresh-token rotation. The refresh
+request requires `client_secret` except when the token was generated using
+device flow. This integration is explicitly GitHub.com-only and requests
+`read:user offline_access`; its response validation rejects missing refresh
+tokens or expiry values rather than saving a non-expiring token. GitHub says
+new OAuth Apps registered on GitHub.com starting January 5, 2027 will only
+support expiring user tokens. `HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET` is
+optional and used only for GitHub-side grant revocation, whose
+[REST endpoint](https://docs.github.com/en/rest/apps/oauth-applications)
+requires the OAuth App client ID, secret, and access token. Without that
+optional setting, disconnect removes local credentials but reports remote
+revocation as unconfirmed. The user approves the device request on GitHub.
+HappyMachines verifies the returned numeric account ID and login through
+`GET /user`, stores only a secret-free registration snapshot separately from
+the token record, and requires affirmative plaintext-storage consent. Missing
+client ID configuration is reported as setup, not treated as a successful
+connection.
 
-`SdkAdapter` now routes operations through a client context selected from the
-profile. Its production resolver maps every existing profile to the same
-ambient client, preserving existing behavior; the injected multi-context
-factory is exercised only with fixtures. Context IDs must be nonsecret and
-uniquely identify immutable client configuration for the adapter's lifetime.
-This boundary does not implement Copilot account login, credential rotation,
-or account isolation in production. It must not be used to pass real tokens
-until those lifecycle and subprocess boundaries are established.
+Operator registration steps are in GitHub's [Create an OAuth
+App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
+guide: under GitHub Settings → Developer settings → OAuth Apps, choose **New
+OAuth App**, enter the actual public application name, homepage URL, and
+callback URL required by GitHub's form, enable **Device Flow**, and leave
+**Expire user access tokens** enabled if that setting is shown. The device
+grant itself uses `https://github.com/login/device`; it does not use the
+callback URL. Then set the app's client ID as
+`HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID` in the server launch environment and
+restart the server. Do not send the client secret to users or put it in the
+repository; only configure it server-side if remote grant revocation is
+desired.
+
+The host-side routing implementation is prepared to create immutable,
+account-specific SDK clients with separate base directories, `mode: "empty"`,
+`useLoggedInUser: false`, and an explicit allowlisted environment. However,
+that allowlist only prevents ambient credential variables entering the child
+runtime; it does not prove that the runtime will not forward a token obtained
+through session RPC to shell, MCP, or extension subprocesses. Because the
+bundled runtime is opaque and this boundary remains unverified, the current
+change now **fails closed**: `SdkAdapter.ready` rejects every
+`github-copilot` account profile before context lookup, client creation,
+catalog/token retrieval, session create/resume, planning, review, or deletion.
+The status endpoint and sign-in UI disclose that connected accounts can be
+stored and disconnected but cannot be used for Copilot models/sessions yet.
+There is no environment/configuration override. Existing ambient Copilot
+profiles retain their separate default client and behavior.
+
+Access/refresh tokens remain in the owner-only local plaintext credential
+store and are only persisted after consent. Refresh rotates both tokens
+atomically and is serialized with disconnect. Disconnect stops affected room
+sessions and the account runtime before attempting GitHub grant revocation and
+removing local tokens; the UI reports an unconfirmed remote revocation rather
+than claiming success. These OAuth lifecycle behaviors are source and
+fake-response test assertions, not evidence of a live login or revocation.
+The OAuth client ID is not configured in the inspected server environment,
+so no live device authorization, identity response, catalog, or model
+acceptance was run.
 
 The pinned SDK's `dist/client.js` sets `COPILOT_SDK_AUTH_TOKEN` in the spawned
 runtime environment when the client-level `gitHubToken` option is used, and
-passes its name via `--auth-token-env`. The SDK's extension documentation
-describes filtering sensitive variables for extension processes, but that is
-not proof that shell tools or every subprocess exclude this token. No
-account-token path is exposed by this change; verify that propagation with
-isolated synthetic fixtures before enabling one. Runtime session-scoped token
-providers also require version-specific validation and safe error handling.
+passes its name via `--auth-token-env`. The account route does not use that
+client-level option: it supplies the documented session-scoped
+`GitHubTokenProvider`, while model catalog lookup uses the pinned SDK's
+`client.rpc.models.list({ gitHubToken })` compatibility parameter. The pinned
+SDK client registers a host RPC handler and sends a
+`gitHubTokenProviderRegistrationId` with session creation. A one-off, bounded
+probe of the installed runtime identified by the lockfile/package metadata as
+`1.0.112` used an invalid fake canary, no logged-in user, and an isolated
+environment. The runtime called the host provider exactly once and returned an
+authentication `ResponseError`; the error did not contain the canary. This
+shows the session-provider RPC works with the pinned runtime, but not a valid
+account, successful authorization, or completed model request. No shell, MCP,
+or extension child was launched after token delivery, so child-process token
+non-propagation remains unverified. Inspection of the installed runtime
+package confirms the SDK/runtime versions and `--auth-token-env` string, but
+the implementation is in a native binary; `copilot-runtime --help` rejects
+the flag, and string inspection is not proof of child environment filtering.
+An attempt to inspect the exact upstream runtime source was blocked by
+organization SAML authorization. Keep account runtime use hard-gated until
+version-specific evidence establishes token isolation or a supported runtime
+control is adopted. Neither a successful OAuth device connection nor a
+catalog response alone would prove this subprocess boundary.
 
 ### ChatGPT plan through Codex app-server
 
@@ -264,9 +327,10 @@ restart the server to inspect the saved state before trying again.
 
 Entry presents ChatGPT, GitHub Copilot, and Claude Code without a Copilot
 prerequisite. ChatGPT uses the existing sign-in flow and requires affirmative
-plaintext storage consent. Copilot interactive sign-in is not validated here;
-third-party Claude subscription use may require Anthropic approval. Neither is
-presented as a working entry route. Credential storage consent is not provider
+plaintext storage consent. Copilot device sign-in is now implemented with
+affirmative storage consent, but still requires operator OAuth App
+configuration and has not been live-validated. Third-party Claude subscription
+use may require Anthropic approval. Credential storage consent is not provider
 authorization or tool approval.
 
 The locally testable **40** continuity path now validates ChatGPT model profiles
@@ -285,8 +349,8 @@ This closes the feasible local routing-continuity gap, not provider validation
 or the full **39** parity claim. Remaining external limits are the unpinned
 Codex executable/protocol compatibility, Anthropic's unresolved third-party
 subscription approval and supported route, and Copilot's unvalidated account
-authentication lifecycle. **41** requires separately authorized live
-acceptance and enforceable isolation/limits.
+authentication lifecycle. **41** requires operator OAuth App configuration,
+live Copilot acceptance, and enforceable isolation/limits.
 Milestone 36's live beta remains blocked as described in
 [beta readiness](beta-readiness.md).
 

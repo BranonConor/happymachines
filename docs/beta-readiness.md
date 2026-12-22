@@ -4,7 +4,7 @@
 
 **Milestone 41 source revision:** [`dd95066`](https://github.com/BranonConor/happymachines/commit/dd95066a4f2b441aeb8c410b273bee3a32d84b12)
 
-**Disposition:** Milestone 41 bounded provider-neutral onboarding and continuity acceptance **passes for synthetic local evidence only**. It is not a live-provider acceptance or a live-beta readiness claim. Live acceptance remains **not authorized / not run**, with provider authorization, policy, protocol, and isolation prerequisites unresolved.
+**Disposition:** Milestone 41 bounded provider-neutral onboarding and continuity acceptance **passes for synthetic local evidence only**. It is not a live-provider acceptance or a live-beta readiness claim. Copilot OAuth device sign-in is implemented but has no operator client ID configured. Regardless of OAuth configuration, account-backed Copilot model/runtime use is now hard-gated because the pinned runtime's token-to-tool-child boundary remains unverified. Provider policy, protocol, and isolation prerequisites also remain unresolved.
 
 This is a point-in-time handoff, not a general release certification. Keep
 automated, scripted/mock, and live-provider evidence separate. A test pass does
@@ -38,7 +38,7 @@ result is not treated as a pass.
 | --- | --- | --- | --- |
 | ChatGPT plan / Codex | **Synthetic PASS:** `tests/provider-entry.test.ts` — `entry route rejects unsupported and stale selections before account calls`, `saved subscription profiles validate the live account binding and ChatGPT model catalog`; `tests/connections.test.ts` — `connection API actions require affirmative consent and do not claim failed saves`, `denial, wrong identity, wrong registration and failed writes retain previous credentials`, `cancelling an exchanging ChatGPT attempt prevents a late credential write`, `supersession is limited to the same browser and selected account`, `legacy credentials require explicit account consent before refresh or replacement`, `a server restart reports an unknown attempt without modifying existing records`, `an attempt that expires during token exchange cannot commit`, and `ChatGPT refresh is single-flight and disconnect revokes the rotated refresh token`. These are fake OAuth/callback and store cases, not account sign-in. | **Synthetic PASS:** `tests/room.test.ts` — `fresh rooms require explicit provider entry across restart`, `legacy empty rooms with and without the foundation marker remain returning`, `provider entry foundation preserves legacy agents, assignments and model bindings`, `the default model and assigned model provenance survive restart and assignment switch`, and `disconnecting one subscription account aborts only matching agent sessions and preserves assignment history`. These tests cover local state and mocks, not account sign-in or model use. | **Synthetic PASS:** `tests/codex-runtime.test.ts` — `Codex app-server streams turns, applies room permission decisions, and resumes on repository changes`, `Codex associates notifications with the acknowledged turn across completion, cancellation, and restart`, and `Codex app-server routes autonomous team delegation through the room tool`. A real Codex binary/protocol and signed-in turn are **unverified**. |
 | Claude Code | **Synthetic PASS:** `tests/connections.test.ts` — `connection API actions require affirmative consent and do not claim failed saves`; `tests/provider-entry.test.ts` — `saved subscription profiles validate the live account binding and ChatGPT model catalog` also checks that a Claude profile requires an active local connection. This does not resolve Anthropic's third-party subscription approval or establish a supported HappyMachines sign-in route. | **Limited:** The profile requires a connected local record. Claude token expiry/refresh, remote revoke, and account identity are not managed/verified by this app; no live reconnect was run. | **Synthetic PASS:** `tests/claude-runtime.test.ts` — `Claude runtime streams replies, gates tools through room permission, and resumes in the selected directory`, `Claude runtime denies tools during a meeting without requesting user approval`, and `Claude MCP tools accept ordered manager plans longer than three tasks`. A signed-in Claude turn is **not run**. |
-| GitHub Copilot | **Unsupported for first-entry sign-in:** schema-41 entry has no Copilot default or interactive account flow. `tests/providers.test.ts` — `Copilot account remains auto and supports explicit account models` covers profile selection only; it is not account onboarding or authorization evidence. | **Returning existing profiles only:** generic room assignment provenance and switch history remain covered by `tests/room.test.ts`; no Copilot account connection, refresh, disconnect, expiry, or restart journey was accepted. | **Limited:** `tests/room.test.ts` — `Copilot model-list failures surface and provider credential is never recorded in a message` covers a safe error boundary. Copilot interactive/account authentication and a signed-in runtime turn are **unverified**. |
+| GitHub Copilot | **Synthetic PASS:** `tests/copilot-auth.test.ts` covers device-flow identity verification, consent, pending/slowdown, cancellation, expiry, refresh rotation, and no-secret refresh; `tests/provider-entry.test.ts` covers account-bound catalog gates. This is not live authorization evidence. The implementation uses a GitHub **OAuth App** device grant with `read:user offline_access`, not a GitHub App's permission model. | **Synthetic PASS:** `tests/provider-entry.test.ts` and `tests/sdk-client-context.test.ts` cover account-bound profile selection and per-account SDK routing; `tests/room.test.ts` covers assignment provenance and disconnect behavior. No live account switch or refresh was accepted. | **Limited:** the pinned SDK client registers the documented session token-provider callback, but exact runtime dispatch and token isolation from shell/MCP/extension children remain **unverified**. A signed-in runtime turn is not accepted. |
 
 | Provider-neutral journey | Synthetic evidence and result |
 | --- | --- |
@@ -50,11 +50,12 @@ result is not treated as a pass.
 
 **Explicitly not accepted:** real account authorization, live catalog/model calls,
 paid provider requests, live refresh/disconnect/reconnect, provider session
-restart, Copilot interactive sign-in, Claude subscription-route approval,
-Codex executable/protocol compatibility, multi-account live switching, or
-enforceable OS/provider/network/spend boundaries. The synthetic account
+restart, Claude subscription-route approval, Codex executable/protocol
+compatibility, multi-account live switching, or enforceable
+OS/provider/network/spend boundaries. Local headless UI tests were run, but no
+live-provider or real-account browser journey was run. The synthetic account
 supersession and assignment-switch tests are not evidence of live multi-account
-model switching. No browser/headless-browser or live-provider test was run.
+model switching.
 
 **Disposition:** the local onboarding/continuity regressions in this bounded
 matrix are accepted as tested at `dd95066`; Milestone 41 live acceptance and
@@ -105,7 +106,7 @@ handoff**. External providers receive prompts and relevant context.
 
 | Route | Prerequisite before a task |
 | --- | --- |
-| GitHub Copilot | Configure a supported Copilot credential for the HappyMachines server process using the official environment-authentication route; confirm account entitlement and policy. A terminal keychain login is not sufficient evidence for the bundled runtime. |
+| GitHub Copilot | For account connection only, register a GitHub OAuth App (not a GitHub App), enable device flow, and set `HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID`; the flow requests only `read:user offline_access`, and the user must approve on GitHub. A client secret is optional for device exchange/refresh and is used only for remote grant revocation. Account-backed Copilot models and sessions remain disabled until token isolation from shell/MCP/extension subprocesses is verified for the exact runtime or a supported runtime control is adopted. A terminal keychain login is not evidence for the bundled runtime. |
 | ChatGPT plan / Codex | Complete the supported ChatGPT account consent with plan usage enabled and an offered model selected; have `codex` available or configure `HAPPYMACHINES_CODEX_PATH`. |
 | Claude Code | Generate a setup token with `claude setup-token`, configure it through local settings, and verify the Claude Code runtime is available. |
 | BYOM / API-key endpoint | Configure the key securely in the server environment and enter only its variable name; verify HTTPS for remote endpoints plus required streaming and tool-call support. |

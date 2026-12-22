@@ -3284,7 +3284,14 @@ export class RoomController {
 
   async completeProviderEntry(connectionId: string, model: string): Promise<void> {
     const profile = validateProfile({ id: "chatgpt", kind: "openai", engine: "chatgpt-plan", connectionId, model });
-    if (RETIRED_CHATGPT_PLAN_MODELS.has(profile.model)) throw new Error("This model is no longer available.");
+    await this.completeProviderEntryProfile(profile);
+  }
+
+  async completeProviderEntryProfile(input: unknown): Promise<void> {
+    const profile = validateProfile(input);
+    if (profile.engine === "chatgpt-plan" && RETIRED_CHATGPT_PLAN_MODELS.has(profile.model)) {
+      throw new Error("This model is no longer available.");
+    }
     await this.withCharacterIdentitySave(async () => {
       this.assertProviderEntryRequired();
       const snapshot = structuredClone(this.state);
@@ -3326,7 +3333,7 @@ export class RoomController {
     await this.connect();
   }
 
-  async disconnectProviderAccount(engine: "chatgpt-plan" | "claude-code", connectionId: string): Promise<void> {
+  async disconnectProviderAccount(engine: "chatgpt-plan" | "claude-code" | "github-copilot", connectionId: string): Promise<void> {
     const affected: Agent[] = [];
     for (const agent of this.state.agents) {
       if (agent.archived) continue;
@@ -6399,7 +6406,8 @@ export class RoomController {
       if (!assignment) throw new Error(`${agent.name ?? "A participant"} has no active model assignment for planning.`);
       return { ...info, profile: this.profile(assignment.modelProfileId!) };
     });
-    const planningParticipant = participants.find(item => !item.profile.engine || item.profile.engine === "claude-code") ??
+    const planningParticipant = participants.find(item => !item.profile.engine ||
+      item.profile.engine === "claude-code" || item.profile.engine === "github-copilot") ??
       participants.find(item => item.profile.engine === "chatgpt-plan" && item.profile.connectionId);
     const planningProfile = planningParticipant?.profile;
     if (!planningProfile) throw new Error("A suggested plan needs a connected Copilot, Claude Code, or ChatGPT account. You can still draft tasks from action items.");
