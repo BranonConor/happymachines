@@ -2,6 +2,8 @@
 
 Use this checklist before calling a harness milestone dependable. It is a manual, end-to-end exercise of the real app and provider. It does not replace automated tests, and a scenario is not verified just because the feature exists in code.
 
+For the current evidence snapshot, automated-versus-live status, and bounded beta operator checklist, see the [beta readiness handoff](beta-readiness.md).
+
 ## Record a run
 
 For each scenario, record the app commit, OS and version, provider and model, repository fixture, date, result (`pass`, `fail`, `inconclusive`, or `not run`), and a short evidence link or note. Use a disposable repository with no credentials or valuable work. Do not include prompts, tool output, or repository paths in shared reports unless they are safe to disclose.

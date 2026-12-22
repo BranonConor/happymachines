@@ -79,6 +79,7 @@ chat. [Read the safety and recovery guide](docs/safety-and-data.md).
 - [Office & project workflows](docs/office-guide.md) — agents, grants, worktrees, meetings, rewards, and limits.
 - [Safety, state & recovery](docs/safety-and-data.md) — permissions, privacy, backups, and the real boundaries.
 - [Technical reference](docs/technical-reference.md) — exact behavior, limits, and implementation notes.
+- [Bounded beta readiness](docs/beta-readiness.md) — current CI evidence, live-provider blockers, and operator checklist.
 - [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
 
 The room and procedural art are adapted with the owner's permission from
