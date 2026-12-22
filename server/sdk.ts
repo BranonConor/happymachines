@@ -292,7 +292,7 @@ export class SdkAdapter implements Adapter {
       return;
     }
     const status = await (await this.ready()).getAuthStatus();
-    if (!status.isAuthenticated) throw new Error(`GitHub Copilot CLI is not signed in for the HappyMachines server environment. Sign in there, then retry setup. If you changed the server environment, restart HappyMachines first. ${status.statusMessage ?? ""}`.trim());
+    if (!status.isAuthenticated) throw new Error(`GitHub Copilot CLI is not signed in for the HappyMachines server environment. For environment-based recovery, the server owner can configure COPILOT_GITHUB_TOKEN in its launch environment, restart HappyMachines, then retry. Open Copilot setup help for instructions; Retry does not sign in. ${status.statusMessage ?? ""}`.trim());
   }
   async listModels(): Promise<{ id: string; name: string }[]> {
     await this.probe();

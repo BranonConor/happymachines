@@ -1,6 +1,7 @@
 import { contractorsFor, ContractorList } from "./contractors";
 import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
+import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -339,9 +340,7 @@ function delegationAvailability(agent: SdkAgent, persona?: AgentPersona): string
   return "Working";
 }
 function setupFailureSummary(detail: string | undefined): string {
-  if (detail && /GitHub Copilot CLI is not signed in/i.test(detail)) {
-    return "GitHub Copilot is not signed in for the HappyMachines server. Sign in in the server's environment, then retry setup. If you changed that environment, restart HappyMachines first. Your agent is saved.";
-  }
+  if (isCopilotAuthenticationError(detail)) return `${COPILOT_AUTH_SUMMARY} Your agent and conversation are saved.`;
   if (detail && /\bENOSPC\b|no space left on device|disk is full/i.test(detail)) {
     return "This computer is out of storage. Free some space, then retry; your agent setup is saved.";
   }
@@ -2031,6 +2030,8 @@ function LiveOffice() {
   const signLabel = connected ? "SDK online" : sdkRoom?.error ? "SDK needs attention" :
     signKind === "connecting" ? "Connecting…" : "SDK offline";
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
+  const selectedCopilotAuthFailure = selectedAgent?.phase === "error" &&
+    isCopilotAuthenticationError(selectedAgent.activity);
   const draft = selectedAgent ? chatDrafts.get(selectedAgent.id) ?? "" : "";
   const goalMode = /^\s*\/goal(?:\s|$)/.test(draft);
   const [objectiveEvidence, setObjectiveEvidence] = useState<Record<string, string>>({});
@@ -3640,6 +3641,7 @@ function LiveOffice() {
                 <div className="activity-row-heading"><strong>Connected accounts</strong>
                   <Badge variant="secondary" className="activity-tag">{providerConnections.length} connected</Badge></div>
                 <p>Connect a ChatGPT plan or Claude Code account. Credentials stay local to this HappyMachines installation.</p>
+                <CopilotSetupHelp />
                 <AppButton type="button" className="overview-primary" disabled={providerBusy} onClick={() => void connectChatGPT()}>
                   <ProviderMark provider="chatgpt-plan" />{providerBusy ? "Connecting…" : "Continue with ChatGPT"}
                 </AppButton>
@@ -5937,17 +5939,19 @@ function LiveOffice() {
           <MessageScrollerButton direction="end" aria-label="Scroll to latest activity" />
           </MessageScroller>
           </MessageScrollerProvider>}
-          {selectedAgent?.sessionStartup === "failed" && !selectedAgent.archived && <Alert variant="destructive"
+          {selectedAgent && (selectedAgent.sessionStartup === "failed" || selectedCopilotAuthFailure) && !selectedAgent.archived && <Alert variant="destructive"
             className="conversation-setup-failure" role="alert">
-            <AlertTitle>Could not start {selectedActor?.name ?? "agent"}</AlertTitle>
+            <AlertTitle>{selectedCopilotAuthFailure ? "Copilot needs authentication" : `Could not start ${selectedActor?.name ?? "agent"}`}</AlertTitle>
             <AlertDescription>{setupFailureSummary(selectedAgent.activity)}</AlertDescription>
+            {selectedCopilotAuthFailure && <CopilotSetupHelp />}
             {selectedAgent.activity && <Disclosure.Root className="setup-failure-details">
               <Disclosure.Trigger>Technical details</Disclosure.Trigger>
               <Disclosure.Panel><pre>{selectedAgent.activity}</pre></Disclosure.Panel>
             </Disclosure.Root>}
             <AppButton type="button" disabled={selectedAgent.sessionConnection === "starting"}
               onClick={() => void act("retry", { agentId: selectedAgent.id })}>
-              {selectedAgent.sessionConnection === "starting" ? "Starting…" : "Retry setup"}
+              {selectedAgent.sessionConnection === "starting" ? "Starting…" :
+                selectedAgent.sessionStartup === "failed" ? "Retry setup" : "Retry agent connection"}
             </AppButton>
           </Alert>}
           {selectedAgent?.review && !selectedAgent.archived && <Alert variant="destructive" className="permission-card"
@@ -5962,7 +5966,7 @@ function LiveOffice() {
             <small>Expires in 90 seconds. Worktrees are not OS sandboxes; inspect paths and commands before allowing once.</small>
           </Alert>}
           {selectedAgent?.archived && <p className="archived-chat-notice">Archived · open Agents to restore this agent before sending a message.</p>}
-          {selectedAgent?.phase === "error" && selectedAgent.sessionStartup !== "failed" &&
+          {selectedAgent?.phase === "error" && !selectedCopilotAuthFailure && selectedAgent.sessionStartup !== "failed" &&
             selectedAgent.sessionStartup !== "starting" && selectedAgent.sessionConnection !== "starting" &&
             !selectedAgent.archived && <AppButton type="button" className="focus-button"
             disabled={/^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity)}
@@ -6239,7 +6243,8 @@ function LiveOffice() {
         </DialogContent>
       </Dialog>
       {actionError && <Alert variant="destructive" className="storage-error">
-        <AlertDescription>{actionError}</AlertDescription>
+        <AlertDescription>{isCopilotAuthenticationError(actionError) ? COPILOT_AUTH_SUMMARY : actionError}</AlertDescription>
+        {isCopilotAuthenticationError(actionError) && <CopilotSetupHelp />}
         <AlertAction><IconButton type="button" aria-label="Dismiss error" onClick={() => setActionError("")}><XIcon aria-hidden="true" /></IconButton></AlertAction>
       </Alert>}
     </main>
