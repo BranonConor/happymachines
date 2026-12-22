@@ -1,4 +1,5 @@
-import type { ChatGPTSignIn } from "./connections.js";
+import type { ChatGPTSignIn, ConnectionStore } from "./connections.js";
+import { RETIRED_CHATGPT_PLAN_MODELS, validateProfile } from "./providers.js";
 import type { RoomController } from "./room.js";
 
 const allowedEntryPosts = new Set(["/api/provider-entry", "/api/connections/chatgpt/start",
@@ -18,4 +19,29 @@ export async function selectProviderEntry(room: Pick<RoomController, "assertProv
   }
   const { accountId, model } = body;
   await signin.selectEntry(accountId, model, () => room.completeProviderEntry(accountId, model));
+}
+
+export async function saveModelProfile(room: Pick<RoomController, "addModelProfile">,
+  store: Pick<ConnectionStore, "getClaude" | "isDisconnecting" | "serialize">,
+  signin: Pick<ChatGPTSignIn, "selectModel">, input: unknown): Promise<void> {
+  const profile = validateProfile(input);
+  if (profile.engine === "chatgpt-plan") {
+    if (RETIRED_CHATGPT_PLAN_MODELS.has(profile.model)) throw new Error("This model is no longer available.");
+    const connectionId = profile.connectionId;
+    if (!connectionId) throw new Error("Subscription-backed profiles must name a connected local account.");
+    await signin.selectModel(connectionId, profile.model, () => room.addModelProfile(profile));
+    return;
+  }
+  if (profile.engine === "claude-code") {
+    const { connectionId } = profile;
+    if (!connectionId) throw new Error("Subscription-backed profiles must name a connected local account.");
+    await store.serialize(async () => {
+      if (store.isDisconnecting(connectionId) || !store.getClaude(connectionId)) {
+        throw new Error("Selected Claude Code account is disconnected.");
+      }
+      await room.addModelProfile(profile);
+    });
+    return;
+  }
+  await room.addModelProfile(profile);
 }

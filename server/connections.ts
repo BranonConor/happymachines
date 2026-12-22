@@ -479,6 +479,10 @@ export class ChatGPTSignIn {
   }
 
   async selectEntry(id: string, model: string, commit: () => Promise<void>): Promise<void> {
+    await this.selectModel(id, model, commit);
+  }
+
+  async selectModel(id: string, model: string, commit: () => Promise<void>): Promise<void> {
     await this.store.serialize(() => {
       if (this.store.isDisconnecting(id)) throw new Error("This account is being disconnected.");
     });
