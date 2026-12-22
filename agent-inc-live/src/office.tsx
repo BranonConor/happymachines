@@ -3748,6 +3748,8 @@ function LiveOffice() {
                     onClick={() => void chatgptSignIn.current?.cancel()}>
                     {chatgptSignInView.busy && !chatgptSignInView.message.startsWith("Waiting for") ? "Check cancellation" : "Cancel sign-in"}
                   </AppButton>}
+                  {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline" size="sm"
+                    onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
                 </div>}
                 <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
                   <label>Claude Code setup token

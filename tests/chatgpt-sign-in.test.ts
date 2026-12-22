@@ -107,3 +107,47 @@ test("a remount reconciles a saved attempt before another sign-in", async () => 
   old.dispose();
   next.dispose();
 });
+
+test("unknown server outcome requires explicit acknowledgment and account refresh before local recovery", async () => {
+  let saved: string | null = "attempt";
+  let refreshes = 0;
+  const views: SignInView[] = [];
+  const storage = { save(id: string) { saved = id; }, clear() { saved = null; } };
+  const request: typeof fetch = async input => input === "/api/connections/chatgpt/cancel"
+    ? json({ status: "unknown" }) : json({ attemptId: "new", authorizeUrl: "https://example.test/authorize" });
+  const session = new ChatGPTSignInSession("browser", request, view => views.push(view), async () => { refreshes++; }, Date.now, 120_000, storage);
+  await session.recover("attempt");
+  assert.equal(views.at(-1)!.canAcknowledgeUnknown, true);
+  assert.match(views.at(-1)!.message, /outcome.*unknown/i);
+  assert.equal(saved, "attempt");
+  assert.equal(refreshes, 1);
+  await assert.rejects(session.start(popup(), true), /Finish/);
+  await session.acknowledgeUnknown();
+  assert.equal(refreshes, 1);
+  assert.equal(saved, null);
+  assert.equal(views.at(-1)!.busy, false);
+  assert.match(views.at(-1)!.message, /outcome.*unknown/i);
+  await session.start(popup(), true);
+  assert.equal(saved, "new");
+  session.dispose();
+});
+
+test("unknown recovery cannot be acknowledged until the account list refreshes", async () => {
+  let saved: string | null = "attempt";
+  let available = false;
+  const views: SignInView[] = [];
+  const session = new ChatGPTSignInSession("browser", async () => json({ status: "unknown" }),
+    view => views.push(view), async () => { if (!available) throw new Error("account list offline"); }, Date.now, 120_000,
+    { save(id) { saved = id; }, clear() { saved = null; } });
+  await session.recover("attempt");
+  assert.match(views.at(-1)!.message, /account list offline/);
+  assert.equal(views.at(-1)!.canAcknowledgeUnknown, undefined);
+  session.acknowledgeUnknown();
+  assert.equal(saved, "attempt");
+  available = true;
+  await session.cancel();
+  assert.equal(views.at(-1)!.canAcknowledgeUnknown, true);
+  session.acknowledgeUnknown();
+  assert.equal(saved, null);
+  session.dispose();
+});

@@ -65,6 +65,27 @@ test("supersession is limited to the same browser and selected account", async (
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("a server restart reports an unknown attempt without modifying existing records", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-oauth-restart-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    const credential = { id: "existing", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+      idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh", scopes: ["openid"], expiresAt: 1, updatedAt: 1 };
+    await store.save(credential, true);
+    const before = store.list();
+    const prior = new ChatGPTSignIn(store, "test");
+    const attempt = await prior.startTracked("http://127.0.0.1/callback", "browser", "existing", true);
+    const restarted = new ChatGPTSignIn(store, "test");
+    assert.deepEqual(await restarted.cancel("browser", attempt.attemptId), { status: "unknown" });
+    await assert.rejects(restarted.complete(new URLSearchParams({
+      state: new URL(attempt.authorizeUrl).searchParams.get("state")!, code: "fake", client_id: "client"
+    })), /state did not match/);
+    assert.deepEqual(store.list(), before);
+    assert.equal(store.get("existing")?.accessToken, "fake-access");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("superseding an exchanging attempt prevents its late callback from saving", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-supersede-exchange-"));
   try {
@@ -282,6 +303,17 @@ test("connection API actions require affirmative consent and do not claim failed
     assert.equal(await readFile(file, "utf8"), saved);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("server startup and OAuth callback do not select a default model profile", async () => {
+  const source = await readFile(new URL("../server/main.ts", import.meta.url), "utf8");
+  const startup = source.slice(0, source.indexOf("const server = createServer"));
+  const callback = source.slice(source.indexOf('if (url.pathname === "/auth/openai/callback"'),
+    source.indexOf('if (url.pathname === "/" && request.method === "GET")'));
+  assert.ok(callback.includes("await chatGPTSignIn.complete(url.searchParams)"));
+  for (const section of [startup, callback]) {
+    assert.doesNotMatch(section, /chooseDefaultModelProfile|addModelProfile|useFirstChatGPTAccountForNewAgents|adapter\.probe/);
   }
 });
 

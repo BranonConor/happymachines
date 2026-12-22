@@ -105,7 +105,11 @@ restart, so an unavailable attempt has an unknown outcome rather than a
 claimed cancellation. Cancellation does not revoke or remove an existing
 account. A tab stores only its nonsecret browser and attempt references in
 session storage and checks an unfinished attempt after remount before allowing
-another sign-in. Connecting an account does not select it as the default model.
+another sign-in. If the server no longer recognizes the attempt, the app
+refreshes the account list and asks the user to review it and acknowledge the
+unknown outcome before discarding only the local reference. A network failure
+does not offer that recovery as if the server had forgotten the attempt.
+Connecting an account does not select it as the default model.
 `CodexAppServerSession` launches with the documented Responses configuration
 and restarts/resumes when a subsequent send observes a changed token.
 Disconnect stops affected room sessions, attempts remote revocation, then

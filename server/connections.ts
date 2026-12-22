@@ -245,10 +245,11 @@ export class ChatGPTSignIn {
     });
   }
 
-  async cancel(owner: string, id: string): Promise<{ status: "cancelled" | "completed" | "failed"; error?: string }> {
+  async cancel(owner: string, id: string): Promise<{ status: "cancelled" | "completed" | "failed" | "unknown"; error?: string }> {
     return this.store.serialize(() => {
       const attempt = this.attempts.get(id);
-      if (!attempt || attempt.owner !== owner) throw new Error("Sign-in attempt not found. Its outcome is unknown.");
+      if (!attempt) return { status: "unknown" as const };
+      if (attempt.owner !== owner) throw new Error("Sign-in attempt not found for this client.");
       if (attempt.status === "completed") return { status: "completed" as const, ...(attempt.error ? { error: attempt.error } : {}) };
       if (attempt.status === "failed") return { status: "failed" as const, error: attempt.error };
       attempt.status = "cancelled";

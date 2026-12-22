@@ -1,7 +1,7 @@
 type Popup = Pick<Window, "closed" | "close" | "location">;
 type Attempt = { popup?: Popup; id?: string; timer?: ReturnType<typeof setInterval>; startedAt: number;
-  cancelRequested: boolean; cancelling: boolean };
-export type SignInView = { busy: boolean; cancelling: boolean; message: string; canCancel: boolean };
+  cancelRequested: boolean; cancelling: boolean; unknownReviewed?: boolean };
+export type SignInView = { busy: boolean; cancelling: boolean; message: string; canCancel: boolean; canAcknowledgeUnknown?: boolean };
 type AttemptStorage = { save(id: string): void; clear(): void };
 
 export class ChatGPTSignInSession {
@@ -71,13 +71,24 @@ export class ChatGPTSignInSession {
     }
     attempt.cancelling = true;
     this.show({ busy: true, cancelling: true, canCancel: false, message: "Checking ChatGPT sign-in outcome." });
+    let unknown = false;
     try {
       const response = await this.request("/api/connections/chatgpt/cancel", { method: "POST", keepalive: keepalive || this.disposed,
         signal: AbortSignal.timeout(15_000),
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ browserId: this.browserId, attemptId: attempt.id }) });
-      const result = await response.json() as { status?: "cancelled" | "completed" | "failed"; error?: string };
-      if (!response.ok || !["cancelled", "completed", "failed"].includes(result.status ?? "")) {
+      const result = await response.json() as { status?: "cancelled" | "completed" | "failed" | "unknown"; error?: string };
+      if (!response.ok || !["cancelled", "completed", "failed", "unknown"].includes(result.status ?? "")) {
         throw new Error(result.error ?? "Could not confirm the sign-in outcome.");
+      }
+      if (result.status === "unknown") {
+        unknown = true;
+        if (this.disposed) return;
+        await this.refresh();
+        attempt.cancelling = false;
+        attempt.unknownReviewed = true;
+        this.show({ busy: true, cancelling: false, canCancel: false, canAcknowledgeUnknown: true,
+          message: "The sign-in outcome is unknown because the server no longer has this attempt. Review Connected accounts below, then acknowledge the unknown outcome to start again. This only clears the local sign-in reference." });
+        return;
       }
       this.storage.clear();
       this.attempt = null;
@@ -96,9 +107,26 @@ export class ChatGPTSignInSession {
       this.show({ busy: false, cancelling: false, canCancel: false, message });
     } catch (error) {
       attempt.cancelling = false;
-      const message = `${reason ? `${reason} ` : ""}Could not confirm cancellation or clear its saved reference: ${error instanceof Error ? error.message : String(error)}. Check the outcome before retrying sign-in.`;
+      const detail = error instanceof Error ? error.message : String(error);
+      const message = unknown
+        ? `The sign-in outcome is unknown. Could not refresh connected accounts: ${detail}. Retry the check before continuing.`
+        : `${reason ? `${reason} ` : ""}Could not confirm cancellation or clear its saved reference: ${detail}. Check the outcome before retrying sign-in.`;
       if (this.disposed) console.error(message);
       this.show({ busy: true, cancelling: false, canCancel: true, message });
+    }
+  }
+
+  acknowledgeUnknown(): void {
+    const attempt = this.attempt;
+    if (!attempt?.unknownReviewed || attempt.cancelling) return;
+    try {
+      this.storage.clear();
+      this.attempt = null;
+      this.show({ busy: false, cancelling: false, canCancel: false,
+        message: "The previous sign-in outcome remains unknown. Its local reference was cleared; connected accounts were not changed." });
+    } catch (error) {
+      this.show({ busy: true, cancelling: false, canCancel: false, canAcknowledgeUnknown: true,
+        message: `The sign-in outcome remains unknown. Could not clear its local reference: ${error instanceof Error ? error.message : String(error)}.` });
     }
   }
 
