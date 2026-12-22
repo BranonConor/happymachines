@@ -743,6 +743,7 @@ function LiveOffice() {
   const storeEntry = useRef<HTMLButtonElement>(null);
   const storeBack = useRef<HTMLButtonElement>(null);
   const returnStoreFocus = useRef(false);
+  const storeReturnClosing = useRef(false);
   const sceneRef = useRef<LiveWorldSceneState | null>(null);
   const worldRef = useRef<World | null>(null);
   const [homeProjection, setHomeProjection] = useState<HomeProjection | null>(null);
@@ -1186,6 +1187,7 @@ function LiveOffice() {
   }, [panelOpen, selected, settingsOpen, profileEditingId]);
   const backToOverview = () => {
     returnStoreFocus.current = true;
+    storeReturnClosing.current = true;
     setTeamUpdateOpenFor(null);
     setPanelOpen(false);
     setTab("agents");
@@ -1315,14 +1317,15 @@ function LiveOffice() {
   useEffect(() => {
     const focusTimer = window.setTimeout(() => {
       if (panelOpen) {
-        if (!taskReviewId && (selected || !document.activeElement?.closest("#system-panel"))) activityClose.current?.focus();
+        if (tab === "store" && !selected) storeBack.current?.focus();
+        else if (!taskReviewId && (selected || !document.activeElement?.closest("#system-panel"))) activityClose.current?.focus();
       } else if (returnFocus.current) {
         returnFocus.current = false;
         activityToggle.current?.focus();
       }
     }, 50);
     return () => window.clearTimeout(focusTimer);
-  }, [panelOpen, selected]);
+  }, [panelOpen, selected, tab]);
 
   useEffect(() => {
     if (!panelOpen) return;
@@ -1353,7 +1356,7 @@ function LiveOffice() {
 
   useEffect(() => {
     if (!leftMenuOpen) return;
-    navigationClose.current?.focus();
+    if (!document.activeElement?.closest("#workspace-navigation")) navigationClose.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -3616,7 +3619,10 @@ function LiveOffice() {
                 <div className="activity-row-heading"><strong>Store</strong>
                   <Badge variant="secondary" className="activity-tag">{career.balance} credits</Badge></div>
                 <p>Decorative office upgrades · {career.purchases.size} installed</p>
-                <AppButton ref={storeEntry} type="button" onClick={() => { setTab("store"); setPanelOpen(true); setLeftMenuOpen(false); }}>Open Store →</AppButton>
+                <AppButton ref={storeEntry} type="button" onClick={() => {
+                  storeReturnClosing.current = false;
+                  setTab("store"); setPanelOpen(true); setLeftMenuOpen(false);
+                }}>Open Store →</AppButton>
               </div>
               <div className="overview-group-label">Configuration</div>
               <div className="activity-row overview-world-choice">
@@ -3891,8 +3897,9 @@ function LiveOffice() {
   );
 
   return (
-    <Drawer open={panelOpen} disablePointerDismissal onOpenChange={open => {
+    <Drawer open={panelOpen} disablePointerDismissal onOpenChange={(open, details) => {
       if (open) setPanelOpen(true);
+      else if (details.reason === "escape-key" && tab === "store" && !selectedRef.current) backToOverview();
       else if (Date.now() >= preserveFocusUntil.current) closeActivity();
     }} modal={false} swipeDirection="right">
     <main className={`shell live-shell ${panelOpen ? "activity-visible" : ""} ${canvasLayoutOpen ? "canvas-layout" : ""} ${canvasOpen ? "canvas-open" : ""}`}>
@@ -3977,9 +3984,11 @@ function LiveOffice() {
       `}</style>
       <header className="topbar">
         <div className="identity">
-          <DrawerTrigger render={<IconButton ref={navigationToggle} type="button" className="navigation-toggle" aria-expanded={leftMenuOpen}
-            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close workspace navigation" : "Open workspace navigation"} /> }>
+          <DrawerTrigger render={<Button ref={navigationToggle} variant="ghost" size="sm" type="button" className="navigation-toggle" aria-expanded={leftMenuOpen}
+            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close Overview" : "Open Overview"}
+            title={leftMenuOpen ? "Close Overview" : "Open Overview"} /> }>
             <MenuIcon aria-hidden="true" />
+            <span className="navigation-toggle-label">Overview</span>
           </DrawerTrigger>
           <img className="brand-logo" src={`/brand/happymachines-horizontal-${darkTheme ? "dark" : "light"}.svg`}
             width="460" height="50" alt="HappyMachines" />
@@ -4054,6 +4063,7 @@ function LiveOffice() {
         </div>
       </header>
       <DrawerContent id="workspace-navigation" container={drawerPortalContainer}
+        initialFocus={false}
         className="live-left-drawer h-[var(--drawer-height)] max-h-none"
         contentClassName="workspace-navigation relative inset-auto h-full w-full max-h-full transform-none visible opacity-100 pointer-events-auto bg-transparent border-0 shadow-none rounded-[inherit]"
         style={{ "--drawer-inset": "12px",
@@ -4238,6 +4248,11 @@ function LiveOffice() {
           </div>
         </section>
         <DrawerContent id="system-panel" container={drawerPortalContainer}
+          finalFocus={() => {
+            if (!storeReturnClosing.current) return true;
+            storeReturnClosing.current = false;
+            return storeEntry.current;
+          }}
         className="live-sidebar-popup h-[var(--drawer-height)] max-h-none"
           contentClassName={`sidebar activity-panel sidebar-open ${selectedAgent ? "chat-open" : ""} relative inset-auto h-full w-full max-h-full transform-none border-0 rounded-[inherit] bg-transparent p-0 shadow-none`}
         style={{ "--drawer-inset": "12px",
