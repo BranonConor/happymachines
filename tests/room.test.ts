@@ -18,11 +18,28 @@ import { FileStore, type Store } from "../server/storage.js";
 import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "../server/github-repositories.js";
 import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
 import { progression, RANKS, type ProgressEvent } from "../server/progression.js";
+import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster.js";
+import { DEFAULT_CHARACTER_DEFINITION_ID } from "../agent-inc/game/character-definition-catalog.js";
 
 class MemoryStore implements Store {
   saved: Room | LegacyRoom | null = null;
+  failNextWrite = false;
   async read(): Promise<Room | LegacyRoom | null> { return this.saved ? structuredClone(this.saved) : null; }
-  async write(room: Room): Promise<void> { this.saved = structuredClone(room); }
+  async write(room: Room): Promise<void> {
+    if (this.failNextWrite) {
+      this.failNextWrite = false;
+      throw new Error("test persistence failure");
+    }
+    this.saved = structuredClone(room);
+  }
+}
+async function setCharacterDefinition(room: RoomController, personaId: string, characterDefinitionId: string, appearanceId?: string): Promise<void> {
+  const persona = room.state.personas!.find(item => item.id === personaId)!;
+  await room.editPersona(personaId, {
+    name: persona.name, artId: persona.artId, appearanceId: appearanceId ?? persona.appearanceId, characterDefinitionId,
+    instructions: persona.profile.instructions, workingStyle: persona.profile.workingStyle,
+    specialties: persona.profile.specialties, title: persona.profile.title, rank: persona.profile.rank,
+  });
 }
 class MockSession implements LiveSession {
   sent: string[] = [];
@@ -5692,6 +5709,7 @@ test("archived sprite identity stays fixed and a conflicting restore is refused 
   const room = await RoomController.open(adapter, store, "/dedicated");
   const original = await createReady(room, 0);
   const persona = original.persona;
+  await setCharacterDefinition(room, original.id, DEFAULT_CHARACTER_DEFINITION_ID);
   await room.archive(original.id);
   for (let i = 0; i < MAX_AGENTS; i++) await createReady(room, i);
   const conflicting = room.state.agents.find(a => !a.archived && a.persona === persona)!;
@@ -5804,6 +5822,7 @@ test("restore refuses a full office without resuming or changing an archived rec
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
   const archived = await createReady(room, 0);
+  await setCharacterDefinition(room, archived.id, DEFAULT_CHARACTER_DEFINITION_ID, "happymachines.coworker.rose");
   await room.archive(archived.id);
   for (let index = 0; index < MAX_AGENTS; index++) await createReady(room, index);
   await assert.rejects(room.restore(archived.id), /Office full/);
@@ -7114,6 +7133,140 @@ test("standing-only character styles persist without changing saved appearance I
     assert.equal(restarted.state.personas![0].appearanceId, appearanceId);
     await restarted.close();
   }
+});
+
+test("new agents reserve unique authored identities across sequential and concurrent creation and restart", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const firstBatch: Agent[] = [];
+  for (let deskIndex = 0; deskIndex < 8; deskIndex++) firstBatch.push(await createReady(room, deskIndex));
+  const secondBatch = await Promise.all(Array.from({ length: 8 }, (_, index) => room.create(index + 8)));
+  const agents = [...firstBatch, ...secondBatch];
+  for (const agent of secondBatch) {
+    for (let attempt = 0; attempt < 100 && agent.sessionConnection !== "ready"; attempt++) await delay(10);
+    assert.equal(agent.sessionConnection, "ready");
+  }
+  const assigned = new Map(room.state.personas!.map(persona => [persona.id, persona]));
+  assert.deepEqual(new Set([...assigned.values()].map(persona => persona.characterDefinitionId)),
+    new Set(SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS));
+  const savedAppearances = new Map([...assigned.values()].map(persona => [persona.id, persona.appearanceId]));
+
+  await room.archive(agents[0]!.id);
+  await room.close();
+  const restarted = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  for (const persona of restarted.state.personas!) {
+    assert.equal(persona.characterDefinitionId, assigned.get(persona.id)?.characterDefinitionId);
+    assert.equal(persona.appearanceId, savedAppearances.get(persona.id));
+  }
+  const agentCount = restarted.state.agents.length;
+  const personaCount = restarted.state.personas!.length;
+  const assignmentCount = restarted.state.assignments!.length;
+  await assert.rejects(restarted.create(0), /No authored character identities remain/);
+  assert.equal(restarted.state.agents.length, agentCount);
+  assert.equal(restarted.state.personas!.length, personaCount);
+  assert.equal(restarted.state.assignments!.length, assignmentCount);
+  assert.equal(restarted.state.agents.find(agent => agent.id === agents[0]!.id)?.archived, true);
+  const archivedIdentity = restarted.state.personas!.find(persona => persona.id === agents[0]!.id)!.characterDefinitionId;
+  await restarted.restore(agents[0]!.id);
+  assert.equal(restarted.state.agents.find(agent => agent.id === agents[0]!.id)?.archived, false);
+  assert.equal(restarted.state.personas!.find(persona => persona.id === agents[0]!.id)?.characterDefinitionId, archivedIdentity);
+  await restarted.close();
+});
+
+test("profile edits reserve authored identities, allow self-selection, and release a changed identity", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const first = await createReady(room, 0);
+  const second = await createReady(room, 1);
+  const firstPersona = room.state.personas!.find(persona => persona.id === first.id)!;
+  const secondPersona = room.state.personas!.find(persona => persona.id === second.id)!;
+  const firstIdentity = firstPersona.characterDefinitionId!;
+  const secondIdentity = secondPersona.characterDefinitionId!;
+  const originalAppearance = firstPersona.appearanceId;
+  const edit = (personaId: string, characterDefinitionId: string) => {
+    const persona = room.state.personas!.find(item => item.id === personaId)!;
+    return room.editPersona(personaId, {
+      name: persona.name, artId: persona.artId, appearanceId: persona.appearanceId,
+      characterDefinitionId, instructions: persona.profile.instructions, workingStyle: persona.profile.workingStyle,
+      specialties: persona.profile.specialties, title: persona.profile.title, rank: persona.profile.rank,
+    });
+  };
+  await assert.rejects(edit(second.id, firstIdentity), /already reserved/);
+  assert.equal(secondPersona.characterDefinitionId, secondIdentity);
+  await edit(first.id, firstIdentity);
+  assert.equal(firstPersona.appearanceId, originalAppearance);
+
+  await room.archive(first.id);
+  await assert.rejects(edit(second.id, firstIdentity), /already reserved/);
+  const releasedIdentity = SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS.find(id =>
+    id !== firstIdentity && id !== secondIdentity)!;
+  await edit(first.id, releasedIdentity);
+  await edit(second.id, firstIdentity);
+  assert.equal(firstPersona.characterDefinitionId, releasedIdentity);
+  assert.equal(secondPersona.characterDefinitionId, firstIdentity);
+  await room.restore(first.id);
+  assert.equal(firstPersona.characterDefinitionId, releasedIdentity);
+  await room.close();
+});
+
+test("legacy duplicate character identities remain unchanged and restore reports the conflict", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const active = await createReady(room, 0);
+  const archived = await createReady(room, 1);
+  const activePersona = room.state.personas!.find(persona => persona.id === active.id)!;
+  const archivedPersona = room.state.personas!.find(persona => persona.id === archived.id)!;
+  await room.archive(archived.id);
+  archivedPersona.characterDefinitionId = activePersona.characterDefinitionId;
+  await room.close();
+
+  const recovered = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  assert.equal(recovered.state.personas!.find(persona => persona.id === active.id)?.characterDefinitionId,
+    activePersona.characterDefinitionId);
+  assert.equal(recovered.state.personas!.find(persona => persona.id === archived.id)?.characterDefinitionId,
+    activePersona.characterDefinitionId);
+  await assert.rejects(recovered.restore(archived.id), /reserved by another agent/);
+  assert.equal(recovered.state.agents.find(agent => agent.id === archived.id)?.archived, true);
+  await recovered.close();
+});
+
+test("failed durable creation rolls its character reservation back", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  store.failNextWrite = true;
+  await assert.rejects(room.create(0), /test persistence failure/);
+  assert.equal(room.state.agents.length, 0);
+  assert.equal(room.state.personas!.length, 0);
+
+  const created = await room.create(0);
+  assert.equal(room.state.personas!.find(persona => persona.id === created.id)?.characterDefinitionId,
+    SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[0]);
+  await room.close();
+});
+
+test("firing an SDK session keeps its authored identity reserved with the retained persona record", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const agent = await createReady(room, 0);
+  const identity = room.state.personas!.find(persona => persona.id === agent.id)!.characterDefinitionId;
+  await room.fire(agent.id, "delete-sdk");
+  assert.equal(room.state.agents.some(item => item.id === agent.id), false);
+  assert.equal(room.state.personas!.find(persona => persona.id === agent.id)?.characterDefinitionId, identity);
+  const next = await room.create(0);
+  assert.notEqual(room.state.personas!.find(persona => persona.id === next.id)?.characterDefinitionId, identity);
+  await room.close();
 });
 
 test("firing retains files and history; SDK deletion is an explicit separate retention choice", async () => {

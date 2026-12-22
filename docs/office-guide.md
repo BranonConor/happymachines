@@ -10,6 +10,15 @@ chat**. A new agent takes an open desk automatically. Closing setup keeps the
 agent for later. Click the agent's sprite or choose it in **Manage agents →
 Agents** to open its conversation.
 
+Each new agent is assigned a random unused authored character identity from
+the 16 selectable styles. Copper, Mint, and Lilac have walking animation; the
+other 13 are standing-only. An agent keeps its identity when archived, and
+retired personas keep theirs while their records remain. If all identities
+are reserved, change an existing agent's character style before creating
+another. The profile picker marks identities already in use; the currently
+selected identity remains available to that agent. Existing saved appearance
+IDs are not reassigned.
+
 The scene is also the desk control. Hover a desk to see its number and current
 occupant; click the desk label to open its assignment popover. Choosing an
 agent moves them there, swapping with the current occupant when needed. Click

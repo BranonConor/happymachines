@@ -19,6 +19,8 @@ import { verifyMergedPullRequest, type MergedPullRequest } from "./merged-pr.js"
 import { MAX_GUIDANCE_LENGTH, MAX_MEMORIES, personaGuidance } from "./persona-guidance.js";
 import { characterAppearanceFor, characterAppearanceIndexById, hasCharacterDefinition, DEFAULT_CHARACTER_DEFINITION_ID,
   hasCharacterAppearance } from "../agent-inc/game/character-content.js";
+import { chooseAvailableAgentCharacterDefinitionId, effectiveAgentCharacterDefinitionId,
+  isSelectableAgentCharacterDefinition } from "../shared/agent-character-roster.js";
 import { changesRequestedMeetingDependency, failedMeetingDependency, sameMeetingPlan, usedEarlierPrerequisiteCode,
   validMeetingOwnerDependencies, validPrerequisiteCode } from "./meeting-dependencies.js";
 import { isTaskReviewVersion, sameTaskReviewVersion, taskReviewHasLaterCodeChanges, taskReviewVerificationEvidence,
@@ -1101,7 +1103,8 @@ export class RoomController {
     private readonly meetingTimeoutMs = MEETING_TIMEOUT_MS,
     private readonly verifyPr: (repository: string, number: number) => Promise<MergedPullRequest> = verifyMergedPullRequest,
     private maxAutomaticMeetingFollowUps = DEFAULT_MAX_AUTOMATIC_MEETING_FOLLOWUPS,
-    private readonly maxTaskHistory = DEFAULT_MAX_TASK_HISTORY) {
+    private readonly maxTaskHistory = DEFAULT_MAX_TASK_HISTORY,
+    private readonly randomCharacterDefinition = Math.random) {
     this.state = state;
   }
 
@@ -1109,7 +1112,8 @@ export class RoomController {
     repositories?: RepositorySource, meetingTimeoutMs = MEETING_TIMEOUT_MS,
     verifyPr: (repository: string, number: number) => Promise<MergedPullRequest> = verifyMergedPullRequest,
     maxAutomaticMeetingFollowUps = DEFAULT_MAX_AUTOMATIC_MEETING_FOLLOWUPS,
-    maxTaskHistory = DEFAULT_MAX_TASK_HISTORY): Promise<RoomController> {
+    maxTaskHistory = DEFAULT_MAX_TASK_HISTORY,
+    randomCharacterDefinition = Math.random): Promise<RoomController> {
     if (!Number.isInteger(meetingTimeoutMs) || meetingTimeoutMs < 1 || meetingTimeoutMs > MEETING_TIMEOUT_MS) {
       throw new Error("Meeting timeout must be a positive bounded number of milliseconds.");
     }
@@ -1215,7 +1219,7 @@ export class RoomController {
       throw new Error("Saved agent roster is invalid; state was not changed.");
     }
     const room = new RoomController(adapter, store, state, worktreeRoot, repositories, meetingTimeoutMs, verifyPr,
-      state.teamConcurrency, maxTaskHistory);
+      state.teamConcurrency, maxTaskHistory, randomCharacterDefinition);
     room.state.connected = false;
     room.state.error = null;
     if (room.state.usage) room.state.usage.stale = true;
@@ -3206,7 +3210,7 @@ export class RoomController {
   private async createAgent(deskIndex: number, newProfile?: NewAgentProfile, requestId?: string, fingerprint?: string): Promise<Agent> {
     if (this.shuttingDown) throw new Error("The local office is shutting down; try again after it restarts.");
     if (!Number.isInteger(deskIndex) || deskIndex < 0 || deskIndex >= MAX_AGENTS) throw new Error("Invalid desk.");
-    if (this.state.agents.filter(agent => !agent.archived).length + this.creating.size >= MAX_AGENTS) throw new Error("All office desks are occupied.");
+    if (this.state.agents.filter(agent => !agent.archived).length >= MAX_AGENTS) throw new Error("All office desks are occupied.");
     if (this.availableDesk(deskIndex) !== deskIndex) throw new Error("This desk is already occupied.");
     const requestedName = newProfile?.name?.trim() ?? "";
     const workingStyle = newProfile?.workingStyle?.trim() ?? "";
@@ -3228,6 +3232,7 @@ export class RoomController {
     try {
       const workspace = join(this.state.workspace, "agents", id);
       const now = Date.now();
+      const characterDefinitionId = chooseAvailableAgentCharacterDefinitionId(this.state.personas!, this.randomCharacterDefinition);
       const occupied = new Set(this.state.agents.map(item => item.persona));
       const all = Array.from({ length: MAX_AGENTS }, (_, index) => index);
       const choices = all.filter(index => !occupied.has(index));
@@ -3249,7 +3254,7 @@ export class RoomController {
         activity: "Preparing agent workspace", messages: [] };
       this.state.agents.push(agent);
       this.state.personas!.push({ id, name, artId: persona, appearanceId: characterAppearanceFor(persona).id,
-        characterDefinitionId: DEFAULT_CHARACTER_DEFINITION_ID,
+        characterDefinitionId,
         createdAt: now, updatedAt: now, setupCompleted: !!newProfile,
         profile: { instructions, workingStyle, specialties: [], title: "", rank: "" }, memories: [], repositoryPolicies:
           initialProject ? [{ fullName: initialProject.repository.fullName, read: true,
@@ -7239,6 +7244,12 @@ export class RoomController {
     }
     if (this.state.personas!.some(other => other.id !== personaId &&
       other.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error("Persona name must be unique.");
+    const currentCharacterDefinitionId = effectiveAgentCharacterDefinitionId(persona);
+    if (characterDefinitionId !== currentCharacterDefinitionId && isSelectableAgentCharacterDefinition(characterDefinitionId) &&
+      this.state.personas!.some(other => other.id !== personaId &&
+        effectiveAgentCharacterDefinitionId(other) === characterDefinitionId)) {
+      throw new Error("That authored character identity is already reserved by another agent. Choose an available identity or keep this agent's current character.");
+    }
     const agent = this.state.agents.find(item => item.personaId === personaId);
     if (agent && this.lifecycle.has(agent.id)) throw new Error("Persona is changing assignments.");
     if (agent && !agent.archived && this.state.agents.some(other => other.id !== agent.id &&
@@ -7452,6 +7463,12 @@ export class RoomController {
     if (target === undefined || this.availableDesk(target) !== target) {
       if (this.availableDesk() === null) throw new Error("Office full (16 desks). Archive an agent before restoring this one.");
       throw new Error(`${deskIndex === undefined ? "Former" : "Selected"} desk is occupied. Choose an empty desk to restore this agent.`);
+    }
+    const characterDefinitionId = effectiveAgentCharacterDefinitionId(this.persona(agent.personaId!));
+    if (isSelectableAgentCharacterDefinition(characterDefinitionId) &&
+      this.state.personas!.some(other => other.id !== agent.personaId &&
+        effectiveAgentCharacterDefinitionId(other) === characterDefinitionId)) {
+      throw new Error("This authored character identity is reserved by another agent. Edit one profile to an available identity before restoring; this agent's appearance was not changed.");
     }
     if (this.state.agents.some(other => !other.archived && other.persona === agent.persona)) {
       throw new Error("This agent's sprite persona is in use by another office agent. Archive that agent before restoring; identity was not changed.");

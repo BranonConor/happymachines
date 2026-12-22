@@ -86,7 +86,7 @@ stores history under your Copilot home. These locations are not automatically
 deleted by archive, fire, or revoke. Back them up together before moving
 installations or changing workspace paths; don't commit them.
 
-The current room-state schema is **version 35**. Stable work items preserve a user goal across retries; each attempt keeps its own trace and result. Personas store stable appearance and character-definition IDs so saved coworkers keep their identity if the catalog order changes. Existing saved agent and task traces are re-sanitized during migration; new trace text is redacted before it is persisted. Task history stores the latest useful checkpoint
+The current room-state schema is **version 37**. Stable work items preserve a user goal across retries; each attempt keeps its own trace and result. Personas store stable appearance and character-definition IDs so saved coworkers keep their identity if the catalog order changes. New agents receive an unused identity from the 16 selectable authored character styles: three have walking animation and 13 are standing-only. Archived or retired personas reserve their identity while the persona record remains. Existing saved appearance IDs and duplicate character identities are not reassigned during recovery. Existing saved agent and task traces are re-sanitized during migration; new trace text is redacted before it is persisted. Task history stores the latest useful checkpoint
 from observed workspace, tool, verification, or diff events. The conversation
 shows that checkpoint so an interrupted task can be retried with its last known
 progress in view. Provider accounts live separately from room state

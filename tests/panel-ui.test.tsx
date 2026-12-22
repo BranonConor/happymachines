@@ -132,6 +132,89 @@ test("mobile keyboard desk chooser selects seats, confirms swaps, and restores e
   skip: !existsSync(chrome) && "A local Chromium installation is required",
 }, checkDeskChooser);
 
+test("character picker shows reserved identities and preserves the current appearance", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required",
+}, async () => {
+  const bundle = await build({
+    entryPoints: ["agent-inc-live/src/office.tsx"],
+    bundle: true, write: false, platform: "browser", format: "iife",
+    loader: { ".css": "empty" },
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const now = Date.now();
+  const fixture = {
+    schemaVersion: 37, revision: 1, workspace: "/tmp/fixture", connected: true, error: null,
+    agents: [{
+      id: "agent-1", personaId: "persona-1", assignmentId: "assignment-1", sessionId: "session-1",
+      deskIndex: 0, archived: false, workspace: "/tmp/fixture", workspaceKind: "scratch",
+      createdAt: now, updatedAt: now, phase: "idle", activity: "Ready", messages: [],
+    }],
+    personas: [{
+      id: "persona-1", name: "Avery", artId: 2, appearanceId: "happymachines.coworker.mint",
+      characterDefinitionId: "happymachines.studio-copper", createdAt: now, updatedAt: now, setupCompleted: true,
+      profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
+    }, {
+      id: "retired-1", name: "Morgan", artId: 3, appearanceId: "happymachines.coworker.rose",
+      characterDefinitionId: "happymachines.studio-mint", createdAt: now, updatedAt: now, setupCompleted: true,
+      profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
+    }],
+    assignments: [{
+      id: "assignment-1", personaId: "persona-1", sessionId: "session-1", workspace: "/tmp/fixture",
+      startedAt: now, status: "active", messages: [],
+    }],
+    progression: [], projects: [], meetings: [], worktrees: [],
+  };
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 740 } });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript({ content: `window.EventSource = class {
+      onmessage = null; addEventListener() {} close() {}
+    };` });
+    await page.route("http://office.test/**", route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/") return route.fulfill({
+        contentType: "text/html", body: '<link rel="icon" href="data:,"><div id="root"></div><script src="/office.js"></script>',
+      });
+      if (path === "/office.js") return route.fulfill({
+        contentType: "text/javascript", body: bundle.outputFiles[0].text,
+      });
+      if (path === "/api/state") return route.fulfill({ json: fixture });
+      if (path === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Search off" } });
+      return route.fulfill({ status: 404, body: path });
+    });
+    await page.goto("http://office.test/");
+    await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
+      "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
+      "agent-inc-live/design-system.css"].map(file => readFileSync(file, "utf8")).join("\n") });
+    await page.waitForTimeout(300);
+    await page.getByRole("button", { name: /Manage agents/ }).click();
+    const retired = page.locator(".former-persona").filter({ hasText: "Morgan" });
+    await page.getByRole("button", { name: /Morgan · 0 preserved assignments/ }).click();
+    await retired.getByRole("button", { name: "Edit profile" }).click();
+    const profile = retired.locator(".persona-form").first();
+    await profile.waitFor();
+    await profile.getByRole("button", { name: "More profile details" }).click();
+    const style = profile.getByRole("combobox", { name: "Character style" });
+    assert.match(await style.textContent() ?? "", /studio-mint/);
+    assert.match(await profile.getByRole("combobox", { name: "Agent appearance" }).textContent() ?? "", /coworker\.rose/);
+    await style.click();
+    const occupied = page.getByRole("option", { name: /Copper.*in use/ });
+    await occupied.waitFor();
+    assert.equal(await occupied.isDisabled(), true);
+    assert.equal(await page.getByRole("option", { name: /Mint/ }).isDisabled(), false);
+    assert.equal(await page.getByRole("option", { name: /Blue.*standing only/ }).isDisabled(), false);
+    await page.keyboard.press("Escape");
+    assert.match(await style.textContent() ?? "", /studio-mint/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Store drilldown, purchase, agent portraits and overlay copy remain usable", {
   skip: !existsSync(chrome) && "A local Chromium installation is required",
 }, async () => {

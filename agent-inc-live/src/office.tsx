@@ -40,6 +40,7 @@ import { nextDeskBreak } from "../../agent-inc/game/desk-behavior";
 import { agentPortrait, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
 import { characterAppearanceFor, characterAppearanceIndexById, COWORKER_APPEARANCES } from "../../agent-inc/game/character-appearance-content";
 import { CHARACTER_DEFINITIONS, DEFAULT_CHARACTER_DEFINITION_ID } from "../../agent-inc/game/character-definition-catalog";
+import { isSelectableAgentCharacterDefinition, reservedAgentCharacterDefinitionIds } from "../../shared/agent-character-roster";
 import type { World } from "../../agent-inc/game/world";
 import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
@@ -3033,10 +3034,14 @@ function LiveOffice() {
       setGuidanceLoading(false);
     }
   };
-  const profileEditor = (persona: AgentPersona) => <form className="persona-form" onSubmit={event => {
-    event.preventDefault();
-    void saveProfile(persona);
-  }}>
+  const profileEditor = (persona: AgentPersona) => {
+    const currentCharacterDefinitionId = persona.characterDefinitionId ?? DEFAULT_CHARACTER_DEFINITION_ID;
+    const reservedCharacterDefinitions = reservedAgentCharacterDefinitionIds(
+      (sdkRoom?.personas ?? []).filter(other => other.id !== persona.id));
+    return <form className="persona-form" onSubmit={event => {
+      event.preventDefault();
+      void saveProfile(persona);
+    }}>
     <label>Name <Input required maxLength={80} value={profileDraft.name}
       onChange={event => setProfileDraft({ ...profileDraft, name: event.target.value })} /></label>
     <label>Working style <Textarea rows={3} value={profileDraft.workingStyle}
@@ -3059,11 +3064,19 @@ function LiveOffice() {
           onValueChange={characterDefinitionId => {
             if (characterDefinitionId) setProfileDraft({ ...profileDraft, characterDefinitionId });
           }}>
-          <SelectTrigger size="sm" aria-label="Character style"><SelectValue /></SelectTrigger>
-          <SelectContent>{CHARACTER_DEFINITIONS.map(definition => <SelectItem key={definition.id} value={definition.id}>
-            {appearanceName(definition.id)}{definition.staticFallback ? " · standing only" : ""}
-          </SelectItem>)}</SelectContent>
-        </Select></label>}
+            <SelectTrigger size="sm" aria-label="Character style"><SelectValue /></SelectTrigger>
+            <SelectContent>{CHARACTER_DEFINITIONS.map(definition => {
+              const reserved = isSelectableAgentCharacterDefinition(definition.id) &&
+                reservedCharacterDefinitions.has(definition.id);
+              return <SelectItem key={definition.id} value={definition.id}
+                disabled={reserved && definition.id !== currentCharacterDefinitionId}>
+                {appearanceName(definition.id)}{definition.staticFallback ? " · standing only" : ""}
+                {reserved ? " · in use" : ""}
+              </SelectItem>;
+            })}</SelectContent>
+          </Select>
+          <small>Authored identities are unique and stay reserved while an agent is archived.</small>
+        </label>}
         <label>Title <Input maxLength={1000} value={profileDraft.title}
           onChange={event => setProfileDraft({ ...profileDraft, title: event.target.value })} /></label>
         <label>Specialties (comma-separated) <Input value={profileDraft.specialties}
@@ -3081,7 +3094,8 @@ function LiveOffice() {
           (!profileDraft.workingStyle.trim() && !profileDraft.instructions.trim())}
         onClick={() => void finishSetup(persona)}>Save & start chat</AppButton>}
     </div>
-  </form>;
+    </form>;
+  };
   const addNote = async (persona: AgentPersona) => {
     const note = noteDrafts[persona.id];
     if (!note?.text.trim() || !note.provenance.trim()) return;
