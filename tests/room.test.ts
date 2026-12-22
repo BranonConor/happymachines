@@ -5315,6 +5315,94 @@ test("a newly hired teammate picks up a read-only handoff without opening an edi
   }
 });
 
+for (const scenario of [
+  { access: "read", cancel: false },
+  { access: "edit", cancel: false },
+  { access: "read", cancel: true },
+] as const) test(`queued automatic ${scenario.access} work waits for the manager's grant after restart${scenario.cancel ? " and stays cancelled" : ""}`, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-manager-grant-wait-")));
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const openOffice = () => RoomController.open(adapter, store, join(root, "workspace"),
+    join(root, "trees"), new FixtureSource(root));
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "A local fixture.\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "commit", "-qm", "Initial fixture"]);
+    room = await openOffice();
+    const [project] = await room.lookupProject("Fixture/manager-grant");
+    await room.addProject(project, false);
+    const manager = await createReady(room, 0);
+    const teammate = await createReady(room, 1);
+    const grant = scenario.access === "edit" ? "write" : "read";
+    await room.setPersonaProject(manager.id, project.fullName, grant);
+    await room.setPersonaProject(teammate.id, project.fullName, grant);
+    await room.setDelegationTeam(manager.id, [teammate.id]);
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    const teammateSession = adapter.sessions.get(teammate.sessionId)!;
+    await room.send(teammate.id, "Finish your current task.");
+    const busyTask = room.state.tasks!.find(task => task.agentId === teammate.id && task.status === "running")!;
+    await room.send(manager.id, scenario.access === "edit"
+      ? `Edit README.md in ${project.fullName}.` : `Coordinate a review of ${project.fullName}.`);
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await adapter.teamProposals.get(manager.sessionId)!({ rationale: "Ask a teammate for an independent summary.",
+      tasks: [{ brief: scenario.access === "edit" ? "Edit README.md." : "Summarize the project README.",
+        repositoryAccess: scenario.access, suggestedAgentId: teammate.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.length; attempt++) await delay(10);
+    const handoff = room.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    assert.ok(handoff);
+    assert.equal(handoff.owners[0]?.status, "queued");
+    await room.setPersonaProject(manager.id, project.fullName, scenario.access === "edit" ? "read" : "remove");
+    teammateSession.emit({ ...event("session.idle"), taskId: busyTask.id });
+    for (let attempt = 0; attempt < 100 && teammate.phase !== "idle"; attempt++) await delay(10);
+    await (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps();
+    assert.equal(teammateSession.sent.length, 1, "revoked manager access must prevent a queued dispatch");
+    const waiting = new RegExp(`manager.*${scenario.access} access`, "i");
+    assert.match(handoff.owners[0]?.waitingReason ?? "", waiting);
+    assert.equal(teamUpdatesByManager(room.state).get(manager.id)?.updates[0]?.teammates?.[0]?.detail,
+      handoff.owners[0]?.waitingReason);
+
+    await room.close();
+    room = await openOffice();
+    await room.connect();
+    const restored = room.state.meetings!.find(item => item.id === handoff.id)!;
+    assert.equal(restored.owners[0]?.status, "queued");
+    assert.match(restored.owners[0]?.waitingReason ?? "", waiting);
+    assert.equal(teammateSession.sent.length, 1);
+    if (scenario.cancel) {
+      await room.stopOrchestration(source.workItemId ?? source.runGroupId!);
+      assert.equal(restored.owners[0]?.status, "cancelled");
+    }
+    await room.setPersonaProject(manager.id, project.fullName, grant);
+    if (scenario.cancel) {
+      await (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps();
+      assert.equal(teammateSession.sent.length, 1, "restoring access must not revive stopped work");
+      assert.equal(room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length, 0);
+      return;
+    }
+    for (let attempt = 0; attempt < 100 && teammateSession.sent.length < 2; attempt++) await delay(10);
+    assert.equal(teammateSession.sent.length, 2, "restoring the manager grant dispatches exactly once");
+    assert.equal(restored.owners[0]?.agentId, teammate.id);
+    assert.equal(restored.owners[0]?.status, "running");
+    assert.equal(room.state.tasks!.filter(task => task.sourceMeetingId === handoff.id).length, 1);
+    const delegatedTaskId = restored.owners[0]!.taskId!;
+    teammateSession.emit({ ...event("assistant.message", { content: "The project task is complete." }), taskId: delegatedTaskId });
+    teammateSession.emit({ ...event("session.idle"), taskId: delegatedTaskId });
+    for (let attempt = 0; attempt < 100 && restored.owners[0]?.status !== "completed"; attempt++) await delay(10);
+    assert.equal(restored.owners[0]?.status, "completed");
+    const result = teamUpdatesByManager(room.state).get(manager.id)?.updates[0]?.teammates?.[0];
+    assert.equal(result?.agentId, teammate.id);
+    assert.equal(result?.result, "The project task is complete.");
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a manager's read-only handoff resumes when a teammate gets project access", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-read-handoff-access-")));
   const adapter = new MockAdapter();

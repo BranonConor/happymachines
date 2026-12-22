@@ -62,9 +62,11 @@ line. **Entire office** permits delegation to eligible coworkers across the
 office; it does not create explicit reporting lines. Tell the manager
 the outcome you want in chat. It can assign follow-up work to eligible teammates
 on its own; busy teammates, missing access, and task dependencies stay visible
-as waiting reasons in **Team update**. Open a teammate's row to follow their
-work, review the exact code, and request changes. Publishing code still needs
-your explicit action.
+as waiting reasons in **Team update**. Queued automatic repository work also
+waits if the manager loses the Read or Edit access needed for that handoff;
+restoring access lets the existing handoff continue. Open a teammate's row to
+follow their work, review the exact code, and request changes. Publishing code
+still needs your explicit action.
 
 ## Read a project, then maybe edit it
 
