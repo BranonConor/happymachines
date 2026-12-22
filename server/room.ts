@@ -8942,12 +8942,12 @@ ${delegationTeam}
           ? [...runningSteps].reverse().find(step => step.toolCallId === event.data.toolCallId)
           : runningSteps.length === 1 ? runningSteps[0] : undefined;
         if (runningStep) {
-          runningStep.status = event.data.cancelled ? "cancelled" : event.data.error ? "error" : "done";
+          runningStep.status = event.data.unknown ? "unknown" : event.data.cancelled ? "cancelled" : event.data.error ? "error" : "done";
           runningStep.completedAt = Date.now();
           const output = summarizeToolPayload(event.data.error ?? event.data.result);
           delete runningStep.outputSummary;
           if (output) runningStep.outputSummary = this.redact(output);
-          if (runningStep.toolName?.toLowerCase() === "bash" && verificationCommand(runningStep.inputSummary)) {
+          if (!event.data.unknown && runningStep.toolName?.toLowerCase() === "bash" && verificationCommand(runningStep.inputSummary)) {
             runningStep.verification = event.data.error
               ? verificationWasBlocked(event.data.error) ? "blocked" : "failed" : "passed";
           }
@@ -8961,7 +8961,7 @@ ${delegationTeam}
           agent.activity = stillRunning.title;
         } else {
           agent.phase = "thinking";
-          agent.activity = event.data.error ? "Tool finished with an error" : "Tool finished";
+          agent.activity = event.data.unknown ? "Tool result unavailable" : event.data.error ? "Tool finished with an error" : "Tool finished";
         }
         break;
       }

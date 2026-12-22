@@ -336,7 +336,7 @@ export type AgentRuntimeEvent = (
   | { type: "tool.execution_start"; data: { toolCallId?: string; toolName?: string; toolTitle?: string; arguments?: unknown; mcpServerName?: string;
       mcpConfigServerName?: string; mcpToolName?: string } }
   | { type: "tool.execution_progress"; data: { toolCallId: string; summary: string; toolName?: string } }
-  | { type: "tool.execution_complete"; data: { toolCallId?: string; result?: unknown; error?: unknown; cancelled?: boolean } }
+  | { type: "tool.execution_complete"; data: { toolCallId?: string; result?: unknown; error?: unknown; cancelled?: boolean; unknown?: boolean } }
   | { type: "session.idle"; data: Record<string, never> }
   | { type: "session.error"; data: { message?: string } }
 ) & { agentId?: string; /** Persistent task/run identity for correlating streamed events across retries. */ taskId?: string };

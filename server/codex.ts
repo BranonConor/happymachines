@@ -342,8 +342,10 @@ export class CodexAppServerSession implements LiveSession {
       if (steps.length) this.emit({ type: "assistant.plan_updated", data: { steps } }, this.currentTaskId);
     } else if (message.method === "item/started") {
       const item = params.item as Json | undefined;
-      if (item?.type === "collabAgentToolCall" && this.currentTaskId === this.currentTaskId) {
-        for (const event of this.contractors.observe(item)) this.emit(event, this.currentTaskId);
+      if (item?.type === "collabAgentToolCall" && this.currentTaskId &&
+        params.turnId === this.currentTurnId && params.threadId === this.sessionId &&
+        item.senderThreadId === this.sessionId && typeof item.id === "string" && item.id) {
+        for (const event of this.contractors.observe(item, "started")) this.emit(event, this.currentTaskId);
       }
       if (item?.type === "commandExecution") {
         this.calls++;
@@ -368,8 +370,10 @@ export class CodexAppServerSession implements LiveSession {
       }
     } else if (message.method === "item/completed") {
       const item = params.item as Json | undefined;
-      if (item?.type === "collabAgentToolCall" && this.currentTaskId === this.currentTaskId) {
-        for (const event of this.contractors.observe(item)) this.emit(event, this.currentTaskId);
+      if (item?.type === "collabAgentToolCall" && this.currentTaskId &&
+        params.turnId === this.currentTurnId && params.threadId === this.sessionId &&
+        item.senderThreadId === this.sessionId && typeof item.id === "string" && item.id) {
+        for (const event of this.contractors.observe(item, "completed")) this.emit(event, this.currentTaskId);
       }
       if (item?.type === "fileChange") {
         const changes = changedFiles(item);
