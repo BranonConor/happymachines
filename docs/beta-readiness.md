@@ -43,7 +43,7 @@ result is not treated as a pass.
 | Provider-neutral journey | Synthetic evidence and result |
 | --- | --- |
 | Fresh, legacy-empty, and old-foundation rooms | **PASS:** `tests/room.test.ts` — `fresh rooms require explicit provider entry across restart`, `legacy empty rooms with and without the foundation marker remain returning`, and `provider entry foundation preserves legacy agents, assignments and model bindings` prove first-use entry remains explicit while existing offices remain returning. |
-| Profile selection, account/model binding, and history | **PASS:** `tests/provider-entry.test.ts` — `entry revalidates the catalog and serializes account changes with commit`; `tests/room.test.ts` — `the default model and assigned model provenance survive restart and assignment switch`, `disconnecting one subscription account aborts only matching agent sessions and preserves assignment history`. |
+| Profile selection, account/model binding, and history | **PASS:** `tests/connections.test.ts` — `entry revalidates the catalog and serializes account changes with commit`; `tests/room.test.ts` — `the default model and assigned model provenance survive restart and assignment switch`, `disconnecting one subscription account aborts only matching agent sessions and preserves assignment history`. |
 | Identity, team, context/memory, scheduling, and scene attribution | **PASS as persisted harness behavior, not provider parity:** `tests/room.test.ts` — `profile, curated memory, independent sequential assignment and permission isolation survive restart`, `team membership and an empty team persist through a file-backed restart`, `a manager delegates dependent work in order while enough teammates handle independent work`, `team restart keeps interrupted teammates stopped and resumes only the selected queued retry`, `v2 policy migration preserves sixteen distinct sessions, assignments, memories and remote grants`, and `real tool lifecycle events drive only the owning sprite`. |
 | Common harness permissions, cancellation, tools, and objective budgets | **PASS:** `tests/room.test.ts` — `per-agent permission is one-time, rejects cross-agent decisions and denies when the browser leaves`, `STOP aborts only the active SDK turn, rejects pending permission and reports failure`, `verified research policy authorizes only selected read-only SDK tool, never shell or writes`, `objective provider-turn budget is durable across crash recovery and cannot be extended by resume`, and `objective shell actions always need explicit human permission, including within an Edit workspace`; Codex and Claude adapter-specific cases are listed above. |
 | Credential-store lifetime and offline crash handling | **PASS:** all four tests in `tests/connection-ownership.test.ts`, including `one process owns a canonical credential store until exit; another store remains usable` and `startup failure releases ownership, while a crash requires explicit offline recovery`. This does not demonstrate OS-level isolation. |
@@ -64,7 +64,7 @@ authorization route for each provider tested; a pinned and verified Codex
 runtime where applicable; and demonstrated enforceable isolation and exercise
 limits. Do not infer any of those prerequisites from this test pass.
 
-## Historical evidence at 5de3274
+## Historical Milestone 37 readiness evidence at 5de3274
 
 | Area | Status | Evidence and scope |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ tasks. Stop before sending if these limits cannot be enforced.
 - The unrelated panel UI fixture CSS omission has not been shown to cause a
   release-blocking product failure; do not treat it as a blocker without
   specific reproduction evidence.
-- Historical Milestone 36 note: no additional local checks were run for that
+- Historical Milestone 37 note: no additional local checks were run for that
   documentation-only handoff. Its merge commit had no independently observed
   check-run record; the cited passing CI evidence belonged to PR head
   `9d79f7aa8df0cfd9f98d320ae6b705a8c9d567e5`. This is superseded for the
