@@ -3,7 +3,7 @@ import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppButton, IconButton, Disclosure, SelectField, Toggle } from "./controls";
 import "./shadcn.css";
@@ -63,6 +63,7 @@ import { delegationTeamOptions, hasAvailableTeamDelegate, teamSuccessCheckLabel,
 import { meetingRecommendationCandidates } from "./meeting-recommendations";
 import { isTaskReviewVersion, pullRequestEvidenceScope, taskHasReviewableChanges, taskReviewHasLaterCodeChanges, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
 import { subscribeToOfficeRoom } from "./office-room-feed";
+import { TaskCheckSession, taskCheckFreshness } from "./task-check-session";
 import type { CodeDiffFile } from "./code-diff-workspace";
 import { greetingForPersona } from "./greeting";
 import { delegationManagerForMeeting, isTeamPulseAttentionStatus, summarizeTeamPulse } from "./work-pulse";
@@ -556,8 +557,8 @@ function LiveOffice() {
     available: false, description: "Checking project-check restrictions…",
   });
   const [taskCheckName, setTaskCheckName] = useState("");
-  const [taskCheckBusy, setTaskCheckBusy] = useState(false);
-  const [taskCheckResult, setTaskCheckResult] = useState<{ name: string; result: "passed" | "failed" | "blocked"; summary: string; output: string } | null>(null);
+  const [taskCheckSession] = useState(() => new TaskCheckSession(apiFetch));
+  const taskCheckStates = useSyncExternalStore(taskCheckSession.subscribe, taskCheckSession.getSnapshot);
   const [taskCheckError, setTaskCheckError] = useState("");
   const [preferredChatWidth, setPreferredChatWidth] = useState(() => {
     try {
@@ -2422,6 +2423,14 @@ function LiveOffice() {
   // truncation and never compete with badges or secondary labels for space.
   const branchOptions = diffSnapshot?.branches?.map(branch => branch.branch) ?? [];
   const taskCheckProfile = taskCheckProfiles.find(profile => profile.id === taskCheckProfileId);
+  const currentTaskCheck = activeCodeTask ? taskCheckStates[activeCodeTask.id] : undefined;
+  const taskCheckBusy = !!currentTaskCheck && (currentTaskCheck.running || currentTaskCheck.stopping);
+  const taskCheckResult = currentTaskCheck?.result;
+  const checkDiffFingerprint = activeCodeTask && diffSnapshot?.available && !agentDiff.loading && !agentDiff.error &&
+    diffSnapshot.taskId === activeCodeTask.id && diffSnapshot.branch === activeCodeTask.branch &&
+    diffSnapshot.repository?.toLowerCase() === activeCodeTask.repository?.toLowerCase()
+    ? diffSnapshot.contentFingerprint : undefined;
+  const checkFreshness = taskCheckFreshness(taskCheckResult?.codeFingerprint, checkDiffFingerprint);
   useEffect(() => {
     let current = true;
     setTaskCheckOptions([]);
@@ -2430,7 +2439,6 @@ function LiveOffice() {
     setTaskCheckProfileWarning("");
     setTaskCheckPolicy({ available: false, description: "Checking project-check restrictions…" });
     setTaskCheckName("");
-    setTaskCheckResult(null);
     setTaskCheckError("");
     if (!panelOpen || !canvasOpen || computerApp !== "code" || !activeCodeTask) return;
     void apiFetch("/api/task-checks", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -2453,24 +2461,12 @@ function LiveOffice() {
     }).catch(error => { if (current) setTaskCheckError(error instanceof Error ? error.message : "Project checks are unavailable."); });
     return () => { current = false; };
   }, [panelOpen, canvasOpen, computerApp, activeCodeTask?.id, selectedDiffBranch]);
-  const runTaskCheck = async (action: "run" | "run-recommended" | "stop") => {
+  const runTaskCheck = (action: "run" | "run-recommended" | "stop") => {
     if (!activeCodeTask) return;
-    setTaskCheckBusy(true);
-    setTaskCheckError("");
-    try {
-      const response = await apiFetch("/api/task-checks", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, taskId: activeCodeTask.id,
-          ...(action === "run" ? { name: taskCheckName } : {}),
-          ...(action === "run-recommended" && taskCheckProfile ? { profileId: taskCheckProfile.id,
-            profileFingerprint: taskCheckProfile.fingerprint } : {}) }) });
-      const result = await response.json() as { name?: string; result?: "passed" | "failed" | "blocked"; summary?: string; output?: string; error?: string };
-      if (!response.ok) throw new Error(result.error || `Project check could not ${action === "run" ? "run" : "stop"}.`);
-      if (action !== "stop" && result.result && result.summary) setTaskCheckResult({
-        name: result.name ?? (action === "run" ? taskCheckName : taskCheckProfile?.label ?? "Recommended checks"),
-        result: result.result, summary: result.summary, output: result.output ?? "",
-      });
-    } catch (error) { setTaskCheckError(error instanceof Error ? error.message : "Project check failed."); }
-    finally { setTaskCheckBusy(false); }
+    if (action === "stop") void taskCheckSession.stop(activeCodeTask.id);
+    else if (action === "run") void taskCheckSession.run(activeCodeTask.id, { action, name: taskCheckName });
+    else if (taskCheckProfile) void taskCheckSession.run(activeCodeTask.id, { action,
+      profileId: taskCheckProfile.id, profileFingerprint: taskCheckProfile.fingerprint });
   };
   useEffect(() => {
     if (selectedAgent?.accessRequest || selectedAgent?.review) {
@@ -4466,19 +4462,22 @@ function LiveOffice() {
                     </SelectItem>)}
                   </SelectContent>
                 </Select>}
-                {taskCheckBusy ? <Button type="button" size="sm" variant="outline" onClick={() => void runTaskCheck("stop")}>
-                  <SquareIcon aria-hidden="true" /> Stop check
+                {taskCheckBusy ? <Button type="button" size="sm" variant="outline"
+                  disabled={!currentTaskCheck?.running || currentTaskCheck.stopping} onClick={() => runTaskCheck("stop")}>
+                  <SquareIcon aria-hidden="true" /> {currentTaskCheck?.stopping ? "Stopping check…" : "Stop check"}
                 </Button> : <Button type="button" size="sm" disabled={!taskCheckPolicy.available || !taskCheckName || !taskCheckOptions.some(check => check.name === taskCheckName)}
                   onClick={() => void runTaskCheck("run")}><PlayIcon aria-hidden="true" /> Run check</Button>}
                 {!taskCheckBusy && taskCheckProfile && <Button type="button" size="sm" variant="secondary"
                   disabled={!taskCheckPolicy.available} onClick={() => void runTaskCheck("run-recommended")}>
                   <PlayIcon aria-hidden="true" /> Run {taskCheckProfiles.length > 1 ? "profile" : "recommended"} ({taskCheckProfile.checks.length})
                 </Button>}
-                {taskCheckResult && <Badge variant={taskCheckResult.result === "passed" ? "default" : taskCheckResult.result === "failed" ? "destructive" : "secondary"}
-                  role="status">Harness check · {taskCheckResult.result}</Badge>}
+                {taskCheckResult && <Badge className="canvas-check-result" variant={checkFreshness !== "current" ? "secondary" : taskCheckResult.result === "passed" ? "default" : taskCheckResult.result === "failed" ? "destructive" : "secondary"}
+                  role="status">Harness check · {taskCheckResult.result} · {checkFreshness === "current" ? "matches last diff" :
+                    checkFreshness === "stale" ? "earlier code; rerun" : "code match unverified"}</Badge>}
               </div>}
               {taskCheckProfileWarning && <Alert variant="destructive" className="canvas-diff-notice"><AlertDescription>{taskCheckProfileWarning}</AlertDescription></Alert>}
               {taskCheckError && <Alert variant="destructive" className="canvas-diff-notice"><AlertDescription>{taskCheckError}</AlertDescription></Alert>}
+              {currentTaskCheck?.error && <Alert variant="destructive" className="canvas-diff-notice"><AlertDescription>{currentTaskCheck.error}</AlertDescription></Alert>}
               {taskCheckResult?.output && <details className="canvas-check-output">
                 <summary>{taskCheckResult.summary}</summary>
                 <pre>{taskCheckResult.output}</pre>

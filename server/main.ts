@@ -463,9 +463,10 @@ const server = createServer(async (request, response) => {
             beforeCheck.contentFingerprint, undefined, checkProfile).catch(() => undefined);
           throw error;
         }
-        return json(response, 200, body.action === "run" ? result[0] : {
+        return json(response, 200, body.action === "run" ? { ...result[0], codeFingerprint: profileFingerprint } : {
           name: selectedProfile ? `${selectedProfile.label} · v${selectedProfile.version}` : "Recommended project checks", result: result.some(item => item.result === "blocked") || result.length < names.length ? "blocked" :
             result.some(item => item.result === "failed") ? "failed" : "passed",
+          codeFingerprint: profileFingerprint,
           summary: `${selectedProfile ? `${selectedProfile.label} · profile v${selectedProfile.version}\n` : ""}${result.map(item => item.summary).join("\n")}`,
           output: result.filter(item => item.output).map(item => `${item.name}\n${item.output}`).join("\n\n").slice(-6000),
           checks: result.map(item => ({ name: item.name, result: item.result, summary: item.summary })),
