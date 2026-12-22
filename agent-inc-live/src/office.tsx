@@ -58,6 +58,7 @@ import { currentMeetingPreview, meetingIntegrationReviewProgress, meetingPreview
   type CachedMeetingPreview } from "./meeting-preview-cache";
 import { failedMeetingDependency } from "../../server/meeting-dependencies";
 import { TEAM_RECAP_PROMPT } from "../../shared/team-recap";
+import { acceptedHandoffHistory } from "../../shared/achievement-history";
 import { delegationTeamOptions, hasAvailableTeamDelegate, teamSuccessCheckLabel, teamSuccessCheckSummary } from "../../shared/team-delegation";
 import { meetingRecommendationCandidates } from "./meeting-recommendations";
 import { isTaskReviewVersion, pullRequestEvidenceScope, taskHasReviewableChanges, taskReviewHasLaterCodeChanges, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
@@ -3183,6 +3184,7 @@ function LiveOffice() {
     const verifiedObjectives = (sdkRoom?.assignments ?? []).filter(item => item.personaId === persona.id)
       .flatMap(assignment => assignment.verifiedObjectives ?? [])
       .sort((a, b) => b.verifiedAt - a.verifiedAt);
+    const handoffHistory = acceptedHandoffHistory(sdkRoom?.meetings ?? [], persona.id);
     return <section className="career-panel panel-section" aria-label={`${persona.name} career`}>
       <h4>Career · {RANKS[level].name}</h4>
       <p>{earned} XP · {level + 1 < RANKS.length ?
@@ -3200,6 +3202,23 @@ function LiveOffice() {
           <small>Assignment: {record.assignmentId} · Objective: {record.workItemId} · Task: {record.taskId}</small>
         </li>)}</ul>
       </>}
+      <Disclosure.Root>
+        <Disclosure.Trigger className="overview-disclosure">Human-accepted handoffs</Disclosure.Trigger>
+        <Disclosure.Panel className="ui-disclosure-panel">
+          <p>Accepted reviews from retained handoffs, current at the last saved branch snapshot, not a live check.
+            This history awards no XP or credits and does not change access.</p>
+          {!handoffHistory.total ? <p>No eligible retained handoffs.</p> : <>
+            {handoffHistory.total > handoffHistory.records.length &&
+              <p>Showing the {handoffHistory.records.length} most recently reviewed of {handoffHistory.total} retained handoffs.</p>}
+            <ul>{handoffHistory.records.map(record => <li key={record.taskId}>
+              <strong>{record.task}</strong>
+              <span>Accepted {new Date(record.reviewedAt).toLocaleString()}{record.note && ` · ${record.note}`}</span>
+              <small>Meeting: {record.meetingId} · Task: {record.taskId}
+                {record.assignmentId && ` · Assignment: ${record.assignmentId}`}</small>
+            </li>)}</ul>
+          </>}
+        </Disclosure.Panel>
+      </Disclosure.Root>
       {level + 1 < RANKS.length && earned >= RANKS[level + 1].xp &&
         <AppButton type="button" onClick={() => {
           if (window.confirm(`Promote ${persona.name} to ${RANKS[level + 1].name}? Cosmetic title only; no permissions change.`)) {
@@ -3209,7 +3228,7 @@ function LiveOffice() {
       <h4>Outcome evidence</h4>
       {!evidence.length && <p>No confirmed outcomes yet. Existing completion labels do not award XP.</p>}
       <ul>{evidence.map(event => <li key={event.id}>
-        <strong>{event.source === "review" ? "Review" : "Assignment"} · {event.specialty} · +{event.xp} XP</strong>
+        <strong>{event.source === "review" ? "Review" : event.source === "merged-pr" ? "Merged PR" : "Assignment"} · {event.specialty} · +{event.xp} XP</strong>
         <span>{event.evidence} · {new Date(event.at).toLocaleString()}</span>
         <small>Source ID: {event.sourceId}{event.verifiedPr && ` · merge ${event.verifiedPr.mergeSha.slice(0, 12)}`}</small>
       </li>)}</ul>
