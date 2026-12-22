@@ -755,3 +755,29 @@ condition. No provider, art generation or paid call was made.
 | --- | --- |
 | [Before](asset-reviews/milestone12-handoff-before.png) | `26096fd46f632bcb2b0945b96c97a6c7c4325020ce3fa80505be20505f318bc8` |
 | [After](asset-reviews/milestone12-handoff-after.png) | `e9f869123ece2087caeb098a321683979b3ed9d08c9327304d0a27ed20fee3df` |
+
+## Milestone 13: coworker shadow grounding, 2026-12-22 UTC
+
+The Office coworker shadow plane used a fixed `y=0.095`, 0.03 world units
+above the room's authored `floor.contactY` of `0.065`. It now shares that
+room-specific contact plane. Sprite pixels, baked shadows, camera framing,
+interaction targets and the single existing shadow plane are unchanged.
+
+The isolated Chromium fixture rendered the actual `createWorld` live Office
+with eight synthetic idle coworkers at workstation approaches and reduced
+motion for repeatable comparison. Normal room captures are 1600 x 1000;
+narrow responsive captures are 390 x 844. Clicking the projected first
+coworker selected slot 0 before and after. No page, console or failed-request
+errors were reported. A pixel diff of normal captures changed 3,286 pixels
+within bounds (352,497)-(1247,590), with a maximum channel difference of 11.
+Settled average draw time was 8.47 ms before / 7.45 ms after at normal size and
+7.04 ms / 7.20 ms at narrow size (10 and 8 draws respectively; headless
+Chromium, one run per state). No additional geometry or draw passes were added.
+No provider calls, art generation or paid call; spend was $0.
+
+| Renderer evidence | Dimensions | SHA-256 |
+| --- | --- | --- |
+| [Before, normal](asset-reviews/milestone13-before/room-normal.png) | 1600 x 1000 | `0989bdc5de7eaa4065228c16973bc48d5b9834288fd6ada4958f731e76424137` |
+| [After, normal](asset-reviews/milestone13-after/room-normal.png) | 1600 x 1000 | `a6071493217326f76d9b5c24eef57fbeb95f5d767239d6ec42b04c8666288e83` |
+| [Before, narrow](asset-reviews/milestone13-before/room-narrow.png) | 390 x 844 | `0dfd009a81073768b1637b23babee9ff63945a2341115ed288f1891ea98b529c` |
+| [After, narrow](asset-reviews/milestone13-after/room-narrow.png) | 390 x 844 | `82f15d059d4a81c9c56a2c694f01d6536c5ea088b2b5048087dccffcace58833` |
