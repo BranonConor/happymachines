@@ -1669,7 +1669,40 @@
       }
     }
   },
-  "loungeRecipeId": "happymachines.twelve-seat-lounge",
+  "lounge": {
+    "seatGroups": [
+      {
+        "id": "left",
+        "seats": [
+          { "x": -6.68, "z": 5.65 },
+          { "x": -5.52, "z": 5.65 }
+        ]
+      },
+      {
+        "id": "right",
+        "seats": [
+          { "x": 5.52, "z": 5.65 },
+          { "x": 6.68, "z": 5.65 }
+        ]
+      }
+    ],
+    "sofas": [
+      {
+        "id": "office-lounge-sofa-left",
+        "position": { "x": -6.1, "z": 5.65 },
+        "body": { "assetId": "sofa", "variant": 0, "offset": [0, 0, -0.23], "centerY": 0.56, "size": [3.08, 1.12] },
+        "front": { "assetId": "sofa-front", "variant": 0, "offset": [0, 0, 0.17], "centerY": 0.3, "size": [3.08, 0.42] },
+        "groundingShadow": { "offset": [0, -0.08], "size": [2.9, 0.72], "y": 0.065, "opacity": 0.6 }
+      },
+      {
+        "id": "office-lounge-sofa-right",
+        "position": { "x": 6.1, "z": 5.65 },
+        "body": { "assetId": "sofa", "variant": 1, "offset": [0, 0, -0.23], "centerY": 0.56, "size": [3.08, 1.12] },
+        "front": { "assetId": "sofa-front", "variant": 1, "offset": [0, 0, 0.17], "centerY": 0.3, "size": [3.08, 0.42] },
+        "groundingShadow": { "offset": [0, -0.08], "size": [2.9, 0.72], "y": 0.065, "opacity": 0.6 }
+      }
+    ]
+  },
   "upgrades": {
     "garden": {
       "plants": [

@@ -6,12 +6,46 @@ import { EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, loadEnviron
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
+import { assignLoungeSpots, isLoungeSeat, unreachablePresentationTargets } from "../agent-inc/game/live-layout.js";
 import { createLiveWorldScene, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
 import { advanceTeamResultReceipt, advanceTeamResultsReceipt, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel,
   teamUpdateCounts, teamUpdatesByManager, type NestedTeamWork, type TeamOwnerUpdate } from "../agent-inc-live/src/team-updates.js";
 import { projectRoomToWorkstations, type WorldProjectionRoom } from "../agent-inc-live/src/world-projection.js";
 import type { AgentTask, AgentWorkItem, Meeting } from "../server/types.js";
 import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT } from "../shared/team-recap.js";
+
+test("office lounge uses the two approved sofa seats per side and returns overflow to desks", () => {
+  const environment = LIVE_OFFICE_ENVIRONMENT;
+  assert.deepEqual(environment.lounge?.seatGroups.map(group => group.seats.length), [2, 2]);
+  assert.equal(environment.lounge?.sofas.length, 2);
+  for (const [index, group] of (environment.lounge?.seatGroups ?? []).entries()) {
+    const sofa = environment.lounge!.sofas[index];
+    assert.ok(group.seats.every(seat => Math.abs(seat.x - sofa.position.x) < sofa.groundingShadow.size[0] / 2 &&
+      seat.z === sofa.position.z));
+    assert.ok(Math.abs(group.seats[0].x - group.seats[1].x) >= 1);
+  }
+  const destinations = assignLoungeSpots(Array(12).fill(true), environment);
+  assert.deepEqual(assignLoungeSpots(Array(12).fill(true), environment), destinations);
+  assert.equal(destinations.filter(Boolean).length, 4);
+  assert.equal(new Set(destinations.filter(Boolean).map(point => JSON.stringify(point))).size, 4);
+  assert.ok(destinations.filter(point => point !== null).every(point => isLoungeSeat(point, environment)));
+  const released = assignLoungeSpots([false, ...Array(11).fill(true)], environment);
+  assert.equal(released[0], null);
+  assert.equal(released.filter(Boolean).length, 4);
+  assert.ok(released[4], "a later idle coworker can use a released seat");
+  assert.deepEqual(unreachablePresentationTargets(environment), []);
+
+  const snapshot: WorldProjectionRoom = { agents: Array.from({ length: 16 }, (_, deskIndex) => ({
+    id: `agent-${deskIndex}`, sessionId: `session-${deskIndex}`, phase: "idle" as const,
+    activity: "Idle", archived: false, deskIndex, createdAt: 0, updatedAt: 0, idleSince: 0,
+  })) };
+  const workstations = projectRoomToWorkstations(snapshot, environment);
+  const scene = createLiveWorldScene(environment);
+  reconcileLiveWorldScene(scene, workstations, [], environment, 180_000);
+  for (let slot = 4; slot < 16; slot++) {
+    assert.deepEqual(scene.agents[slot]?.target, destinations[slot - 4] ?? workstations[slot].destination);
+  }
+});
 
 test("agent workstation facing follows the authored quarter-turn", () => {
   assert.equal(workstationFacing({ rotationDegrees: 0 }), "away");
