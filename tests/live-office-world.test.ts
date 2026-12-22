@@ -453,6 +453,8 @@ test("reconciled task activity keeps a stale idle actor at work rather than on b
   const cancelled = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 207_004).get(0);
   assert.equal(cancelled?.presence, "waiting");
   assert.equal(cancelled?.characterCue, undefined);
+  assert.deepEqual(scene.agents[0]?.target, LIVE_OFFICE_ENVIRONMENT.coffee!.breakSpots[0],
+    "ordinary idle breaks resume after work is cleared");
   assert.deepEqual(snapshot, before, "animation cannot change provider or task state");
 });
 
