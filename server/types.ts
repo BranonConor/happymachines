@@ -383,7 +383,7 @@ export interface Adapter {
   /** Advisory review in a new tool-free session; never changes the human review decision. */
   reviewTaskDiff?(profile: ModelProfile, context: string): Promise<Omit<AgentTaskAutomatedReview,
     "codeFingerprint" | "criteriaFingerprint" | "verificationSequence" | "reviewer" | "reviewedAt">>;
-  listModels?(): Promise<{ id: string; name: string }[]>;
+  listModels?(profile?: ModelProfile): Promise<{ id: string; name: string }[]>;
   prepareWorkspace(root: string, agentId: string): Promise<string>;
   create(workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
@@ -395,6 +395,6 @@ export interface Adapter {
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     isMeetingTurn?: () => boolean, personaGuidance?: string,
     proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession>;
-  deleteSession(id: string): Promise<void>;
+  deleteSession(id: string, profile?: ModelProfile): Promise<void>;
   stop(): Promise<void>;
 }
