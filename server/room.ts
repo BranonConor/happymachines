@@ -1151,7 +1151,11 @@ export class RoomController {
       ? "agents" in saved
         ? saved
         : { agents: saved.agent ? [{ ...saved.agent, deskIndex: 0, archived: false, workspace, workspaceKind: "root", createdAt: now, updatedAt: now }] : [], error: saved.error, connected: saved.connected, workspace, revision: saved.revision }
-      : { agents: [], error: null, connected: false, workspace, revision: 0 };
+      : { agents: [], error: null, connected: false, workspace, revision: 0,
+          providerEntry: "pending-entry-foundation" };
+    if (state.providerEntry !== undefined && state.providerEntry !== "pending-entry-foundation") {
+      throw new Error("Saved provider entry state is invalid; state was not changed.");
+    }
     const savedWithObjectiveBudgets = (state.schemaVersion ?? 0) >= 38;
     const savedWithVerifiedObjectives = (state.schemaVersion ?? 0) >= 39;
     // Check collection containers before migrations traverse them. A partially
@@ -1489,6 +1493,7 @@ export class RoomController {
     if (state.schemaVersion === 36) state.schemaVersion = 37;
     if (state.schemaVersion === 37) state.schemaVersion = 38;
     if (state.schemaVersion === 38) state.schemaVersion = 39;
+    if (state.schemaVersion === 39) state.schemaVersion = 40;
     if (state.schemaVersion !== undefined) state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
     // Shared by the saved task, meeting, and assignment integrity checks below.
     // The map is built after migrations so old persisted states have normalized arrays.
