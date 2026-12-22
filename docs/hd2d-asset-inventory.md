@@ -518,3 +518,39 @@ transit [left](asset-reviews/milestone5-blue-aqua-walking-left.png),
 [celebration fallback](asset-reviews/milestone5-blue-aqua-celebrating.png).
 Blue and Aqua translated in the transit fixture; the native side frames were
 also inspected. No page errors or failed asset requests were observed.
+
+## Milestone 5 appearance integration: Plum and Blush, 2026-12-21
+
+Plum (`happymachines.studio-plum`) and Blush (`happymachines.studio-blush`)
+are selectable through the existing persona **Character style** field, backed
+by their own approved standing sheets. Both options are labeled **standing
+only**. Their native left, right and away frames remain visible during idle,
+transit, work and unsupported poses; there are no authored animation clips or
+substitute identities. Movement translation and the existing idle steam
+fallback are unchanged.
+
+Coverage is now **nine selectable authored styles**: three complete animated
+packs (Copper, Mint and Lilac) and six standing-only styles (Rose, Gold, Blue,
+Aqua, Plum and Blush). Of 16 approved standing designs, **seven remain
+unintegrated**. Prompt evidence remains seven men, six women and three
+unclassified; an 8/8 split is not established. Saved appearance IDs and
+creation/assignment semantics are unchanged; duplicate-free assignment remains
+a separate task. No other approved styles are included in this integration.
+
+Actual Chromium captures from a temporary Vite-only `createWorld` fixture show
+both identities together at normal room zoom, focused character scale, during
+left/right/away transit, in work, and during an unsupported action. All three
+transit directions changed position; the idle view retains the existing steam.
+Work and unsupported-action views keep the direction-matched standing frame;
+no animation clip was added. The isolated browser run made no provider calls
+and reported no page errors or failed sprite requests.
+
+| Renderer evidence | Capture | SHA-256 |
+| --- | --- | --- |
+| Idle · normal room scale | [idle-room](asset-reviews/milestone5-plum-blush-idle-room.png) | `ab50d4f0a71a50aad9f31b61a637fbdafe1e764356848a959ad2973715ef6716` |
+| Idle · focused character scale | [idle-character-scale](asset-reviews/milestone5-plum-blush-idle-character-scale.png) | `ecc68f9dfe113bf81acc843ec4ee09dfd4b6d66ac28d3c1a3c07b99916baf1fd` |
+| Transit · left | [transit-left](asset-reviews/milestone5-plum-blush-transit-left.png) | `dfa18551dd84697c095c8920b8b02292319a58471d8a2c6a9f4b9214ce0c8143` |
+| Transit · right | [transit-right](asset-reviews/milestone5-plum-blush-transit-right.png) | `af3ce552d4af44323efe5a6286959ea75c502d838ab8736f347bfb78f40fa8f4` |
+| Transit · away | [transit-away](asset-reviews/milestone5-plum-blush-transit-away.png) | `150d7f824281922b54c774ea3f4f9633c31d14713569cba699655d9419afc79c` |
+| Work | [working](asset-reviews/milestone5-plum-blush-working.png) | `9f8fa7e2d5846e7ed7732d056970164a5f611e0d3fad57bc3da7650141a19206` |
+| Unsupported action | [unsupported-action](asset-reviews/milestone5-plum-blush-unsupported-action.png) | `3fc3e8a4f0b42a805594988dc360602c213c32cf220a5ff80bb08eb486690fc7` |
