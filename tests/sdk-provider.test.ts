@@ -167,6 +167,7 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
     const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-copilot-auth-status-")));
     let statusCalls = 0;
     let failStatus = false;
+    let authenticated = true;
     let createdSession: Awaited<ReturnType<CopilotClient["createSession"]>> | undefined;
     class AuthStatusAdapter extends UnsignedOfficeAdapter {
       protected override createCopilotClient(): CopilotClient {
@@ -184,7 +185,7 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
         client.getAuthStatus = async () => {
           statusCalls++;
           if (failStatus) throw new Error("Auth status unavailable");
-          return { isAuthenticated: true };
+          return { isAuthenticated: authenticated };
         };
         return client;
       }
@@ -202,6 +203,13 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
       await assert.rejects(adapter.create(workspace, permission), /Auth status unavailable/);
       await assert.rejects(adapter.resume(id, workspace, permission), /Auth status unavailable/);
       assert.equal(statusCalls, 4);
+      failStatus = false;
+      authenticated = false;
+      await assert.rejects(adapter.create(workspace, permission), /not signed in/);
+      authenticated = true;
+      const retried = await adapter.create(workspace, permission);
+      assert.equal(statusCalls, 6, "retry checks current auth status instead of caching failure");
+      await retried.disconnect();
     } finally {
       await adapter.stop();
       await rm(workspace, { recursive: true, force: true });

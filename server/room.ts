@@ -2690,6 +2690,7 @@ export class RoomController {
         // startup restore is still waiting on the provider.
         if (this.lifecycle.has(agent.id)) continue;
         this.lifecycle.add(agent.id);
+        const assignmentId = agent.assignmentId;
         try {
           if (this.sessions.has(agent.id)) {
             this.unsubscribers.get(agent.id)?.();
@@ -2698,6 +2699,10 @@ export class RoomController {
             this.unsubscribers.delete(agent.id);
           }
           const session = await this.resumeAgent(agent);
+          if (agent.assignmentId !== assignmentId || agent.activity.startsWith("Provider disconnected")) {
+            await session.disconnect();
+            throw new Error("The provider connection changed while reconnecting. Reconnect the account to resume.");
+          }
           this.attach(agent.id, session);
           this.state.connected = true;
           this.state.error = null;
@@ -2718,6 +2723,10 @@ export class RoomController {
               // user can explicitly start a new, verified worktree from the
               // task's clean-retry action.
               const session = await this.resumeAgent(agent, null);
+              if (agent.assignmentId !== assignmentId || agent.activity.startsWith("Provider disconnected")) {
+                await session.disconnect();
+                throw new Error("The provider connection changed while reconnecting. Reconnect the account to resume.");
+              }
               this.attach(agent.id, session);
               this.state.connected = true;
               this.state.error = null;
@@ -2730,9 +2739,9 @@ export class RoomController {
               agent.updatedAt = Date.now();
               agent.idleSince = agent.updatedAt;
             } catch (fallbackError) {
-              this.report(fallbackError, agent);
+              if (!agent.activity.startsWith("Provider disconnected")) this.report(fallbackError, agent);
             }
-          } else {
+          } else if (!agent.activity.startsWith("Provider disconnected")) {
             this.report(error, agent);
           }
         } finally {
@@ -2881,8 +2890,11 @@ export class RoomController {
       // Publish the intent before awaiting provider shutdown so an in-flight
       // reconnect can see the revocation and discard any late session result.
       agent.phase = "error";
+      agent.sessionConnection = "failed";
+      if (agent.sessionStartup) agent.sessionStartup = "failed";
       agent.activity = "Provider disconnected · reconnect the account to resume";
       agent.updatedAt = Date.now();
+      this.permissionEpochs.delete(agent.id);
       const session = this.sessions.get(agent.id);
       if (agent.review) this.decide(agent.id, agent.review.id, false);
       if (agent.accessRequest) this.resolveAccess(agent.id, agent.accessRequest.id, "denied", "Provider account disconnected.");
@@ -2968,11 +2980,14 @@ export class RoomController {
   private async startAgentSession(agent: Agent, profile: ModelProfile, grant?: RepositoryGrant,
     restoringArchivedAgent = false): Promise<LiveSession> {
     if (this.shuttingDown) throw new Error("The local office is shutting down; reconnect after it restarts.");
-    await this.ensureAgentWorkspace(agent, restoringArchivedAgent);
-    if (this.shuttingDown) throw new Error("The local office is shutting down; reconnect after it restarts.");
     const assignmentId = agent.assignmentId!;
     const epoch = randomUUID();
     this.permissionEpochs.set(agent.id, epoch);
+    await this.ensureAgentWorkspace(agent, restoringArchivedAgent);
+    if (this.shuttingDown) throw new Error("The local office is shutting down; reconnect after it restarts.");
+    if (this.permissionEpochs.get(agent.id) !== epoch || agent.assignmentId !== assignmentId) {
+      throw new Error("The provider connection changed while reconnecting. Reconnect the account to resume.");
+    }
     const session = await this.adapter.create(agent.workspace,
       (request, invocation) => this.permission(agent.id, request, assignmentId, invocation, epoch),
       undefined, grant,
@@ -2984,6 +2999,10 @@ export class RoomController {
       await session.abort().catch(() => {});
       await session.disconnect().catch(() => {});
       throw new Error("The local office is shutting down; reconnect after it restarts.");
+    }
+    if (this.permissionEpochs.get(agent.id) !== epoch || agent.assignmentId !== assignmentId) {
+      await session.disconnect();
+      throw new Error("The provider connection changed while reconnecting. Reconnect the account to resume.");
     }
     const assignment = this.state.assignments!.find(item => item.id === assignmentId);
     if (!assignment || assignment.status !== "active" || agent.archived && !restoringArchivedAgent) {
@@ -3316,7 +3335,7 @@ export class RoomController {
         // A shutdown interruption is recoverable: retain "starting" so the
         // next process retries workspace/session setup instead of treating it
         // as a permanent startup failure and skipping restoration.
-        if (!this.shuttingDown) {
+        if (!this.shuttingDown && !agent.activity.startsWith("Provider disconnected")) {
           agent.sessionStartup = "failed";
           agent.sessionConnection = "failed";
           agent.phase = "error";
@@ -3346,6 +3365,7 @@ export class RoomController {
   }
 
   private attach(agentId: string, session: LiveSession): void {
+    if (this.sessions.get(agentId) === session && this.unsubscribers.has(agentId)) return;
     this.clearReconnect(agentId);
     this.sessions.set(agentId, session);
     const agent = this.agent(agentId);
