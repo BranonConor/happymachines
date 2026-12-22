@@ -285,7 +285,7 @@ function explicitMeetingActionItems(sources: readonly string[], participants: re
   return items;
 }
 type ProviderConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number;
-  planUsage: boolean; storageConsentRequired: boolean; email?: string; name?: string };
+  planUsage: boolean; storageConsentRequired: boolean; disconnected?: boolean; email?: string; name?: string };
 type AgentDiffSnapshot = { available: boolean; reason?: string; repository?: string; branch?: string; taskId?: string; integrationId?: string; contentFingerprint?: string;
   files?: CodeDiffFile[]; truncated?: boolean; fileListTruncated?: boolean; headCommit?: string; workingTreeDirty?: boolean; pullRequestUrl?: string;
   pullRequest?: { url: string; state: "open" | "closed" | "merged"; draft: boolean;
@@ -721,7 +721,7 @@ function LiveOffice() {
   } | null>(null);
   const [chatgptCatalogAttempt, setChatgptCatalogAttempt] = useState(0);
   const [modelDraft, setModelDraft] = useState(() => newProviderDraft("ollama"));
-  const matchingAccounts = providerConnections.filter(item => item.provider ===
+  const matchingAccounts = providerConnections.filter(item => !item.disconnected && item.provider ===
     (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : "claude"));
   const missingAccount = !!modelDraft.engine && !matchingAccounts.some(item => item.id === modelDraft.connectionId);
   const currentChatgptCatalog = chatgptCatalog?.accountId === modelDraft.connectionId &&
@@ -987,6 +987,8 @@ function LiveOffice() {
       const result = await response.json() as { connections?: ProviderConnection[]; remoteRevoked?: boolean | null; error?: string };
       if (!response.ok || !Array.isArray(result.connections)) throw new Error(result.error ?? "Could not disconnect the account.");
       setProviderConnections(result.connections);
+      setChatgptCatalog(null);
+      setModelDraft(draft => draft.connectionId === id ? { ...draft, model: "" } : draft);
       const provider = providerConnections.find(item => item.id === id)?.provider;
       if (provider === "claude") setActionError("Disconnected locally. Revoke the Claude Code setup token from Claude account Settings → Claude Code.");
       else if (result.remoteRevoked === false) setActionError("Disconnected locally. OpenAI could not confirm remote token revocation; you can also remove HappyMachines in ChatGPT Settings.");
@@ -3737,7 +3739,7 @@ function LiveOffice() {
               </div>}
               <div className="activity-row overview-model">
                 <div className="activity-row-heading"><strong>Connected accounts</strong>
-                  <Badge variant="secondary" className="activity-tag">{providerConnections.length} connected</Badge></div>
+                  <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
                 <p>Credentials are stored unencrypted in a local plaintext file. File permissions do not protect them from other processes running as your user, administrators, or backups.</p>
                 <CopilotSetupHelp />
                 <label className="overview-storage-consent"><input type="checkbox" checked={chatgptStorageConsent} onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
@@ -3770,9 +3772,9 @@ function LiveOffice() {
                   <small>Anthropic approval may be required for third-party Claude subscription use; storage consent does not grant provider approval. Disconnecting removes the token locally; revoke it in Claude account settings too.</small>
                 </form>
                 {providerConnections.map(item => <div className="activity-row overview-connected-account" key={`${item.provider}:${item.id}`}>
-                  <div className="activity-row-heading"><strong>{item.name || item.label}</strong>
+                  <div className="activity-row-heading"><strong>{item.disconnected ? item.label : item.name || item.label}</strong>
                     <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
-                      item.planUsage ? "ChatGPT plan connected" : "Sign-in only" : "Claude Code connected"}</Badge></div>
+                      item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" : "Claude Code connected"}</Badge></div>
                   {item.storageConsentRequired && <>
                     <p>Storage consent is required before this account's credentials can be updated. Existing credentials remain unchanged until then.</p>
                     <label className="overview-storage-consent"><input type="checkbox" checked={accountStorageConsent[`${item.provider}:${item.id}`] === true}
@@ -3781,7 +3783,7 @@ function LiveOffice() {
                   </>}
                   <div className="overview-actions">
                     {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
-                    <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>
+                    {!item.disconnected && <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>}
                   </div>
                 </div>)}
               </div>
@@ -4029,12 +4031,12 @@ function LiveOffice() {
             setModelDraft(draft => ({ ...draft, connectionId: event.target.value, model: "" }))}>
             <option value="">Choose an account</option>
             {providerConnections.filter(item => item.provider === "chatgpt").map(item =>
-              <option value={item.id} key={item.id}>{item.name || item.label}{item.planUsage ? "" : " (sign-in only)"}</option>)}
+              <option value={item.id} key={item.id}>{item.disconnected ? item.label : item.name || item.label}{item.disconnected ? " (disconnected)" : item.planUsage ? "" : " (sign-in only)"}</option>)}
           </select>
         </label>
         {providerConnections.filter(item => item.provider === "chatgpt" && item.id === modelDraft.connectionId && !item.planUsage).map(item =>
           <div key={item.id}>
-            <p>This account only supports sign-in. Reconnect and allow plan usage before choosing a model.</p>
+            <p>{item.disconnected ? "This account is disconnected. Reconnect before choosing a model." : "This account only supports sign-in. Reconnect and allow plan usage before choosing a model."}</p>
             <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent}
               onClick={() => void connectChatGPT(item.id)}>Reconnect this account</AppButton>
           </div>)}
