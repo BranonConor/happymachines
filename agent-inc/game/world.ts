@@ -2569,7 +2569,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       }
       if (next !== null) returningView = null;
       if (next !== null && next !== selectedAgent) focusedZoom = cameraInteraction.zoom.focused;
-      if (next !== selectedAgent) focusCameraPanned = false;
+      focusCameraPanned = false;
       selectedAgent = next;
       focusIndex = selectedAgent;
     },
