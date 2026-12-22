@@ -140,6 +140,8 @@
   padding: 11px 0;
 }
 .live-shell .overview-model { display: grid; gap: 10px; }
+.live-shell .overview-sign-in-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.live-shell .overview-sign-in-status p { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .live-shell .overview-list .overview-storage-consent {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;

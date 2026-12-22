@@ -23,7 +23,10 @@ type ClaudeCredential = { id: string; provider: "claude"; token: string; label: 
 type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[] };
 export type PublicConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number; planUsage: boolean;
   storageConsentRequired: boolean; email?: string; name?: string };
-type PendingAuthorization = { state: string; nonce: string; verifier: string; redirectUri: string; clientId?: string; connectionId?: string; createdAt: number; storageConsent: typeof STORAGE_CONSENT };
+type AttemptStatus = "pending" | "exchanging" | "cancelled" | "completed" | "failed";
+type PendingAuthorization = { id: string; owner: string; state: string; nonce: string; verifier: string; redirectUri: string;
+  clientId?: string; connectionId?: string; createdAt: number; storageConsent: typeof STORAGE_CONSENT;
+  status: AttemptStatus; error?: string };
 type VerifyIdToken = (token: string, clientId: string, nonce: string) => Promise<JWTPayload>;
 
 function randomSecret(bytes = 32): string { return randomBytes(bytes).toString("base64url"); }
@@ -38,7 +41,8 @@ export class ConnectionStore {
   private data: StoredCredentialFile = { hostId: `urn:uuid:${randomUUID()}`, credentials: [], claudeCredentials: [] };
   private initialized: Promise<void> | null = null;
   private queue: Promise<void> = Promise.resolve();
-  constructor(private readonly file: string, private readonly syncDirectory = syncCredentialDirectory) {}
+  constructor(private readonly file: string, private readonly syncDirectory = syncCredentialDirectory,
+    private readonly beforeRename: () => Promise<void> = async () => {}) {}
 
   async init(): Promise<void> {
     if (!this.initialized) this.initialized = (async () => {
@@ -66,6 +70,7 @@ export class ConnectionStore {
     try {
       const handle = await open(temp, "wx", 0o600);
       try { await handle.writeFile(JSON.stringify(snapshot)); await handle.sync(); } finally { await handle.close(); }
+      await this.beforeRename();
       await rename(temp, this.file);
     } catch (error) {
       await rm(temp, { force: true });
@@ -80,14 +85,21 @@ export class ConnectionStore {
     }
   }
 
-  private mutate<T>(change: (current: StoredCredentialFile) => { snapshot: StoredCredentialFile; result: T }): Promise<T> {
-    const next = this.queue.then(async () => {
-      const { snapshot, result } = change(this.data);
-      await this.persist(snapshot, () => { this.data = snapshot; });
-      return result;
-    });
+  serialize<T>(operation: () => T | Promise<T>): Promise<T> {
+    const next = this.queue.then(operation);
     this.queue = next.then(() => undefined, () => undefined);
     return next;
+  }
+
+  private mutate<T>(change: (current: StoredCredentialFile) => { snapshot: StoredCredentialFile; result: T },
+    committed?: () => void, failed?: (error: unknown) => void): Promise<T> {
+    return this.serialize(async () => {
+      try {
+        const { snapshot, result } = change(this.data);
+        await this.persist(snapshot, () => { this.data = snapshot; committed?.(); });
+        return result;
+      } catch (error) { failed?.(error); throw error; }
+    });
   }
 
   list(): PublicConnection[] {
@@ -103,15 +115,17 @@ export class ConnectionStore {
     const credential = this.data.credentials.find(item => item.id === id);
     return credential ? { ...credential, scopes: [...credential.scopes] } : undefined;
   }
-  async save(credential: ChatGPTCredential, storageConsent?: boolean): Promise<void> {
+  async save(credential: ChatGPTCredential, storageConsent?: boolean, guard?: () => void, committed?: () => void,
+    failed?: (error: unknown) => void): Promise<void> {
     const record = { ...credential, scopes: [...credential.scopes], storageConsent: STORAGE_CONSENT };
     await this.mutate(current => {
+      guard?.();
       const existing = current.credentials.find(item => item.id === record.id);
       if (storageConsent !== true && existing?.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
       return { snapshot: { ...current,
         credentials: existing ? current.credentials.map(item => item.id === record.id ? record : item)
           : [...current.credentials, record] }, result: undefined };
-    });
+    }, committed, failed);
   }
   async remove(id: string): Promise<void> {
     await this.mutate(current => ({ snapshot: { ...current,
@@ -149,6 +163,7 @@ export class ConnectionStore {
 
 export class ChatGPTSignIn {
   private pending = new Map<string, PendingAuthorization>();
+  private attempts = new Map<string, PendingAuthorization>();
   private refreshing = new Map<string, Promise<string>>();
   constructor(private readonly store: ConnectionStore, private readonly appName: string, private readonly fetcher: typeof fetch = fetch,
     private readonly verifyIdToken: VerifyIdToken = async (token, clientId, nonce) => {
@@ -173,15 +188,24 @@ export class ChatGPTSignIn {
     } catch { return false; }
   }
 
-  start(redirectUri: string, existingConnectionId?: string, storageConsent?: boolean): string {
+  start(redirectUri: string, existingConnectionId?: string, storageConsent?: boolean, owner = "internal"): string {
     if (storageConsent !== true) throw new Error(CONSENT_REQUIRED);
-    for (const [state, request] of this.pending) if (Date.now() - request.createdAt > 10 * 60_000) this.pending.delete(state);
+    for (const [id, request] of this.attempts) {
+      if (Date.now() - request.createdAt > 30 * 60_000 && request.status !== "exchanging") {
+        this.pending.delete(request.state);
+        this.attempts.delete(id);
+      }
+    }
     const existing = existingConnectionId ? this.store.get(existingConnectionId) : undefined;
     if (existingConnectionId && !existing) throw new Error("Selected ChatGPT account was not found.");
     const state = randomSecret();
     const nonce = randomSecret();
     const verifier = randomSecret(48);
-    this.pending.set(state, { state, nonce, verifier, redirectUri, ...(existing ? { clientId: existing.clientId, connectionId: existing.id } : {}), createdAt: Date.now(), storageConsent: STORAGE_CONSENT });
+    const attempt: PendingAuthorization = { id: randomUUID(), owner, state, nonce, verifier, redirectUri,
+      ...(existing ? { clientId: existing.clientId, connectionId: existing.id } : {}), createdAt: Date.now(),
+      storageConsent: STORAGE_CONSENT, status: "pending" };
+    this.pending.set(state, attempt);
+    this.attempts.set(attempt.id, attempt);
     const challenge = createHash("sha256").update(verifier).digest("base64url");
     const url = new URL(AUTHORIZE);
     const params: Record<string, string> = {
@@ -197,37 +221,98 @@ export class ChatGPTSignIn {
     return url.toString();
   }
 
+  async startTracked(redirectUri: string, owner: string, existingConnectionId?: string, storageConsent?: boolean,
+    supersedes?: string): Promise<{ authorizeUrl: string; attemptId: string }> {
+    if (storageConsent !== true) throw new Error(CONSENT_REQUIRED);
+    return this.store.serialize(() => {
+      if (existingConnectionId && !this.store.get(existingConnectionId)) throw new Error("Selected ChatGPT account was not found.");
+      if (supersedes) {
+        const previous = this.attempts.get(supersedes);
+        if (!previous || previous.owner !== owner || previous.connectionId !== existingConnectionId) {
+          throw new Error("Sign-in attempt not found for this client and account.");
+        }
+      }
+      for (const previous of this.attempts.values()) {
+        if (previous.owner === owner && previous.connectionId === existingConnectionId &&
+          (previous.status === "pending" || previous.status === "exchanging")) {
+          previous.status = "cancelled";
+          this.pending.delete(previous.state);
+        }
+      }
+      const authorizeUrl = this.start(redirectUri, existingConnectionId, storageConsent, owner);
+      const state = new URL(authorizeUrl).searchParams.get("state")!;
+      return { authorizeUrl, attemptId: this.pending.get(state)!.id };
+    });
+  }
+
+  async cancel(owner: string, id: string): Promise<{ status: "cancelled" | "completed" | "failed"; error?: string }> {
+    return this.store.serialize(() => {
+      const attempt = this.attempts.get(id);
+      if (!attempt || attempt.owner !== owner) throw new Error("Sign-in attempt not found. Its outcome is unknown.");
+      if (attempt.status === "completed") return { status: "completed" as const, ...(attempt.error ? { error: attempt.error } : {}) };
+      if (attempt.status === "failed") return { status: "failed" as const, error: attempt.error };
+      attempt.status = "cancelled";
+      this.pending.delete(attempt.state);
+      return { status: "cancelled" as const };
+    });
+  }
+
   async complete(query: URLSearchParams): Promise<void> {
     const state = query.get("state") ?? "";
     const attempt = this.pending.get(state);
-    if (!attempt || Date.now() - attempt.createdAt > 10 * 60_000) throw new Error("Sign-in expired or state did not match. Start again.");
+    if (!attempt || attempt.status !== "pending" || Date.now() - attempt.createdAt > 10 * 60_000) throw new Error("Sign-in expired or state did not match. Start again.");
     if (attempt.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
     this.pending.delete(state);
-    if (query.has("error")) throw new Error(query.get("error_description") ?? "ChatGPT sign-in was cancelled.");
-    const code = query.get("code");
-    const returnedClientId = query.get("client_id") ?? attempt.clientId;
-    if (!code) throw new Error("ChatGPT did not return an authorization code.");
-    if (!returnedClientId) throw new Error("ChatGPT did not return its registered client ID.");
-    if (attempt.clientId && returnedClientId !== attempt.clientId) throw new Error("ChatGPT returned a different client registration than the one selected.");
-    const tokenResponse = await this.fetcher(TOKEN, { method: "POST", signal: AbortSignal.timeout(15_000), headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "authorization_code", client_id: returnedClientId, code,
-        code_verifier: attempt.verifier, redirect_uri: attempt.redirectUri, resource: RESOURCE }) });
-    if (!tokenResponse.ok) throw new Error(`ChatGPT token exchange failed (${tokenResponse.status}). Start a fresh sign-in.`);
-    const tokens = await tokenResponse.json() as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number };
-    if (!tokens.access_token || !tokens.refresh_token || !tokens.id_token) throw new Error("ChatGPT returned an incomplete credential response.");
-    const verified = await this.verifyIdToken(tokens.id_token, returnedClientId, attempt.nonce);
-    const subject = verified.sub;
-    if (!subject) throw new Error("ChatGPT identity token has no subject.");
-    if (attempt.connectionId && this.store.get(attempt.connectionId)?.subject !== subject) {
-      throw new Error("The signed-in ChatGPT account did not match the selected account. Its existing credentials were kept.");
+    attempt.status = "exchanging";
+    try {
+      if (query.has("error")) throw new Error(query.get("error_description") ?? "ChatGPT sign-in was cancelled.");
+      const code = query.get("code");
+      const returnedClientId = query.get("client_id") ?? attempt.clientId;
+      if (!code) throw new Error("ChatGPT did not return an authorization code.");
+      if (!returnedClientId) throw new Error("ChatGPT did not return its registered client ID.");
+      if (attempt.clientId && returnedClientId !== attempt.clientId) throw new Error("ChatGPT returned a different client registration than the one selected.");
+      const tokenResponse = await this.fetcher(TOKEN, { method: "POST", signal: AbortSignal.timeout(15_000), headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "authorization_code", client_id: returnedClientId, code,
+          code_verifier: attempt.verifier, redirect_uri: attempt.redirectUri, resource: RESOURCE }) });
+      if (!tokenResponse.ok) throw new Error(`ChatGPT token exchange failed (${tokenResponse.status}). Start a fresh sign-in.`);
+      const tokens = await tokenResponse.json() as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number };
+      if (!tokens.access_token || !tokens.refresh_token || !tokens.id_token) throw new Error("ChatGPT returned an incomplete credential response.");
+      const verified = await this.verifyIdToken(tokens.id_token, returnedClientId, attempt.nonce);
+      const subject = verified.sub;
+      if (!subject) throw new Error("ChatGPT identity token has no subject.");
+      if (attempt.connectionId && this.store.get(attempt.connectionId)?.subject !== subject) {
+        throw new Error("The signed-in ChatGPT account did not match the selected account. Its existing credentials were kept.");
+      }
+      const id = attempt.connectionId ?? createHash("sha256").update(`${returnedClientId}:${subject}`).digest("hex").slice(0, 24);
+      await this.store.save({ id, provider: "chatgpt", clientId: returnedClientId, subject,
+        ...(typeof verified.email === "string" ? { email: verified.email } : {}),
+        ...(typeof verified.name === "string" ? { name: verified.name } : {}),
+        idToken: tokens.id_token, accessToken: tokens.access_token, refreshToken: tokens.refresh_token,
+        scopes: (tokens.scope ?? "").split(/\s+/).filter(Boolean), expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+        updatedAt: Date.now() }, attempt.storageConsent === STORAGE_CONSENT, () => {
+        if (attempt.status !== "exchanging") throw new Error("ChatGPT sign-in was cancelled.");
+        if (Date.now() - attempt.createdAt > 10 * 60_000) throw new Error("ChatGPT sign-in expired. Start again.");
+        if (attempt.connectionId) {
+          const current = this.store.get(attempt.connectionId);
+          if (current?.subject !== subject || current.clientId !== attempt.clientId) {
+            throw new Error("The selected ChatGPT account changed during sign-in. Its existing credentials were kept.");
+          }
+        }
+      }, () => { attempt.status = "completed"; }, error => {
+        if (attempt.status === "exchanging" || attempt.status === "completed") {
+          if (attempt.status === "exchanging") attempt.status = "failed";
+          attempt.error = error instanceof Error ? error.message : String(error);
+        }
+      });
+    } catch (error) {
+      if (attempt.status === "exchanging") {
+        attempt.status = "failed";
+        attempt.error = error instanceof Error ? error.message : String(error);
+      } else if (attempt.status === "completed") {
+        attempt.error = error instanceof Error ? error.message : String(error);
+      }
+      throw error;
     }
-    const id = attempt.connectionId ?? createHash("sha256").update(`${returnedClientId}:${subject}`).digest("hex").slice(0, 24);
-    await this.store.save({ id, provider: "chatgpt", clientId: returnedClientId, subject,
-      ...(typeof verified.email === "string" ? { email: verified.email } : {}),
-      ...(typeof verified.name === "string" ? { name: verified.name } : {}),
-      idToken: tokens.id_token, accessToken: tokens.access_token, refreshToken: tokens.refresh_token,
-      scopes: (tokens.scope ?? "").split(/\s+/).filter(Boolean), expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-      updatedAt: Date.now() }, attempt.storageConsent === STORAGE_CONSENT);
   }
 
   async accessToken(id: string): Promise<string> {

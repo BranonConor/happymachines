@@ -9,6 +9,245 @@ import { connectionAction } from "../server/connection-actions.js";
 import { SdkAdapter } from "../server/sdk.js";
 import { validateProfile } from "../server/providers.js";
 
+test("cancelling an exchanging ChatGPT attempt prevents a late credential write", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-cancel-oauth-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    let release!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const exchanging = new Promise<void>(resolve => { entered = resolve; });
+    const signin = new ChatGPTSignIn(store, "test", async () => {
+      entered();
+      await waiting;
+      return new Response(JSON.stringify({ access_token: "fake-access", refresh_token: "fake-refresh", id_token: "fake-id" }));
+    }, async () => ({ sub: "subject" }));
+    const start = await signin.startTracked("http://127.0.0.1/callback", "client-a", undefined, true);
+    const state = new URL(start.authorizeUrl).searchParams.get("state")!;
+    const callback = signin.complete(new URLSearchParams({ state, code: "fake", client_id: "client" }));
+    await exchanging;
+    await assert.rejects(signin.cancel("client-b", start.attemptId), /not found/i);
+    assert.equal((await signin.cancel("client-a", start.attemptId)).status, "cancelled");
+    release();
+    await assert.rejects(callback, /cancelled/i);
+    assert.deepEqual(store.list(), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("supersession is limited to the same browser and selected account", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-supersede-oauth-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    const credential = { id: "existing", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+      idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh", scopes: ["openid"], expiresAt: 1, updatedAt: 1 };
+    await store.save(credential, true);
+    const signin = new ChatGPTSignIn(store, "test");
+    const old = await signin.startTracked("http://127.0.0.1/callback", "browser-a", undefined, true);
+    const otherBrowser = await signin.startTracked("http://127.0.0.1/callback", "browser-b", undefined, true);
+    const otherAccount = await signin.startTracked("http://127.0.0.1/callback", "browser-a", "existing", true);
+    const replacement = await signin.startTracked("http://127.0.0.1/callback", "browser-a", undefined, true, old.attemptId);
+    await assert.rejects(signin.complete(new URLSearchParams({ state: new URL(old.authorizeUrl).searchParams.get("state")!, code: "fake" })), /state did not match/);
+    assert.equal((await signin.cancel("browser-a", old.attemptId)).status, "cancelled");
+    for (const unaffected of [otherBrowser, otherAccount]) {
+      await assert.rejects(signin.complete(new URLSearchParams({
+        state: new URL(unaffected.authorizeUrl).searchParams.get("state")!, error: "access_denied"
+      })), /cancelled/);
+    }
+    assert.equal((await signin.cancel("browser-b", otherBrowser.attemptId)).status, "failed");
+    assert.equal((await signin.cancel("browser-a", otherAccount.attemptId)).status, "failed");
+    assert.equal((await signin.cancel("browser-a", replacement.attemptId)).status, "cancelled");
+    assert.equal(store.get("existing")?.accessToken, "fake-access");
+    await assert.rejects(signin.startTracked("http://127.0.0.1/callback", "browser-b", undefined, true, old.attemptId), /not found/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("superseding an exchanging attempt prevents its late callback from saving", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-supersede-exchange-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    let release!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const exchanging = new Promise<void>(resolve => { entered = resolve; });
+    const signin = new ChatGPTSignIn(store, "test", async () => {
+      entered();
+      await waiting;
+      return new Response(JSON.stringify({ access_token: "fake-access", refresh_token: "fake-refresh", id_token: "fake-id" }));
+    }, async () => ({ sub: "subject" }));
+    const old = await signin.startTracked("http://127.0.0.1/callback", "browser", undefined, true);
+    const callback = signin.complete(new URLSearchParams({ state: new URL(old.authorizeUrl).searchParams.get("state")!,
+      code: "fake", client_id: "client" }));
+    await exchanging;
+    const replacement = await signin.startTracked("http://127.0.0.1/callback", "browser", undefined, true, old.attemptId);
+    release();
+    await assert.rejects(callback, /cancelled/);
+    assert.deepEqual(store.list(), []);
+    assert.equal((await signin.cancel("browser", replacement.attemptId)).status, "cancelled");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("an attempt that expires during token exchange cannot commit", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const root = await mkdtemp(join(tmpdir(), "happymachines-expired-exchange-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    let release!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const exchanging = new Promise<void>(resolve => { entered = resolve; });
+    const signin = new ChatGPTSignIn(store, "test", async () => {
+      entered();
+      await waiting;
+      return new Response(JSON.stringify({ access_token: "fake-access", refresh_token: "fake-refresh", id_token: "fake-id" }));
+    }, async () => ({ sub: "subject" }));
+    const attempt = await signin.startTracked("http://127.0.0.1/callback", "browser", undefined, true);
+    const callback = signin.complete(new URLSearchParams({ state: new URL(attempt.authorizeUrl).searchParams.get("state")!,
+      code: "fake", client_id: "client" }));
+    await exchanging;
+    t.mock.timers.setTime(1_600_001);
+    release();
+    await assert.rejects(callback, /expired/);
+    assert.equal((await signin.cancel("browser", attempt.attemptId)).status, "failed");
+    assert.deepEqual(store.list(), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("cancellation in the rename window waits and reports the committed outcome", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-commit-oauth-"));
+  const file = join(root, "connections.json");
+  try {
+    await new ConnectionStore(file).init();
+    let release!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const staged = new Promise<void>(resolve => { entered = resolve; });
+    const store = new ConnectionStore(file, async () => {}, async () => { entered(); await waiting; });
+    await store.init();
+    const signin = new ChatGPTSignIn(store, "test", async () => new Response(JSON.stringify({
+      access_token: "fake-access", refresh_token: "fake-refresh", id_token: "fake-id"
+    })), async () => ({ sub: "subject" }));
+    const attempt = await signin.startTracked("http://127.0.0.1/callback", "browser", undefined, true);
+    const state = new URL(attempt.authorizeUrl).searchParams.get("state")!;
+    const callback = signin.complete(new URLSearchParams({ state, code: "fake", client_id: "client" }));
+    await staged;
+    let settled = false;
+    const cancellation = signin.cancel("browser", attempt.attemptId).then(result => { settled = true; return result; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false);
+    release();
+    await callback;
+    assert.equal((await cancellation).status, "completed");
+    assert.equal((await signin.cancel("browser", attempt.attemptId)).status, "completed");
+    assert.equal(store.list().length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("a post-rename sync failure is reported as completed with unconfirmed durability", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-oauth-sync-"));
+  const file = join(root, "connections.json");
+  try {
+    await new ConnectionStore(file).init();
+    let release!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const syncing = new Promise<void>(resolve => { entered = resolve; });
+    const store = new ConnectionStore(file, async () => { entered(); await waiting; throw new Error("sync failure"); });
+    await store.init();
+    const signin = new ChatGPTSignIn(store, "test", async () => new Response(JSON.stringify({
+      access_token: "fake-access", refresh_token: "fake-refresh", id_token: "fake-id"
+    })), async () => ({ sub: "subject" }));
+    const attempt = await signin.startTracked("http://127.0.0.1/callback", "browser", undefined, true);
+    const callback = signin.complete(new URLSearchParams({ state: new URL(attempt.authorizeUrl).searchParams.get("state")!,
+      code: "fake", client_id: "client" }));
+    await syncing;
+    const cancellation = signin.cancel("browser", attempt.attemptId);
+    release();
+    await assert.rejects(callback, /durability is unconfirmed/);
+    const outcome = await cancellation;
+    assert.equal(outcome.status, "completed");
+    assert.match(outcome.error!, /durability is unconfirmed/);
+    assert.equal(store.list().length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("a queued cancellation reports a pre-rename write failure instead of cancellation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-oauth-staging-failure-"));
+  const file = join(root, "connections.json");
+  try {
+    await new ConnectionStore(file).init();
+    let release!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const staged = new Promise<void>(resolve => { entered = resolve; });
+    const store = new ConnectionStore(file, async () => {}, async () => {
+      entered();
+      await waiting;
+      throw new Error("synthetic staging failure");
+    });
+    await store.init();
+    const signin = new ChatGPTSignIn(store, "test", async () => new Response(JSON.stringify({
+      access_token: "fake-access", refresh_token: "fake-refresh", id_token: "fake-id"
+    })), async () => ({ sub: "subject" }));
+    const attempt = await signin.startTracked("http://127.0.0.1/callback", "browser", undefined, true);
+    const callback = signin.complete(new URLSearchParams({ state: new URL(attempt.authorizeUrl).searchParams.get("state")!,
+      code: "fake", client_id: "client" }));
+    await staged;
+    const cancellation = signin.cancel("browser", attempt.attemptId);
+    release();
+    await assert.rejects(callback, /synthetic staging failure/);
+    const outcome = await cancellation;
+    assert.equal(outcome.status, "failed");
+    assert.match(outcome.error!, /synthetic staging failure/);
+    assert.deepEqual(store.list(), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("denial, wrong identity, wrong registration and failed writes retain previous credentials", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-oauth-errors-"));
+  const directory = join(root, "local");
+  const file = join(directory, "connections.json");
+  const original = join(root, "original");
+  try {
+    const store = new ConnectionStore(file);
+    await store.init();
+    const credential = { id: "existing", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+      idToken: "fake-id", accessToken: "fake-old", refreshToken: "fake-refresh", scopes: ["openid"], expiresAt: 1, updatedAt: 1 };
+    await store.save(credential, true);
+    const before = await readFile(file, "utf8");
+    let subject = "wrong-subject";
+    const signin = new ChatGPTSignIn(store, "test", async () => new Response(JSON.stringify({
+      access_token: "fake-new", refresh_token: "fake-refresh", id_token: "fake-id"
+    })), async () => ({ sub: subject }));
+    const start = () => signin.startTracked("http://127.0.0.1/callback", "browser", "existing", true);
+    const callback = (url: string, extra: Record<string, string>) => signin.complete(new URLSearchParams({
+      state: new URL(url).searchParams.get("state")!, ...extra
+    }));
+    const denial = await start();
+    await assert.rejects(callback(denial.authorizeUrl, { error: "access_denied" }), /cancelled/);
+    assert.equal((await signin.cancel("browser", denial.attemptId)).status, "failed");
+    const wrongClient = await start();
+    await assert.rejects(callback(wrongClient.authorizeUrl, { code: "fake", client_id: "other-client" }), /different client/);
+    const wrongAccount = await start();
+    await assert.rejects(callback(wrongAccount.authorizeUrl, { code: "fake", client_id: "client" }), /did not match/);
+    subject = "subject";
+    const writeFailure = await start();
+    await rename(directory, original);
+    await writeFile(directory, "not a directory");
+    await assert.rejects(callback(writeFailure.authorizeUrl, { code: "fake", client_id: "client" }));
+    assert.equal((await signin.cancel("browser", writeFailure.attemptId)).status, "failed");
+    assert.equal(store.get("existing")?.accessToken, "fake-old");
+    await rm(directory);
+    await rename(original, directory);
+    assert.equal(await readFile(file, "utf8"), before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("connection API actions require affirmative consent and do not claim failed saves", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-consent-api-"));
   const directory = join(root, "local");
@@ -28,8 +267,10 @@ test("connection API actions require affirmative consent and do not claim failed
     assert.deepEqual(store.list(), []);
     const result = await invoke("/api/connections/claude/connect", { ...claude, storageConsent: true }) as { id: string };
     assert.equal(store.list()[0].storageConsentRequired, false);
-    const start = await invoke("/api/connections/chatgpt/start", { storageConsent: true }) as { authorizeUrl: string };
+    const start = await invoke("/api/connections/chatgpt/start", { storageConsent: true, browserId: "test-browser" }) as { authorizeUrl: string; attemptId: string };
     assert.equal(new URL(start.authorizeUrl).searchParams.get("redirect_uri"), "http://127.0.0.1:1234/auth/openai/callback");
+    await assert.rejects(invoke("/api/connections/chatgpt/cancel", { browserId: "other-browser", attemptId: start.attemptId }), /not found/);
+    assert.deepEqual(await invoke("/api/connections/chatgpt/cancel", { browserId: "test-browser", attemptId: start.attemptId }), { status: "cancelled" });
     const saved = await readFile(file, "utf8");
     await rename(directory, original);
     await writeFile(directory, "not a directory");

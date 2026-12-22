@@ -91,6 +91,21 @@ provider-specific ([preview limitations](https://developers.openai.com/siwc/toke
 In source, `ChatGPTSignIn` keeps an in-memory pending attempt, validates the
 returning identity before replacing the selected record, gates plan use on
 the granted scope, and coalesces refresh within one server process.
+The app can cancel an attempt after popup closure, timeout, or an explicit
+action. The authenticated app sends an opaque attempt handle and a
+browser-instance identifier in a same-origin POST; neither replaces the OAuth
+state, PKCE, nonce, client registration, or subject checks. Attempts for the
+same browser and selected account supersede one another, without cancelling
+other accounts or browser instances. Cancellation and credential writes share
+the store queue: a cancellation acknowledged before rename prevents that
+attempt's write; once rename wins, cancellation reports completion, including
+any unconfirmed durability. A failed request leaves the outcome unconfirmed
+until the app can check again. In-memory attempts do not survive a server
+restart, so an unavailable attempt has an unknown outcome rather than a
+claimed cancellation. Cancellation does not revoke or remove an existing
+account. A tab stores only its nonsecret browser and attempt references in
+session storage and checks an unfinished attempt after remount before allowing
+another sign-in. Connecting an account does not select it as the default model.
 `CodexAppServerSession` launches with the documented Responses configuration
 and restarts/resumes when a subsequent send observes a changed token.
 Disconnect stops affected room sessions, attempts remote revocation, then

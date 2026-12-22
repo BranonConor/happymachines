@@ -11,7 +11,7 @@ import { TaskPreviewManager } from "./task-preview.js";
 import { TaskCheckRunner } from "./task-checks.js";
 import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
-import { CHATGPT_PLAN_DEFAULT_MODEL, safeProviderError } from "./providers.js";
+import { safeProviderError } from "./providers.js";
 import { ChatGPTSignIn, ConnectionStore } from "./connections.js";
 import { connectionAction } from "./connection-actions.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
@@ -124,26 +124,6 @@ async function stopIneligibleTaskChecks(filter: { agentId?: string; repository?:
   }));
 }
 
-async function useFirstChatGPTAccountForNewAgents(): Promise<void> {
-  if (room.state.agents.length || room.state.defaultModelProfileId !== "copilot" || room.state.modelProfiles?.length !== 1) return;
-  const account = connectionStore.list().find(item => item.provider === "chatgpt" && item.planUsage);
-  if (!account) return;
-  const profile = { id: `codex-${account.id.slice(0, 8)}`, kind: "openai" as const, model: CHATGPT_PLAN_DEFAULT_MODEL,
-    engine: "chatgpt-plan" as const, connectionId: account.id };
-  try {
-    // A stored connection can be expired or revoked while still appearing in the
-    // local account list. Probe it before making it the default so stale account
-    // state cannot prevent a fresh room from starting.
-    await adapter.probe(profile);
-  } catch (error) {
-    console.warn("Skipping automatic ChatGPT agent setup:", safeProviderError(error, process.env));
-    return;
-  }
-  await room.addModelProfile(profile);
-  await room.chooseDefaultModelProfile(profile.id);
-}
-await useFirstChatGPTAccountForNewAgents();
-
 const token = randomBytes(32).toString("hex");
 const origin = `http://127.0.0.1:${port}`;
 
@@ -179,7 +159,6 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/auth/openai/callback" && request.method === "GET") {
       try {
         await chatGPTSignIn.complete(url.searchParams);
-        await useFirstChatGPTAccountForNewAgents();
         response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         response.end('<!doctype html><title>ChatGPT connected</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT connected</h1><p>Your ChatGPT account is connected to HappyMachines. Return to the app to select it as an agent engine.</p><button onclick="window.close()">Close this window</button></main>');
       } catch (error) {
@@ -546,7 +525,7 @@ const server = createServer(async (request, response) => {
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
-      if (request.method === "POST" && ["/api/connections/chatgpt/start", "/api/connections/storage-consent",
+      if (request.method === "POST" && ["/api/connections/chatgpt/start", "/api/connections/chatgpt/cancel", "/api/connections/storage-consent",
         "/api/connections/claude/connect"].includes(url.pathname)) {
         return json(response, 200, await connectionAction(url.pathname, await payload(request), connectionStore, chatGPTSignIn, origin));
       }
