@@ -84,7 +84,8 @@ function isMeetingIntegrationWorktree(value: unknown): value is MeetingIntegrati
     (item.pullRequestUrl === undefined || isPullRequestUrlForRepository(item.pullRequestUrl, item.repository)) &&
     (item.publishedAt === undefined || Number.isFinite(item.publishedAt));
 }
-type Pending = { agentId: string; resolve: (decision: AgentPermissionDecision) => void; timer: NodeJS.Timeout };
+type Pending = { agentId: string; resolve: (decision: AgentPermissionDecision) => void; timer: NodeJS.Timeout;
+  authorize?: () => boolean };
 type PendingAccess = { agentId: string; resolve: (result: string) => void; timer: NodeJS.Timeout };
 const CODE_TASK = /\b(code|implement|build|fix|refactor|edit|change|branch|pull request|\bpr\b)\b/i;
 const TEAM_UPDATE_REQUEST = /\b(?:team(?:mates?)?|co-?workers?|handoffs?|delegat\w*|stand[- ]?up|status|progress|updates?|results?)\b|\bhow(?:'s| is) (?:it|work) going\b|\bhow are things going\b/i;
@@ -1148,6 +1149,7 @@ export class RoomController {
         ? saved
         : { agents: saved.agent ? [{ ...saved.agent, deskIndex: 0, archived: false, workspace, workspaceKind: "root", createdAt: now, updatedAt: now }] : [], error: saved.error, connected: saved.connected, workspace, revision: saved.revision }
       : { agents: [], error: null, connected: false, workspace, revision: 0 };
+    const savedWithObjectiveBudgets = (state.schemaVersion ?? 0) >= 38;
     // Check collection containers before migrations traverse them. A partially
     // written or manually edited JSON file should fail with a useful message,
     // not a TypeError halfway through migration.
@@ -1823,6 +1825,10 @@ export class RoomController {
         !["failed", "interrupted", "cancelled"].includes(previous.status) && !reviewedRevision);
     })) throw new Error("Saved task attempt history is invalid; state was not changed.");
     state.workItems ??= [];
+    if (savedWithObjectiveBudgets && state.workItems.some(item =>
+      isGoal(item.goal) && !item.sourceMeetingId && item.objective === undefined)) {
+      throw new Error("Saved objective budget is missing; state was not changed.");
+    }
     const workItemIds = new Set<string>();
     let duplicateWorkItemId = false;
     for (const item of Array.isArray(state.workItems) ? state.workItems : []) {
@@ -2671,7 +2677,7 @@ export class RoomController {
         "No valid continuation status was reported. Review saved progress before resuming.";
       return false;
     }
-    const progress = task.trace.filter(step => {
+    const progress = task.trace.map(sanitizeSavedTraceStep).filter(step => {
       if (step.status !== "done" || !step.toolName || !step.toolCallId || !step.outputSummary) return false;
       // Only typed successful metadata survives trace sanitization. Missing,
       // failed, cancelled and unknown output is never evidence of progress.
@@ -9491,6 +9497,22 @@ ${delegationTeam}
     if (activeObjective && activeObjective.status !== "running") {
       return { kind: "reject", feedback: "This objective no longer authorizes tool execution." };
     }
+    const permissionSessionId = agent.sessionId;
+    const objectivePermissionActive = activeObjective ? () => {
+      if (agent.assignmentId !== assignmentId || epoch !== this.permissionEpochs.get(agentId) ||
+        agent.sessionId !== permissionSessionId || invocation?.sessionId !== permissionSessionId ||
+        this.activeTask(agentId) !== activeTask || this.objectiveFor(activeTask) !== activeObjective ||
+        activeObjective.status !== "running" || agent.archived || this.lifecycle.has(agentId) ||
+        this.stopping.has(agentId) || this.stopped.has(agentId) ||
+        !["thinking", "working", "permission"].includes(agent.phase)) return false;
+      this.accountObjectiveTime();
+      if (activeObjective.elapsedMs < activeObjective.maxDurationMs) return true;
+      void this.controlObjective(activeTask!.workItemId!, "limit").catch(error => {
+        this.state.error = this.redact(error);
+        console.error("Cannot stop expired objective permission:", error);
+      });
+      return false;
+    } : undefined;
     if (activeTask?.repositoryAccess === "read" && (request.kind === "write" || request.kind === "shell")) {
       return { kind: "reject", feedback: "This task uses Read access. Use repository research to inspect files." };
     }
@@ -9505,6 +9527,9 @@ ${delegationTeam}
       !agent.archived && !this.lifecycle.has(agentId) && !agent.review && !agent.accessRequest && editApprovalAvailable() &&
       ["thinking", "working", "permission"].includes(agent.phase) &&
       await this.isAuthorizedEditOperation(agent, request);
+    if (objectivePermissionActive && !objectivePermissionActive()) {
+      return { kind: "reject", feedback: "This objective no longer authorizes tool execution." };
+    }
     // Edit checks may await repository/worktree validation. Re-check every
     // session and grant invariant after that await so a concurrent revoke,
     // reassignment, or workspace switch cannot approve with stale authority.
@@ -9523,6 +9548,9 @@ ${delegationTeam}
       invocation?.sessionId === agent.sessionId && !agent.archived && !this.lifecycle.has(agentId) && !agent.review &&
       !agent.accessRequest && this.listeners.size && ["thinking", "working", "permission"].includes(agent.phase) &&
       await this.isAuthorizedPublishOperation(agent, request);
+    if (objectivePermissionActive && !objectivePermissionActive()) {
+      return { kind: "reject", feedback: "This objective no longer authorizes tool execution." };
+    }
     if (publishAllowed && agent.assignmentId === assignmentId && invocation?.sessionId === agent.sessionId &&
       this.activeTask(agentId) === activeTask && epoch === this.permissionEpochs.get(agentId) && !this.stopping.has(agentId) && !this.stopped.has(agentId) &&
       !this.meetingTurns.has(agentId) && !agent.archived && !this.lifecycle.has(agentId) && !agent.review &&
@@ -9572,7 +9600,7 @@ ${delegationTeam}
     void this.publish().catch(error => console.error("Cannot save permission request:", error));
     return new Promise(resolve => {
       const timer = setTimeout(() => this.decide(agentId, id, false, true), EXPIRE_MS);
-      this.pending.set(id, { agentId, resolve, timer });
+      this.pending.set(id, { agentId, resolve, timer, authorize: objectivePermissionActive });
     });
   }
 
@@ -9627,12 +9655,17 @@ ${delegationTeam}
     if (!pending || pending.agentId !== agentId || agent?.review?.id !== id) throw new Error("Permission request is stale or belongs to another agent.");
     clearTimeout(pending.timer);
     this.pending.delete(id);
+    const authorized = pending.authorize?.() ?? true;
     agent.review = undefined;
-    agent.phase = "thinking";
-    agent.activity = allow ? "Approved once; waiting for tool" : expired ? "Permission timed out" : "Tool denied";
+    if (authorized) {
+      agent.phase = "thinking";
+      agent.activity = allow ? "Approved once; waiting for tool" : expired ? "Permission timed out" : "Tool denied";
+    }
     agent.updatedAt = Date.now();
     void this.publish().catch(error => console.error("Cannot save permission decision:", error));
-    pending.resolve(allow ? { kind: "approve" } : { kind: "reject", feedback: expired ? "No human decision before timeout." : "User denied this action." });
+    pending.resolve(allow && authorized ? { kind: "approve" } : { kind: "reject",
+      feedback: !authorized ? "This objective no longer authorizes tool execution." :
+        expired ? "No human decision before timeout." : "User denied this action." });
   }
 
   private denyPending(): void {

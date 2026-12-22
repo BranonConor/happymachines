@@ -92,13 +92,17 @@ turn and remains available after restart, including after the final budgeted tur
 Objectives persist in room state. After a restart, running work becomes
 paused for explicit review and resume; an uncertain provider turn is never
 automatically replayed. Legacy hackathons also recover paused, never as
-verified completion. Persistence errors revoke continuation, surface an error,
+verified completion. Only pre-objective room formats receive legacy budget
+initialization; missing budget data in the current format rejects recovery
+without overwriting saved progress. Persistence errors revoke continuation, surface an error,
 and require restarting and inspecting durable state before more work can be
 sent through that agent.
 
 A goal does not authorize consequential external actions. Objective shell
 operations require a one-time human permission decision even with Edit access;
 local supported file operations retain their existing repository checks.
+Pause, cancellation, and lifetime expiry revoke pending decisions and in-flight
+permission checks; a late approval cannot authorize a stopped objective.
 Publishing still needs explicit human authorization. An objective's budget
 covers one agent only: if team work is necessary, pause and create a separate
 authorized team request rather than escaping the objective budget through

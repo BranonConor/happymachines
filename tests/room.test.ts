@@ -8431,6 +8431,98 @@ test("objective shell actions always need explicit human permission, including w
   }
 });
 
+test("objective permission preflight cannot install approval after pause, cancel or lifetime expiry", async () => {
+  for (const action of ["pause", "cancel", "limit", "elapsed"] as const) {
+    const { room, adapter, session, agent, item, objective } = await objectiveFixture();
+    const unsubscribe = room.subscribe(() => {});
+    try {
+      room.state.projects!.push({ repository: { fullName: "acme/app", url: "https://github.com/acme/app",
+        privacy: "private", sizeKiB: 1, defaultBranch: "main" }, sharedRead: true, sharedWrite: true });
+      agent.repository = { path: "/dedicated", name: "fixture", scope: "edit", configuredProject: "acme/app",
+        worktree: { path: "/dedicated", branch: "agentcorp/fixture" } };
+      let entered!: () => void, release!: () => void;
+      const preflight = new Promise<void>(resolve => { entered = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      Object.defineProperty(room, "isAuthorizedEditOperation", { value: async () => {
+        entered();
+        await gate;
+        return true;
+      } });
+      const pending = adapter.permissions.get(agent.sessionId)!({ kind: "write", fileName: "/dedicated/notes.md" });
+      await preflight;
+      if (action === "elapsed") objective.elapsedMs = objective.maxDurationMs;
+      else await room.controlObjective(item.id, action);
+      release();
+      await new Promise(resolve => setImmediate(resolve));
+      // Reproduce a late click if an obsolete preflight installed a review.
+      if (agent.review) room.decide(agent.id, agent.review.id, true);
+      assert.equal((await pending).kind, "reject", `${action} must revoke the original permission invocation`);
+      assert.equal(agent.review, undefined);
+      assert.equal(objective.status, action === "pause" ? "paused" : action === "cancel" ? "cancelled" : "resource-limit");
+      assert.equal(session.sent.length, 1);
+    } finally { unsubscribe(); await room.close(); }
+  }
+});
+
+test("objective human approval rechecks elapsed lifetime before the expiry timer runs", async () => {
+  const { room, adapter, session, agent, objective } = await objectiveFixture();
+  const unsubscribe = room.subscribe(() => {});
+  try {
+    const pending = adapter.permissions.get(agent.sessionId)!({ kind: "shell", fullCommandText: "git push" });
+    const reviewId = agent.review!.id;
+    objective.elapsedMs = objective.maxDurationMs;
+    room.decide(agent.id, reviewId, true);
+    assert.equal((await pending).kind, "reject");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(objective.status, "resource-limit");
+    assert.equal(session.aborts, 1);
+    assert.equal(agent.review, undefined);
+    assert.equal(agent.phase, "idle");
+  } finally { unsubscribe(); await room.close(); }
+});
+
+test("objective pending human permissions are one-time and revoked by every explicit stop", async () => {
+  for (const action of ["pause", "cancel", "limit"] as const) {
+    const { room, adapter, agent, item } = await objectiveFixture();
+    const unsubscribe = room.subscribe(() => {});
+    try {
+      const permission = adapter.permissions.get(agent.sessionId)!;
+      const first = permission({ kind: "shell", toolCallId: "first", fullCommandText: "git push" });
+      const firstId = agent.review!.id;
+      room.decide(agent.id, firstId, true);
+      assert.deepEqual(await first, { kind: "approve" }, "decision contains no persistent permission grant");
+      const next = permission({ kind: "shell", toolCallId: "next", fullCommandText: "git push" });
+      const nextId = agent.review!.id;
+      assert.notEqual(nextId, firstId, "identical command requires a fresh decision");
+      await room.controlObjective(item.id, action);
+      assert.notEqual((await next).kind, "approve");
+      assert.throws(() => room.decide(agent.id, nextId, true), /stale/);
+      if (action === "pause") {
+        await room.send(agent.id, "An unrelated ordinary question");
+        const ordinary = permission({ kind: "shell", fullCommandText: "echo ordinary" });
+        room.decide(agent.id, agent.review!.id, true);
+        assert.deepEqual(await ordinary, { kind: "approve" }, "paused objectives do not revoke ordinary chat permissions");
+      }
+    } finally { unsubscribe(); await room.close(); }
+  }
+});
+
+test("objective malformed and unknown trace metadata cannot strand completion or manufacture progress", async () => {
+  const { room, session, objective } = await objectiveFixture();
+  try {
+    for (const outputSummary of ["not JSON", JSON.stringify({ narrative: "I completed everything" })]) {
+      const task = room.state.tasks!.at(-1)!;
+      task.trace.push({ id: randomUUID(), title: "Legacy result", toolName: "apply_patch",
+        toolCallId: randomUUID(), status: "done", startedAt: Date.now(), outputSummary });
+      await finishObjective(session);
+    }
+    assert.equal(objective.status, "blocked");
+    assert.equal(objective.noProgress, 2);
+    assert.match(objective.reason, /no new observed tool results/);
+    assert.equal(session.sent.length, 2);
+  } finally { await room.close(); }
+});
+
 test("objective observed branch changes continue beyond six rounds without provider result metadata", async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "objective-code-")));
   const repo = join(directory, "repo");
@@ -8532,6 +8624,7 @@ test("objective schema migration pauses legacy completion claims and validates d
   assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
   assert.equal(migrated.state.workItems![0].objective!.status, "paused");
   assert.equal(migrated.state.workItems![0].objective!.completion, undefined);
+  assert.equal(migrated.state.workItems![0].objective!.turnsUsed, legacy.tasks!.at(-1)!.attempt);
   await migrated.close();
   const damaged = structuredClone(legacyStore.saved) as Room;
   damaged.workItems![0].objective!.turnsUsed = 0;
@@ -8539,4 +8632,10 @@ test("objective schema migration pauses legacy completion claims and validates d
   brokenStore.saved = structuredClone(damaged);
   await assert.rejects(RoomController.open(adapter, brokenStore, "/dedicated"), /budget is behind/);
   assert.deepEqual(brokenStore.saved, damaged, "invalid state must not be overwritten");
+  const missingBudget = structuredClone(store.saved) as Room;
+  delete missingBudget.workItems![0].objective;
+  const missingStore = new MemoryStore();
+  missingStore.saved = structuredClone(missingBudget);
+  await assert.rejects(RoomController.open(adapter, missingStore, "/dedicated"), /objective budget.*missing/);
+  assert.deepEqual(missingStore.saved, missingBudget, "current-schema corruption must never reset the budget");
 });
