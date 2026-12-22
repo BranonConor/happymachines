@@ -16,7 +16,9 @@ export function assignLoungeSpots(idle: readonly boolean[], environment: WorldEn
         break;
       }
     }
-    if (groupIndex < 0) throw new RangeError(`No lounge spot for idle worker ${index}`);
+    // A room may have fewer seats than coworkers. Callers keep overflow at
+    // their own workstations rather than inventing an occupied lounge seat.
+    if (groupIndex < 0) return null;
     const group = lounge.seatGroups[groupIndex];
     const spot = group.seats[occupied[groupIndex]++];
     if (!spot) throw new RangeError(`No lounge spot for idle worker ${index}`);

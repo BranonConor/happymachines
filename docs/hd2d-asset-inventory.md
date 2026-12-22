@@ -60,6 +60,12 @@ These are static reachable mappings, not proof that a particular running room
 loaded every texture successfully. Studio furniture replacements live in
 renderer code, so searching room JSON alone undercounts mapped assets.
 
+The default office assigns two lounge destinations per approved two-seat sofa.
+Additional idle coworkers remain at their workstations when those four places
+are occupied. This reuses the approved art and does not add seated animation:
+authored coworkers without a seated pose still use their standing fallback.
+Other environment packs retain their own lounge layouts.
+
 ## Earlier roster and actions audit (before PR #88)
 
 There are **two selectable definitions**, not 16 imported characters:
