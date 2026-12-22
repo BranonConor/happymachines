@@ -2086,8 +2086,19 @@ export class RoomController {
     // ChatGPT-plan agents a model that the connected account currently supports.
     for (const oldProfile of [...state.modelProfiles]) {
       if (oldProfile.engine !== "chatgpt-plan" || !RETIRED_CHATGPT_PLAN_MODELS.has(oldProfile.model)) continue;
-      const nextId = `${oldProfile.id.slice(0, 57)}-gpt61`;
-      let nextProfile = state.modelProfiles.find(profile => profile.id === nextId);
+      let nextProfile: ModelProfile | undefined;
+      let nextId = "";
+      for (let attempt = 1; ; attempt++) {
+        const suffix = attempt === 1 ? "-gpt61" : `-gpt61-${attempt}`;
+        nextId = `${oldProfile.id.slice(0, 64 - suffix.length)}${suffix}`;
+        const existing = state.modelProfiles.find(profile => profile.id === nextId);
+        if (!existing) break;
+        if (existing.kind === oldProfile.kind && existing.engine === oldProfile.engine &&
+          existing.connectionId === oldProfile.connectionId && existing.model === CHATGPT_PLAN_DEFAULT_MODEL) {
+          nextProfile = existing;
+          break;
+        }
+      }
       if (!nextProfile) {
         nextProfile = validateProfile({ ...oldProfile, id: nextId, model: CHATGPT_PLAN_DEFAULT_MODEL });
         state.modelProfiles.push(nextProfile);

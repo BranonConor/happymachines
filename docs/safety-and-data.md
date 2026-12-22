@@ -107,6 +107,12 @@ SDK resume keeps its transcript visible rather than silently replacing it.
 New assignments intentionally start fresh without inheriting task/session/edit
 grants.
 
+When a retired ChatGPT-plan model is migrated to the supported default, active
+assignments retain their original connected account. If the generated profile
+ID is already in use, migration reuses it only for the same account and model;
+otherwise it creates a distinct profile. Completed assignment snapshots and
+other saved profiles remain unchanged.
+
 Graceful shutdown attempts preview cleanup, task recovery, provider disconnect,
 and room-lock release as separate steps. If a preview process cannot stop cleanly,
 that error is reported and the room still records interrupted work and releases
