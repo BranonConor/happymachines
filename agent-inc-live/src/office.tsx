@@ -47,7 +47,7 @@ import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
 import { Homes } from "./homes";
-import { applyShift, isOfficeHours, localClockTime, nextShiftChange, shiftProjectionDue } from "./commute";
+import { applyShift, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
 import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "./live-world-simulation";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { findOverlappingTasks } from "./task-conflicts";
@@ -744,7 +744,8 @@ function LiveOffice() {
   const returnStoreFocus = useRef(false);
   const sceneRef = useRef<LiveWorldSceneState | null>(null);
   const worldRef = useRef<World | null>(null);
-  const [homeSlots, setHomeSlots] = useState<number[]>([]);
+  const [homeProjection, setHomeProjection] = useState<HomeProjection | null>(null);
+  const [commuteEffects, setCommuteEffects] = useState(true);
   const projectCommute = useCallback((slot: number) => worldRef.current?.projectDesk(slot) ?? null, []);
   const reportSceneFailure = useRef<((error: unknown) => void) | null>(null);
   const refreshWorld = useRef<((room: SdkRoom, updateAppearance?: boolean) => void) | null>(null);
@@ -1613,7 +1614,13 @@ function LiveOffice() {
         activity = reconcileLiveWorldScene(scene, workstations, occupied, activeEnvironment, now);
         const homes = applyShift(scene, workstations, now);
         projectedOfficeHours = isOfficeHours(now);
-        setHomeSlots(previous => previous.join() === homes.join() ? previous : homes);
+        const residents = workstations.flatMap(({ slot, actor }) => {
+          const agent = actor && snapshot.agents.find(candidate =>
+            isActive(candidate) && candidate.deskIndex === slot && candidate.sessionId === actor.key);
+          return homes.includes(slot) && agent ? [{ id: agent.id, slot, session: agent.sessionId }] : [];
+        });
+        setHomeProjection(previous => previous?.revision === snapshot.revision &&
+          JSON.stringify(previous.residents) === JSON.stringify(residents) ? previous : { revision: snapshot.revision, residents });
         nextProjectionAt = Math.min(
           nextShiftChange(now),
           nextDeskBreak(actors.filter((actor): actor is DeskActor => !!actor), now),
@@ -4000,6 +4007,8 @@ function LiveOffice() {
                   onClick={() => setTimeLocked(locked => !locked)}>
                   {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Return to local time" : "Lock lighting"}
                 </AppButton>
+                <div className="ui-toggle-row"><span>Commute effects</span><Toggle label="Commute effects" checked={commuteEffects}
+                  onCheckedChange={setCommuteEffects} /></div>
                 </PopoverContent>
               </Popover>
             </div>
@@ -4047,9 +4056,12 @@ function LiveOffice() {
       <div className="layout">
         <section className="world-panel" aria-label="Live Copilot office">
           {!sceneAvailability && <Homes residents={(sdkRoom?.agents ?? []).filter(isActive)
-            .filter(agent => homeSlots.includes(agent.deskIndex))
+            .filter(agent => isVisibleHome(homeProjection, sdkRoom!.revision, Date.now(),
+              { id: agent.id, slot: agent.deskIndex, session: agent.sessionId, archived: agent.archived }))
             .map(agent => ({ slot: agent.deskIndex, name: agentName(sdkRoom, agent), session: agent.sessionId,
-              appearance: agentArt(sdkRoom, agent) }))} project={projectCommute} select={selectActor} />}
+              appearance: agentArt(sdkRoom, agent),
+              characterId: effectiveAgentCharacterDefinitionId(personaFor(sdkRoom, agent) ?? {}) }))} project={projectCommute}
+            select={selectActor} commuteEffects={commuteEffects} />}
           <div ref={host} className="world-host">
             {sceneAvailability && <Alert className="absolute top-1/2 left-1/2 z-10 w-[min(26rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 shadow-sm" role="status">
               <AlertTitle>{sceneAvailability === "context-lost" ? "Reconnecting the 3D office" : "3D office unavailable"}</AlertTitle>

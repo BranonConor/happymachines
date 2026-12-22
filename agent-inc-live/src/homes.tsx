@@ -2,34 +2,62 @@ import { useLayoutEffect, useRef } from "react";
 import { drawAgent, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
 import "./homes.css";
 
-type Resident = { slot: number; name: string; session: string; appearance: CharacterAppearanceRef };
+type Resident = { slot: number; name: string; session: string; appearance: CharacterAppearanceRef; characterId: string };
 type Point = { x: number; y: number };
 function HomeFurniture({ slot }: { slot: number }) {
   const props = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     let disposed = false;
-    void import("../../agent-inc/game/sprite-art").then(({ monsteraArt, loungeSofaArt }) => {
+    void import("../../agent-inc/game/asset-registry").then(({ approvedSpriteAssetById, approvedSpriteUrl }) => {
       if (!props.current || disposed) return;
-      const plant = monsteraArt(slot);
-      const sofa = loungeSofaArt(slot % 2 ? "left" : "right");
-      plant.image.className = "home-plant";
-      sofa.image.className = "home-sofa";
-      props.current.replaceChildren(plant.image, sofa.image);
-      plant.dispose();
-      sofa.dispose();
+      const ids = slot % 2
+        ? ["studio-bookcase-review-01", "studio-lounge-sofa-review-01"]
+        : ["office-monstera-01", "studio-lounge-sofa-review-01"];
+      const images = ids.map((id, index) => {
+        const asset = approvedSpriteAssetById(id);
+        if (!asset?.sceneEligible) throw new Error(`Home furniture ${id} is not scene eligible.`);
+        const image = new Image();
+        image.src = approvedSpriteUrl(asset);
+        image.alt = "";
+        image.onerror = () => console.warn(`Could not load home furniture ${id}`);
+        image.className = index ? "home-sofa" : slot % 2 ? "home-bookcase" : "home-plant";
+        return image;
+      });
+      props.current.replaceChildren(...images);
     }).catch(error => console.warn("Could not load home furniture", error));
     return () => { disposed = true; };
   }, [slot]);
   return <span ref={props} />;
 }
 
-function ResidentSprite({ appearance, small = false }: { appearance: CharacterAppearanceRef; small?: boolean }) {
+function ResidentSprite({ appearance, characterId }: { appearance: CharacterAppearanceRef; characterId: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
-    const context = ref.current?.getContext("2d");
-    if (context) drawAgent(context, appearance, small ? "idle" : "coffee", small ? "left" : "right");
-  }, [appearance, small]);
-  return <canvas ref={ref} width={32} height={40} className={small ? "home-child" : "home-resident"} />;
+    const canvas = ref.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+    let disposed = false;
+    canvas.width = 32;
+    canvas.height = 40;
+    void Promise.all([import("../../agent-inc/game/character-content"), import("../../agent-inc/game/authored-character-art")])
+      .then(async ([{ characterDefinitionById }, { loadAuthoredCharacterArt }]) => {
+        const definition = characterDefinitionById(characterId);
+        if (!definition.spriteArt) {
+          if (!disposed) drawAgent(context, appearance, "idle", "right");
+          return;
+        }
+        const art = await loadAuthoredCharacterArt(definition.spriteArt);
+        try {
+          if (disposed) return;
+          const image = art.idle.right.image as HTMLCanvasElement;
+          canvas.width = image.width;
+          canvas.height = image.height;
+          context.drawImage(image, 0, 0);
+        } finally { art.dispose(); }
+      }).catch(error => console.warn("Could not load home resident art", error));
+    return () => { disposed = true; };
+  }, [appearance, characterId]);
+  return <canvas ref={ref} width={32} height={40} className="home-resident" />;
 }
 
 function sendPacket(layer: SVGSVGElement, from: Point, to: Point) {
@@ -47,8 +75,8 @@ function sendPacket(layer: SVGSVGElement, from: Point, to: Point) {
   flight.onfinish = flight.oncancel = clear;
 }
 
-export function Homes({ residents, project, select }: {
-  residents: Resident[]; project: (slot: number) => Point | null; select: (session: string) => void;
+export function Homes({ residents, project, select, commuteEffects }: {
+  residents: Resident[]; project: (slot: number) => Point | null; select: (session: string) => void; commuteEffects: boolean;
 }) {
   const layer = useRef<SVGSVGElement>(null);
   const row = useRef<HTMLDivElement>(null);
@@ -66,7 +94,7 @@ export function Homes({ residents, project, select }: {
     }
     measure();
     const previous = last.current;
-    if (previous) {
+    if (previous && commuteEffects) {
       for (const [key, home] of previous) {
         const desk = !current.has(key) && project(home.slot);
         if (desk) sendPacket(svg, home.point, desk);
@@ -83,16 +111,29 @@ export function Homes({ residents, project, select }: {
       strip.removeEventListener("scroll", measure);
       window.removeEventListener("resize", measure);
     };
-  }, [residents, project]);
+  }, [residents, project, commuteEffects]);
+  useLayoutEffect(() => {
+    const svg = layer.current;
+    if (!svg) return;
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const clear = () => {
+      svg.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+      svg.replaceChildren();
+    };
+    const onPreference = () => { if (preference.matches) clear(); };
+    if (!commuteEffects || preference.matches) clear();
+    preference.addEventListener("change", onPreference);
+    return () => { preference.removeEventListener("change", onPreference); clear(); };
+  }, [commuteEffects]);
   return <>
     <svg ref={layer} className="commute-wire" aria-hidden="true" />
     <div ref={row} className="home-row" hidden={!residents.length} role="group" aria-label="At home until 8 AM local time">
-      {residents.map(({ session, name, appearance, slot }) =>
+      {residents.map(({ session, name, appearance, characterId, slot }) =>
         <button key={session} type="button" className="agent-home" onClick={() => select(session)}
           title={`${name} · At home until 8 AM. Send a message to bring them back.`} aria-label={`Chat with ${name}, at home`}>
           <span aria-hidden="true">
             <HomeFurniture slot={slot} />
-            <ResidentSprite appearance={appearance} /><ResidentSprite appearance={(slot + 3) % 8} small />
+            <ResidentSprite appearance={appearance} characterId={characterId} />
           </span>
           <strong>{name}</strong>
         </button>)}
