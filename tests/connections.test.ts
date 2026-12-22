@@ -1,10 +1,133 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGPTSignIn, ConnectionStore } from "../server/connections.js";
+import { connectionAction } from "../server/connection-actions.js";
+import { SdkAdapter } from "../server/sdk.js";
+import { validateProfile } from "../server/providers.js";
+
+test("connection API actions require affirmative consent and do not claim failed saves", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-consent-api-"));
+  const directory = join(root, "local");
+  const file = join(directory, "connections.json");
+  const original = join(root, "original");
+  try {
+    const store = new ConnectionStore(file);
+    await store.init();
+    const signIn = new ChatGPTSignIn(store, "test");
+    const invoke = (path: string, body: Record<string, unknown>) => connectionAction(path, body, store, signIn, "http://127.0.0.1:1234");
+    const claude = { token: "fake-claude-token-with-thirty-characters" };
+    const before = await readFile(file, "utf8");
+    await assert.rejects(invoke("/api/connections/chatgpt/start", {}), /storage consent is required/i);
+    await assert.rejects(invoke("/api/connections/claude/connect", claude), /storage consent is required/i);
+    await assert.rejects(invoke("/api/connections/claude/connect", { ...claude, storageConsent: "true" }), /storage consent is required/i);
+    assert.equal(await readFile(file, "utf8"), before);
+    assert.deepEqual(store.list(), []);
+    const result = await invoke("/api/connections/claude/connect", { ...claude, storageConsent: true }) as { id: string };
+    assert.equal(store.list()[0].storageConsentRequired, false);
+    const start = await invoke("/api/connections/chatgpt/start", { storageConsent: true }) as { authorizeUrl: string };
+    assert.equal(new URL(start.authorizeUrl).searchParams.get("redirect_uri"), "http://127.0.0.1:1234/auth/openai/callback");
+    const saved = await readFile(file, "utf8");
+    await rename(directory, original);
+    await writeFile(directory, "not a directory");
+    await assert.rejects(invoke("/api/connections/storage-consent", { id: result.id, provider: "claude", storageConsent: true }));
+    await assert.rejects(invoke("/api/connections/claude/connect", { token: "another-fake-claude-token-with-thirty-characters", storageConsent: true }));
+    assert.equal(store.list().length, 1);
+    await rm(directory);
+    await rename(original, directory);
+    assert.equal(await readFile(file, "utf8"), saved);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("legacy credentials require explicit account consent before refresh or replacement", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-consent-"));
+  const file = join(root, "connections.json");
+  const legacy = { id: "legacy", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+    idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh",
+    scopes: ["openid", "chatgpt.tokens.use.direct"], expiresAt: 0, updatedAt: 1 };
+  const claude = { id: "legacy-claude", provider: "claude", token: "fake-claude", label: "Existing Claude", updatedAt: 1 };
+  const contents = JSON.stringify({ hostId: "legacy-host", credentials: [legacy], claudeCredentials: [claude] });
+  try {
+    await writeFile(file, contents);
+    const store = new ConnectionStore(file);
+    await store.init();
+    assert.deepEqual(store.list().map(item => item.storageConsentRequired), [true, true]);
+    let calls = 0;
+    const signin = new ChatGPTSignIn(store, "test", async () => {
+      calls++;
+      return new Response(JSON.stringify({ access_token: "fake-new-access", refresh_token: "fake-new-refresh" }), { status: 200 });
+    });
+    await assert.rejects(signin.planAccessToken(legacy.id), /storage consent is required/i);
+    assert.equal(calls, 0);
+    const workspace = await realpath(root);
+    const adapter = new SdkAdapter(workspace, undefined, undefined, id => signin.planAccessToken(id));
+    const profile = validateProfile({ id: "legacy-profile", kind: "openai", engine: "chatgpt-plan",
+      connectionId: legacy.id, model: "fake-model" });
+    const permission = async () => ({ kind: "approve" as const });
+    await assert.rejects(adapter.probe(profile), /storage consent is required/i);
+    await assert.rejects(adapter.create(workspace, permission, undefined, undefined, undefined, undefined, profile), /storage consent is required/i);
+    await assert.rejects(adapter.resume("fake-session", workspace, permission, undefined, undefined, undefined, profile), /storage consent is required/i);
+    assert.equal(calls, 0);
+    await assert.rejects(store.save({ ...legacy, storageConsent: "plaintext-v1" }), /storage consent is required/i);
+    await assert.rejects(store.saveClaude("fake-new-claude"), /storage consent is required/i);
+    await assert.rejects(store.allowStorage(legacy.id, "chatgpt", false), /storage consent is required/i);
+    await assert.rejects(store.allowStorage("missing", "chatgpt", true), /not found/);
+    assert.equal(await readFile(file, "utf8"), contents);
+    await store.allowStorage(legacy.id, "chatgpt", true);
+    assert.equal(store.list()[0].storageConsentRequired, false);
+    assert.equal(store.list()[1].storageConsentRequired, true);
+    assert.equal(await signin.planAccessToken(legacy.id), "fake-new-access");
+    assert.equal(calls, 1);
+    const reopened = new ConnectionStore(file);
+    await reopened.init();
+    assert.equal(reopened.get(legacy.id)?.refreshToken, "fake-new-refresh");
+    assert.equal(reopened.getClaude(claude.id)?.token, claude.token);
+    assert.deepEqual(reopened.list().map(item => item.storageConsentRequired), [false, true]);
+    assert.doesNotMatch(JSON.stringify(reopened.list()), /fake-(?:new-|claude|id|access|refresh)/);
+    await reopened.allowStorage(claude.id, "claude", true);
+    const final = new ConnectionStore(file);
+    await final.init();
+    assert.equal(final.getClaude(claude.id)?.token, claude.token);
+    assert.deepEqual(final.list().map(item => item.storageConsentRequired), [false, false]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("OAuth consent belongs to the started attempt and rejected or stale states never exchange credentials", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-consent-oauth-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    let calls = 0;
+    const signin = new ChatGPTSignIn(store, "test", async () => {
+      calls++;
+      return new Response(JSON.stringify({ access_token: "fake-access", refresh_token: "fake-refresh",
+        id_token: "fake-id", scope: "openid" }), { status: 200 });
+    }, async () => ({ sub: "subject" }));
+    assert.throws(() => signin.start("http://127.0.0.1/callback"), /storage consent is required/i);
+    const attempt = new URL(signin.start("http://127.0.0.1/callback", undefined, true));
+    await assert.rejects(signin.complete(new URLSearchParams({ state: "different-state", code: "fake", client_id: "client" })), /state did not match/);
+    assert.equal(calls, 0);
+    await signin.complete(new URLSearchParams({ state: attempt.searchParams.get("state")!, code: "fake", client_id: "client" }));
+    assert.equal(calls, 1);
+    assert.equal(store.list()[0].storageConsentRequired, false);
+    await assert.rejects(signin.complete(new URLSearchParams({ state: attempt.searchParams.get("state")!, code: "fake", client_id: "client" })), /state did not match/);
+    assert.equal(calls, 1);
+    const saved = await readFile(join(root, "connections.json"), "utf8");
+    const cancelled = new URL(signin.start("http://127.0.0.1/callback", store.list()[0].id, true));
+    await assert.rejects(signin.complete(new URLSearchParams({ state: cancelled.searchParams.get("state")!, error: "access_denied" })), /cancelled/);
+    assert.equal(calls, 1);
+    assert.equal(await readFile(join(root, "connections.json"), "utf8"), saved);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("initializing an existing legacy connection file preserves its bytes and hardens permissions", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-legacy-connections-"));
@@ -36,7 +159,7 @@ test("initializing an existing legacy connection file preserves its bytes and ha
       assert.equal((await stat(directory)).mode & 0o777, 0o700);
       assert.equal((await stat(file)).mode & 0o777, 0o600);
     }
-    const claude = await restored.saveClaude("fake-claude-token");
+    const claude = await restored.saveClaude("fake-claude-token", undefined, true);
     const updated = await readFile(file, "utf8");
     const reopened = new ConnectionStore(file);
     await reopened.init();
@@ -85,7 +208,7 @@ test("provider vault persists credentials privately while exposing only public c
   try {
     const store = new ConnectionStore(file);
     await store.init();
-    const claude = await store.saveClaude("claude-oauth-secret-token-value");
+    const claude = await store.saveClaude("claude-oauth-secret-token-value", undefined, true);
     assert.equal(claude.provider, "claude");
     assert.equal(JSON.stringify(store.list()).includes("claude-oauth-secret"), false);
     assert.equal((await stat(file)).mode & 0o777, 0o600);
@@ -107,7 +230,7 @@ test("ChatGPT sign-in creates PKCE state and only accounts with plan scope yield
     const store = new ConnectionStore(join(root, "connections.json"));
     await store.init();
     const signin = new ChatGPTSignIn(store, "HappyMachines");
-    const authorization = new URL(signin.start("http://127.0.0.1:4173/auth/openai/callback"));
+    const authorization = new URL(signin.start("http://127.0.0.1:4173/auth/openai/callback", undefined, true));
     assert.equal(authorization.searchParams.get("response_type"), "code");
     assert.equal(authorization.searchParams.get("code_challenge_method"), "S256");
     assert.ok(authorization.searchParams.get("code_challenge"));
@@ -118,10 +241,10 @@ test("ChatGPT sign-in creates PKCE state and only accounts with plan scope yield
     const base = { id: "openai-account", provider: "chatgpt" as const, clientId: "client-id", subject: "subject",
       idToken: "id-token", accessToken: "openai-access-secret", refreshToken: "refresh-secret",
       scopes: ["openid", "chatgpt.tokens.use.direct"], expiresAt: Date.now() + 3_600_000, updatedAt: Date.now() };
-    await store.save(base);
+    await store.save(base, true);
     assert.equal(await signin.planAccessToken(base.id), "openai-access-secret");
     assert.equal(JSON.stringify(store.list()).includes("openai-access-secret"), false);
-    await store.save({ ...base, id: "signin-only", scopes: ["openid"] });
+    await store.save({ ...base, id: "signin-only", scopes: ["openid"] }, true);
     await assert.rejects(signin.planAccessToken("signin-only"), /did not grant plan usage/);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -159,7 +282,7 @@ test("ChatGPT OAuth callback exchanges the matching PKCE state and stores a veri
       verifiedNonce = nonce;
       return { sub: "chatgpt-subject", email: "person@example.test", name: "Example", nonce };
     });
-    const authorize = new URL(signin.start("http://127.0.0.1:4173/auth/openai/callback"));
+    const authorize = new URL(signin.start("http://127.0.0.1:4173/auth/openai/callback", undefined, true));
     expectedChallenge = authorize.searchParams.get("code_challenge")!;
     const nonce = authorize.searchParams.get("nonce")!;
     await signin.complete(new URLSearchParams({ state: authorize.searchParams.get("state")!, code: "one-time-code",
@@ -173,7 +296,7 @@ test("ChatGPT OAuth callback exchanges the matching PKCE state and stores a veri
     assert.equal(account.planUsage, true);
     assert.equal(JSON.stringify(store.list()).includes("private-access-token"), false);
     assert.deepEqual(await signin.models(account.id), [{ id: "gpt-plan", name: "Plan model" }]);
-    const reconnect = new URL(signin.start("http://127.0.0.1:4173/auth/openai/callback", account.id));
+    const reconnect = new URL(signin.start("http://127.0.0.1:4173/auth/openai/callback", account.id, true));
     assert.equal(reconnect.searchParams.get("client_id"), "registered-client");
     assert.equal(reconnect.searchParams.get("id_token_hint"), "signed-id-token");
     assert.equal(reconnect.searchParams.get("login_hint"), "person@example.test");
@@ -193,7 +316,7 @@ test("ChatGPT refresh is single-flight and disconnect revokes the rotated refres
     const credential = { id: "refresh-account", provider: "chatgpt" as const, clientId: "client-id", subject: "subject",
       idToken: "id-token", accessToken: "expired-access", refreshToken: "old-refresh",
       scopes: ["openid", "chatgpt.tokens.use.direct"], expiresAt: Date.now() - 1, updatedAt: Date.now() };
-    await store.save(credential);
+    await store.save(credential, true);
     let refreshCalls = 0;
     let revokedToken = "";
     const fetcher: typeof fetch = async (input, init) => {
@@ -233,15 +356,15 @@ test("failed credential mutations preserve memory and disk and do not poison lat
   try {
     const store = new ConnectionStore(file);
     await store.init();
-    await store.save(credential);
-    const claude = await store.saveClaude("fake-existing-claude-token");
+    await store.save(credential, true);
+    const claude = await store.saveClaude("fake-existing-claude-token", undefined, true);
     const before = await readFile(file, "utf8");
     const beforeList = store.list();
     await rename(directory, original);
     await writeFile(directory, "not a directory");
     await assert.rejects(store.save({ ...credential, accessToken: "fake-unsaved" }));
-    await assert.rejects(store.save({ ...credential, id: "fake-unsaved-account" }));
-    await assert.rejects(store.saveClaude("fake-new-claude-token"));
+    await assert.rejects(store.save({ ...credential, id: "fake-unsaved-account" }, true));
+    await assert.rejects(store.saveClaude("fake-new-claude-token", undefined, true));
     await assert.rejects(store.remove(claude.id));
     await assert.rejects(store.remove(credential.id));
     assert.deepEqual(store.list(), beforeList);
@@ -274,9 +397,9 @@ test("queued writes use committed snapshots and report post-rename sync failures
       if (++syncs === 1) throw new Error("injected directory sync failure");
     });
     await store.init();
-    const first = store.save(credential);
-    const second = store.saveClaude("fake-queued-claude-token");
-    const third = store.save({ ...credential, id: "second-account" });
+    const first = store.save(credential, true);
+    const second = store.saveClaude("fake-queued-claude-token", undefined, true);
+    const third = store.save({ ...credential, id: "second-account" }, true);
     await assert.rejects(first, /file was replaced.*durability is unconfirmed/);
     const [claude] = await Promise.all([second, third]);
     assert.equal(store.get(credential.id)?.accessToken, "fake-access");
@@ -303,7 +426,7 @@ test("failed refresh leaves the existing credential unchanged and permits retry"
   try {
     const store = new ConnectionStore(file);
     await store.init();
-    await store.save(credential);
+    await store.save(credential, true);
     const retrieved = store.get(credential.id)!;
     retrieved.accessToken = "fake-mutated";
     retrieved.scopes.push("fake-scope");
@@ -315,12 +438,12 @@ test("failed refresh leaves the existing credential unchanged and permits retry"
     await rename(directory, original);
     await writeFile(directory, "not a directory");
     await assert.rejects(signin.accessToken(credential.id));
-    assert.deepEqual(store.get(credential.id), credential);
+    assert.deepEqual(store.get(credential.id), { ...credential, storageConsent: "plaintext-v1" });
     await rm(directory);
     await rename(original, directory);
     const reopened = new ConnectionStore(file);
     await reopened.init();
-    assert.deepEqual(reopened.get(credential.id), credential);
+    assert.deepEqual(reopened.get(credential.id), { ...credential, storageConsent: "plaintext-v1" });
     assert.equal(await signin.accessToken(credential.id), "fake-rotated-access");
     const afterRetry = new ConnectionStore(file);
     await afterRetry.init();

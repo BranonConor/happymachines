@@ -10,17 +10,20 @@ const TOKEN = `${ISSUER}/api/accounts/oauth/token`;
 const JWKS = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks.json`));
 const OPENID_CONFIGURATION = `${ISSUER}/.well-known/openid-configuration`;
 const CHATGPT_SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+const STORAGE_CONSENT = "plaintext-v1" as const;
+const CONSENT_REQUIRED = "Plaintext credential storage consent is required. Review and allow storage for this account in Connected accounts.";
 
 type ChatGPTCredential = {
   id: string; provider: "chatgpt"; clientId: string; subject: string; email?: string; name?: string;
   idToken: string; accessToken: string; refreshToken: string; scopes: string[]; expiresAt: number; updatedAt: number;
+  storageConsent?: typeof STORAGE_CONSENT;
 };
 type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; claudeCredentials?: ClaudeCredential[] };
-type ClaudeCredential = { id: string; provider: "claude"; token: string; label: string; updatedAt: number };
+type ClaudeCredential = { id: string; provider: "claude"; token: string; label: string; updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
 type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[] };
 export type PublicConnection = { id: string; provider: "chatgpt" | "claude"; label: string; connectedAt: number; planUsage: boolean;
-  email?: string; name?: string };
-type PendingAuthorization = { state: string; nonce: string; verifier: string; redirectUri: string; clientId?: string; connectionId?: string; createdAt: number };
+  storageConsentRequired: boolean; email?: string; name?: string };
+type PendingAuthorization = { state: string; nonce: string; verifier: string; redirectUri: string; clientId?: string; connectionId?: string; createdAt: number; storageConsent: typeof STORAGE_CONSENT };
 type VerifyIdToken = (token: string, clientId: string, nonce: string) => Promise<JWTPayload>;
 
 function randomSecret(bytes = 32): string { return randomBytes(bytes).toString("base64url"); }
@@ -91,20 +94,24 @@ export class ConnectionStore {
     return [...this.data.credentials.map(item => ({ id: item.id, provider: item.provider,
       label: item.email ?? item.name ?? `ChatGPT account · ${item.id.slice(-4)}`, connectedAt: item.updatedAt,
       ...(item.email ? { email: item.email } : {}), ...(item.name ? { name: item.name } : {}),
-      planUsage: item.scopes.includes("chatgpt.tokens.use.direct") })), ...(this.data.claudeCredentials ?? []).map(item => ({
-      id: item.id, provider: item.provider, label: item.label, connectedAt: item.updatedAt, planUsage: true
+      planUsage: item.scopes.includes("chatgpt.tokens.use.direct"), storageConsentRequired: item.storageConsent !== STORAGE_CONSENT })), ...(this.data.claudeCredentials ?? []).map(item => ({
+      id: item.id, provider: item.provider, label: item.label, connectedAt: item.updatedAt, planUsage: true,
+      storageConsentRequired: item.storageConsent !== STORAGE_CONSENT
     }))];
   }
   get(id: string): ChatGPTCredential | undefined {
     const credential = this.data.credentials.find(item => item.id === id);
     return credential ? { ...credential, scopes: [...credential.scopes] } : undefined;
   }
-  async save(credential: ChatGPTCredential): Promise<void> {
-    const record = { ...credential, scopes: [...credential.scopes] };
-    await this.mutate(current => ({ snapshot: { ...current,
-      credentials: current.credentials.some(item => item.id === record.id)
-        ? current.credentials.map(item => item.id === record.id ? record : item)
-        : [...current.credentials, record] }, result: undefined }));
+  async save(credential: ChatGPTCredential, storageConsent?: boolean): Promise<void> {
+    await this.mutate(current => {
+      const existing = current.credentials.find(item => item.id === credential.id);
+      if (storageConsent !== true && existing?.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
+      const record = { ...credential, scopes: [...credential.scopes], storageConsent: STORAGE_CONSENT };
+      return { snapshot: { ...current,
+        credentials: existing ? current.credentials.map(item => item.id === record.id ? record : item)
+          : [...current.credentials, record] }, result: undefined };
+    });
   }
   async remove(id: string): Promise<void> {
     await this.mutate(current => ({ snapshot: { ...current,
@@ -115,12 +122,27 @@ export class ConnectionStore {
     const credential = (this.data.claudeCredentials ?? []).find(item => item.id === id);
     return credential ? { ...credential } : undefined;
   }
-  async saveClaude(token: string, label = "Claude Code account"): Promise<PublicConnection> {
+  async saveClaude(token: string, label = "Claude Code account", storageConsent?: boolean): Promise<PublicConnection> {
     const id = createHash("sha256").update(token).digest("hex").slice(0, 24);
-    const record = { id, provider: "claude" as const, token, label, updatedAt: Date.now() };
-    return this.mutate(current => ({ snapshot: { ...current,
-      claudeCredentials: [...(current.claudeCredentials ?? []).filter(item => item.id !== id), record] },
-      result: { id, provider: record.provider, label, connectedAt: record.updatedAt, planUsage: true } }));
+    return this.mutate(current => {
+      const existing = (current.claudeCredentials ?? []).find(item => item.id === id);
+      if (storageConsent !== true && existing?.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
+      const record = { id, provider: "claude" as const, token, label, updatedAt: Date.now(), storageConsent: STORAGE_CONSENT };
+      return { snapshot: { ...current, claudeCredentials: [...(current.claudeCredentials ?? []).filter(item => item.id !== id), record] },
+        result: { id, provider: record.provider, label, connectedAt: record.updatedAt, planUsage: true, storageConsentRequired: false } };
+    });
+  }
+  async allowStorage(id: string, provider: "chatgpt" | "claude", storageConsent: unknown): Promise<void> {
+    if (storageConsent !== true) throw new Error(CONSENT_REQUIRED);
+    await this.mutate(current => {
+      const found = provider === "chatgpt" ? current.credentials.some(item => item.id === id)
+        : (current.claudeCredentials ?? []).some(item => item.id === id);
+      if (!found) throw new Error("Selected account was not found.");
+      return { snapshot: { ...current,
+        credentials: current.credentials.map(item => provider === "chatgpt" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item),
+        claudeCredentials: (current.claudeCredentials ?? []).map(item => provider === "claude" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item)
+      }, result: undefined };
+    });
   }
   hostId(): string { return this.data.hostId; }
 }
@@ -151,14 +173,15 @@ export class ChatGPTSignIn {
     } catch { return false; }
   }
 
-  start(redirectUri: string, existingConnectionId?: string): string {
+  start(redirectUri: string, existingConnectionId?: string, storageConsent?: boolean): string {
+    if (storageConsent !== true) throw new Error(CONSENT_REQUIRED);
     for (const [state, request] of this.pending) if (Date.now() - request.createdAt > 10 * 60_000) this.pending.delete(state);
     const existing = existingConnectionId ? this.store.get(existingConnectionId) : undefined;
     if (existingConnectionId && !existing) throw new Error("Selected ChatGPT account was not found.");
     const state = randomSecret();
     const nonce = randomSecret();
     const verifier = randomSecret(48);
-    this.pending.set(state, { state, nonce, verifier, redirectUri, ...(existing ? { clientId: existing.clientId, connectionId: existing.id } : {}), createdAt: Date.now() });
+    this.pending.set(state, { state, nonce, verifier, redirectUri, ...(existing ? { clientId: existing.clientId, connectionId: existing.id } : {}), createdAt: Date.now(), storageConsent: STORAGE_CONSENT });
     const challenge = createHash("sha256").update(verifier).digest("base64url");
     const url = new URL(AUTHORIZE);
     const params: Record<string, string> = {
@@ -178,6 +201,7 @@ export class ChatGPTSignIn {
     const state = query.get("state") ?? "";
     const attempt = this.pending.get(state);
     if (!attempt || Date.now() - attempt.createdAt > 10 * 60_000) throw new Error("Sign-in expired or state did not match. Start again.");
+    if (attempt.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
     this.pending.delete(state);
     if (query.has("error")) throw new Error(query.get("error_description") ?? "ChatGPT sign-in was cancelled.");
     const code = query.get("code");
@@ -203,13 +227,14 @@ export class ChatGPTSignIn {
       ...(typeof verified.name === "string" ? { name: verified.name } : {}),
       idToken: tokens.id_token, accessToken: tokens.access_token, refreshToken: tokens.refresh_token,
       scopes: (tokens.scope ?? "").split(/\s+/).filter(Boolean), expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-      updatedAt: Date.now() });
+      updatedAt: Date.now() }, attempt.storageConsent === STORAGE_CONSENT);
   }
 
   async accessToken(id: string): Promise<string> {
     const credential = this.store.get(id);
     if (!credential) throw new Error("ChatGPT account is disconnected.");
     if (credential.expiresAt > Date.now() + 60_000) return credential.accessToken;
+    if (credential.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
     const current = this.refreshing.get(id);
     if (current) return current;
     const refresh = this.refreshCredential(credential);

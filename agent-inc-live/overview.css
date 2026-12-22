@@ -140,6 +140,15 @@
   padding: 11px 0;
 }
 .live-shell .overview-model { display: grid; gap: 10px; }
+.live-shell .overview-list .overview-storage-consent {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.live-shell .overview-connected-account .activity-row-heading { flex-wrap: wrap; }
+.live-shell .overview-connected-account .activity-row-heading strong { min-width: 0; overflow-wrap: anywhere; }
+.live-shell .overview-connected-account .overview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .live-shell .overview-profile-runtime { display: grid; gap: 6px; margin-top: -3px; }
 .live-shell .overview-profile-runtime-row {
   display: grid;
