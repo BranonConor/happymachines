@@ -18,6 +18,7 @@ import type { AuthoredCharacterArt } from "./authored-character-art";
 import { authoredCharacterFrameAt, loadAuthoredCharacterArt } from "./authored-character-art";
 import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
+import { workstationChairVisible } from "./workstation-composition";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateEnvironmentWallProfile, workstationApproachPoint,
@@ -1691,6 +1692,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     return equipment;
   });
   const chairs: THREE.Mesh[] = [];
+  const chairBySlot = new Map<number, THREE.Mesh>();
   const stationWorkstations = stationPlacements.map((placement) => workstationDefinitionFor(environment, placement.workstationId));
   const monitors = stationPositions.map(({ x, z }, index) => {
     const station = stations[index];
@@ -1700,6 +1702,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const workstation = stationWorkstations[index];
     const furniture = desk(station, 0, 0, stationPlacements[index].slot, track, variant, equipment, workstation, deskArtReview);
     chairs.push(furniture.chair);
+    chairBySlot.set(stationPlacements[index].slot, furniture.chair);
     if (deskArtReview?.slot !== stationPlacements[index].slot) {
       replaceOfficeSprite(furniture.desk, "studio-oak-desk-review-02", "height");
     }
@@ -2848,6 +2851,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         notice.position.y = 2.06 + (reducedMotion ? 0 : Math.sin(animationTime * 1.45 + i * 0.9) * 0.09);
         notice.rotation.z = reducedMotion ? 0 : Math.sin(animationTime * 0.95 + i) * 0.025;
       });
+      chairs.forEach(chair => { chair.visible = true; });
       agentMeshes.forEach((model, index) => {
         const agent: Agent = simulation.agents[index];
         model.group.visible = model.shadow.visible = !!agent && (!isLive || isSlotActive(index));
@@ -2919,6 +2923,15 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           agent.state === "working" ? agent.activity ?? "working" : agent.state === "idle" ? "idle" : "moving";
         const pose = characterPoseFor(motionState, seated, animationTime, index, reducedMotion, model.characterDefinition);
         const authored = model.authoredArt;
+        const chair = chairBySlot.get(index);
+        const deskPosition = agentDeskPositions[index];
+        if (chair) chair.visible = workstationChairVisible({
+          office: studioOffice, active: isSlotActive(index), atDesk,
+          nearDesk: !!deskPosition && Math.hypot(position.x - deskPosition.x, position.z - deskPosition.z) < 0.2,
+          artLoaded: !!authored?.poseClips.working?.[model.facing]?.frames.length,
+          art: model.characterDefinition.spriteArt, pose, facing: model.facing, motionState,
+          celebrating: agent.activity === "celebrating",
+        });
         const frame = authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
           animationTime, index / Math.PI, reducedMotion, agent.activity === "celebrating" ? "celebrating" : undefined)
           : model.frames[pose][model.facing];

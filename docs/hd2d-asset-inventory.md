@@ -688,3 +688,41 @@ provider or generation calls.
 | Transit away | [room](asset-reviews/milestone5-olive-away-room.png) · `6f31b6f042b667f597520ee29c818e34251bdef22e051d75094d938c63afe849` | [focused](asset-reviews/milestone5-olive-away-character-scale.png) · `3632705cf5aec2bcef7eed5750fd2bdb962796351650545c9ab593539c230746` |
 | Work | [room](asset-reviews/milestone5-olive-working-room.png) · `b3b0dcda5851ce089a7ca959d37b2115b20844acb7c0cd302833c6220e50c175` | [focused](asset-reviews/milestone5-olive-working-character-scale.png) · `a9a9522aa2d8bd2f87fd406d8dca6bebe29bdc294ace76cb0013438d041e1c60` |
 | Unsupported action | [room](asset-reviews/milestone5-olive-unsupported-action-room.png) · `d77fa195de21389b00e75735af93926df88d29e2a9065cfc4d4f62eb8549c1f4` | [focused](asset-reviews/milestone5-olive-unsupported-action-character-scale.png) · `8bb24cbd23f3c3909cde4c1a677bc81b7fd792c6a4c913ce1958fedf59b2c141` |
+
+## Milestone 10 workstation composition, 2026-12-22 UTC
+
+The Office reuses approved `studio-oak-desk-review-02` (80 x 70, anchor
+[40,54]) and `studio-task-chair-review-01` (80 x 80, anchor [39,75]).
+The 48 x 48 `modern-sleek-monitor-01` (anchor [24,46]) is scene-eligible but
+its manifest status remains **proposed**, not approved. Desk and chair are
+fitted to legacy visible heights; the monitor uses its authored anchor and
+the workstation's screen layer. No pixels, anchors, monitor dimensions or
+asset statuses changed.
+
+An isolated Chromium review used `/workbench`'s Room layout and a temporary
+fixture invoking the actual `createWorld` live renderer with Copper, Mint,
+Lilac and standing-only Rose at the first four real workstation destinations.
+At normal zoom the three authored working clips each displayed their embedded
+chair **and** a separate chair to the right. The renderer now suppresses only
+the separate visual chair for these known loaded working clips at their own
+desk; the separate interaction target is unchanged. The chair returns for
+idle, transit, unsupported poses, unloaded art and standing-only appearances.
+The idle capture also shows the remaining gap: the standing fallback does not
+sit on the separate chair. This is intentional coverage, not new seated art.
+The monitor reads above the desk in the sampled view, but this is not a
+certification of every facing, room, lighting or screen-occlusion combination.
+
+The 1600 x 1000 captures below use neutral noon and the normal room camera or
+the built-in agent focus; the workbench capture is 1176 x 643. They show
+rendered composition, not native-pixel asset approval. The clean review runs
+reported no page, console-error or HTTP errors. Software WebGL emitted GPU
+stall performance warnings. No provider, generation or paid art call was made.
+
+| Renderer evidence | SHA-256 |
+| --- | --- |
+| [Workbench room](asset-reviews/milestone10-workbench.png) | `9b55526f7f4b53020d3014dbab56a36e6172901b30af2b986d0ea67b440faaf7` |
+| [Room before](asset-reviews/milestone10-room-before.png) | `e249866f567a04a0744508e2467d7e2f0b765e353487df3ba7f1d9ab7cffe352` |
+| [Focused before](asset-reviews/milestone10-focus-before.png) | `d29069d32965ec9bd532f4222b5c4254c5efa17627af3091abe74c1aa9d6a3b4` |
+| [Room after](asset-reviews/milestone10-room-after.png) | `12605e9bd697253f7c541d83862fcbba245cd9bb2a7d4057b90894d51c8e6ee9` |
+| [Focused after](asset-reviews/milestone10-focus-after.png) | `e4f0a844a42d811836b9ff058b34000fc315fce898f2308c4640c18a25fd4a61` |
+| [Idle transition after](asset-reviews/milestone10-focus-idle-after.png) | `8de4ea0919f16e265d560d91bac6ada75ad16ade6e227f1680e8c4489ad2c307` |
