@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LIVE_OFFICE_ENVIRONMENT as office } from "../agent-inc/game/environment-content.js";
-import { applyShift, localClockTime, nextShiftChange } from "../agent-inc-live/src/commute.js";
+import { applyShift, isOfficeHours, localClockTime, nextShiftChange, shiftProjectionDue } from "../agent-inc-live/src/commute.js";
 import { createLiveWorldScene, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
 import type { WorkstationActorProjection } from "../agent-inc-live/src/world-projection.js";
 
@@ -10,6 +10,10 @@ test("local shift changes are exact even without room events", () => {
   assert.equal(nextShiftChange(hour(7)), hour(8));
   assert.equal(nextShiftChange(hour(8)), hour(17));
   assert.equal(nextShiftChange(hour(17)), hour(32));
+  assert.equal(isOfficeHours(hour(8) - 1), false);
+  assert.equal(isOfficeHours(hour(8)), true);
+  assert.equal(isOfficeHours(hour(17) - 1), true);
+  assert.equal(isOfficeHours(hour(17)), false);
 });
 test("idle agents go home, work recalls them immediately, morning restores normal breaks", () => {
   const scene = createLiveWorldScene(office);
@@ -38,4 +42,77 @@ test("office clock follows the same local wall time as shift scheduling", () => 
   assert.equal(localClockTime(hour(8)), 8 / 24);
   assert.equal(localClockTime(hour(17)), 17 / 24);
   assert.equal(localClockTime(new Date(2026, 6, 7, 18, 30).getTime()), 18.5 / 24);
+});
+
+test("shift projection notices local clock changes before an obsolete deadline", () => {
+  const deadline = nextShiftChange(hour(18));
+  assert.equal(shiftProjectionDue(hour(19), deadline, false), false);
+  assert.equal(shiftProjectionDue(hour(16), deadline, false), true, "backward adjustment into office hours");
+  assert.equal(shiftProjectionDue(hour(8), nextShiftChange(hour(16)), true), false);
+  assert.equal(shiftProjectionDue(hour(7), nextShiftChange(hour(16)), true), true);
+  assert.equal(shiftProjectionDue(hour(32), deadline, false), true);
+});
+
+test("local boundaries follow daylight saving and timezone changes", () => {
+  const original = process.env.TZ;
+  try {
+    process.env.TZ = "America/New_York";
+    for (const [before, start, end, nextStart] of [
+      ["2026-03-08T11:59:59.999Z", "2026-03-08T12:00:00Z", "2026-03-08T21:00:00Z", "2026-03-09T12:00:00Z"],
+      ["2026-11-01T12:59:59.999Z", "2026-11-01T13:00:00Z", "2026-11-01T22:00:00Z", "2026-11-02T13:00:00Z"],
+    ]) {
+      assert.equal(isOfficeHours(Date.parse(before)), false);
+      assert.equal(nextShiftChange(Date.parse(before)), Date.parse(start));
+      assert.equal(isOfficeHours(Date.parse(start)), true);
+      assert.equal(nextShiftChange(Date.parse(start)), Date.parse(end));
+      assert.equal(isOfficeHours(Date.parse(end)), false);
+      assert.equal(nextShiftChange(Date.parse(end)), Date.parse(nextStart));
+    }
+    assert.equal(nextShiftChange(Date.parse("2026-03-08T02:00:00Z")), Date.parse("2026-03-08T12:00:00Z"));
+    assert.equal(nextShiftChange(Date.parse("2026-11-01T01:00:00Z")), Date.parse("2026-11-01T13:00:00Z"));
+    const instant = Date.parse("2026-07-07T21:30:00Z");
+    assert.equal(isOfficeHours(instant), false);
+    const deadline = nextShiftChange(instant);
+    process.env.TZ = "America/Los_Angeles";
+    assert.equal(isOfficeHours(instant), true);
+    assert.equal(shiftProjectionDue(instant, deadline, false), true);
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+});
+
+test("restart and lighting previews do not determine the real shift", () => {
+  const workstation: WorkstationActorProjection = {
+    slot: 0, workstationRecipeId: office.desks[0]!.workstationId, destination: { x: 1, z: 1 },
+    actor: { name: "Lee", key: "lee", sessionTitle: "Lee", helper: false, activity: "", status: "idle", idleSince: hour(16) },
+  };
+  const snapshot = structuredClone(workstation);
+  for (const preview of [0, 0.5, 0.99]) {
+    const scene = createLiveWorldScene(office, preview);
+    reconcileLiveWorldScene(scene, [workstation], [], office, hour(18));
+    assert.deepEqual(applyShift(scene, [workstation], hour(18)), [0]);
+    assert.deepEqual(workstation, snapshot);
+    const restarted = createLiveWorldScene(office, preview);
+    reconcileLiveWorldScene(restarted, [workstation], [], office, hour(32));
+    assert.deepEqual(applyShift(restarted, [workstation], hour(32)), []);
+    assert.deepEqual(restarted.activeAgentSlots, [0]);
+    workstation.actor!.meetingTurn = true;
+    reconcileLiveWorldScene(scene, [workstation], [], office, hour(18));
+    assert.deepEqual(applyShift(scene, [workstation], hour(18)), []);
+    assert.equal(scene.agents[0]!.taskId, 1);
+    workstation.actor!.meetingTurn = false;
+    workstation.actor!.status = "thinking";
+    reconcileLiveWorldScene(scene, [workstation], [], office, hour(18));
+    assert.deepEqual(applyShift(scene, [workstation], hour(18)), []);
+    assert.equal(scene.agents[0]!.taskId, 1);
+    workstation.actor!.status = "idle";
+    delete workstation.actor!.meetingTurn;
+    workstation.actor!.activeTask = { version: 1, id: "task", status: "running", updatedAt: hour(18),
+      needsHumanAttention: false, events: [], trace: [] };
+    reconcileLiveWorldScene(scene, [workstation], [], office, hour(18));
+    assert.deepEqual(applyShift(scene, [workstation], hour(18)), []);
+    assert.equal(scene.agents[0]!.taskId, 1, "a running task overrides a stale idle provider phase");
+    delete workstation.actor!.activeTask;
+  }
 });

@@ -6,6 +6,18 @@ export function localClockTime(now = Date.now()): number {
   const date = new Date(now);
   return (date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds() + date.getMilliseconds() / 1000) / 86400;
 }
+
+/** Shift boundaries use the browser's current local timezone, including DST. */
+export function isOfficeHours(now: number): boolean {
+  const hour = new Date(now).getHours();
+  return hour >= 8 && hour < 17;
+}
+
+/** Also detect a changed local shift after a clock or timezone adjustment. */
+export function shiftProjectionDue(now: number, nextProjectionAt: number, projectedOfficeHours: boolean | null): boolean {
+  return now >= nextProjectionAt || projectedOfficeHours !== null && isOfficeHours(now) !== projectedOfficeHours;
+}
+
 export function nextShiftChange(now: number): number {
   const next = new Date(now);
   const hour = next.getHours();
@@ -13,9 +25,8 @@ export function nextShiftChange(now: number): number {
 }
 
 export function applyShift(scene: LiveWorldSceneState, workstations: WorkstationActorProjection[], now: number) {
-  const hour = new Date(now).getHours();
   const homes: number[] = [];
-  if (hour >= 8 && hour < 17) return homes;
+  if (isOfficeHours(now)) return homes;
   for (const { slot, actor, destination } of workstations) {
     const agent = scene.agents[slot];
     if (!agent || !actor || actor.status !== "idle" || actor.activeTask?.status === "running" ||
