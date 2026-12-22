@@ -1623,6 +1623,25 @@
 .live-shell #system-panel .activity-title-row > .chat-options { margin-left: auto; }
 .live-shell #system-panel .activity-title-row > [data-slot="drawer-close"] { flex: none; }
 .live-shell #workspace-navigation .workspace-navigation-header { display: flex; align-items: center; justify-content: space-between; }
+.live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"] {
+  background: var(--hm-anchor-surface);
+  color: var(--hm-anchor-ink);
+}
+.live-shell #workspace-navigation .workspace-navigation-header {
+  background: var(--hm-anchor-surface);
+  border-bottom-color: var(--hm-anchor-line);
+  color: var(--hm-anchor-ink);
+}
+.live-shell #workspace-navigation .overview-office {
+  background: var(--hm-anchor-raised);
+  border: 1px solid var(--hm-anchor-line);
+  border-radius: var(--radius);
+  color: var(--hm-anchor-ink);
+}
+.live-shell #workspace-navigation .overview-metrics span,
+.live-shell #workspace-navigation .overview-office p {
+  color: var(--hm-anchor-muted);
+}
 .live-shell #system-panel .agent-canvas-heading-actions { margin-left: auto; align-self: center; }
 .live-shell #system-panel .canvas-branch-picker,
 .live-shell #system-panel .canvas-branch-select,

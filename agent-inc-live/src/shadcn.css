@@ -47,6 +47,11 @@
 
 :root {
   color-scheme: light;
+  --hm-anchor-surface: #ffffff;
+  --hm-anchor-raised: #f0f3f1;
+  --hm-anchor-ink: #25282a;
+  --hm-anchor-muted: #505b56;
+  --hm-anchor-line: #c9d2cd;
   --radius: 0.75rem;
   --background: #f6f7f8;
   --foreground: #25282A;
@@ -83,6 +88,11 @@
 
 :root[data-office-theme="dark"] {
   color-scheme: dark;
+  --hm-anchor-surface: #25282a;
+  --hm-anchor-raised: #303936;
+  --hm-anchor-ink: #f2f4f6;
+  --hm-anchor-muted: #c3d0c8;
+  --hm-anchor-line: #596961;
   --background: #191b1d;
   --foreground: #f2f4f6;
   --card: #25282A;
