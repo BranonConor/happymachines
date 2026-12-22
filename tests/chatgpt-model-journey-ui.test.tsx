@@ -36,11 +36,14 @@ test("ChatGPT profile selection recovers per account without stale models or cre
         let aRequests = 0;
         let bRequests = 0;
         let consentRequests = 0;
+        let cancelRequests = 0;
+        let serverForgotAttempt = false;
         let accountConsent = false;
         const connectRequests: { path: string; body: unknown }[] = [];
         page.on("pageerror", error => errors.push(error.message));
-        await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
-          window.open = () => ({ closed: true, location: { href: "" }, close() {} });`);
+        await page.addInitScript(`if (!crypto.randomUUID) Object.defineProperty(crypto, "randomUUID", { value: () => "00000000-0000-4000-8000-000000000001" });
+          window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
+          window.open = () => (window.testAuthPopup = { closed: false, location: { href: "" }, close() { this.closed = true; } });`);
         await page.route("http://office.test/**", async route => {
           const url = new URL(route.request().url());
           const path = url.pathname;
@@ -63,9 +66,15 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           if (path === "/api/connections/chatgpt/start" || path === "/api/connections/claude/connect") {
             connectRequests.push({ path, body: route.request().postDataJSON() });
             return path.endsWith("/start")
-              ? route.fulfill({ json: { authorizeUrl: "http://synthetic.invalid/authorize" } })
+              ? route.fulfill({ json: { attemptId: "fake-attempt", authorizeUrl: "http://synthetic.invalid/authorize" } })
               : route.fulfill({ json: { id: "fake-claude", provider: "claude", label: "Fake", connectedAt: 1,
                 planUsage: true, storageConsentRequired: false } });
+          }
+          if (path === "/api/connections/chatgpt/cancel") {
+            cancelRequests++;
+            if (serverForgotAttempt) return route.fulfill({ json: { status: "unknown" } });
+            return cancelRequests === 1 ? route.fulfill({ status: 503, json: { error: "Synthetic cancellation failure" } })
+              : route.fulfill({ json: { status: "cancelled" } });
           }
           if (path === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
           if (path === "/api/connections/chatgpt/models") {
@@ -122,7 +131,38 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           assert.equal(connectRequests.length, 0);
           await chatgptConsent.check();
           await chatgptStart.click();
-          await panel.getByRole("button", { name: "Continue with ChatGPT" }).waitFor();
+          const cancel = panel.getByRole("button", { name: "Cancel sign-in" });
+          await cancel.focus();
+          await page.keyboard.press("Enter");
+          await panel.getByText(/Could not confirm cancellation/).waitFor();
+          assert.equal(await chatgptStart.isDisabled(), true);
+          await panel.getByRole("button", { name: "Check cancellation" }).click();
+          await panel.getByText("ChatGPT sign-in cancelled. Existing accounts were kept.").waitFor();
+          await chatgptConsent.check();
+          await chatgptStart.click();
+          await page.waitForFunction(() => !!(window as Window & { testAuthPopup?: { location: { href: string } } }).testAuthPopup?.location.href);
+          await page.evaluate(() => { (window as Window & { testAuthPopup: { closed: boolean } }).testAuthPopup.closed = true; });
+          await panel.getByText("ChatGPT sign-in cancelled. Existing accounts were kept.").waitFor();
+          assert.equal(cancelRequests, 3);
+          await page.evaluate(() => sessionStorage.setItem("happymachines.chatgpt.attempt", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
+          serverForgotAttempt = true;
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.getByRole("button", { name: "Open Overview" }).click();
+          await panel.getByText(/sign-in outcome is unknown because the server no longer has this attempt/i).waitFor();
+          assert.equal(await panel.getByText("Account A", { exact: true }).count(), 1);
+          assert.equal(await panel.getByText("Account B", { exact: true }).count(), 1);
+          assert.equal(await chatgptStart.isDisabled(), true);
+          const acknowledge = panel.getByRole("button", { name: "Acknowledge unknown outcome" });
+          await acknowledge.focus();
+          await page.keyboard.press("Enter");
+          await panel.getByText(/previous sign-in outcome remains unknown/i).waitFor();
+          assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.chatgpt.attempt")), null);
+          serverForgotAttempt = false;
+          await chatgptConsent.check();
+          await chatgptStart.click();
+          await panel.getByRole("button", { name: "Cancel sign-in" }).click();
+          await panel.getByText("ChatGPT sign-in cancelled. Existing accounts were kept.").waitFor();
+          assert.deepEqual(writes, [], "Startup, sign-in and recovery do not request default-model changes");
           const claudeToken = "fake-claude-token-with-thirty-characters";
           await panel.getByLabel("Claude Code setup token").fill(claudeToken);
           const claudeSave = panel.getByRole("button", { name: "Connect Claude Code" });
@@ -131,10 +171,14 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           await claudeSave.click();
           await panel.getByLabel("Claude Code setup token").waitFor();
           await page.waitForFunction(() => (document.querySelector('input[placeholder="Paste token from claude setup-token"]') as HTMLInputElement)?.value === "");
-          assert.deepEqual(connectRequests, [
-            { path: "/api/connections/chatgpt/start", body: { storageConsent: true } },
-            { path: "/api/connections/claude/connect", body: { token: claudeToken, storageConsent: true } },
-          ]);
+          assert.equal(connectRequests[0].path, "/api/connections/chatgpt/start");
+          const startBody = connectRequests[0].body as { storageConsent: boolean; browserId: string };
+          assert.equal(startBody.storageConsent, true);
+          assert.match(startBody.browserId, /^[a-f0-9-]{36}$/);
+          assert.equal(connectRequests[1].path, "/api/connections/chatgpt/start");
+          assert.equal(connectRequests[2].path, "/api/connections/chatgpt/start");
+          assert.deepEqual(connectRequests[3], { path: "/api/connections/claude/connect",
+            body: { token: claudeToken, storageConsent: true } });
           const overflow = await panel.locator(".overview-model").first().evaluate(element =>
             [...element.querySelectorAll("*")].filter(child => child.getBoundingClientRect().right > element.getBoundingClientRect().right + 1)
               .map(child => `${child.tagName}.${child.className}: ${Math.round(child.getBoundingClientRect().right - element.getBoundingClientRect().right)}px`));

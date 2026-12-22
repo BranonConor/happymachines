@@ -4,7 +4,16 @@ export async function connectionAction(path: string, body: Record<string, unknow
   signIn: ChatGPTSignIn, origin: string): Promise<unknown> {
   if (path === "/api/connections/chatgpt/start") {
     if (body.connectionId !== undefined && typeof body.connectionId !== "string") throw new Error("Invalid ChatGPT account selection.");
-    return { authorizeUrl: signIn.start(`${origin}/auth/openai/callback`, body.connectionId as string | undefined, body.storageConsent === true) };
+    if (body.storageConsent !== true) throw new Error("Plaintext credential storage consent is required. Review and allow storage for this account in Connected accounts.");
+    if (typeof body.browserId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.browserId)) throw new Error("Invalid sign-in client.");
+    if (body.supersedes !== undefined && (typeof body.supersedes !== "string" || !/^[a-f0-9-]{36}$/.test(body.supersedes))) throw new Error("Invalid sign-in attempt.");
+    return signIn.startTracked(`${origin}/auth/openai/callback`, body.browserId, body.connectionId as string | undefined,
+      true, body.supersedes as string | undefined);
+  }
+  if (path === "/api/connections/chatgpt/cancel") {
+    if (typeof body.browserId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.browserId) ||
+      typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/.test(body.attemptId)) throw new Error("Invalid sign-in attempt.");
+    return signIn.cancel(body.browserId, body.attemptId);
   }
   if (path === "/api/connections/storage-consent") {
     if (typeof body.id !== "string" || (body.provider !== "chatgpt" && body.provider !== "claude")) throw new Error("Choose an account.");

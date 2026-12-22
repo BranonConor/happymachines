@@ -2,6 +2,7 @@ import { contractorsFor, ContractorList } from "./contractors";
 import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
+import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -700,6 +701,9 @@ function LiveOffice() {
   const [assignmentSubmitting, setAssignmentSubmitting] = useState(false);
   const [providerConnections, setProviderConnections] = useState<ProviderConnection[]>([]);
   const [providerBusy, setProviderBusy] = useState(false);
+  const [chatgptSignInView, setChatgptSignInView] = useState<SignInView | null>(null);
+  const [chatgptSignInReady, setChatgptSignInReady] = useState(false);
+  const chatgptSignIn = useRef<ChatGPTSignInSession | null>(null);
   const [outcomeTarget, setOutcomeTarget] = useState<{ source: "assignment" | "review"; sourceId: string; personaId: string } | null>(null);
   const [outcomeEvidence, setOutcomeEvidence] = useState("");
   const [outcomeSpecialty, setOutcomeSpecialty] = useState<Specialty>("Engineering");
@@ -896,6 +900,37 @@ function LiveOffice() {
     setProviderConnections(await response.json() as ProviderConnection[]);
   };
   useEffect(() => {
+    const browserKey = "happymachines.chatgpt.browser";
+    const attemptKey = "happymachines.chatgpt.attempt";
+    let session: ChatGPTSignInSession;
+    try {
+      const browserId = sessionStorage.getItem(browserKey) ?? crypto.randomUUID();
+      sessionStorage.setItem(browserKey, browserId);
+      const savedAttempt = sessionStorage.getItem(attemptKey);
+      if (savedAttempt && !/^[a-f0-9-]{36}$/.test(savedAttempt)) throw new Error("The saved sign-in reference is invalid.");
+      session = new ChatGPTSignInSession(browserId, apiFetch, view => {
+        setChatgptSignInView(view);
+        setProviderBusy(view.busy);
+      }, refreshProviderConnections, Date.now, 120_000, {
+        save: id => sessionStorage.setItem(attemptKey, id),
+        clear: () => sessionStorage.removeItem(attemptKey)
+      });
+      chatgptSignIn.current = session;
+      setChatgptSignInReady(true);
+      if (savedAttempt) void session.recover(savedAttempt);
+    } catch (error) {
+      setActionError(`ChatGPT sign-in is unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    const onPageHide = () => { void session.cancel(true); };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      chatgptSignIn.current = null;
+      session.dispose();
+    };
+  }, []);
+  useEffect(() => {
     if (!selected && leftMenuOpen) void refreshProviderConnections().catch(error =>
       setActionError(error instanceof Error ? error.message : String(error)));
   }, [selected, leftMenuOpen]);
@@ -929,28 +964,17 @@ function LiveOffice() {
   }, [modelDraft.engine, modelDraft.connectionId, missingAccount, chatgptCatalogAttempt]);
   const connectChatGPT = async (connectionId?: string) => {
     setActionError("");
+    const session = chatgptSignIn.current;
+    if (!session) { setActionError("ChatGPT sign-in is unavailable. Reload the app and try again."); return; }
     const popup = window.open("about:blank", "happymachines-chatgpt-auth", "popup,width=520,height=720");
     if (!popup) { setActionError("Allow pop-ups to connect a ChatGPT account."); return; }
-    setProviderBusy(true);
     try {
-      const response = await apiFetch("/api/connections/chatgpt/start", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ storageConsent: chatgptStorageConsent, ...(connectionId ? { connectionId } : {}) }) });
-      const result = await response.json() as { authorizeUrl?: string; error?: string };
-      if (!response.ok || !result.authorizeUrl) throw new Error(result.error ?? "Could not start ChatGPT sign-in.");
-      popup.location.href = result.authorizeUrl;
+      const pending = session.start(popup, chatgptStorageConsent, connectionId);
       setChatgptStorageConsent(false);
-      const start = Date.now();
-      const poll = window.setInterval(() => {
-        if (popup.closed || Date.now() - start > 120_000) {
-          window.clearInterval(poll);
-          void refreshProviderConnections().catch(error => setActionError(String(error)));
-          setProviderBusy(false);
-        }
-      }, 1000);
+      await pending;
     } catch (error) {
       popup.close();
       setActionError(error instanceof Error ? error.message : String(error));
-      setProviderBusy(false);
     }
   };
   const disconnectChatGPT = async (id: string) => {
@@ -3715,9 +3739,18 @@ function LiveOffice() {
                 <p>Credentials are stored unencrypted in a local plaintext file. File permissions do not protect them from other processes running as your user, administrators, or backups.</p>
                 <CopilotSetupHelp />
                 <label className="overview-storage-consent"><input type="checkbox" checked={chatgptStorageConsent} onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
-                <AppButton type="button" className="overview-primary" disabled={providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT()}>
-                  <ProviderMark provider="chatgpt-plan" />{providerBusy ? "Connecting…" : "Continue with ChatGPT"}
+                <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT()}>
+                  <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
                 </AppButton>
+                {chatgptSignInView && <div className="overview-sign-in-status">
+                  <p role="status">{chatgptSignInView.message}</p>
+                  {chatgptSignInView.canCancel && <AppButton type="button" variant="outline" size="sm"
+                    onClick={() => void chatgptSignIn.current?.cancel()}>
+                    {chatgptSignInView.busy && !chatgptSignInView.message.startsWith("Waiting for") ? "Check cancellation" : "Cancel sign-in"}
+                  </AppButton>}
+                  {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline" size="sm"
+                    onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
+                </div>}
                 <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
                   <label>Claude Code setup token
                     <Input type="password" required value={claudeTokenDraft} autoComplete="off"
@@ -3745,7 +3778,7 @@ function LiveOffice() {
                     <AppButton type="button" disabled={providerBusy || !accountStorageConsent[`${item.provider}:${item.id}`]} onClick={() => void allowAccountStorage(item)}>Allow storage for this account</AppButton>
                   </>}
                   <div className="overview-actions">
-                    {item.provider === "chatgpt" && <AppButton type="button" disabled={providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
+                    {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
                     <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>
                   </div>
                 </div>)}
