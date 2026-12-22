@@ -52,10 +52,10 @@ export type CharacterDefinition = {
     blocked?: CharacterPose;
     moving: "walking";
   };
-  clips: { walking: AnimationClip<CharacterPose> };
+  clips: { walking?: AnimationClip<CharacterPose> };
   /** Small renderer-space motions for real harness phases; these never affect agent execution. */
   activityMotion?: CharacterActivityMotion;
-  /** Optional imported pixel sheets. Omit to keep using the procedural renderer. */
+  /** Optional imported sheets; standing-only imports explicitly declare their static fallback. */
   spriteArt?: AuthoredCharacterArtDefinition;
   idle: { bobAmplitude: number; swayAmplitude: number; speed: number; classicBobAmplitude?: number;
     seatedBobAmplitude?: number; seatedSwayAmplitude?: number; swaySpeed?: number };
@@ -117,6 +117,7 @@ export function characterPoseFor(
   if (state === "working") return character.activityPoses.working;
   if (state === "idle") return seated ? character.activityPoses.idle.seated : character.activityPoses.idle.standing;
   const clip = character.clips.walking;
+  if (!clip) return character.activityPoses.idle.standing;
   // Offset each character slightly so a row of agents does not walk in unison.
   return animationFrameAt(clip, elapsedSeconds, characterIndex / Math.PI, reducedMotion);
 }
@@ -141,6 +142,7 @@ export function validateCharacterDefinition(character: CharacterDefinition): voi
   const validPoses = ["idle", "stepA", "stepB", "working", "coffee", "sitting"];
   const validFacings = ["left", "right", "away"];
   const walkingFrames = walking && Array.isArray(walking.frames) ? walking.frames : [];
+  const staticStandingOnly = !!spriteArt && !spriteArt.walking && spriteArt.staticFallback === "standing";
   const valid = id.trim().length > 0 && value.version === 1 &&
     // Procedural characters still use the renderer's original 32×40 sheet.
     // Imported art owns its frame grid and can use another consistent size
@@ -148,7 +150,9 @@ export function validateCharacterDefinition(character: CharacterDefinition): voi
     record(frame) && positiveInteger(frame.width) && positiveInteger(frame.height) &&
     (spriteArt
       ? frame.width === spriteArt.idle?.grid?.frameWidth && frame.height === spriteArt.idle?.grid?.frameHeight &&
-        spriteArt.walking?.grid?.frameWidth === frame.width && spriteArt.walking?.grid?.frameHeight === frame.height
+        (spriteArt.walking
+          ? spriteArt.walking.grid.frameWidth === frame.width && spriteArt.walking.grid.frameHeight === frame.height
+          : spriteArt.staticFallback === "standing")
       : frame.width === 32 && frame.height === 40) &&
     record(render) && finitePositive(render.width) && finitePositive(render.height) &&
     typeof render.y === "number" && Number.isFinite(render.y) &&
@@ -159,8 +163,11 @@ export function validateCharacterDefinition(character: CharacterDefinition): voi
     poses.includes(idleActivity.seated as CharacterPose) && poses.includes(activity.working as CharacterPose) &&
     (activity.thinking === undefined || poses.includes(activity.thinking as CharacterPose)) &&
     (activity.blocked === undefined || poses.includes(activity.blocked as CharacterPose)) && activity.moving === "walking" &&
-    !!walking && walkingFrames.length > 0 && walkingFrames.length <= 16 && walkingFrames.every((pose) => poses.includes(pose)) &&
-    finitePositive(walking.framesPerSecond) && typeof walking.loop === "boolean" &&
+    (staticStandingOnly
+      ? walking === undefined
+      : !!walking && walkingFrames.length > 0 && walkingFrames.length <= 16 &&
+        walkingFrames.every((pose) => poses.includes(pose)) &&
+        finitePositive(walking.framesPerSecond) && typeof walking.loop === "boolean") &&
     (activityMotion === undefined || record(activityMotion) && (["thinking", "working", "blocked"] as const).every((state) => {
       const motion = activityMotion[state];
       return record(motion) && typeof motion.bobAmplitude === "number" && Number.isFinite(motion.bobAmplitude) &&

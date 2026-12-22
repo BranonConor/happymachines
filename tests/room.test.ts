@@ -7056,8 +7056,10 @@ test("profile, curated memory, independent sequential assignment and permission 
   const formerSession = agent.sessionId;
   const formerWorkspace = agent.workspace;
   const formerPermission = adapter.permissions.get(formerSession)!;
+  const formerAppearanceId = room.state.personas![0].appearanceId;
   await room.editPersona(id, { name: "Persistent persona", artId: agent.persona!, instructions: "Review edge cases", workingStyle: "Careful",
-    specialties: ["TypeScript"], title: "Engineer", rank: "Senior" });
+    specialties: ["TypeScript"], title: "Engineer", rank: "Senior", characterDefinitionId: "happymachines.studio-rose" });
+  assert.equal(room.state.personas![0].appearanceId, formerAppearanceId);
   await room.addMemory(id, "Approved preference", "User approved in conversation");
   assert.equal(room.state.personas![0].memories[0].provenance, "User approved in conversation");
   await assert.rejects(room.editPersona(id, { name: " ", artId: 0, instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }), /Invalid/);
@@ -7082,6 +7084,8 @@ test("profile, curated memory, independent sequential assignment and permission 
   await restarted.connect();
   assert.equal(restarted.state.agents[0].sessionId, agent.sessionId);
   assert.equal(restarted.state.agents[0].repository, undefined);
+  assert.equal(restarted.state.personas![0].characterDefinitionId, "happymachines.studio-rose");
+  assert.equal(restarted.state.personas![0].appearanceId, formerAppearanceId);
   assert.equal(restarted.state.personas![0].profile.rank, "Senior");
   assert.equal(restarted.state.assignments![0].sessionId, formerSession);
   await restarted.removeMemory(id, restarted.state.personas![0].memories[0].id);

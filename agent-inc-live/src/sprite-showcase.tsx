@@ -564,9 +564,10 @@ function WalkingClipTuner({ source, tuning, onChange }: {
 
 /** Previews the exact authored facing map and walking clip without registering it in the live renderer. */
 function CharacterMotionPreview({ character, idleSource, walkingSource }: {
-  character: CharacterDefinition; idleSource: string; walkingSource: string;
+  character: CharacterDefinition; idleSource: string; walkingSource?: string;
 }) {
   const art = character.spriteArt!;
+  const walking = art.walking;
   const [facing, setFacing] = useState<SpriteFacing>("right");
   const [frame, setFrame] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(() =>
@@ -580,13 +581,13 @@ function CharacterMotionPreview({ character, idleSource, walkingSource }: {
   }, []);
   useEffect(() => {
     setFrame(0);
-    if (reducedMotion || art.walking.columns.length < 2) return;
+    if (!walking || reducedMotion || walking.columns.length < 2) return;
     const timer = window.setInterval(() => setFrame(current => {
       const next = current + 1;
-      return next < art.walking.columns.length ? next : art.walking.loop ? 0 : current;
-    }), 1000 / art.walking.framesPerSecond);
+      return next < walking.columns.length ? next : walking.loop ? 0 : current;
+    }), 1000 / walking.framesPerSecond);
     return () => window.clearInterval(timer);
-  }, [art.walking.columns, art.walking.framesPerSecond, art.walking.loop, facing, reducedMotion]);
+  }, [walking, facing, reducedMotion]);
 
   const scale = Math.max(2, Math.min(5, Math.floor(150 / Math.max(character.frame.width, character.frame.height))));
   const spriteFrameStyle = (source: string, grid: CharacterReviewSheet["grid"], row: number, column: number): CSSProperties => ({
@@ -599,11 +600,13 @@ function CharacterMotionPreview({ character, idleSource, walkingSource }: {
   });
   const idlePose = character.activityPoses.idle.standing;
   const idleFrame = art.idle.poses?.[idlePose]?.[facing] ?? art.idle.frames[facing];
-  const walkingColumn = art.walking.columns[frame] ?? art.walking.columns[0] ?? 0;
+  const walkingColumn = walking?.columns[frame] ?? walking?.columns[0] ?? 0;
 
   return <section className="hm-character-motion-preview" aria-label={`${character.id} motion preview`}>
     <div className="hm-character-motion-heading">
-      <div><strong>Motion preview</strong><small>{reducedMotion ? "Animation paused by reduced-motion preference" : `${art.walking.columns.length} frames · ${art.walking.framesPerSecond} fps`}</small></div>
+      <div><strong>{walking ? "Motion preview" : "Standing-only preview"}</strong><small>{walking
+        ? reducedMotion ? "Animation paused by reduced-motion preference" : `${walking.columns.length} frames · ${walking.framesPerSecond} fps`
+        : "Static standing frame is reused for movement and unsupported poses"}</small></div>
       <label>Facing<select value={facing} onChange={event => { setFacing(event.target.value as SpriteFacing); setFrame(0); }}>
         {spriteFacings.map(direction => <option value={direction} key={direction}>{direction === "away" ? "Away" : direction[0]!.toUpperCase() + direction.slice(1)}</option>)}
       </select></label>
@@ -611,8 +614,8 @@ function CharacterMotionPreview({ character, idleSource, walkingSource }: {
     <div className="hm-character-motion-stage">
       <figure><div className="hm-character-motion-frame" role="img" aria-label={`${idlePose} pose facing ${facing}`}
         style={spriteFrameStyle(idleSource, art.idle.grid, idleFrame.row, idleFrame.column)} /><figcaption>Standing idle</figcaption></figure>
-      <figure><div className="hm-character-motion-frame" role="img" aria-label={`Walking frame ${frame + 1} facing ${facing}`}
-        style={spriteFrameStyle(walkingSource, art.walking.grid, art.walking.rows[facing], walkingColumn)} /><figcaption>Walking</figcaption></figure>
+      {walking && walkingSource && <figure><div className="hm-character-motion-frame" role="img" aria-label={`Walking frame ${frame + 1} facing ${facing}`}
+        style={spriteFrameStyle(walkingSource, walking.grid, walking.rows[facing], walkingColumn)} /><figcaption>Walking</figcaption></figure>}
     </div>
   </section>;
 }
@@ -757,7 +760,10 @@ function Showcase() {
       for (const character of pack.characters) {
         if (!character.spriteArt) throw new RangeError(`Character ${character.id} has no authored sprite sheets to preview.`);
         resolveSheet(character.spriteArt.idle);
-        resolveSheet(character.spriteArt.walking);
+        if (character.spriteArt.walking) resolveSheet(character.spriteArt.walking);
+        else if (character.spriteArt.staticFallback !== "standing") {
+          throw new RangeError(`Character ${character.id} has no walking sheet or declared standing fallback.`);
+        }
       }
       setReviewPack(pack);
     } catch (error) {
@@ -938,15 +944,17 @@ function Showcase() {
           <div className="hm-character-pack-import-list">{reviewPack.characters.map(character => {
             const art = character.spriteArt!;
             const idle = reviewSheetAsset(art.idle)!;
-            const walking = reviewSheetAsset(art.walking)!;
+            const walking = art.walking ? reviewSheetAsset(art.walking) : undefined;
             return <article className="hm-character-review-card is-sprite-sheet" key={character.id}>
               <header><strong>{character.id}</strong><span>{character.frame.width} × {character.frame.height} px frames</span></header>
               <div className="hm-character-pack-sheet-grid">
                 <figure><img src={approvedSpriteUrl(idle)} alt={`${character.id} idle sheet`} /><figcaption>Idle · {art.idle.grid.columns} × {art.idle.grid.rows} frames</figcaption></figure>
-                <figure><img src={approvedSpriteUrl(walking)} alt={`${character.id} walking sheet`} /><figcaption>Walking · {art.walking.grid.columns} × {art.walking.grid.rows} frames</figcaption></figure>
+                {walking && art.walking && <figure><img src={approvedSpriteUrl(walking)} alt={`${character.id} walking sheet`} />
+                  <figcaption>Walking · {art.walking.grid.columns} × {art.walking.grid.rows} frames</figcaption></figure>}
               </div>
-              <CharacterMotionPreview character={character} idleSource={approvedSpriteUrl(idle)} walkingSource={approvedSpriteUrl(walking)} />
-              <small>Animation settings validated · review only</small>
+              <CharacterMotionPreview character={character} idleSource={approvedSpriteUrl(idle)}
+                walkingSource={walking ? approvedSpriteUrl(walking) : undefined} />
+              <small>{walking ? "Animation settings validated" : "Static standing fallback validated"} · review only</small>
             </article>;
           })}</div>
         </section> : temporarySprite ? <section className="hm-local-sprite-review" aria-label="Temporary local sprite preview">

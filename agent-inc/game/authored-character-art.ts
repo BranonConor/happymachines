@@ -41,7 +41,9 @@ export type AuthoredCharacterArtDefinition = {
   poseClips?: Partial<Record<CharacterPose, Partial<Record<Facing, AuthoredSpriteClip>>>>;
   /** Optional event clips stored in their own reviewed sheet. */
   activityClips?: Partial<Record<AuthoredCharacterActivity, AuthoredActivityClipSheet>>;
-  walking: {
+  /** Standing-only sheets keep their idle frame while moving or performing unsupported poses. */
+  staticFallback?: "standing";
+  walking?: {
     assetId?: string;
     source?: string;
     grid: SpriteSheetGrid;
@@ -59,7 +61,7 @@ export type AuthoredCharacterArt = {
   idleClips: Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>;
   poseClips: Partial<Record<CharacterPose, Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>>>;
   activityClips: Partial<Record<AuthoredCharacterActivity, Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>>>;
-  walking: Record<Facing, AnimationClip<THREE.CanvasTexture>>;
+  walking: Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>;
   dispose: () => void;
 };
 
@@ -70,7 +72,7 @@ export type CharacterArtworkFrames<TFrame> = {
   idleClips: Partial<Record<Facing, AnimationClip<TFrame>>>;
   poseClips: Partial<Record<CharacterPose, Partial<Record<Facing, AnimationClip<TFrame>>>>>;
   activityClips?: Partial<Record<AuthoredCharacterActivity, Partial<Record<Facing, AnimationClip<TFrame>>>>>;
-  walking: Record<Facing, AnimationClip<TFrame>>;
+  walking: Partial<Record<Facing, AnimationClip<TFrame>>>;
 };
 
 /** Resolve the authored frame for one harness state, keeping all timing presentational. */
@@ -100,7 +102,7 @@ function safeAssetPath(path: string): boolean {
 }
 
 type CatalogSprite = { id: string; file: string; width: number; height: number;
-  sceneBehavior?: string; sceneEligible?: boolean;
+  status?: string; sceneBehavior?: string; sceneEligible?: boolean;
   frameGrid?: { frameWidth: number; frameHeight: number; columns: number; rows: number } };
 const spriteById = new Map<string, CatalogSprite>((SPRITE_CATALOG as readonly CatalogSprite[]).map(asset => [asset.id, asset]));
 const spriteRoot = "/assets/hd2d/happymachines-assets/";
@@ -111,8 +113,9 @@ function sourceFor(sheet: { assetId?: string; source?: string; grid: SpriteSheet
   }
   if (sheet.assetId) {
     const asset = spriteById.get(sheet.assetId);
-    if (!asset || asset.sceneBehavior !== "character-sheet" || asset.sceneEligible !== true) {
-      throw new RangeError(`Authored ${label} sheet must reference a scene-approved character sprite in the asset catalog.`);
+    if (!asset || asset.status !== "approved for authored character packs" ||
+        asset.sceneBehavior !== "character-sheet" || asset.sceneEligible !== true) {
+      throw new RangeError(`Authored ${label} sheet must reference an approved, scene-eligible character sprite in the asset catalog.`);
     }
     if (asset.width !== sheet.grid.frameWidth * sheet.grid.columns ||
         asset.height !== sheet.grid.frameHeight * sheet.grid.rows) {
@@ -148,14 +151,20 @@ export function validateAuthoredCharacterArt(definition: AuthoredCharacterArtDef
   const render = definition.render;
   if (!render || !Number.isFinite(render.width) || render.width <= 0 || !Number.isFinite(render.height) || render.height <= 0 ||
       !Number.isFinite(render.y) || !Number.isFinite(render.z) ||
-      !idle || !walking || !idle.grid || !walking.grid ||
-      !idle.frames || !walking.rows || typeof walking.rows !== "object") {
+      !idle || !idle.grid || !idle.frames ||
+      (walking && (!walking.grid || !walking.rows || typeof walking.rows !== "object")) ||
+      (walking ? definition.staticFallback !== undefined : definition.staticFallback !== "standing")) {
     throw new RangeError("Authored character sheets need valid sprite grids and frame maps.");
   }
   validateSpriteSheetGrid(idle.grid);
-  validateSpriteSheetGrid(walking.grid);
   sourceFor(idle, "idle");
-  sourceFor(walking, "walking");
+  if (walking) {
+    validateSpriteSheetGrid(walking.grid);
+    sourceFor(walking, "walking");
+  } else if (idle.poses !== undefined || idle.clips !== undefined ||
+      definition.poseClips !== undefined || definition.activityClips !== undefined) {
+    throw new RangeError("Standing-only character art cannot define authored action poses or animation clips.");
+  }
   validateCoordinates(idle.grid, idle.frames);
   if (idle.poses !== undefined) {
     if (!idle.poses || typeof idle.poses !== "object" || Array.isArray(idle.poses) ||
@@ -239,16 +248,18 @@ export function validateAuthoredCharacterArt(definition: AuthoredCharacterArtDef
       }
     }
   }
-  for (const facing of facings) {
-    if (!Number.isInteger(walking.rows[facing]) || walking.rows[facing] < 0 || walking.rows[facing] >= walking.grid.rows) {
-      throw new RangeError(`Authored walking row for ${facing} is outside the declared frame grid.`);
+  if (walking) {
+    for (const facing of facings) {
+      if (!Number.isInteger(walking.rows[facing]) || walking.rows[facing] < 0 || walking.rows[facing] >= walking.grid.rows) {
+        throw new RangeError(`Authored walking row for ${facing} is outside the declared frame grid.`);
+      }
     }
-  }
-  if (!Array.isArray(walking.columns) || walking.columns.length === 0 ||
-      walking.columns.some(column => !Number.isInteger(column) || column < 0 || column >= walking.grid.columns) ||
-      new Set(walking.columns).size !== walking.columns.length ||
-      !Number.isFinite(walking.framesPerSecond) || walking.framesPerSecond <= 0 || typeof walking.loop !== "boolean") {
-    throw new RangeError("Authored walking clip must have unique valid columns, a positive frame rate, and a loop setting.");
+    if (!Array.isArray(walking.columns) || walking.columns.length === 0 ||
+        walking.columns.some(column => !Number.isInteger(column) || column < 0 || column >= walking.grid.columns) ||
+        new Set(walking.columns).size !== walking.columns.length ||
+        !Number.isFinite(walking.framesPerSecond) || walking.framesPerSecond <= 0 || typeof walking.loop !== "boolean") {
+      throw new RangeError("Authored walking clip must have unique valid columns, a positive frame rate, and a loop setting.");
+    }
   }
 }
 
@@ -259,35 +270,38 @@ function cell(sheet: SpriteSheetFrames, row: number, column: number): THREE.Canv
 }
 
 /**
- * Load the idle poses and complete walking clips described by a character
- * definition. The caller owns the returned textures and must call dispose().
+ * Load approved character sheets and their declared authored clips. The caller
+ * owns the returned textures and must call dispose().
  */
 export async function loadAuthoredCharacterArt(definition: AuthoredCharacterArtDefinition): Promise<AuthoredCharacterArt> {
   validateAuthoredCharacterArt(definition);
   const activityEntries = Object.entries(definition.activityClips ?? {}) as
     [AuthoredCharacterActivity, AuthoredActivityClipSheet][];
-  const [idleResult, walkingResult, ...activityResults] = await Promise.allSettled([
+  const loads = [
     loadSpriteSheet(sourceFor(definition.idle, "idle"), definition.idle.grid),
-    loadSpriteSheet(sourceFor(definition.walking, "walking"), definition.walking.grid),
+    ...(definition.walking ? [loadSpriteSheet(sourceFor(definition.walking, "walking"), definition.walking.grid)] : []),
     ...activityEntries.map(([activity, sheet]) =>
       loadSpriteSheet(sourceFor(sheet, `${activity} activity`), sheet.grid)),
-  ]);
-  const sheetResults = [idleResult, walkingResult, ...activityResults];
+  ];
+  const sheetResults = await Promise.allSettled(loads);
+  const idleResult = sheetResults[0]!;
+  const walkingResult = definition.walking ? sheetResults[1] : undefined;
+  const activityResults = sheetResults.slice(definition.walking ? 2 : 1);
   const failedResult = sheetResults.find(result => result.status === "rejected");
   if (failedResult?.status === "rejected") {
     for (const result of sheetResults) if (result.status === "fulfilled") result.value.dispose();
     throw failedResult.reason;
   }
-  if (idleResult.status !== "fulfilled" || walkingResult.status !== "fulfilled") {
+  if (idleResult.status !== "fulfilled" || walkingResult?.status === "rejected") {
     throw new Error("Could not load authored character art.");
   }
   const idleSheet = idleResult.value;
-  const walkingSheet = walkingResult.value;
+  const walkingSheet = walkingResult?.status === "fulfilled" ? walkingResult.value : undefined;
   const activitySheets = new Map(activityEntries.map(([activity], index) =>
     [activity, activityResults[index]!.status === "fulfilled" ? activityResults[index]!.value : undefined] as const));
   const dispose = () => {
     idleSheet.dispose();
-    walkingSheet.dispose();
+    walkingSheet?.dispose();
     for (const sheet of activitySheets.values()) sheet?.dispose();
   };
   try {
@@ -334,13 +348,15 @@ export async function loadAuthoredCharacterArt(definition: AuthoredCharacterArtD
         loop: clip!.loop,
       }])) as Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>;
     }
-    const walking = {} as Record<Facing, AnimationClip<THREE.CanvasTexture>>;
-    for (const facing of facings) {
-      walking[facing] = {
-        frames: definition.walking.columns.map(column => cell(walkingSheet, definition.walking.rows[facing], column)),
-        framesPerSecond: definition.walking.framesPerSecond,
-        loop: definition.walking.loop,
-      };
+    const walking: Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>> = {};
+    if (definition.walking && walkingSheet) {
+      for (const facing of facings) {
+        walking[facing] = {
+          frames: definition.walking.columns.map(column => cell(walkingSheet, definition.walking!.rows[facing], column)),
+          framesPerSecond: definition.walking.framesPerSecond,
+          loop: definition.walking.loop,
+        };
+      }
     }
     return {
       render: definition.render,
