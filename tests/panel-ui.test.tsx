@@ -591,3 +591,133 @@ test("closing combined team changes returns to the manager's Team update with th
     await browser.close();
   }
 });
+
+test("organization chart supports editing teams and moving a reporting line", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required",
+}, async () => {
+  const bundle = await build({
+    entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
+    platform: "browser", format: "iife", loader: { ".css": "empty" },
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const now = Date.now();
+  const fixture = {
+    revision: 1, schemaVersion: 6, connected: true, error: null, workspace: "/tmp/fixture",
+    agents: ["manager", "worker", "other", "former"].map((id, deskIndex) => ({
+      id, personaId: id, sessionId: id, assignmentId: id, deskIndex, archived: id === "former",
+      workspace: "/tmp/fixture", workspaceKind: "scratch", phase: "idle", activity: "Ready",
+      createdAt: now, updatedAt: now, messages: [],
+    })),
+    personas: ["manager", "worker", "other", "former"].map((id, artId) => ({
+      id, name: ["Avery", "Blair", "Casey", "Drew"][artId], artId, createdAt: now, updatedAt: now,
+      setupCompleted: true, profile: { instructions: "", workingStyle: "", specialties: [],
+        title: "", rank: "" }, memories: [], ...(id === "manager" ? { teamMemberIds: [] } : {}),
+    })),
+    assignments: [], progression: [], projects: [], meetings: [], worktrees: [], tasks: [],
+  };
+  const savedTeams: unknown[] = [];
+  let failNextSave = true;
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript({ content: `window.EventSource = class {
+      onmessage = null; addEventListener() {} close() {}
+    };` });
+    await page.route("http://office.test/**", route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({
+        contentType: "text/html", body: '<link rel="icon" href="data:,"><div id="root"></div><script src="/office.js"></script>',
+      });
+      if (pathname === "/office.js") return route.fulfill({
+        contentType: "text/javascript", body: bundle.outputFiles[0].text,
+      });
+      if (pathname === "/api/state") return route.fulfill({ json: fixture });
+      if (pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Search off" } });
+      if (pathname === "/api/persona-delegation-team") {
+        const body = route.request().postDataJSON() as { personaId: string; memberIds: string[] | null };
+        savedTeams.push(body);
+        if (failNextSave) {
+          failNextSave = false;
+          return route.fulfill({ status: 500, json: { error: "Team could not be saved." } });
+        }
+        fixture.personas.find(persona => persona.id === body.personaId)!.teamMemberIds = body.memberIds ?? undefined;
+        fixture.revision++;
+        return route.fulfill({ json: fixture });
+      }
+      return route.fulfill({ status: 404, body: pathname });
+    });
+    await page.goto("http://office.test/");
+    await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
+      "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
+      "agent-inc-live/src/organization.css"]
+      .map(file => readFileSync(file, "utf8")).join("\n") });
+    await page.getByRole("button", { name: /Manage agents/ }).click();
+    await page.getByRole("tab", { name: "Agents", exact: true }).click();
+
+    const chart = page.getByRole("region", { name: "Organization chart" });
+    assert.equal(await chart.locator(".org-team").count(), 1);
+    assert.ok(await chart.getByText("No teammates selected. New automatic assignments are paused.", { exact: true }).count());
+    await chart.getByRole("button", { name: "Edit Avery's team" }).click();
+    await page.getByRole("region", { name: "Delegation team" }).waitFor();
+    assert.ok(await page.getByText("Adding a teammate here never grants repository access.", { exact: false }).count());
+    const teammate = page.getByRole("checkbox", { name: /Blair/ });
+    await teammate.focus();
+    await page.keyboard.press("Space");
+    assert.equal(await teammate.getAttribute("aria-checked"), "true");
+    await page.getByRole("button", { name: "Save team" }).click();
+    await page.getByText("Team could not be saved.", { exact: true }).waitFor();
+    assert.deepEqual(fixture.personas[0].teamMemberIds, []);
+    assert.equal(await teammate.getAttribute("aria-checked"), "true");
+    await page.getByRole("button", { name: "Save team" }).click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Delegation team"] button:disabled') !== null);
+    await page.getByRole("button", { name: "Back to conversation" }).click();
+    await page.getByRole("button", { name: "Back to agents" }).click();
+
+    assert.equal(await chart.locator(".org-team").count(), 1);
+    assert.ok(await chart.getByRole("list", { name: "Avery's direct reports" }).getByText("Blair").count());
+    assert.ok(await chart.getByRole("button", { name: "Configure Blair's team" }).count());
+    await chart.getByRole("button", { name: "Configure Casey's team" }).click();
+    await page.getByRole("combobox", { name: "Who can receive assignments" }).focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    const newReport = page.getByRole("checkbox", { name: /Blair/ });
+    await newReport.focus();
+    await page.keyboard.press("Space");
+    await page.getByRole("button", { name: "Save team" }).click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Delegation team"] button:disabled') !== null);
+    await page.getByRole("button", { name: "Back to conversation" }).click();
+    await page.getByRole("button", { name: "Back to agents" }).click();
+    assert.equal(await chart.locator(".org-team").count(), 2);
+    assert.ok(await chart.getByRole("list", { name: "Casey's direct reports" }).getByText("Blair").count());
+    await chart.getByRole("button", { name: "Edit Avery's team" }).click();
+    const blair = page.getByRole("checkbox", { name: /Blair/ });
+    await blair.focus();
+    await page.keyboard.press("Space");
+    await page.getByRole("button", { name: "Save team" }).click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Delegation team"] button:disabled') !== null);
+    await page.getByRole("button", { name: "Back to conversation" }).click();
+    await page.getByRole("button", { name: "Back to agents" }).click();
+    assert.equal(await chart.getByRole("list", { name: "Avery's direct reports" }).getByText("Blair").count(), 0);
+    assert.ok(await chart.getByText("No teammates selected. New automatic assignments are paused.").count());
+    assert.deepEqual(savedTeams, [
+      { personaId: "manager", memberIds: ["worker"] },
+      { personaId: "manager", memberIds: ["worker"] },
+      { personaId: "other", memberIds: ["worker"] },
+      { personaId: "manager", memberIds: [] },
+    ]);
+    fixture.personas[0].teamMemberIds = ["former"];
+    fixture.revision++;
+    await page.reload();
+    await page.getByRole("button", { name: /Manage agents/ }).click();
+    await page.getByRole("tab", { name: "Agents", exact: true }).click();
+    assert.ok(await chart.getByText("Some saved teammates are no longer active. Edit this team to review them.").count());
+    await chart.getByRole("button", { name: "Edit Avery's team" }).click();
+    assert.equal(await page.getByRole("checkbox", { name: /Drew/ }).getAttribute("aria-checked"), "true");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

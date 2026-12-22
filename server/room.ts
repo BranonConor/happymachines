@@ -7257,16 +7257,23 @@ export class RoomController {
   }
 
   async setDelegationTeam(personaId: string, memberIds: string[] | null): Promise<void> {
-    const update = this.meetingFollowUpScheduler.then(async () => {
+    const update = this.meetingFollowUpScheduler.then(() => this.withCharacterIdentitySave(async () => {
       const persona = this.persona(personaId);
       if (memberIds !== null && (memberIds.length >= MAX_AGENTS || new Set(memberIds).size !== memberIds.length ||
         memberIds.some(id => id === personaId || !this.state.personas!.some(other => other.id === id)))) {
         throw new Error("Choose distinct coworkers in this office for the delegation team.");
       }
+      const previousMembers = persona.teamMemberIds;
+      const previousUpdatedAt = persona.updatedAt;
       persona.teamMemberIds = memberIds === null ? undefined : [...memberIds];
       persona.updatedAt = Date.now();
-      await this.publish();
-    });
+      try { await this.publish(false, true); }
+      catch (error) {
+        persona.teamMemberIds = previousMembers;
+        persona.updatedAt = previousUpdatedAt;
+        throw error;
+      }
+    }));
     this.meetingFollowUpScheduler = update.catch(() => undefined);
     await update;
     this.wakeQueuedTeamWork("a manager's team changed");

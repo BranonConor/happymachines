@@ -2573,6 +2573,102 @@ test("ordered edit work falls back to an editor when its suggested owner is read
   }
 });
 
+test("team edits roll back on persistence failure and remain ordered", async () => {
+  const store = new MemoryStore();
+  const room = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const first = await room.create(1, { name: "First" });
+    const second = await room.create(2, { name: "Second" });
+    await room.setDelegationTeam(manager.id, [first.id]);
+    store.failNextWrite = true;
+    await assert.rejects(room.setDelegationTeam(manager.id, [second.id]), /test persistence failure/);
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [first.id]);
+    assert.deepEqual((store.saved as Room).personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [first.id]);
+    await Promise.all([room.setDelegationTeam(manager.id, []), room.setDelegationTeam(manager.id, [second.id])]);
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [second.id]);
+    assert.deepEqual((store.saved as Room).personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [second.id]);
+  } finally { await room.close(); }
+});
+
+test("a failed team save cannot leak into a concurrent persona save", async () => {
+  class GatedStore extends MemoryStore {
+    gate?: Promise<void>;
+    entered?: () => void;
+    override async write(room: Room): Promise<void> {
+      if (this.gate) {
+        const gate = this.gate;
+        this.gate = undefined;
+        this.entered?.();
+        await gate;
+        throw new Error("team save failed");
+      }
+      await super.write(room);
+    }
+  }
+  const store = new GatedStore();
+  const room = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  try {
+    const manager = await room.create(0, { name: "Manager" });
+    const first = await room.create(1, { name: "First" });
+    const second = await room.create(2, { name: "Second" });
+    await room.setDelegationTeam(manager.id, [first.id]);
+    let release!: () => void;
+    let entered!: () => void;
+    store.gate = new Promise<void>(resolve => { release = resolve; });
+    const writing = new Promise<void>(resolve => { entered = resolve; });
+    store.entered = entered;
+    const failed = room.setDelegationTeam(manager.id, [second.id]);
+    await writing;
+    const persona = room.state.personas!.find(item => item.id === manager.id)!;
+    const editing = room.editPersona(manager.id, {
+      name: "Updated manager", artId: persona.artId, appearanceId: persona.appearanceId,
+      characterDefinitionId: persona.characterDefinitionId, ...persona.profile,
+    });
+    release();
+    await assert.rejects(failed, /team save failed/);
+    await editing;
+    const saved = (store.saved as Room).personas!.find(item => item.id === manager.id)!;
+    assert.equal(saved.name, "Updated manager");
+    assert.deepEqual(saved.teamMemberIds, [first.id]);
+  } finally { await room.close(); }
+});
+
+test("team membership and an empty team persist through a file-backed restart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-team-"));
+  const file = join(root, "room.json");
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    room = await RoomController.open(adapter, new FileStore(file), join(root, "workspace"));
+    const firstManager = await room.create(0, { name: "First manager" });
+    const secondManager = await room.create(1, { name: "Second manager" });
+    const member = await room.create(2, { name: "Member" });
+    const beforePolicies = structuredClone(room.state.personas!.map(persona => persona.repositoryPolicies));
+    await room.setDelegationTeam(firstManager.id, [member.id]);
+    await room.setDelegationTeam(secondManager.id, []);
+    await assert.rejects(room.setDelegationTeam(firstManager.id, ["missing"]), /distinct coworkers/);
+    await assert.rejects(room.setDelegationTeam(firstManager.id, [firstManager.id]), /distinct coworkers/);
+    await assert.rejects(room.setDelegationTeam(firstManager.id, [member.id, member.id]), /distinct coworkers/);
+    await room.close();
+    room = await RoomController.open(adapter, new FileStore(file), join(root, "workspace"));
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === firstManager.id)?.teamMemberIds, [member.id]);
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === secondManager.id)?.teamMemberIds, []);
+    assert.deepEqual(room.state.personas!.map(persona => persona.repositoryPolicies), beforePolicies);
+    await room.setDelegationTeam(firstManager.id, []);
+    await room.setDelegationTeam(secondManager.id, [member.id]);
+    await room.close();
+    room = await RoomController.open(adapter, new FileStore(file), join(root, "workspace"));
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === firstManager.id)?.teamMemberIds, []);
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === secondManager.id)?.teamMemberIds, [member.id]);
+    assert.deepEqual(room.state.personas!.map(persona => persona.repositoryPolicies), beforePolicies);
+    assert.equal([...adapter.sessions.values()].some(session => session.sent.length > 0), false);
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a manager delegates only to saved teammates and queued work honors membership changes", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
