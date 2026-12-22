@@ -623,7 +623,8 @@ test("organization chart supports editing teams and moving a reporting line", {
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript({ content: `window.EventSource = class {
-      onmessage = null; addEventListener() {} close() {}
+      onmessage = null; constructor() { window.syntheticOfficeFeed = this; }
+      addEventListener() {} close() {}
     };` });
     await page.route("http://office.test/**", route => {
       const { pathname } = new URL(route.request().url());
@@ -649,6 +650,10 @@ test("organization chart supports editing teams and moving a reporting line", {
       return route.fulfill({ status: 404, body: pathname });
     });
     await page.goto("http://office.test/");
+    await page.evaluate(snapshot => {
+      const feed = (window as Window & { syntheticOfficeFeed: { onmessage: (event: { data: string }) => void } }).syntheticOfficeFeed;
+      feed.onmessage({ data: JSON.stringify(snapshot) });
+    }, fixture);
     await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
       "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
       "agent-inc-live/src/organization.css"]

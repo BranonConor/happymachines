@@ -1,4 +1,7 @@
 .org-chart { display: grid; gap: 16px; padding: 4px 16px 20px; }
+.org-feed-status { margin: 0 var(--panel-inline) 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--foreground); font-size: .8125rem; }
+.org-feed-status p { margin: 4px 0 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.org-feed-status p:first-child { margin: 0; }
 .org-ceo { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); background: var(--card); border-radius: 12px; padding: 12px; }
 .org-ceo > svg { margin: 0 5px; color: var(--muted-foreground); }
 .org-ceo > span, .org-person > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; flex: 1; }
