@@ -316,7 +316,7 @@ export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 1
   progression?: ProgressEvent[];
   projects?: ProjectPolicy[];
   modelProfiles?: ModelProfile[]; defaultModelProfileId?: string;
-  /** Creation provenance only, not proof this office is still unused or entry is enforced. */
+  /** The historical foundation marker is inert provenance; required and complete enforce explicit entry. */
   providerEntry?: "pending-entry-foundation" | "required" | "complete";
   agents: Agent[]; error: string | null; connected: boolean; workspace: string; revision: number;
   /** Persisted limit for concurrently running approved team follow-up tasks. */

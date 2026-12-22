@@ -312,6 +312,49 @@ test("entry persistence failure remains locked until restart, including uncertai
   }
 });
 
+test("shutdown cannot overwrite a failed in-flight entry commit", async () => {
+  for (const committed of [false, true]) {
+    class DelayedFailureStore extends MemoryStore {
+      writesAfterFailure = 0;
+      failed = false;
+      failEntry = true;
+      started!: () => void;
+      release!: () => void;
+      entered = new Promise<void>(resolve => { this.started = resolve; });
+      waiting = new Promise<void>(resolve => { this.release = resolve; });
+      override async write(snapshot: Room): Promise<void> {
+        if (this.failed) this.writesAfterFailure++;
+        if (this.failEntry && snapshot.providerEntry === "complete") {
+          this.started();
+          await this.waiting;
+          if (committed) this.saved = structuredClone(snapshot);
+          this.failed = true;
+          throw new Error("simulated entry persistence failure");
+        }
+        await super.write(snapshot);
+      }
+    }
+    const store = new DelayedFailureStore();
+    const room = await RoomController.open(new MockAdapter(), store, "/dedicated");
+    const selection = room.completeProviderEntry("account", "model");
+    await store.entered;
+    const closing = room.close();
+    await delay(0);
+    store.release();
+    await assert.rejects(selection, /could not be confirmed/);
+    await assert.rejects(closing);
+    assert.equal(store.writesAfterFailure, 0);
+    assert.equal((store.saved as Room).providerEntry, committed ? "complete" : "required");
+    store.failed = false;
+    store.failEntry = false;
+    const restarted = await RoomController.open(new MockAdapter(), store, "/dedicated");
+    assert.equal(restarted.state.providerEntry, committed ? "complete" : "required");
+    if (committed) assert.deepEqual(restarted.state.modelProfiles, [{ id: "chatgpt", kind: "openai",
+      engine: "chatgpt-plan", connectionId: "account", model: "model" }]);
+    await restarted.close();
+  }
+});
+
 test("concurrent entry selections publish one complete profile only after its save", async () => {
   class DelayedEntryStore extends MemoryStore {
     release!: () => void;

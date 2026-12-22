@@ -2472,6 +2472,7 @@ export class RoomController {
   private async persistCurrentState(): Promise<void> {
     if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
     while (this.characterIdentitySave) await this.characterIdentitySave;
+    if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
     this.accountObjectiveTime();
     this.syncAssignmentMessages();
     const persisted = structuredClone(this.state);
@@ -2479,7 +2480,10 @@ export class RoomController {
     for (const agent of persisted.agents) delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
-    }).then(() => this.store.write(persisted));
+    }).then(() => {
+      if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
+      return this.store.write(persisted);
+    });
     try { await this.saving; }
     catch (error) {
       this.failObjectives(error);
@@ -2493,6 +2497,7 @@ export class RoomController {
     if (!fromCharacterIdentity) {
       while (this.characterIdentitySave) await this.characterIdentitySave;
     }
+    if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
     this.flushStreamUpdates();
     if (this.streamSaveTimer) clearTimeout(this.streamSaveTimer);
     this.streamSaveTimer = undefined;
@@ -2505,7 +2510,10 @@ export class RoomController {
     for (const agent of persisted.agents) delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
-    }).then(() => this.store.write(persisted));
+    }).then(() => {
+      if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
+      return this.store.write(persisted);
+    });
     try { await this.saving; }
     catch (error) {
       this.failObjectives(error);
