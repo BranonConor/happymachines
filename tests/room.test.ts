@@ -7097,7 +7097,8 @@ test("standing-only character styles persist without changing saved appearance I
   for (const characterDefinitionId of ["happymachines.studio-blue", "happymachines.studio-aqua",
     "happymachines.studio-plum", "happymachines.studio-blush",
     "happymachines.studio-indigo", "happymachines.studio-cedar",
-    "happymachines.studio-saffron", "happymachines.studio-seafoam"]) {
+    "happymachines.studio-saffron", "happymachines.studio-seafoam",
+    "happymachines.studio-terracotta", "happymachines.studio-violet"]) {
     const store = new MemoryStore();
     const adapter = new MockAdapter();
     const room = await RoomController.open(adapter, store, "/dedicated");

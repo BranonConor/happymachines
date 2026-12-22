@@ -623,3 +623,37 @@ The isolated fixture made no provider or generation calls.
 | Transit away | [room](asset-reviews/milestone5-saffron-seafoam-away-room.png) · `51f39cf825a55fbb2fdea9c1f9bb05e5c0c36a7a2831ff97b8c867e8fe074792` | [focused](asset-reviews/milestone5-saffron-seafoam-away-character-scale.png) · `97ba5671feefe0e0229eda14d447a601b870db4b6364df2f4038895deb33d30f` |
 | Work | [room](asset-reviews/milestone5-saffron-seafoam-working-room.png) · `7a6aa4a0e9d028864d2ca4a368b5751159be9e7e9064ef076cdcd44fe8adc173` | [focused](asset-reviews/milestone5-saffron-seafoam-working-character-scale.png) · `1fd76175b66104722023d1bf2eb17b2f151a88a5eb1ffde9b59dc996404f038a` |
 | Unsupported action | [room](asset-reviews/milestone5-saffron-seafoam-unsupported-action-room.png) · `a6aeb1e9e1f6990f0e613cd36927c9bcb03512cbfb202296238be58416e20e1c` | [focused](asset-reviews/milestone5-saffron-seafoam-unsupported-action-character-scale.png) · `293c10621f295b78fbe140ed84394fda5fac4d89c845d1f36673fad9f621da3f` |
+
+## Milestone 5 appearance integration: Violet and Terracotta, 2026-12-21
+
+Violet (`happymachines.studio-violet`) and Terracotta
+(`happymachines.studio-terracotta`) are selectable **standing only** styles,
+using their own approved `violet-standing-8dir-review-01` and
+`terracotta-standing-8dir-review-01` sheets. Idle, transit, work and unsupported
+actions use the corresponding standing facing; neither pack supplies animation
+clips or borrows another identity. World translation and idle steam remain.
+
+Coverage is **15 selectable authored styles**: three animated packs (Copper,
+Mint and Lilac) and 12 standing-only styles (Rose, Gold, Blue, Aqua, Plum,
+Blush, Indigo, Cedar, Saffron, Seafoam, Violet and Terracotta). Olive is the
+one remaining unintegrated approved standing design. This is not full animation
+coverage. Prompt evidence remains seven men, six women and three unclassified;
+an 8/8 split is unverified. Saved appearance IDs and creation defaults are
+unchanged; random duplicate-free assignment is separate.
+
+Actual Chromium `createWorld` captures below show both identities at room and
+focused character scales. In each transit direction both positions changed;
+the intended facing and ground contact were visually checked. Work and
+unsupported celebration use the standing frame, and idle steam remains the
+existing fallback. Both approved sheets returned HTTP 200 (cached responses
+also returned 304); no page/console errors or failed requests were observed.
+The isolated fixture made no provider or generation calls.
+
+| Renderer evidence | Room capture · SHA-256 | Focused capture · SHA-256 |
+| --- | --- | --- |
+| Idle | [room](asset-reviews/milestone5-violet-terracotta-idle-room.png) · `4356017fd8b5ff0fe8a254fbf2c9f3d447580d83df28dd24dc8eb14e7faf7368` | [focused](asset-reviews/milestone5-violet-terracotta-idle-character-scale.png) · `76e2bd5bb904e096ab21a1172a5301873866dc8e95b49151e1330ef47c0b4524` |
+| Transit left | [room](asset-reviews/milestone5-violet-terracotta-left-room.png) · `213603a34456b6e109df3b555be1e251a4a2a439f63954dfdadb728e2b7eb688` | [focused](asset-reviews/milestone5-violet-terracotta-left-character-scale.png) · `ab2d361cca16230d000cff3beca8abc59216f4f3809213491b2dc139ce916dc6` |
+| Transit right | [room](asset-reviews/milestone5-violet-terracotta-right-room.png) · `8c30dc79f2c6c334c31adc644ad1f8d35eb5b8bad59e5ec350f83570d93ff801` | [focused](asset-reviews/milestone5-violet-terracotta-right-character-scale.png) · `79245b66bfde76953375a08267743a3edefceef25e2f6dfe8cb769a6e0905aeb` |
+| Transit away | [room](asset-reviews/milestone5-violet-terracotta-away-room.png) · `d9684efc93549f57a528dd3a07a5717e5e4d47fb311336776d998d5ea0ef857a` | [focused](asset-reviews/milestone5-violet-terracotta-away-character-scale.png) · `5a4734417a2116ac28a7496316ccb61094b8d833dfa5133eb4cc4e321c7275f5` |
+| Work | [room](asset-reviews/milestone5-violet-terracotta-working-room.png) · `3e63e60233c653d7770dda1e70769ee429c792cace5d8b970754c105c0bbd602` | [focused](asset-reviews/milestone5-violet-terracotta-working-character-scale.png) · `cc17d16ed960be714d2b59cf250703b955f7a72841aa6b7028cedf723e10444b` |
+| Unsupported action | [room](asset-reviews/milestone5-violet-terracotta-unsupported-action-room.png) · `3fbb6beb59ecad4985435ed9c835fd98729b759aaa0b61e196d4b1a87eb50d51` | [focused](asset-reviews/milestone5-violet-terracotta-unsupported-action-character-scale.png) · `82741dada7567331cbb4b99151f3a88b4a491accf2414c3c37c7c7ad96becaf7` |
