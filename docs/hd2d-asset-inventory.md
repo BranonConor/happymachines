@@ -452,9 +452,10 @@ name. Documented prompt evidence now identifies seven men and six women;
 Copper, Mint and Lilac remain unclassified. This does not establish an 8/8
 gender split.
 
-Only Copper, Mint and Lilac have complete selectable authored packs. The
-other **13** approved standing sheets, including Olive, have no completed pack
-or runtime mapping. Duplicate-free random assignment is still unimplemented.
+At this batch's approval, only Copper, Mint and Lilac had complete selectable
+authored packs; the other **13** standing sheets had no runtime mapping.
+Subsequent standing-only integrations are recorded below. Duplicate-free random
+assignment is still unimplemented.
 Olive adds no walking, working, coffee or talking animation; existing fallbacks
 remain unchanged.
 
@@ -657,3 +658,33 @@ The isolated fixture made no provider or generation calls.
 | Transit away | [room](asset-reviews/milestone5-violet-terracotta-away-room.png) · `d9684efc93549f57a528dd3a07a5717e5e4d47fb311336776d998d5ea0ef857a` | [focused](asset-reviews/milestone5-violet-terracotta-away-character-scale.png) · `5a4734417a2116ac28a7496316ccb61094b8d833dfa5133eb4cc4e321c7275f5` |
 | Work | [room](asset-reviews/milestone5-violet-terracotta-working-room.png) · `3e63e60233c653d7770dda1e70769ee429c792cace5d8b970754c105c0bbd602` | [focused](asset-reviews/milestone5-violet-terracotta-working-character-scale.png) · `cc17d16ed960be714d2b59cf250703b955f7a72841aa6b7028cedf723e10444b` |
 | Unsupported action | [room](asset-reviews/milestone5-violet-terracotta-unsupported-action-room.png) · `3fbb6beb59ecad4985435ed9c835fd98729b759aaa0b61e196d4b1a87eb50d51` | [focused](asset-reviews/milestone5-violet-terracotta-unsupported-action-character-scale.png) · `82741dada7567331cbb4b99151f3a88b4a491accf2414c3c37c7c7ad96becaf7` |
+
+## Milestone 5 appearance integration: Olive, 2026-12-21
+
+Olive (`happymachines.studio-olive`) is selectable **standing only**, using
+the unchanged approved `olive-standing-8dir-review-01` sheet. Idle, transit,
+work and unsupported actions use its own facing-matched standing frame;
+world translation and idle steam remain. No animation clips were added.
+
+All **16** approved standing identities are selectable: three animated packs
+(Copper, Mint and Lilac) and 13 standing-only styles (Rose, Gold, Blue, Aqua,
+Plum, Blush, Indigo, Cedar, Saffron, Seafoam, Violet, Terracotta and Olive).
+There are no standing integration gaps; this is not full animation coverage.
+Prompt evidence remains seven men, six women and three unclassified, so an 8/8
+split is unverified. Saved appearance IDs and creation defaults are unchanged;
+random duplicate-free assignment remains separate.
+
+Actual Chromium `createWorld` captures show Olive alongside Copper at room and
+focused scales. Translation was measured in each direction; facing, identity
+and ground contact were visually checked. The sheet loaded successfully and no
+page, console or asset-request errors occurred. The isolated fixture made no
+provider or generation calls.
+
+| Renderer evidence | Room capture · SHA-256 | Focused capture · SHA-256 |
+| --- | --- | --- |
+| Idle | [room](asset-reviews/milestone5-olive-idle-room.png) · `e7f64d69b7401f51efcfeec47a128989e33773e4fe5b642736f905260b266914` | [focused](asset-reviews/milestone5-olive-idle-character-scale.png) · `8be7fff18354e7c57ab3e5c4f2ff12b15a22873e44dde3f9758584f6f4bb8e5a` |
+| Transit left | [room](asset-reviews/milestone5-olive-left-room.png) · `a44c0a79360609c803c2aa17e32feb346c9c8a2c898ae005ef27151ad5045e43` | [focused](asset-reviews/milestone5-olive-left-character-scale.png) · `8a8c75c2e305deb233c7a01510a992bc8ea17b84858353b538948495fb752f9d` |
+| Transit right | [room](asset-reviews/milestone5-olive-right-room.png) · `68fd995cd178b644424a40245c4adda6cb84bf35e96dd1c9e4494dc1e3409dd7` | [focused](asset-reviews/milestone5-olive-right-character-scale.png) · `44a69c22c74d34867e0b2b30bf8174f4cde83d447b1d68fdfd75a04067d8d7a9` |
+| Transit away | [room](asset-reviews/milestone5-olive-away-room.png) · `6f31b6f042b667f597520ee29c818e34251bdef22e051d75094d938c63afe849` | [focused](asset-reviews/milestone5-olive-away-character-scale.png) · `3632705cf5aec2bcef7eed5750fd2bdb962796351650545c9ab593539c230746` |
+| Work | [room](asset-reviews/milestone5-olive-working-room.png) · `b3b0dcda5851ce089a7ca959d37b2115b20844acb7c0cd302833c6220e50c175` | [focused](asset-reviews/milestone5-olive-working-character-scale.png) · `a9a9522aa2d8bd2f87fd406d8dca6bebe29bdc294ace76cb0013438d041e1c60` |
+| Unsupported action | [room](asset-reviews/milestone5-olive-unsupported-action-room.png) · `d77fa195de21389b00e75735af93926df88d29e2a9065cfc4d4f62eb8549c1f4` | [focused](asset-reviews/milestone5-olive-unsupported-action-character-scale.png) · `8bb24cbd23f3c3909cde4c1a677bc81b7fd792c6a4c913ce1958fedf59b2c141` |
