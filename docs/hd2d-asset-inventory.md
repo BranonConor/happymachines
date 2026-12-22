@@ -467,3 +467,26 @@ No retry or additional paid call was made. See the
 [result](asset-reviews/olive-generation-result.md), and
 [provenance](../public/assets/hd2d/happymachines-assets/prompts.md) for the
 review and limitations.
+
+## Milestone 5 appearance integration: Rose and Gold, 2026-12-21
+
+Rose and Gold are now selectable through the saved persona's **Character style**
+field, backed by their existing approved standing sheets. Their catalog options
+are labeled **standing only**. The pack contract declares a static-standing
+fallback: idle, movement, work and unsupported action poses retain the
+direction-matched standing frame. Agent movement still changes position, but
+these styles add no authored walk, work, coffee, celebration or speaking clips.
+The existing idle steam behavior is unchanged.
+
+Coverage is **five selectable authored styles**: Copper, Mint and Lilac retain
+their three complete animated packs; Rose and Gold are two standing-only styles.
+The other **11** approved standing designs remain unintegrated. The roster is
+still 16 distinct approved designs, with explicit prompt evidence for seven men,
+six women and three unclassified; an 8/8 split remains unverified. Existing
+persona appearance and character-style IDs are not reassigned, and newly chosen
+styles continue to persist through the existing persona profile field.
+
+Random duplicate-free assignment at agent creation remains a separate task.
+Actual-browser `createWorld` captures at normal room zoom: [idle](asset-reviews/milestone5-rose-gold-idle.png),
+[transit](asset-reviews/milestone5-rose-gold-walking.png), and
+[work](asset-reviews/milestone5-rose-gold-working.png).

@@ -3061,7 +3061,7 @@ function LiveOffice() {
           }}>
           <SelectTrigger size="sm" aria-label="Character style"><SelectValue /></SelectTrigger>
           <SelectContent>{CHARACTER_DEFINITIONS.map(definition => <SelectItem key={definition.id} value={definition.id}>
-            {appearanceName(definition.id)}
+            {appearanceName(definition.id)}{definition.staticFallback ? " · standing only" : ""}
           </SelectItem>)}</SelectContent>
         </Select></label>}
         <label>Title <Input maxLength={1000} value={profileDraft.title}

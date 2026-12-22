@@ -53,6 +53,50 @@ test("an authored idle clip takes priority over its still pose", () => {
   assert.equal(authoredCharacterFrameAt(art, "idle", "idle", "left", 0.6, 0, false), "idle-left-2");
 });
 
+test("Rose and Gold resolve to their standing art across supported modes and directions", () => {
+  for (const name of ["rose", "gold"]) {
+    const character = characterDefinitionById(`happymachines.studio-${name}`);
+    const definition = character.spriteArt!;
+    assert.equal(definition.staticFallback, "standing");
+    assert.equal(definition.walking, undefined);
+    assert.equal(definition.poseClips, undefined);
+    assert.equal(definition.activityClips, undefined);
+    assert.equal(character.clips.walking, undefined);
+    assert.ok(selectableCharacterDefinitions.some(item =>
+      item.id === character.id && item.staticFallback));
+    assert.doesNotThrow(() => validateCharacterDefinition(character));
+    assert.equal(characterPoseFor("moving", false, 1, 0, false, character),
+      character.activityPoses.idle.standing);
+    assert.throws(() => validateAuthoredCharacterArt({ ...definition, staticFallback: undefined }),
+      /valid sprite grids and frame maps/);
+    assert.throws(() => validateAuthoredCharacterArt({ ...definition, poseClips: { working: {} } }),
+      /Standing-only character art cannot define authored action poses or animation clips/);
+    for (const assetId of ["missing-standing-sheet", "teammate-copper-break-review-01"]) {
+      assert.throws(() => validateAuthoredCharacterArt({ ...definition,
+        idle: { ...definition.idle, assetId } }), /approved, scene-eligible character sprite/);
+    }
+
+    const frames: Record<Facing, string> = {
+      left: `${name}-left`, right: `${name}-right`, away: `${name}-away`,
+    };
+    const staticArtwork: CharacterArtworkFrames<string> = {
+      idle: frames,
+      poses: {},
+      idleClips: {},
+      poseClips: {},
+      walking: {},
+    };
+    for (const facing of ["left", "right", "away"] as const) {
+      for (const [state, pose] of [
+        ["idle", "coffee"], ["moving", "stepA"], ["thinking", "working"],
+        ["working", "working"], ["blocked", "working"],
+      ] as const) {
+        assert.equal(authoredCharacterFrameAt(staticArtwork, state, pose, facing, 1, 0, false), frames[facing]);
+      }
+    }
+  }
+});
+
 test("rejected Copper coffee sheet cannot be selected and standing idle uses the previous fallback", () => {
   const character = characterDefinitionById("happymachines.studio-copper");
   const artwork = character.spriteArt!;
@@ -78,7 +122,7 @@ test("rejected Copper coffee sheet cannot be selected and standing idle uses the
       grid: { frameWidth: 48, frameHeight: 48, columns: 5, rows: 2 },
       clips: { right: { row: 0, columns: [0, 1, 2, 3, 4], framesPerSecond: 2, loop: true } },
     },
-  } }), /scene-approved character sprite/);
+  } }), /approved, scene-eligible character sprite/);
   for (const name of ["mint", "lilac", "coworker"]) {
     assert.equal(Object.hasOwn(characterDefinitionById(`happymachines.${name === "coworker" ? name : `studio-${name}`}`)
       .spriteArt?.activityClips ?? {}, "coffee"), false);
@@ -126,11 +170,13 @@ test("reviewed Mint and Lilac standing and walk grids resolve through the charac
         columns: [0, 1, 2, 3, 4, 5, 6, 7], framesPerSecond: 10, loop: true,
       },
     };
+    const walking = definition.walking;
+    assert.ok(walking);
     assert.doesNotThrow(() => validateAuthoredCharacterArt(definition));
     assert.throws(() => validateAuthoredCharacterArt({ ...definition,
-      walking: { ...definition.walking, grid: { ...definition.walking.grid, rows: 4 } } }), /dimensions/);
+      walking: { ...walking, grid: { ...walking.grid, rows: 4 } } }), /dimensions/);
     assert.throws(() => validateAuthoredCharacterArt({ ...definition,
-      walking: { ...definition.walking, rows: { ...definition.walking.rows, left: 3 } } }), /walking row/);
+      walking: { ...walking, rows: { ...walking.rows, left: 3 } } }), /walking row/);
     const withCelebration: AuthoredCharacterArtDefinition = { ...definition, activityClips: { celebrating: {
       source: "/assets/hd2d/happymachines-assets/candidates/characters/celebration-review.png",
       grid: { frameWidth: 48, frameHeight: 48, columns: 5, rows: 3 },
@@ -149,7 +195,7 @@ test("reviewed Mint and Lilac standing and walk grids resolve through the charac
     assert.throws(() => validateAuthoredCharacterArt({ ...withCelebration, activityClips: {
       celebrating: { ...withCelebration.activityClips!.celebrating!, source: undefined,
         assetId: "unapproved-celebration-sheet" },
-    } }), /scene-approved character sprite/);
+    } }), /approved, scene-eligible character sprite/);
   }
 });
 
@@ -158,6 +204,7 @@ test("Mint and Lilac authored packs select complete work clips without replacing
     const id = `happymachines.studio-${name}`;
     const character = characterDefinitionById(id);
     const art = character.spriteArt!;
+    assert.ok(art.walking);
     const workAsset = `teammate-${name}-work-typing-review-01`;
     const walkingAsset = `teammate-${name}-walk-3dir-review-01`;
     assert.ok(selectableCharacterDefinitions.some(definition => definition.id === id));
@@ -224,6 +271,7 @@ test("Mint and Lilac authored packs select complete work clips without replacing
 test("Copper celebration maps the approved three-facing loop without replacing existing authored art", () => {
   const character = characterDefinitionById("happymachines.studio-copper");
   const art = character.spriteArt!;
+  assert.ok(art.walking);
   const assetId = "teammate-copper-celebration-review-01";
   const celebration = art.activityClips?.celebrating;
   assert.ok(selectableCharacterDefinitions.some(definition => definition.id === character.id));
