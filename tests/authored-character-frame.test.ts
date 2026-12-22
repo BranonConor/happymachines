@@ -53,11 +53,21 @@ test("an authored idle clip takes priority over its still pose", () => {
   assert.equal(authoredCharacterFrameAt(art, "idle", "idle", "left", 0.6, 0, false), "idle-left-2");
 });
 
-test("Rose and Gold resolve to their standing art across supported modes and directions", () => {
-  for (const name of ["rose", "gold"]) {
+test("standing-only styles resolve their own approved art across modes and directions", () => {
+  for (const [name, assetId] of [
+    ["rose", "teammate-rose-cardigan-8dir-review-01"],
+    ["gold", "teammate-gold-jacket-8dir-review-01"],
+    ["blue", "teammate-blue-jacket-8dir-review-01"],
+    ["aqua", "teammate-aqua-pullover-8dir-review-01"],
+  ] as const) {
     const character = characterDefinitionById(`happymachines.studio-${name}`);
     const definition = character.spriteArt!;
     assert.equal(definition.staticFallback, "standing");
+    assert.equal(definition.idle.assetId, assetId);
+    assert.deepEqual(definition.idle.grid, { frameWidth: 48, frameHeight: 48, columns: 4, rows: 2 });
+    assert.deepEqual(definition.idle.frames, {
+      left: { row: 0, column: 3 }, right: { row: 0, column: 1 }, away: { row: 0, column: 2 },
+    });
     assert.equal(definition.walking, undefined);
     assert.equal(definition.poseClips, undefined);
     assert.equal(definition.activityClips, undefined);
@@ -71,13 +81,14 @@ test("Rose and Gold resolve to their standing art across supported modes and dir
       /valid sprite grids and frame maps/);
     assert.throws(() => validateAuthoredCharacterArt({ ...definition, poseClips: { working: {} } }),
       /Standing-only character art cannot define authored action poses or animation clips/);
-    for (const assetId of ["missing-standing-sheet", "teammate-copper-break-review-01"]) {
+    for (const invalidAssetId of ["missing-standing-sheet", "mara-idle-directions-review-01",
+      "teammate-copper-break-review-01"]) {
       assert.throws(() => validateAuthoredCharacterArt({ ...definition,
-        idle: { ...definition.idle, assetId } }), /approved, scene-eligible character sprite/);
+        idle: { ...definition.idle, assetId: invalidAssetId } }), /approved, scene-eligible character sprite/);
     }
 
     const frames: Record<Facing, string> = {
-      left: `${name}-left`, right: `${name}-right`, away: `${name}-away`,
+      left: `${assetId}:0:3`, right: `${assetId}:0:1`, away: `${assetId}:0:2`,
     };
     const staticArtwork: CharacterArtworkFrames<string> = {
       idle: frames,
@@ -89,12 +100,25 @@ test("Rose and Gold resolve to their standing art across supported modes and dir
     for (const facing of ["left", "right", "away"] as const) {
       for (const [state, pose] of [
         ["idle", "coffee"], ["moving", "stepA"], ["thinking", "working"],
-        ["working", "working"], ["blocked", "working"],
+        ["working", "working"], ["blocked", "working"], ["idle", "sitting"],
       ] as const) {
         assert.equal(authoredCharacterFrameAt(staticArtwork, state, pose, facing, 1, 0, false), frames[facing]);
+        assert.equal(authoredCharacterFrameAt(staticArtwork, state, pose, facing, 7, 0, true), frames[facing]);
       }
+      assert.equal(authoredCharacterFrameAt(staticArtwork, "idle", "idle", facing, 1, 0, false, "celebrating"),
+        frames[facing]);
     }
   }
+});
+
+test("selectable catalog retains the animated and standing-only styles", () => {
+  const styles = selectableCharacterDefinitions.filter(item => item.id.startsWith("happymachines.studio-"));
+  assert.deepEqual(styles.map(item => [item.id, item.staticFallback]), [
+    ["happymachines.studio-aqua", true], ["happymachines.studio-blue", true],
+    ["happymachines.studio-copper", false], ["happymachines.studio-gold", true],
+    ["happymachines.studio-lilac", false], ["happymachines.studio-mint", false],
+    ["happymachines.studio-rose", true],
+  ]);
 });
 
 test("rejected Copper coffee sheet cannot be selected and standing idle uses the previous fallback", () => {

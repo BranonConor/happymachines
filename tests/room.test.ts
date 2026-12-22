@@ -7093,6 +7093,24 @@ test("profile, curated memory, independent sequential assignment and permission 
   await restarted.close();
 });
 
+test("Blue and Aqua character styles persist without changing saved appearance IDs", async () => {
+  for (const characterDefinitionId of ["happymachines.studio-blue", "happymachines.studio-aqua"]) {
+    const store = new MemoryStore();
+    const adapter = new MockAdapter();
+    const room = await RoomController.open(adapter, store, "/dedicated");
+    const agent = await createReady(room, 0);
+    const appearanceId = room.state.personas![0].appearanceId;
+    await room.editPersona(agent.id, { name: "Persistent persona", artId: agent.persona!, instructions: "",
+      workingStyle: "", specialties: [], title: "", rank: "", characterDefinitionId });
+    assert.equal(room.state.personas![0].appearanceId, appearanceId);
+    await room.close();
+    const restarted = await RoomController.open(adapter, store, "/dedicated");
+    assert.equal(restarted.state.personas![0].characterDefinitionId, characterDefinitionId);
+    assert.equal(restarted.state.personas![0].appearanceId, appearanceId);
+    await restarted.close();
+  }
+});
+
 test("firing retains files and history; SDK deletion is an explicit separate retention choice", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();

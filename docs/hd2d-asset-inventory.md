@@ -490,3 +490,31 @@ Random duplicate-free assignment at agent creation remains a separate task.
 Actual-browser `createWorld` captures at normal room zoom: [idle](asset-reviews/milestone5-rose-gold-idle.png),
 [transit](asset-reviews/milestone5-rose-gold-walking.png), and
 [work](asset-reviews/milestone5-rose-gold-working.png).
+
+## Milestone 5 appearance integration: Blue and Aqua, 2026-12-21
+
+Blue (`happymachines.studio-blue`) and Aqua (`happymachines.studio-aqua`) use
+their own approved standing sheets as selectable **standing only** styles.
+Their native left, right and away frames are used for idle, transit, work and
+unsupported poses; no mirrored substitute, animation clip or new art was
+created. Translation and the existing idle steam fallback remain in place.
+
+There are now **seven selectable authored styles**: three complete animated
+packs (Copper, Mint and Lilac) and four standing-only styles (Rose, Gold, Blue
+and Aqua). Of 16 approved standing designs, **nine remain unintegrated**.
+Prompt evidence remains seven men, six women and three unclassified; an 8/8
+split is not established. Saved appearance IDs and creation/assignment
+semantics are unchanged; duplicate-free assignment is a separate task.
+
+Actual `createWorld` browser captures use normal room zoom, with Copper, Mint,
+Lilac, Rose, Gold, Blue and Aqua in order from left to right. The work fixture
+shows work state in the corridor, not workstation placement. The celebration
+fixture exercises an unsupported action fallback, not an authored clip:
+[idle](asset-reviews/milestone5-blue-aqua-idle.png),
+transit [left](asset-reviews/milestone5-blue-aqua-walking-left.png),
+[right](asset-reviews/milestone5-blue-aqua-walking-right.png) and
+[away](asset-reviews/milestone5-blue-aqua-walking-away.png),
+[work](asset-reviews/milestone5-blue-aqua-working.png), and
+[celebration fallback](asset-reviews/milestone5-blue-aqua-celebrating.png).
+Blue and Aqua translated in the transit fixture; the native side frames were
+also inspected. No page errors or failed asset requests were observed.
