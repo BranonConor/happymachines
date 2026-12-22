@@ -47,7 +47,7 @@ import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
 import { Homes } from "./homes";
-import { applyShift, localClockTime, nextShiftChange } from "./commute";
+import { applyShift, isOfficeHours, localClockTime, nextShiftChange, shiftProjectionDue } from "./commute";
 import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "./live-world-simulation";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { findOverlappingTasks } from "./task-conflicts";
@@ -1556,6 +1556,7 @@ function LiveOffice() {
     const occupied: boolean[] = [];
     let activity = new Map<number, WorldActivityIntent | null>();
     let nextProjectionAt = Infinity;
+    let projectedOfficeHours: boolean | null = null;
     let world: World | undefined;
     let disposed = false;
     let worldFailureReported = false;
@@ -1611,6 +1612,7 @@ function LiveOffice() {
         actorsRef.current = actors;
         activity = reconcileLiveWorldScene(scene, workstations, occupied, activeEnvironment, now);
         const homes = applyShift(scene, workstations, now);
+        projectedOfficeHours = isOfficeHours(now);
         setHomeSlots(previous => previous.join() === homes.join() ? previous : homes);
         nextProjectionAt = Math.min(
           nextShiftChange(now),
@@ -1769,7 +1771,8 @@ function LiveOffice() {
       captureWorldPositions();
     };
     const frame = (now: number) => {
-      if (Date.now() >= nextProjectionAt && roomRef.current) syncScene(roomRef.current, false);
+      if (!worldFailureReported && roomRef.current &&
+          shiftProjectionDue(Date.now(), nextProjectionAt, projectedOfficeHours)) syncScene(roomRef.current, false);
       const elapsed = Math.min((now - last) / 1000, 0.2);
       last = now;
       if (!document.hidden) {

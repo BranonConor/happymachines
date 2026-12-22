@@ -31,6 +31,14 @@ lounge seat; the scene does not change the handoff or the agent's work. If no
 seat is available, they remain at their workstation.
 Archiving frees the desk; restoring an agent places them at an open desk.
 
+Idle coworkers leave the office at **5 PM** and return at **8 AM** in the
+browser's current local timezone, including daylight-saving changes. Active
+work and handoff turns remain visible after hours; new work brings a coworker
+back. This is a scene projection, not a work schedule or execution control.
+Refreshing or restarting reconstructs it from the current room and local time.
+The office time control can lock or preview lighting independently; it never
+changes the actual shift clock.
+
 Inside the computer, **Code** shows the selected task branch, changed files,
 and any pull request. **Terminal** is a read-only history of shell commands
 and output already recorded for that task; it does not start commands. In
