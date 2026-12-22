@@ -808,7 +808,7 @@ function LiveOffice() {
     document.documentElement.dataset.officeTheme = darkTheme ? "dark" : "light";
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!favicon) throw new Error("HappyMachines favicon link is missing.");
-    favicon.href = darkTheme ? "/brand/happymachines-icon-dark.svg" : "/brand/happymachines-icon-light.svg";
+    favicon.href = darkTheme ? "/brand/happymachines-face-dark.svg" : "/brand/happymachines-face-light.svg";
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (themeColor) themeColor.content = darkTheme ? "#171717" : "#ffffff";
   }, [darkTheme]);

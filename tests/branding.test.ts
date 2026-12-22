@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
@@ -80,9 +81,9 @@ test("inverted rounded badge preserves the same ;D at 16, 24 and 64 CSS pixels",
   assert.deepEqual(HAPPY_MACHINES_MARK.map(layer => layer.color), ["#f1e8d6"]);
   assert.deepEqual(HAPPY_MACHINES_DARK_MARK.map(layer => layer.color), ["#28322e"]);
   const css = readFileSync(new URL("../agent-inc-live/src/shadcn.css", import.meta.url), "utf8");
-  assert.match(css, /:root\s*\{[^}]*--background:\s*oklch\(1 0 0\)/s,
+  assert.match(css, /:root\s*\{[^}]*--background:\s*#f6f7f8\b/i,
     "light theme uses shadcn's semantic background token");
-  assert.match(css, /:root\[data-office-theme="dark"\]\s*\{[^}]*--background:\s*oklch\(0\.145 0 0\)/s,
+  assert.match(css, /:root\[data-office-theme="dark"\]\s*\{[^}]*--background:\s*#191b1d\b/i,
     "dark theme overrides shadcn's semantic background token");
   const luminance = (hex: string) => {
     const channels = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
@@ -171,9 +172,8 @@ test("HQ sign draws the shared sprite at 2x without changing its text", () => {
   assert.equal(sign.isClipped(), false);
 });
 
-test("saved favicon variants match the shared ;D pixel glyphs", () => {
+test("world badge variants match the shared ;D pixel glyphs", () => {
   const assets = [
-    ["../public/favicon.svg", false],
     ["../public/brand/happymachines-icon-light.svg", false],
     ["../public/brand/happymachines-icon-dark.svg", true],
   ] as const;
@@ -181,4 +181,19 @@ test("saved favicon variants match the shared ;D pixel glyphs", () => {
     const svg = readFileSync(new URL(path, import.meta.url), "utf8").trim();
     assert.equal(svg, happyMachinesFavicon(dark), `${path} must match the shared ${dark ? "dark" : "light"} mark`);
   }
+});
+
+test("browser and UI branding use the original supplied face, separate from the world badge", () => {
+  const light = readFileSync(new URL("../public/brand/happymachines-face-light.svg", import.meta.url));
+  const dark = readFileSync(new URL("../public/brand/happymachines-face-dark.svg", import.meta.url));
+  const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+  assert.equal(sha256(light), "57ab8ec775bdc64e4b0c38bbb12e8146afcda116520f5937e7f20d8f74261d12");
+  assert.equal(sha256(dark), "1ddebd1b160ecbe8ad6079c3941db09fa691966e1a88518bb68d4a58e8a3be32");
+  assert.deepEqual(readFileSync(new URL("../public/favicon.svg", import.meta.url)), light);
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const office = readFileSync(new URL("../agent-inc-live/src/office.tsx", import.meta.url), "utf8");
+  const workbench = readFileSync(new URL("../agent-inc-live/src/design-workbench.tsx", import.meta.url), "utf8");
+  assert.match(html, /rel="icon"[^>]+href="\/brand\/happymachines-face-light\.svg"/);
+  assert.match(office, /darkTheme \? "\/brand\/happymachines-face-dark\.svg" : "\/brand\/happymachines-face-light\.svg"/);
+  assert.match(workbench, /src="\/brand\/happymachines-face-light\.svg"/);
 });
