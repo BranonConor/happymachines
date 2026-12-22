@@ -732,3 +732,26 @@ stall performance warnings. No provider, generation or paid art call was made.
 | [Room after](asset-reviews/milestone10-room-after.png) | `12605e9bd697253f7c541d83862fcbba245cd9bb2a7d4057b90894d51c8e6ee9` |
 | [Focused after](asset-reviews/milestone10-focus-after.png) | `e4f0a844a42d811836b9ff058b34000fc315fce898f2308c4640c18a25fd4a61` |
 | [Idle transition after](asset-reviews/milestone10-focus-idle-after.png) | `8de4ea0919f16e265d560d91bac6ada75ad16ade6e227f1680e8c4489ad2c307` |
+
+## Milestone 12: room-scale handoff landmark
+
+The approved 29 x 36 `team-handoff-board` was placed on the floor at
+0.58 x 0.72 world units, where its Team update action was easily overlooked.
+The Office placement now uses 1 x 1.24 units, preserves the asset's aspect
+ratio, puts its [14,31] anchor at the floor contact plane, and scales its
+footprint and inspect target. The placement and `open-team-update` action
+remain room-authored; other rooms and the artwork are unchanged. The PNG hash
+remains `089cc0df94082c0f4882526ff11ae9eda2b9f6821adf066b2c81ac9a9bbfa8b4`.
+
+The following 1600 x 1000 Chromium captures show the actual `createWorld`
+renderer at normal room zoom, neutral noon, with eight coworkers at real desk
+destinations (Copper, Mint and Lilac working, Rose and four others idle).
+In the final fixture, clicks near the top and bottom of the board both selected
+its `open-team-update` inspect target. No page, console-error, sprite-loading
+or HTTP errors were observed; this is not a review of every room or lighting
+condition. No provider, art generation or paid call was made.
+
+| Renderer evidence | SHA-256 |
+| --- | --- |
+| [Before](asset-reviews/milestone12-handoff-before.png) | `26096fd46f632bcb2b0945b96c97a6c7c4325020ce3fa80505be20505f318bc8` |
+| [After](asset-reviews/milestone12-handoff-after.png) | `e9f869123ece2087caeb098a321683979b3ed9d08c9327304d0a27ed20fee3df` |

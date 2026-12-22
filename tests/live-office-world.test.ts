@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateWorldObjectCatalog, workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
-import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
+import { approvedSpriteAssetById, ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
 import { assignLoungeSpots, isLoungeSeat, unreachablePresentationTargets } from "../agent-inc/game/live-layout.js";
@@ -296,6 +296,21 @@ test("the HappyMachines Office includes the approved manager handoff board as au
   assert.match(board.interaction.description, /manager’s live Team update/);
   const registeredAsset = ENVIRONMENT_ASSET_REGISTRY.find(asset => asset.id === `catalog:${board.assetId}`);
   assert.ok(registeredAsset && "sceneEligible" in registeredAsset && registeredAsset.sceneEligible);
+  const art = approvedSpriteAssetById(board.assetId);
+  assert.ok(art?.anchorPixels);
+  assert.ok(board.size[1] >= 1.2, "the floor-standing action should be legible at room scale");
+  assert.equal(board.position[1], office.floor.contactY, "the board anchor should meet the floor contact plane");
+  assert.ok(Math.abs(board.size[0] / board.size[1] - art.width / art.height) < 0.01,
+    "the approved board must retain its authored aspect ratio");
+  const [anchorX, anchorY] = art.anchorPixels;
+  const left = -anchorX / art.width * board.size[0];
+  const right = left + board.size[0];
+  const top = anchorY / art.height * board.size[1];
+  const bottom = top - board.size[1];
+  const { offset, size } = board.interaction.hitArea;
+  assert.ok(offset[0] - size[0] / 2 <= left && offset[0] + size[0] / 2 >= right);
+  assert.ok(offset[1] - size[1] / 2 <= bottom && offset[1] + size[1] / 2 >= top);
+  assert.deepEqual(unreachablePresentationTargets(office), []);
 });
 
 test("room-authored sprite actions reject unrecognized harness routes", () => {
