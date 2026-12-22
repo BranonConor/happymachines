@@ -47,6 +47,63 @@ free. **Fire permanently…** confirms the SDK-session retention choice but
 does **not** clean up scratch files, cloned repos, or worktrees. Permissions
 and pending turns must finish before archive or fire.
 
+## Persistent objectives
+
+Choose **Hackathon** in a conversation or send `/goal Draft the release notes`.
+An objective follows the same work item and assignment across attempts; it is
+not limited to six rounds. Open **Objective progress and stop controls** to see
+the current stop reason, reserved provider turns, accounted lifetime, saved
+summary, and **Pause objective**, **Resume objective**, or **Cancel objective**.
+The ordinary chat **Stop** action cancels the active objective too.
+
+The default budget is **100 provider turns and a 30-minute lifetime**. Set
+explicit limits with `/goal [turns=40 minutes=60] Draft the release notes`.
+Limits must be whole numbers: 1–1000 turns and 1–1440 minutes. Invalid limits
+are rejected, not replaced with defaults. Each attempt reserves one turn
+durably before dispatch; failed preparation and uncertain sends are not
+refunded. This counts HappyMachines provider turns, not the SDK's internal
+requests, tokens, or billing. A lifetime timer aborts an overlong active turn.
+Elapsed lifetime uses a monotonic clock within a process. Paused time and
+restart downtime also count; restart adds wall-clock time since the last
+saved accounting point. A backward clock across restart stops at the resource
+limit rather than guessing how much budget remains.
+
+The loop stops visibly for human-verified completion, an explicit pause or
+cancellation, an agent-reported blocker, two consecutive attempts without new
+observed tool-result metadata or branch content changes, or an exhausted budget. Assistant text alone
+does not count as progress. The repetition guard compares bounded tool
+names, safe inputs, typed result metadata, and harness-read branch fingerprints, not private narration or raw
+tool output; it may conservatively stop useful work whose progress cannot be
+observed. Review the saved attempt before resuming. Missing continuation
+status also blocks rather than repeatedly calling a provider. Resume retains
+the original budget, repetition counter, repository checks, and task branch.
+Cancellation and exhausted limits are final; they cannot be reset by retry.
+Only one non-final objective per agent is allowed.
+
+**Goal reached** is an agent report, not verified accomplishment. It stops
+the loop at **awaiting-verification**. Inspect the deliverables and every
+acceptance criterion, enter your **human verification evidence**, then choose
+**Verify completion**. The saved completion identifies the reviewed attempt
+and your evidence. Choose **Resume objective** instead if more work is needed.
+This milestone does not add an autonomous verifier or artifact pipeline.
+Human verification of an already reported result does not spend a provider
+turn and remains available after restart, including after the final budgeted turn.
+
+Objectives persist in room state. After a restart, running work becomes
+paused for explicit review and resume; an uncertain provider turn is never
+automatically replayed. Legacy hackathons also recover paused, never as
+verified completion. Persistence errors revoke continuation, surface an error,
+and require restarting and inspecting durable state before more work can be
+sent through that agent.
+
+A goal does not authorize consequential external actions. Objective shell
+operations require a one-time human permission decision even with Edit access;
+local supported file operations retain their existing repository checks.
+Publishing still needs explicit human authorization. An objective's budget
+covers one agent only: if team work is necessary, pause and create a separate
+authorized team request rather than escaping the objective budget through
+delegation.
+
 ## Give a manager a team
 
 Create the manager and teammates first. Give each agent its own project access;

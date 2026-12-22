@@ -1,5 +1,5 @@
 import { teamRapport } from "../shared/team-rapport.js";
-import { goalInstructions, isGoal, outcome, roundLimit } from "../shared/hackathon.js";
+import { goalInstructions, isGoal, outcome, newObjective, validObjective, objectiveTerminal, type Objective } from "../shared/hackathon.js";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { lstat, readFile, realpath } from "node:fs/promises";
@@ -1066,6 +1066,13 @@ export class RoomController {
   /** Make repeated shutdown signals share the same save-and-disconnect sequence. */
   private shutdownOperation?: Promise<void>;
   private stopped = new Set<string>();
+  private objectiveClocks = new Map<string, { monotonic: number; elapsedMs: number }>();
+  private objectiveTimers = new Map<string, NodeJS.Timeout>();
+  private objectivePersistenceFailures = new Set<string>();
+  private objectiveStops = new Map<string, Promise<void>>();
+  private objectiveCancellations = new Map<string, Promise<void>>();
+  private objectiveVerifications = new Set<string>();
+  private objectiveControlSaves = new Set<string>();
   private stopping = new Set<string>();
   /** Duplicate client retries share the original cancellation result. */
   private stopRequestOperations = new Map<string, { agentId: string; reason: string; operation: Promise<void> }>();
@@ -1474,6 +1481,7 @@ export class RoomController {
     if (state.schemaVersion === 34) state.schemaVersion = 35;
     if (state.schemaVersion === 35) state.schemaVersion = 36;
     if (state.schemaVersion === 36) state.schemaVersion = 37;
+    if (state.schemaVersion === 37) state.schemaVersion = 38;
     if (state.schemaVersion !== undefined) state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
     // Shared by the saved task, meeting, and assignment integrity checks below.
     // The map is built after migrations so old persisted states have normalized arrays.
@@ -1807,8 +1815,7 @@ export class RoomController {
     if (state.tasks!.some(task => {
       if (!task.retryOfTaskId) return false;
       const previous = tasksById.get(task.retryOfTaskId);
-      const goalRound = previous?.status === "completed" && isGoal(previous.goal) &&
-        outcome(previous.finalSummary) === "Another round needed" && task.attempt! <= roundLimit;
+      const goalRound = previous?.status === "completed" && isGoal(previous.goal) && !previous.sourceMeetingId;
       const reviewedRevision = goalRound || previous?.status === "completed" && previous.humanReview?.decision === "changes-requested";
       return !!previous && (previous.agentId !== task.agentId || previous.goal !== task.goal ||
         previous.assignmentId !== task.assignmentId ||
@@ -1827,6 +1834,8 @@ export class RoomController {
       !item?.id || !/^[0-9a-f-]{36}$/i.test(item.id) ||
       !savedPersonaIds.has(item.agentId) || savedAssignmentsById.get(item.assignmentId)?.personaId !== item.agentId ||
       typeof item.goal !== "string" || !item.goal.trim() || item.goal.length > 12000 ||
+      item.objective !== undefined && (!isGoal(item.goal) || !!item.sourceMeetingId || !validObjective(item.objective) ||
+        item.objective.completion !== undefined && (!Array.isArray(item.runIds) || !item.runIds.includes(item.objective.completion.taskId))) ||
       item.reviewCriteria !== undefined && (!Array.isArray(item.reviewCriteria) || !item.reviewCriteria.length || item.reviewCriteria.length > 8 ||
         item.reviewCriteria.some(criterion => typeof criterion !== "string" || !criterion.trim() || criterion.length > 500)) ||
       item.sourceMeetingId !== undefined && (typeof item.sourceMeetingId !== "string" || !/^[0-9a-f-]{36}$/i.test(item.sourceMeetingId)) ||
@@ -1863,6 +1872,10 @@ export class RoomController {
       throw new Error("Saved work item history is invalid; state was not changed.");
     }
     const runIdsByWorkItem = new Map(state.workItems!.map(item => [item.id, new Set(item.runIds)]));
+    if (state.workItems!.some(item => item.objective && item.runIds.some(id =>
+      (tasksById.get(id)?.attempt ?? 0) > item.objective!.turnsUsed))) {
+      throw new Error("Saved objective budget is behind its accepted attempts; state was not changed.");
+    }
     const workItemsById = new Map(state.workItems!.map(item => [item.id, item]));
     if (state.workItems!.some(item => {
       if (!item.orchestrationRootWorkItemId) return false;
@@ -2234,6 +2247,33 @@ export class RoomController {
       task.error = "The server restarted before this task completed. Its branch was recovered, so you can review it or retry the task.";
       task.updatedAt = Date.now();
     }
+    const objectiveRecoveredAt = Date.now();
+    for (const item of state.workItems ?? []) {
+      if (!isGoal(item.goal) || item.sourceMeetingId) continue;
+      const latest = state.tasks?.find(task => task.id === (item.activeRunId ?? item.runIds.at(-1)));
+      if (!item.objective) {
+        item.objective = newObjective("/goal Legacy objective", objectiveRecoveredAt);
+        item.objective.turnsUsed = Math.min(item.objective.maxTurns, latest?.attempt ?? item.runIds.length);
+        item.objective.status = "paused";
+        item.objective.reason = "Legacy goal recovered. Review prior progress and limits before resuming; completion was not verified.";
+      } else if (!objectiveTerminal(item.objective)) {
+        const objective = item.objective;
+        const downtime = objectiveRecoveredAt - objective.accountedAt;
+        objective.elapsedMs = Math.min(objective.maxDurationMs, objective.elapsedMs + Math.max(0, downtime));
+        if (downtime < 0) objective.elapsedMs = objective.maxDurationMs;
+        if (objective.status !== "awaiting-verification" &&
+          (downtime < 0 || objective.elapsedMs >= objective.maxDurationMs || objective.turnsUsed >= objective.maxTurns)) {
+          objective.status = "resource-limit";
+          objective.reason = downtime < 0 ? "Clock moved backward across restart; time budget cannot be safely established." :
+            "Objective budget exhausted across restart.";
+        } else if (objective.status === "running" || objective.status === "error") {
+          objective.status = "paused";
+          objective.reason = "Server restarted. Review saved progress before explicitly resuming; an uncertain turn is never replayed.";
+        }
+        objective.accountedAt = objectiveRecoveredAt;
+      }
+      if (latest?.status === "running") throw new Error("Objective recovery left an active provider turn.");
+    }
     await room.publish();
     return room;
   }
@@ -2364,6 +2404,7 @@ export class RoomController {
 
   private async persistCurrentState(): Promise<void> {
     while (this.characterIdentitySave) await this.characterIdentitySave;
+    this.accountObjectiveTime();
     this.syncAssignmentMessages();
     const persisted = structuredClone(this.state);
     omitDuplicateActiveTranscripts(persisted);
@@ -2371,7 +2412,11 @@ export class RoomController {
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
     }).then(() => this.store.write(persisted));
-    return this.saving;
+    try { await this.saving; }
+    catch (error) {
+      this.failObjectives(error);
+      throw error;
+    }
   }
 
   private async publish(fromEconomy = false, fromCharacterIdentity = false): Promise<void> {
@@ -2383,6 +2428,7 @@ export class RoomController {
     if (this.streamSaveTimer) clearTimeout(this.streamSaveTimer);
     this.streamSaveTimer = undefined;
     this.state.revision++;
+    this.accountObjectiveTime();
     this.syncAssignmentMessages();
     const snapshot = structuredClone(this.state);
     const persisted = structuredClone(snapshot);
@@ -2391,11 +2437,264 @@ export class RoomController {
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
     }).then(() => this.store.write(persisted));
-    await this.saving;
+    try { await this.saving; }
+    catch (error) {
+      this.failObjectives(error);
+      throw error;
+    }
+    const visible = this.objectivePersistenceFailures.size ? structuredClone(this.state) : snapshot;
     for (const listener of this.listeners) {
-      try { listener(snapshot); }
+      try { listener(visible); }
       catch (error) { console.error("Room update subscriber failed after state was saved:", error); }
     }
+  }
+
+  private objectiveFor(task: AgentTask | undefined): Objective | undefined {
+    return this.state.workItems?.find(item => item.id === (task?.workItemId ?? task?.runGroupId))?.objective;
+  }
+
+  private accountObjectiveTime(): void {
+    const monotonic = performance.now();
+    for (const item of this.state.workItems ?? []) {
+      const objective = item.objective;
+      if (!objective) continue;
+      if (objectiveTerminal(objective)) {
+        if (!this.objectiveVerifications.has(item.id)) this.objectiveClocks.delete(item.id);
+        continue;
+      }
+      const clock = this.objectiveClocks.get(item.id);
+      if (clock) objective.elapsedMs = Math.min(objective.maxDurationMs,
+        Math.max(objective.elapsedMs, clock.elapsedMs + Math.max(0, monotonic - clock.monotonic)));
+      else this.objectiveClocks.set(item.id, { monotonic, elapsedMs: objective.elapsedMs });
+      objective.accountedAt = Math.max(objective.accountedAt, Date.now());
+    }
+  }
+
+  private failObjectives(error: unknown): void {
+    let affected = false;
+    for (const item of this.state.workItems ?? []) {
+      const objective = item.objective;
+      if (!objective || objectiveTerminal(objective) && !this.objectiveVerifications.has(item.id) &&
+        !this.objectiveStops.has(item.id) && !this.objectiveControlSaves.has(item.id)) continue;
+      affected = true;
+      this.objectivePersistenceFailures.add(item.agentId);
+      if (!objectiveTerminal(objective)) objective.status = "error";
+      objective.reason = `Persistence failed; objective stopped. Restart and review durable progress before resuming. ${this.redact(error)}`.slice(0, 1000);
+      const timer = this.objectiveTimers.get(item.id);
+      if (timer) clearTimeout(timer);
+      this.objectiveTimers.delete(item.id);
+      const task = this.activeTask(item.agentId);
+      if (task?.workItemId === item.id) {
+        this.stopped.add(item.agentId);
+        const agent = this.agent(item.agentId);
+        agent.phase = "error";
+        agent.activity = objective.reason;
+        for (const [id, pending] of this.pending) {
+          if (pending.agentId !== item.agentId) continue;
+          clearTimeout(pending.timer);
+          pending.resolve({ kind: "reject", feedback: objective.reason });
+          this.pending.delete(id);
+        }
+        agent.review = undefined;
+        void this.sessions.get(item.agentId)?.abort().catch(cause => console.error("Cannot abort unsaved objective:", cause));
+      }
+    }
+    if (affected) {
+      this.state.error = `Objective persistence failed: ${this.redact(error)}`.slice(0, 1000);
+      const snapshot = structuredClone(this.state);
+      for (const listener of this.listeners) {
+        try { listener(snapshot); }
+        catch (cause) { console.error("Cannot show objective persistence failure:", cause); }
+      }
+    }
+  }
+
+  private objectiveBudgetAvailable(objective: Objective): boolean {
+    this.accountObjectiveTime();
+    if (objective.turnsUsed < objective.maxTurns && objective.elapsedMs < objective.maxDurationMs) return true;
+    objective.status = "resource-limit";
+    objective.reason = objective.turnsUsed >= objective.maxTurns ? "Provider-turn budget exhausted." : "Objective lifetime limit exhausted.";
+    return false;
+  }
+
+  private async publishObjectiveControl(workItemId: string): Promise<void> {
+    this.objectiveControlSaves.add(workItemId);
+    try { await this.publish(); }
+    finally { this.objectiveControlSaves.delete(workItemId); }
+  }
+
+  private armObjectiveTimer(workItemId: string): void {
+    const previous = this.objectiveTimers.get(workItemId);
+    if (previous) clearTimeout(previous);
+    this.objectiveTimers.delete(workItemId);
+    const item = this.state.workItems?.find(item => item.id === workItemId);
+    const objective = item?.objective;
+    if (!objective || objective.status !== "running" || this.shuttingDown) return;
+    const timer = setTimeout(() => {
+      void this.controlObjective(workItemId, "limit").catch(error => {
+        this.state.error = this.redact(error);
+        console.error("Cannot stop expired objective:", error);
+      });
+    }, Math.max(1, objective.maxDurationMs - objective.elapsedMs));
+    timer.unref();
+    this.objectiveTimers.set(workItemId, timer);
+  }
+
+  controlObjective(workItemId: string, action: "pause" | "resume" | "cancel" | "verify" | "limit",
+    taskId?: string, evidence?: string): Promise<void> {
+    if (action !== "cancel") return this.controlObjectiveOnce(workItemId, action, taskId, evidence);
+    const existing = this.objectiveCancellations.get(workItemId);
+    if (existing) return existing;
+    const operation = this.controlObjectiveOnce(workItemId, action, taskId, evidence);
+    this.objectiveCancellations.set(workItemId, operation);
+    const clear = () => {
+      if (this.objectiveCancellations.get(workItemId) === operation) this.objectiveCancellations.delete(workItemId);
+    };
+    void operation.then(clear, clear);
+    return operation;
+  }
+
+  private async controlObjectiveOnce(workItemId: string, action: "pause" | "resume" | "cancel" | "verify" | "limit",
+    taskId?: string, evidence?: string): Promise<void> {
+    const item = this.state.workItems?.find(candidate => candidate.id === workItemId);
+    if (!item?.objective) throw new Error("Choose a saved objective.");
+    const objective = item.objective;
+    const agent = this.agent(item.agentId);
+    if (this.objectivePersistenceFailures.has(agent.id)) {
+      throw new Error("Objective persistence failed. Restart and review durable state before issuing more controls.");
+    }
+    const latest = this.state.tasks?.find(task => task.id === item.runIds.at(-1));
+    if (action === "cancel" && objective.status === "cancelled") {
+      await this.objectiveStops.get(item.id);
+      return;
+    }
+    if (objectiveTerminal(objective) && !(objective.status === "completed" &&
+      this.objectiveVerifications.has(item.id) && ["pause", "cancel"].includes(action))) {
+      throw new Error("This objective has a final stop condition and cannot resume.");
+    }
+    if (action === "resume" || action === "verify") {
+      if (agent.assignmentId !== item.assignmentId || agent.archived || !latest || latest.id !== taskId ||
+        this.activeTask(agent.id) || this.sendReservations.has(agent.id) || this.lifecycle.has(agent.id)) {
+        throw new Error("Review the latest objective attempt on its original, idle assignment.");
+      }
+      if (action === "verify") {
+        if (objective.status !== "awaiting-verification" || latest.status !== "completed" ||
+          typeof evidence !== "string" || !evidence.trim() || evidence.length > 2000 || this.redact(evidence) !== evidence) {
+          throw new Error("Inspect the deliverables and every acceptance criterion, then provide human verification evidence (1–2000 characters).");
+        }
+        objective.status = "completed";
+        objective.reason = "Completion explicitly verified by the human reviewer.";
+        objective.completion = { evidence: evidence.trim(), verifiedAt: Date.now(), taskId: latest.id };
+        this.objectiveVerifications.add(item.id);
+        try {
+          await this.publishObjectiveControl(item.id);
+        }
+        catch (error) {
+          if (objective.status === "completed") objective.status = "error";
+          objective.reason = "Completion verification was not saved. Restart and review durable state.";
+          delete objective.completion;
+          this.failObjectives(error);
+          throw error;
+        }
+        finally { this.objectiveVerifications.delete(item.id); }
+        if (objective.status !== "completed") throw new Error("Completion verification was superseded by a stop.");
+        return;
+      }
+      if (!["paused", "blocked", "awaiting-verification"].includes(objective.status)) {
+        throw new Error("Only a reviewed, paused or blocked objective can resume. Persistence errors require a server restart.");
+      }
+      if (!this.objectiveBudgetAvailable(objective)) { await this.publish(); return; }
+      objective.status = "running";
+      objective.reason = "Explicitly resumed from saved progress; original limits remain in force.";
+      // send reserves synchronously before its first await. Concurrent resumes
+      // cannot both cross the provider boundary; cancellation can still revoke it.
+      try {
+        await this.send(agent.id, latest.goal, undefined, randomUUID(), latest.id,
+          undefined, undefined, false, false, undefined, "system");
+      } catch (error) {
+        if (objective.status === "running") {
+          objective.status = "blocked";
+          objective.reason = this.redact(error).slice(0, 1000);
+          await this.publishObjectiveControl(item.id);
+        }
+        throw error;
+      }
+      return;
+    }
+    if (action === "limit" && objective.status !== "running") return;
+    if (action === "limit") objective.elapsedMs = objective.maxDurationMs;
+    objective.status = action === "cancel" ? "cancelled" : action === "limit" ? "resource-limit" : "paused";
+    delete objective.completion;
+    objective.reason = action === "cancel" ? "Explicitly cancelled by the user; this objective cannot resume." :
+      action === "limit" ? "Objective lifetime limit exhausted." : "Explicitly paused by the user.";
+    const timer = this.objectiveTimers.get(item.id);
+    if (timer) clearTimeout(timer);
+    this.objectiveTimers.delete(item.id);
+    // Revoke continuation before saving or awaiting provider abort. A failed
+    // save/abort must not allow an idle callback or in-flight preparation to send.
+    const active = this.activeTask(agent.id);
+    const pendingStop = this.objectiveStops.get(item.id);
+    if (pendingStop) {
+      await pendingStop;
+      await this.publishObjectiveControl(item.id);
+    } else if (active?.workItemId === item.id) {
+      this.stopped.add(agent.id);
+      const stop = this.stop(agent.id, `objective ${objective.status}`);
+      this.objectiveStops.set(item.id, stop);
+      try { await stop; }
+      finally { this.objectiveStops.delete(item.id); }
+    } else await this.publishObjectiveControl(item.id);
+  }
+
+  private finishObjectiveTurn(task: AgentTask): boolean {
+    const objective = this.objectiveFor(task);
+    if (!objective || objective.status !== "running") return false;
+    const timer = this.objectiveTimers.get(task.workItemId!);
+    if (timer) clearTimeout(timer);
+    this.objectiveTimers.delete(task.workItemId!);
+    const report = outcome(task.finalSummary);
+    this.accountObjectiveTime();
+    if (objective.elapsedMs >= objective.maxDurationMs) {
+      objective.status = "resource-limit";
+      objective.reason = "Objective lifetime limit exhausted.";
+      return false;
+    }
+    if (report === "Goal reached") {
+      objective.status = "awaiting-verification";
+      objective.reason = "Agent reported completion. Human verification of deliverables and acceptance criteria is required.";
+      return false;
+    }
+    if (report !== "Another round needed" || task.delegationProposals?.length) {
+      objective.status = "blocked";
+      objective.reason = report === "Goal paused" ? "Agent reported a blocker or needs approval. Review its summary before resuming." :
+        task.delegationProposals?.length ? "Delegated work needs review before this objective can continue." :
+        "No valid continuation status was reported. Review saved progress before resuming.";
+      return false;
+    }
+    const progress = task.trace.filter(step => {
+      if (step.status !== "done" || !step.toolName || !step.toolCallId || !step.outputSummary) return false;
+      // Only typed successful metadata survives trace sanitization. Missing,
+      // failed, cancelled and unknown output is never evidence of progress.
+      const metadata = JSON.parse(step.outputSummary) as Record<string, unknown>;
+      return metadata.success !== false && (metadata.exitCode === undefined || metadata.exitCode === 0) &&
+        !["failed", "error", "cancelled"].includes(String(metadata.status));
+    });
+    const observedCode = task.diffSnapshot?.contentFingerprint && task.diffSnapshot.files.length
+      ? task.diffSnapshot.contentFingerprint : undefined;
+    const observations = [...new Set(progress.map(step =>
+      JSON.stringify([step.toolName, step.inputSummary, step.outputSummary])))].sort();
+    const fingerprint = createHash("sha256").update(JSON.stringify(observedCode ? { code: observedCode } :
+      observations)).digest("hex");
+    if ((observedCode || progress.length) && !objective.progressFingerprints.includes(fingerprint)) {
+      objective.progressFingerprints.push(fingerprint);
+      objective.noProgress = 0;
+    } else objective.noProgress = Math.min(2, objective.noProgress + 1);
+    if (objective.noProgress >= 2) {
+      objective.status = "blocked";
+      objective.reason = "Two consecutive attempts produced no new observed tool results or code changes. Review the no-progress loop before resuming.";
+      return false;
+    }
+    return this.objectiveBudgetAvailable(objective);
   }
 
   private async recordProgress(makeEvent: () => ProgressEvent): Promise<void> {
@@ -3618,6 +3917,9 @@ export class RoomController {
   async proposeTeamWork(agentId: string, input: AgentDelegationProposalInput): Promise<string> {
     const agent = this.agent(agentId);
     const task = this.activeTask(agentId);
+    if (this.objectiveFor(task)) {
+      throw new Error("This objective's budget covers one agent only. Pause with a blocker if team work is needed; start a separate authorized team request.");
+    }
     if (!task || task.assignmentId !== agent.assignmentId || agent.archived || this.lifecycle.has(agentId) || agent.review) {
       throw new Error("A team proposal can only be saved during this agent's active task.");
     }
@@ -5147,7 +5449,7 @@ export class RoomController {
     this.taskDiffRefreshOperations.add(operation);
   }
 
-  private async refreshTaskDiff(taskId: string): Promise<void> {
+  private async refreshTaskDiff(taskId: string, localOnly = false): Promise<void> {
     const task = this.state.tasks?.find(item => item.id === taskId);
     if (!task?.branch || !task.repository) return;
     const grant = await this.taskReviewGrant(taskId);
@@ -5168,6 +5470,7 @@ export class RoomController {
     // Save the code review before doing the optional GitHub lookup. A slow gh
     // process must never delay a local diff from becoming durable and visible.
     await this.recordTaskDiffSnapshot(task.id, snapshot);
+    if (localOnly) return;
     const [pullRequestStatus, publication] = await Promise.all([
       grant.remote && this.repositories?.pullRequestStatus
         ? this.repositories.pullRequestStatus(grant.remote.fullName, task.branch).catch(() => undefined)
@@ -8109,6 +8412,21 @@ export class RoomController {
     if (!session) throw new Error("Agent SDK session is unavailable; cannot confirm cancellation.");
     this.lifecycle.add(agentId);
     this.stopping.add(agentId);
+    const objective = this.objectiveFor(task);
+    const objectiveWorkItemId = task?.workItemId ?? task?.runGroupId;
+    if (objective && objectiveWorkItemId) {
+      this.stopped.add(agentId);
+      this.objectiveControlSaves.add(objectiveWorkItemId);
+    }
+    if (objective?.status === "running") {
+      objective.status = "cancelled";
+      objective.reason = "Turn stopped; objective explicitly cancelled. It cannot resume.";
+    }
+    if (task?.workItemId) {
+      const timer = this.objectiveTimers.get(task.workItemId);
+      if (timer) clearTimeout(timer);
+      this.objectiveTimers.delete(task.workItemId);
+    }
     const message = reason === "user" ? "Turn stopped by user" : `Turn stopped: ${reason}`;
     try {
       if (requestId && task) {
@@ -8175,6 +8493,7 @@ export class RoomController {
       this.report(error, agent);
       throw error;
     } finally {
+      if (objective && objectiveWorkItemId) this.objectiveControlSaves.delete(objectiveWorkItemId);
       this.stopping.delete(agentId);
       this.lifecycle.delete(agentId);
       // Abort may not emit session.idle, and event() intentionally ignores
@@ -8239,6 +8558,14 @@ export class RoomController {
     if (this.shuttingDown) throw new Error("The local office is shutting down; try again after it restarts.");
     const agent = this.agent(agentId);
     const prompt = text.trim();
+    if (this.objectivePersistenceFailures.has(agentId)) {
+      throw new Error("Objective persistence failed. Restart and review durable state before sending more work.");
+    }
+    const unfinishedObjective = this.activeTask(agentId);
+    if (unfinishedObjective && this.objectiveFor(unfinishedObjective) &&
+      this.objectiveFor(unfinishedObjective)!.status !== "running") {
+      throw new Error("The stopped objective turn has not confirmed termination. Restart and review durable state before sending more work.");
+    }
     if (!prompt || prompt.length > 12000) throw new Error("Prompt must contain 1–12000 characters.");
     if (orchestrationRootWorkItemId && (!/^[0-9a-f-]{36}$/i.test(orchestrationRootWorkItemId) ||
       !this.state.workItems?.some(item => item.id === orchestrationRootWorkItemId))) {
@@ -8285,9 +8612,9 @@ export class RoomController {
     if (retryOfTaskId !== undefined) {
       if (!/^[0-9a-f-]{36}$/i.test(retryOfTaskId)) throw new Error("Invalid previous task ID.");
       retryParent = this.state.tasks?.find(task => task.id === retryOfTaskId);
-      const goalRound = messageRole === "system" && retryParent?.status === "completed" &&
-        isGoal(prompt) && prompt === retryParent.goal && outcome(retryParent.finalSummary) === "Another round needed" &&
-        retryParent.attempt! < roundLimit && !retryParent.sourceMeetingId;
+      const goalRound = messageRole === "system" && retryParent &&
+        isGoal(prompt) && prompt === retryParent.goal && this.objectiveFor(retryParent)?.status === "running" &&
+        !retryParent.sourceMeetingId;
       const reviewedRevision = goalRound || retryParent?.status === "completed" && retryParent.humanReview?.decision === "changes-requested" &&
         typeof revisionFeedback === "string" && revisionFeedback === retryParent.humanReview.note;
       if (!retryParent || retryParent.agentId !== agentId || retryParent.assignmentId !== agent.assignmentId ||
@@ -8394,6 +8721,28 @@ export class RoomController {
     const needsWorktree = !!projectToPrepare;
     const session = this.sessions.get(agentId);
     if (!session) throw new Error("Session unavailable. Retry connection before sending.");
+    const objective = retryParent ? this.objectiveFor(retryParent) :
+      isGoal(prompt) && !meetingId && !taskSourceMeetingId ? newObjective(prompt, Date.now()) : undefined;
+    if (objective && !retryParent && this.state.workItems?.some(item =>
+      item.agentId === agentId && item.objective && !objectiveTerminal(item.objective))) {
+      throw new Error("Resume or cancel this agent's existing objective before starting another one.");
+    }
+    if (objective) {
+      if (objective.status !== "running" || retryParent && messageRole !== "system") {
+        throw new Error("Use the objective controls to review and resume saved progress; terminal objectives cannot retry.");
+      }
+      if (!this.objectiveBudgetAvailable(objective)) {
+        await this.publish();
+        throw new Error(objective.reason);
+      }
+      objective.turnsUsed++;
+    }
+    for (const item of this.state.workItems ?? []) {
+      if (item.agentId === agentId && item.objective?.status === "running" && item.objective !== objective) {
+        item.objective.status = "paused";
+        item.objective.reason = "Another user request took priority. Explicitly resume this objective when ready.";
+      }
+    }
     this.stopped.delete(agentId);
     this.armedTaskGrants.delete(agentId);
     const sentAt = Date.now();
@@ -8411,7 +8760,7 @@ export class RoomController {
     const retryingRecap = prompt === TEAM_RECAP_PROMPT && messageRole === "system" &&
       this.state.tasks?.some(task => task.teamRecapRequestId === requestId && task.teamRecapAttempts === 2);
     const visibleMessage = messageRole === "system"
-      ? retryParent && isGoal(prompt) ? `Hackathon · round ${retryParent.attempt! + 1} of ${roundLimit}`
+      ? retryParent && isGoal(prompt) ? `Objective · attempt ${retryParent.attempt! + 1}`
         : prompt === TEAM_RECOVERY_PROMPT ? "Reviewing the team handoff and checking for a safe next step."
         : prompt === TEAM_FOLLOWUP_PROMPT ? "Checking whether focused team follow-ups can complete the request."
         : prompt === TEAM_RECAP_PROMPT ? retryingRecap ? "Retrying the team recap." : "Summarizing the latest team progress." : prompt
@@ -8448,6 +8797,7 @@ export class RoomController {
     let workItem = this.state.workItems.find(item => item.id === task.workItemId);
     if (!workItem) {
       workItem = { id: task.workItemId!, agentId, assignmentId: agent.assignmentId!, goal: prompt, reviewCriteria,
+        ...(objective ? { objective } : {}),
         ...(orchestrationRootWorkItemId ? { orchestrationRootWorkItemId } : {}),
         ...(taskSourceMeetingId ? { sourceMeetingId: taskSourceMeetingId } : {}), status: "running",
         createdAt: sentAt, updatedAt: sentAt, activeRunId: task.id, runIds: [] };
@@ -8460,6 +8810,7 @@ export class RoomController {
     workItem.status = "running";
     workItem.updatedAt = sentAt;
     this.state.tasks.push(task);
+    if (objective) this.armObjectiveTimer(workItem.id);
     this.recordTaskEvent(task, "task.started", prompt);
     if (taskSourceMeetingId) {
       const sourceMeeting = this.state.meetings?.find(item => item.id === taskSourceMeetingId);
@@ -8500,8 +8851,13 @@ export class RoomController {
       // run look like an unrelated task in the conversation history.
       const runningGroups = new Set(this.state.tasks.filter(item => item.status === "running")
         .map(item => item.runGroupId));
+      const durableObjectives = (this.state.workItems ?? []).filter(item =>
+        item.objective && !objectiveTerminal(item.objective));
+      const objectiveGroups = new Set(durableObjectives.map(item => item.id));
+      const objectiveLatest = new Set(durableObjectives.map(item => item.runIds.at(-1)));
       const oldestTerminal = this.state.tasks.findIndex(item => item.status !== "running" &&
-        item.runGroupId !== task.runGroupId && !runningGroups.has(item.runGroupId) && !retainedQueueGroups.has(item.runGroupId));
+        item.runGroupId !== task.runGroupId && !runningGroups.has(item.runGroupId) &&
+        !(item.workItemId && objectiveGroups.has(item.workItemId)) && !retainedQueueGroups.has(item.runGroupId));
       if (oldestTerminal >= 0) {
         const evictedGroupId = this.state.tasks[oldestTerminal].runGroupId;
         const evictedIds = new Set(this.state.tasks.filter(item => item.runGroupId === evictedGroupId).map(item => item.id));
@@ -8528,7 +8884,7 @@ export class RoomController {
         // parent is valid for bounded history; surviving attempts keep their
         // IDs and work-item links, while the evicted attempt cannot be retried.
         const fallback = this.state.tasks.findIndex(item => item.status !== "running" &&
-          !retainedQueueGroups.has(item.runGroupId));
+          !objectiveLatest.has(item.id) && !retainedQueueGroups.has(item.runGroupId));
         if (fallback >= 0) {
           const [evicted] = this.state.tasks.splice(fallback, 1);
           const workItem = this.state.workItems.find(item => item.id === evicted.workItemId);
@@ -8753,7 +9109,14 @@ ${delegationTeam}
       }
       if (this.stopping.has(agentId) || this.stopped.has(agentId)) throw new Error("Turn stopped before the message was sent.");
       if (isGoal(prompt) && !meetingId && !taskSourceMeetingId) {
-        outgoingPrompt = goalInstructions(task.attempt!) + "\n\n" + outgoingPrompt;
+        if (!objective || objective.status !== "running" || this.shuttingDown) throw new Error("Objective was stopped before dispatch.");
+        this.accountObjectiveTime();
+        if (objective.elapsedMs >= objective.maxDurationMs) {
+          objective.status = "resource-limit";
+          objective.reason = "Objective lifetime limit exhausted before dispatch.";
+          throw new Error(objective.reason);
+        }
+        outgoingPrompt = goalInstructions(task.attempt!, objective) + "\n\n" + outgoingPrompt;
       }
       await session.send(outgoingPrompt, task.id);
     } catch (error) {
@@ -8767,6 +9130,10 @@ ${delegationTeam}
         agent.phase = "error";
         agent.activity = "Message was not sent";
         this.report(error, agent);
+      }
+      if (objective?.status === "running") {
+        objective.status = "blocked";
+        objective.reason = this.redact(error).slice(0, 1000);
       }
       const wasRunning = task.status === "running";
       task.status = wasStopped ? "cancelled" : "failed";
@@ -9014,8 +9381,8 @@ ${delegationTeam}
             completedTask.status = "completed";
             if (isGoal(completedTask.goal) && !this.meetingTurns.has(agentId) && !completedTask.sourceMeetingId &&
               (recapCue?.role === "user" || recapCue?.role === "system" && completedTask.retryOfTaskId) &&
-              outcome(completedTask.finalSummary) === "Another round needed" && completedTask.attempt! < roundLimit &&
-              !completedTask.delegationProposals?.length) nextRound = completedTask;
+              (outcome(completedTask.finalSummary) === "Another round needed" && completedTask.repository && completedTask.branch
+                ? this.objectiveFor(completedTask)?.status === "running" : this.finishObjectiveTurn(completedTask))) nextRound = completedTask;
             this.recordTaskEvent(completedTask, "task.completed", "Agent finished this task.");
           }
         }
@@ -9039,6 +9406,11 @@ ${delegationTeam}
         agent.activity = event.data.message ? this.redact(event.data.message) : "SDK session error";
         const failedTask = this.activeTask(agentId);
         if (failedTask) {
+          const objective = this.objectiveFor(failedTask);
+          if (objective?.status === "running") {
+            objective.status = "blocked";
+            objective.reason = agent.activity.slice(0, 1000);
+          }
           this.syncTaskTrace(failedTask, agent.trace ?? []);
           failedTask.status = "failed";
           failedTask.error = agent.activity.slice(0, 1000);
@@ -9060,19 +9432,42 @@ ${delegationTeam}
       : undefined);
     const refreshDiff = event.type === "tool.execution_complete" || event.type === "tool.execution_progress" ||
       event.type === "session.idle" || event.type === "session.error";
-    void this.publish().then(() => {
-      if (refreshDiff) this.scheduleTaskDiffRefresh(refreshTask, event.type !== "tool.execution_progress");
+    void this.publish().then(async () => {
+      if (refreshDiff && !(nextRound?.repository && nextRound.branch)) this.scheduleTaskDiffRefresh(refreshTask, event.type !== "tool.execution_progress");
       if (event.type === "session.error") this.scheduleTransientReconnect(agent, agent.activity);
       if (event.type === "session.error") return this.dispatchReadyMeetingFollowUps();
       if (!becameIdle) return undefined;
-      if (nextRound && !this.nextUserPrompt(agent) && !agent.review && !agent.accessRequest &&
+      if (nextRound?.repository && nextRound.branch && this.objectiveFor(nextRound)?.status === "running") {
+        try { await this.refreshTaskDiff(nextRound.id, true); }
+        catch (error) {
+          const objective = this.objectiveFor(nextRound);
+          if (objective?.status === "running") {
+            objective.status = "blocked";
+            objective.reason = `Cannot inspect objective progress: ${this.redact(error)}`.slice(0, 1000);
+          }
+        }
+        const continuing = this.finishObjectiveTurn(nextRound);
+        await this.publish();
+        if (!continuing) return this.dispatchQueuedPrompt(agentId).then(() => this.dispatchReadyMeetingFollowUps());
+      }
+      if (nextRound && this.objectiveFor(nextRound)?.status === "running" && !this.nextUserPrompt(agent) && !agent.review && !agent.accessRequest &&
         !this.stopping.has(agentId) && !this.stopped.has(agentId) && !this.shuttingDown &&
         this.state.tasks?.filter(task => task.agentId === agentId).at(-1) === nextRound) {
         return this.send(agentId, nextRound.goal, undefined, randomUUID(), nextRound.id,
           undefined, undefined, false, false, undefined, "system").catch(error => {
-            this.report(error, agent);
+            const objective = this.objectiveFor(nextRound);
+            if (objective?.status === "running") {
+              objective.status = "blocked";
+              objective.reason = this.redact(error).slice(0, 1000);
+            }
             return this.publish();
           });
+      }
+      if (nextRound && this.objectiveFor(nextRound)?.status === "running") {
+        const objective = this.objectiveFor(nextRound)!;
+        objective.status = "paused";
+        objective.reason = "Continuation yielded to queued work, an approval, or a lifecycle change. Review before resuming.";
+        return this.publish().then(() => this.dispatchQueuedPrompt(agentId));
       }
       return this.dispatchQueuedPrompt(agentId).then(() => this.dispatchReadyMeetingFollowUps());
     })
@@ -9092,6 +9487,10 @@ ${delegationTeam}
       return Promise.resolve({ kind: "reject", feedback: "Meeting handoffs are limited to shared material; tools require a separate ordinary turn." });
     }
     const activeTask = this.activeTask(agentId);
+    const activeObjective = this.objectiveFor(activeTask);
+    if (activeObjective && activeObjective.status !== "running") {
+      return { kind: "reject", feedback: "This objective no longer authorizes tool execution." };
+    }
     if (activeTask?.repositoryAccess === "read" && (request.kind === "write" || request.kind === "shell")) {
       return { kind: "reject", feedback: "This task uses Read access. Use repository research to inspect files." };
     }
@@ -9101,7 +9500,8 @@ ${delegationTeam}
     const editApprovalAvailable = () => this.listeners.size > 0 ||
       (request.kind === "read" || request.kind === "write") && request.requestSandboxBypass !== true &&
       request.managedApprovalRequired !== true && invocation?.managedSettingsEnabled !== true;
-    const activeEditSession = editGrant && invocation?.sessionId === agent.sessionId &&
+    const activeEditSession = !(this.objectiveFor(activeTask) && request.kind === "shell") &&
+      editGrant && invocation?.sessionId === agent.sessionId &&
       !agent.archived && !this.lifecycle.has(agentId) && !agent.review && !agent.accessRequest && editApprovalAvailable() &&
       ["thinking", "working", "permission"].includes(agent.phase) &&
       await this.isAuthorizedEditOperation(agent, request);
@@ -9119,7 +9519,7 @@ ${delegationTeam}
       !!agent.repository.configuredProject && this.canWrite(agent, agent.repository.configuredProject)) {
       return { kind: "approve" };
     }
-    const publishAllowed = editGrant && request.requestSandboxBypass === true &&
+    const publishAllowed = !this.objectiveFor(activeTask) && editGrant && request.requestSandboxBypass === true &&
       invocation?.sessionId === agent.sessionId && !agent.archived && !this.lifecycle.has(agentId) && !agent.review &&
       !agent.accessRequest && this.listeners.size && ["thinking", "working", "permission"].includes(agent.phase) &&
       await this.isAuthorizedPublishOperation(agent, request);
@@ -9267,6 +9667,13 @@ ${delegationTeam}
 
   private async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    for (const timer of this.objectiveTimers.values()) clearTimeout(timer);
+    this.objectiveTimers.clear();
+    for (const item of this.state.workItems ?? []) {
+      if (item.objective?.status !== "running") continue;
+      item.objective.status = "paused";
+      item.objective.reason = "Server shut down. Review saved progress before explicitly resuming.";
+    }
     // Keep the saved providerReconnect records: they are the recovery source
     // for the next process. Only cancel the process-local timeout handles.
     for (const timer of this.reconnectTimers.values()) clearTimeout(timer);
