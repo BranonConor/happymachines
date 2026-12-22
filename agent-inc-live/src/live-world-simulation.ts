@@ -48,7 +48,14 @@ export function reconcileLiveWorldScene(
   scene.activeAgentSlots = shown.filter(({ actor }) => !!actor).map(({ slot }) => slot);
   const activity = shown.map(({ actor, workstationRecipeId }) => actor ? projectWorldActivity(actor, now, actor.activeTask,
     workstationDefinitionFor(environment, workstationRecipeId).activityKeywords) : null);
-  const presence = shown.map(({ actor }) => actor ? deskPresence(actor.status, actor.idleSince, now) : null);
+  const presence = shown.map(({ actor }, index) => {
+    if (!actor) return null;
+    const projected = activity[index]?.presence;
+    // A live task can supersede a stale idle provider phase. Its character
+    // must not take an idle break while the same projection shows work.
+    if (projected === "thinking" || projected === "working" || projected === "blocked") return "working";
+    return deskPresence(actor.status, actor.idleSince, now);
+  });
   const loungeSpots = assignLoungeSpots(presence.slice(minimumDesks).map(value => value === "break"), environment);
   const representedSlots = new Set<number>();
   shown.forEach(({ slot, actor, destination: deskDestination }, workstationIndex) => {
