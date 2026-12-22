@@ -8283,6 +8283,7 @@ test("objective failed human-verification save never leaves a success-shaped com
     await assert.rejects(room.controlObjective(item.id, "verify", room.state.tasks!.at(-1)!.id, "Inspected every acceptance criterion."), /persistence failure/);
     assert.equal(objective.status, "error");
     assert.equal(objective.completion, undefined);
+    assert.equal(room.state.assignments![0].verifiedObjectives?.length ?? 0, 0);
   } finally { await room.close(); }
 });
 
@@ -8365,6 +8366,7 @@ test("objective cancellation revokes an in-flight human completion save", async 
     assert.equal(objective.status, "cancelled");
     assert.equal(objective.completion, undefined);
     assert.equal((store.saved as Room).workItems![0].objective!.status, "cancelled");
+    assert.equal((store.saved as Room).assignments![0].verifiedObjectives?.length ?? 0, 0);
   } finally { await room.close(); }
 });
 
@@ -8609,6 +8611,99 @@ test("objective progress and budgets survive history pruning while paused", asyn
     await restarted.controlObjective(item.id, "resume", recovered.runIds.at(-1)!);
     assert.equal(recovered.objective!.turnsUsed, 2);
   } finally { await restarted.close(); }
+});
+
+test("human-verified objective evidence remains attributed after task pruning, reassignment, and restart", async () => {
+  const { room, store, adapter, session, agent, item } = await objectiveFixture(undefined, undefined, 50);
+  const assignmentId = agent.assignmentId!;
+  await finishObjective(session, "Goal reached");
+  const taskId = room.state.tasks!.at(-1)!.id;
+  const assignment = room.state.assignments!.find(candidate => candidate.id === assignmentId)!;
+  assert.equal(assignment.verifiedObjectives?.length ?? 0, 0, "an agent completion claim is not verification");
+  const evidence = "Human inspected the release notes against each requested change.";
+  await room.controlObjective(item.id, "verify", taskId, evidence);
+  assert.deepEqual(assignment.verifiedObjectives?.map(record => ({
+    workItemId: record.workItemId, taskId: record.taskId, goal: record.goal, evidence: record.evidence,
+  })), [{ workItemId: item.id, taskId, goal: item.goal, evidence }]);
+  await room.newAssignment(agent.id, "New assignment");
+  const current = room.state.agents.find(candidate => candidate.id === agent.id)!;
+  const nextSession = adapter.sessions.get(current.sessionId)!;
+  for (let index = 0; index < 55; index++) {
+    await room.send(agent.id, `Ordinary message ${index}`);
+    await finishObjective(nextSession, "Ordinary reply");
+  }
+  assert.equal(room.state.tasks!.some(task => task.id === taskId), false);
+  assert.equal(room.state.workItems!.some(candidate => candidate.id === item.id), false);
+  await room.close();
+  const restored = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const saved = restored.state.assignments!.find(candidate => candidate.id === assignmentId)!;
+    assert.equal(saved.personaId, agent.id);
+    assert.equal(saved.verifiedObjectives?.[0].taskId, taskId);
+    assert.equal(saved.verifiedObjectives?.[0].workItemId, item.id);
+    assert.equal(saved.verifiedObjectives?.[0].evidence, evidence);
+    assert.equal(restored.state.assignments!.find(candidate => candidate.id === current.assignmentId)?.verifiedObjectives?.length ?? 0, 0);
+    assert.equal(restored.state.progression!.length, 0, "human verification does not award career progression");
+  } finally { await restored.close(); }
+  const misplaced = structuredClone(store.saved) as Room;
+  const oldAssignment = misplaced.assignments!.find(candidate => candidate.id === assignmentId)!;
+  const newAssignment = misplaced.assignments!.find(candidate => candidate.id === current.assignmentId)!;
+  newAssignment.verifiedObjectives = oldAssignment.verifiedObjectives;
+  delete oldAssignment.verifiedObjectives;
+  store.saved = structuredClone(misplaced);
+  await assert.rejects(RoomController.open(adapter, store, "/dedicated"), /verified objective attribution/);
+  assert.deepEqual(store.saved, misplaced, "pruned evidence cannot be moved to another assignment");
+});
+
+test("legacy verified objectives migrate and reject mismatched ownership without overwriting state", async () => {
+  const { room, store, adapter, session, agent, item } = await objectiveFixture();
+  await finishObjective(session, "Goal reached");
+  const taskId = room.state.tasks!.at(-1)!.id;
+  await room.controlObjective(item.id, "verify", taskId, "Human checked the original deliverables.");
+  await room.close();
+  const legacy = structuredClone(store.saved) as Room;
+  legacy.schemaVersion = 38;
+  delete legacy.assignments![0].verifiedObjectives;
+  store.saved = legacy;
+  const migrated = await RoomController.open(adapter, store, "/dedicated");
+  assert.equal(migrated.state.assignments![0].verifiedObjectives?.[0].taskId, taskId);
+  assert.equal(migrated.state.assignments![0].personaId, agent.id);
+  await migrated.close();
+  const damaged = structuredClone(store.saved) as Room;
+  damaged.assignments![0].verifiedObjectives![0].taskId = randomUUID();
+  store.saved = structuredClone(damaged);
+  await assert.rejects(RoomController.open(adapter, store, "/dedicated"), /verified objective attribution/);
+  assert.deepEqual(store.saved, damaged, "invalid ownership must not overwrite durable state");
+});
+
+test("verified objective excerpts remain bounded and recoverable with long command whitespace", async () => {
+  const prompt = `/goal ${" ".repeat(600)}${"Detailed objective ".repeat(60)}`;
+  const { room, store, adapter, session, item } = await objectiveFixture(prompt);
+  await finishObjective(session, "Goal reached");
+  await room.controlObjective(item.id, "verify", room.state.tasks!.at(-1)!.id, "Human checked the original deliverables.");
+  const excerpt = room.state.assignments![0].verifiedObjectives![0].goal;
+  assert.equal(excerpt.length, 500);
+  assert.ok(excerpt.startsWith("/goal Detailed objective "));
+  await room.close();
+  const restored = await RoomController.open(adapter, store, "/dedicated");
+  assert.equal(restored.state.assignments![0].verifiedObjectives![0].goal, excerpt);
+  await restored.close();
+});
+
+test("full verified objective history rejects verification without discarding evidence", async () => {
+  const { room, session, item, objective } = await objectiveFixture();
+  try {
+    await finishObjective(session, "Goal reached");
+    const assignment = room.state.assignments![0];
+    const record = { workItemId: randomUUID(), taskId: randomUUID(), agentId: item.agentId,
+      assignmentId: assignment.id, goal: "/goal Earlier work", evidence: "Human checked earlier work.", verifiedAt: Date.now() };
+    assignment.verifiedObjectives = Array.from({ length: 5_000 + MAX_AGENTS }, () => record);
+    await assert.rejects(room.controlObjective(item.id, "verify", room.state.tasks!.at(-1)!.id,
+      "Human checked the original deliverables."), /history is full/);
+    assert.equal(objective.status, "awaiting-verification");
+    assert.equal(assignment.verifiedObjectives.length, 5_000 + MAX_AGENTS);
+    delete assignment.verifiedObjectives;
+  } finally { await room.close(); }
 });
 
 test("objective schema migration pauses legacy completion claims and validates durable counters before saving", async () => {

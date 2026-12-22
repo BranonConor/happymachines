@@ -88,6 +88,12 @@ and your evidence. Choose **Resume objective** instead if more work is needed.
 This milestone does not add an autonomous verifier or artifact pipeline.
 Human verification of an already reported result does not spend a provider
 turn and remains available after restart, including after the final budgeted turn.
+The agent's career panel retains human-verified objective evidence with the
+original assignment, objective, and task IDs, even after task history is
+pruned. It stores an excerpt of at most 500 characters and no
+diff or generated output; verification does not award XP. Each assignment can
+retain 5,016 such records; when full, further verification is refused rather
+than silently discarding earlier evidence.
 
 Objectives persist in room state. After a restart, running work becomes
 paused for explicit review and resume; an uncertain provider turn is never

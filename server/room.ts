@@ -53,6 +53,9 @@ function stableTaskRevisionRequestId(taskId: string, reviewRequestId: string): s
 // reached. At most one task can run per office agent, so this is the maximum
 // short-lived persisted overflow that saved-state validation must accept.
 const MAX_PERSISTED_TASK_HISTORY = MAX_CONFIGURED_TASK_HISTORY + MAX_AGENTS;
+function objectiveExcerpt(goal: string): string {
+  return goal.replace(/^\/goal\s+/, "/goal ").slice(0, 500);
+}
 const MAX_PROJECT_MEMORIES = 12;
 const MAX_TASK_CONTEXT_GROUPS = 12;
 const MAX_MEETING_INTEGRATION_HISTORY = 20;
@@ -1150,6 +1153,7 @@ export class RoomController {
         : { agents: saved.agent ? [{ ...saved.agent, deskIndex: 0, archived: false, workspace, workspaceKind: "root", createdAt: now, updatedAt: now }] : [], error: saved.error, connected: saved.connected, workspace, revision: saved.revision }
       : { agents: [], error: null, connected: false, workspace, revision: 0 };
     const savedWithObjectiveBudgets = (state.schemaVersion ?? 0) >= 38;
+    const savedWithVerifiedObjectives = (state.schemaVersion ?? 0) >= 39;
     // Check collection containers before migrations traverse them. A partially
     // written or manually edited JSON file should fail with a useful message,
     // not a TypeError halfway through migration.
@@ -1484,6 +1488,7 @@ export class RoomController {
     if (state.schemaVersion === 35) state.schemaVersion = 36;
     if (state.schemaVersion === 36) state.schemaVersion = 37;
     if (state.schemaVersion === 37) state.schemaVersion = 38;
+    if (state.schemaVersion === 38) state.schemaVersion = 39;
     if (state.schemaVersion !== undefined) state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
     // Shared by the saved task, meeting, and assignment integrity checks below.
     // The map is built after migrations so old persisted states have normalized arrays.
@@ -1892,6 +1897,47 @@ export class RoomController {
     }
     if (state.tasks!.some(task => !runIdsByWorkItem.get(task.workItemId ?? "")?.has(task.id))) {
       throw new Error("Saved work item links are invalid; state was not changed.");
+    }
+    // Schema 38 already required explicit human verification. Preserve those
+    // records before their work items can age out of the task history.
+    if (!savedWithVerifiedObjectives && savedWithObjectiveBudgets) {
+      for (const item of state.workItems!) {
+        const completion = item.objective?.completion;
+        if (!completion) continue;
+        const assignment = savedAssignmentsById.get(item.assignmentId)!;
+        (assignment.verifiedObjectives ??= []).push({ workItemId: item.id, taskId: completion.taskId,
+          agentId: item.agentId, assignmentId: item.assignmentId,
+          goal: objectiveExcerpt(item.goal), evidence: completion.evidence, verifiedAt: completion.verifiedAt });
+      }
+    }
+    const verifiedObjectiveIds = new Set<string>();
+    for (const assignment of state.assignments!) {
+      if (assignment.verifiedObjectives === undefined) continue;
+      if (!Array.isArray(assignment.verifiedObjectives) || assignment.verifiedObjectives.length > MAX_PERSISTED_TASK_HISTORY) {
+        throw new Error("Saved verified objective history is invalid; state was not changed.");
+      }
+      for (const record of assignment.verifiedObjectives) {
+        const item = workItemsById.get(record?.workItemId);
+        const task = tasksById.get(record?.taskId);
+        if (!record || !/^[0-9a-f-]{36}$/i.test(record.workItemId) || !/^[0-9a-f-]{36}$/i.test(record.taskId) ||
+          record.assignmentId !== assignment.id || record.agentId !== assignment.personaId ||
+          verifiedObjectiveIds.has(record.workItemId) || typeof record.goal !== "string" ||
+          !isGoal(record.goal) || record.goal.length > 500 || typeof record.evidence !== "string" ||
+          !record.evidence.trim() || record.evidence.length > 2000 ||
+          !Number.isFinite(record.verifiedAt) || record.verifiedAt <= 0 ||
+          item && (item.assignmentId !== assignment.id || item.agentId !== assignment.personaId ||
+            objectiveExcerpt(item.goal) !== record.goal || item.objective?.status !== "completed" ||
+            item.objective.completion?.taskId !== record.taskId ||
+            item.objective.completion.evidence !== record.evidence || item.objective.completion.verifiedAt !== record.verifiedAt) ||
+          task && (task.assignmentId !== assignment.id || task.agentId !== assignment.personaId ||
+            task.workItemId !== record.workItemId || task.status !== "completed")) {
+          throw new Error("Saved verified objective attribution is invalid; state was not changed.");
+        }
+        verifiedObjectiveIds.add(record.workItemId);
+      }
+    }
+    if (state.workItems!.some(item => item.objective?.status === "completed" && !verifiedObjectiveIds.has(item.id))) {
+      throw new Error("Saved verified objective attribution is missing; state was not changed.");
     }
     if (state.personas!.some(persona => typeof persona.profile.instructions !== "string" ||
       persona.profile.instructions.length > 600 || typeof persona.setupCompleted !== "boolean")) {
@@ -2588,9 +2634,17 @@ export class RoomController {
           typeof evidence !== "string" || !evidence.trim() || evidence.length > 2000 || this.redact(evidence) !== evidence) {
           throw new Error("Inspect the deliverables and every acceptance criterion, then provide human verification evidence (1–2000 characters).");
         }
+        const assignment = this.state.assignments!.find(candidate => candidate.id === item.assignmentId)!;
+        if ((assignment.verifiedObjectives?.length ?? 0) >= MAX_PERSISTED_TASK_HISTORY) {
+          throw new Error("Verified objective history is full for this assignment; verification was not saved.");
+        }
         objective.status = "completed";
         objective.reason = "Completion explicitly verified by the human reviewer.";
         objective.completion = { evidence: evidence.trim(), verifiedAt: Date.now(), taskId: latest.id };
+        const record = { workItemId: item.id, taskId: latest.id, agentId: item.agentId, assignmentId: item.assignmentId,
+          goal: objectiveExcerpt(item.goal),
+          evidence: objective.completion.evidence, verifiedAt: objective.completion.verifiedAt };
+        (assignment.verifiedObjectives ??= []).push(record);
         this.objectiveVerifications.add(item.id);
         try {
           await this.publishObjectiveControl(item.id);
@@ -2599,6 +2653,7 @@ export class RoomController {
           if (objective.status === "completed") objective.status = "error";
           objective.reason = "Completion verification was not saved. Restart and review durable state.";
           delete objective.completion;
+          assignment.verifiedObjectives = assignment.verifiedObjectives!.filter(candidate => candidate !== record);
           this.failObjectives(error);
           throw error;
         }
@@ -2628,6 +2683,10 @@ export class RoomController {
       return;
     }
     if (action === "limit" && objective.status !== "running") return;
+    if (this.objectiveVerifications.has(item.id)) {
+      const assignment = this.state.assignments!.find(candidate => candidate.id === item.assignmentId)!;
+      assignment.verifiedObjectives = assignment.verifiedObjectives?.filter(record => record.workItemId !== item.id);
+    }
     if (action === "limit") objective.elapsedMs = objective.maxDurationMs;
     objective.status = action === "cancel" ? "cancelled" : action === "limit" ? "resource-limit" : "paused";
     delete objective.completion;
@@ -8858,7 +8917,7 @@ export class RoomController {
       const runningGroups = new Set(this.state.tasks.filter(item => item.status === "running")
         .map(item => item.runGroupId));
       const durableObjectives = (this.state.workItems ?? []).filter(item =>
-        item.objective && !objectiveTerminal(item.objective));
+        item.objective && (!objectiveTerminal(item.objective) || this.objectiveVerifications.has(item.id)));
       const objectiveGroups = new Set(durableObjectives.map(item => item.id));
       const objectiveLatest = new Set(durableObjectives.map(item => item.runIds.at(-1)));
       const oldestTerminal = this.state.tasks.findIndex(item => item.status !== "running" &&

@@ -3169,6 +3169,9 @@ function LiveOffice() {
     ].filter(item => !career.rewards.has(`${item.source}:${item.sourceId}:${item.source === "review" ? persona.id : ""}`) &&
       (item.source !== "assignment" || !career.rewards.has(`pr-assignment:${item.sourceId}`)));
     const evidence = rewardEvents.filter(event => event.personaId === persona.id);
+    const verifiedObjectives = (sdkRoom?.assignments ?? []).filter(item => item.personaId === persona.id)
+      .flatMap(assignment => assignment.verifiedObjectives ?? [])
+      .sort((a, b) => b.verifiedAt - a.verifiedAt);
     return <section className="career-panel panel-section" aria-label={`${persona.name} career`}>
       <h4>Career · {RANKS[level].name}</h4>
       <p>{earned} XP · {level + 1 < RANKS.length ?
@@ -3177,6 +3180,15 @@ function LiveOffice() {
         aria-valuemin={0} aria-valuemax={RANKS.at(-1)!.xp}><span style={{ width: `${Math.min(100, earned / RANKS.at(-1)!.xp * 100)}%` }} /></div>
       <p>Earned specialties: {[...career.specialties.get(persona.id) ?? []]
         .map(([name, points]) => `${name} ${points} XP`).join(" · ") || "None yet"}</p>
+      {verifiedObjectives.length > 0 && <>
+        <h4>Human-verified objectives</h4>
+        <p>Verification records do not award XP. Objective excerpts are limited to 500 characters.</p>
+        <ul>{verifiedObjectives.map(record => <li key={record.workItemId}>
+          <strong>{record.goal}</strong>
+          <span>{record.evidence} · {new Date(record.verifiedAt).toLocaleString()}</span>
+          <small>Assignment: {record.assignmentId} · Objective: {record.workItemId} · Task: {record.taskId}</small>
+        </li>)}</ul>
+      </>}
       {level + 1 < RANKS.length && earned >= RANKS[level + 1].xp &&
         <AppButton type="button" onClick={() => {
           if (window.confirm(`Promote ${persona.name} to ${RANKS[level + 1].name}? Cosmetic title only; no permissions change.`)) {
