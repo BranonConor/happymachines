@@ -14,7 +14,7 @@ import { GitHubRepositories } from "./github-repositories.js";
 import { safeProviderError } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
 import { openOwnedConnectionStore } from "./connection-ownership.js";
-import { blocksProviderEntryRequest, selectProviderEntry } from "./provider-entry.js";
+import { blocksProviderEntryRequest, saveModelProfile, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction } from "./connection-actions.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
 import type { NewAgentProfile } from "./types.js";
@@ -830,7 +830,7 @@ const server = createServer(async (request, response) => {
       }
       if (url.pathname === "/api/model-profile" && request.method === "POST") {
         const body = await payload(request);
-        await room.addModelProfile(body);
+        await saveModelProfile(room, connectionStore, chatGPTSignIn, body);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/model-default" && request.method === "POST") {

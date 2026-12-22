@@ -251,14 +251,24 @@ third-party Claude subscription use may require Anthropic approval. Neither is
 presented as a working entry route. Credential storage consent is not provider
 authorization or tool approval.
 
-Before **40**, define capability and model availability semantics per
-connection, distinguish catalog from authorized inference, preserve immutable
-assignment selections, and verify create/resume/send/abort, tool attribution,
-permissions, and failure handling per supported adapter. Unsupported features
-must remain explicit, not silently approximated. Establish the exact Codex
-version and protocol compatibility; resolve Claude's product policy and
-supported route; validate Copilot's actual auth lifecycle. **41** requires
-separately authorized live acceptance and enforceable isolation/limits.
+The locally testable **40** continuity path now validates ChatGPT model profiles
+against the selected account's current catalog at the server write boundary;
+catalog reads require the plan-usage scope, and profile creation is serialized
+against account refresh/disconnect changes. Claude Code model profiles likewise
+require an active local Claude connection. Catalog presence is not an inference
+authorization result or a successful turn. The default profile changes only
+through its explicit setting, while each assignment stores an immutable profile
+snapshot; an explicit assignment switch creates a new session and retains the
+prior assignment's messages and profile. Existing scripted adapter and room
+tests cover create/resume/send, tool/permission translation, and lifecycle
+continuity without live credentials.
+
+This closes the feasible local routing-continuity gap, not provider validation
+or the full **39** parity claim. Remaining external limits are the unpinned
+Codex executable/protocol compatibility, Anthropic's unresolved third-party
+subscription approval and supported route, and Copilot's unvalidated account
+authentication lifecycle. **41** requires separately authorized live
+acceptance and enforceable isolation/limits.
 Milestone 36's live beta remains blocked as described in
 [beta readiness](beta-readiness.md).
 
