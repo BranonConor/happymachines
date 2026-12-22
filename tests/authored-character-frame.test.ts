@@ -59,6 +59,8 @@ test("standing-only styles resolve their own approved art across modes and direc
     ["gold", "teammate-gold-jacket-8dir-review-01"],
     ["blue", "teammate-blue-jacket-8dir-review-01"],
     ["aqua", "teammate-aqua-pullover-8dir-review-01"],
+    ["plum", "teammate-plum-jacket-8dir-review-01"],
+    ["blush", "blush-standing-8dir-review-01"],
   ] as const) {
     const character = characterDefinitionById(`happymachines.studio-${name}`);
     const definition = character.spriteArt!;
@@ -115,9 +117,10 @@ test("selectable catalog retains the animated and standing-only styles", () => {
   const styles = selectableCharacterDefinitions.filter(item => item.id.startsWith("happymachines.studio-"));
   assert.deepEqual(styles.map(item => [item.id, item.staticFallback]), [
     ["happymachines.studio-aqua", true], ["happymachines.studio-blue", true],
-    ["happymachines.studio-copper", false], ["happymachines.studio-gold", true],
+    ["happymachines.studio-blush", true], ["happymachines.studio-copper", false],
+    ["happymachines.studio-gold", true],
     ["happymachines.studio-lilac", false], ["happymachines.studio-mint", false],
-    ["happymachines.studio-rose", true],
+    ["happymachines.studio-plum", true], ["happymachines.studio-rose", true],
   ]);
 });
 
