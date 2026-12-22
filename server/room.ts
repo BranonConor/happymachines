@@ -677,8 +677,11 @@ function composeTaskPrompt(prompt: string, contexts: { label: string; content?: 
   return { prompt: [prompt, ...included].join("\n\n"), includedContexts: included, omittedContextSources: omitted };
 }
 
-/** Active conversation messages are already saved on the live agent record. */
-function omitDuplicateActiveTranscripts(room: Room): void {
+/** Keep process-only connection state and duplicate transcripts out of durable room data. */
+function prepareRoomForStorage(room: Room): void {
+  for (const agent of room.agents) {
+    if (agent.sessionConnection === "paused") delete agent.sessionConnection;
+  }
   const activeAssignmentIds = new Set(room.agents.filter(agent => !agent.archived && !!agent.assignmentId)
     .map(agent => agent.assignmentId!));
   for (const assignment of room.assignments ?? []) {
@@ -1067,6 +1070,7 @@ export class RoomController {
   private retryAgentOperations = new Map<string, Promise<void>>();
   private reconnectAttempts = new Map<string, number>();
   private automaticReconnects = new Set<string>();
+  private startupRestorationPaused = false;
   private shuttingDown = false;
   /** Make repeated shutdown signals share the same save-and-disconnect sequence. */
   private shutdownOperation?: Promise<void>;
@@ -1128,7 +1132,7 @@ export class RoomController {
     verifyPr: (repository: string, number: number) => Promise<MergedPullRequest> = verifyMergedPullRequest,
     maxAutomaticMeetingFollowUps = DEFAULT_MAX_AUTOMATIC_MEETING_FOLLOWUPS,
     maxTaskHistory = DEFAULT_MAX_TASK_HISTORY,
-    randomCharacterDefinition = Math.random): Promise<RoomController> {
+    randomCharacterDefinition = Math.random, manualProviderStartup = false): Promise<RoomController> {
     if (!Number.isInteger(meetingTimeoutMs) || meetingTimeoutMs < 1 || meetingTimeoutMs > MEETING_TIMEOUT_MS) {
       throw new Error("Meeting timeout must be a positive bounded number of milliseconds.");
     }
@@ -1233,7 +1237,7 @@ export class RoomController {
           !Number.isFinite(agent.providerReconnect.nextAttemptAt) || agent.providerReconnect.nextAttemptAt < 0 ||
           typeof agent.providerReconnect.assignmentId !== "string" || !agent.providerReconnect.assignmentId)) ||
         (agent.sessionStartup !== undefined && !["starting", "failed"].includes(agent.sessionStartup)) ||
-        (agent.sessionConnection !== undefined && !["starting", "ready", "failed"].includes(agent.sessionConnection)) ||
+        (agent.sessionConnection !== undefined && !["starting", "ready", "failed", "paused"].includes(agent.sessionConnection)) ||
         (agent.workspaceReady !== undefined && agent.workspaceReady !== false) ||
         (agent.workspaceReady === false && (!agent.sessionStartup || agent.workspaceKind !== "scratch" ||
           agent.workspace !== join(workspace, "agents", agent.id))) ||
@@ -1244,6 +1248,7 @@ export class RoomController {
     }
     const room = new RoomController(adapter, store, state, worktreeRoot, repositories, meetingTimeoutMs, verifyPr,
       state.teamConcurrency, maxTaskHistory, randomCharacterDefinition);
+    room.startupRestorationPaused = manualProviderStartup && state.agents.some(agent => !agent.archived);
     room.state.connected = false;
     room.state.error = null;
     if (room.state.usage) room.state.usage.stale = true;
@@ -1256,7 +1261,7 @@ export class RoomController {
     for (const agent of [...room.state.agents].sort((a, b) => Number(a.archived) - Number(b.archived) || (a.deskIndex ?? a.lastDeskIndex ?? 0) - (b.deskIndex ?? b.lastDeskIndex ?? 0))) {
       // A saved "ready" value describes the previous server process. Never
       // present it as a live connection until this process has restored it.
-      agent.sessionConnection = agent.archived ? undefined :
+      agent.sessionConnection = agent.archived ? undefined : manualProviderStartup ? "paused" :
         agent.sessionStartup === "failed" || agent.providerReconnect || agent.phase === "error" ? "failed" : "starting";
       const savedReconnect = agent.providerReconnect;
       if (!savedReconnect || savedReconnect.assignmentId !== agent.assignmentId || agent.archived || agent.phase !== "error") {
@@ -2476,7 +2481,7 @@ export class RoomController {
     this.accountObjectiveTime();
     this.syncAssignmentMessages();
     const persisted = structuredClone(this.state);
-    omitDuplicateActiveTranscripts(persisted);
+    prepareRoomForStorage(persisted);
     for (const agent of persisted.agents) delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
@@ -2506,7 +2511,7 @@ export class RoomController {
     this.syncAssignmentMessages();
     const snapshot = structuredClone(this.state);
     const persisted = structuredClone(snapshot);
-    omitDuplicateActiveTranscripts(persisted);
+    prepareRoomForStorage(persisted);
     for (const agent of persisted.agents) delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
@@ -2960,7 +2965,7 @@ export class RoomController {
 
   private scheduleTransientReconnect(agent: Agent, message: string, restoreSavedDeadline = false): void {
     const delays = PROVIDER_RECONNECT_DELAYS[this.state.providerReconnectPreset ?? "steady"];
-    if (this.shuttingDown || agent.phase !== "error" || !this.isTransientProviderError(message) || agent.archived || this.lifecycle.has(agent.id) ||
+    if (this.shuttingDown || agent.sessionConnection === "paused" || agent.phase !== "error" || !this.isTransientProviderError(message) || agent.archived || this.lifecycle.has(agent.id) ||
       agent.activity.startsWith("Provider disconnected")) return;
     const assignmentId = agent.assignmentId;
     if (!assignmentId) return;
@@ -3030,6 +3035,13 @@ export class RoomController {
     if (this.state.providerEntry === "required" || this.entrySaveUncertain) {
       return forceProbe ? Promise.reject(new Error("Choose a provider, account and model before entering the office.")) : Promise.resolve();
     }
+    if (this.startupRestorationPaused && !forceProbe) return Promise.resolve();
+    if (forceProbe) {
+      this.startupRestorationPaused = false;
+      for (const agent of this.state.agents) {
+        if (agent.sessionConnection === "paused") agent.sessionConnection = "failed";
+      }
+    }
     if (this.connecting) {
       if (!forceProbe) return this.connecting;
       // An explicit retry may arrive while the lightweight startup call is
@@ -3048,7 +3060,7 @@ export class RoomController {
   }
 
   private async connectSessions(forceProbe = false): Promise<void> {
-    const pending = this.state.agents.filter(agent => !agent.archived && !this.lifecycle.has(agent.id) &&
+    const pending = this.state.agents.filter(agent => !agent.archived && agent.sessionConnection !== "paused" && !this.lifecycle.has(agent.id) &&
       !agent.providerReconnect &&
       agent.sessionStartup !== "failed" && (!this.sessions.has(agent.id) || agent.phase === "error"));
     for (const agent of pending) agent.sessionConnection = "starting";
@@ -3183,6 +3195,7 @@ export class RoomController {
     if (["thinking", "working", "permission"].includes(agent.phase)) {
       throw new Error("Wait for the active turn or permission request to finish before reconnecting.");
     }
+    this.startupRestorationPaused = false;
     const assignmentId = agent.assignmentId;
     const connectionWasRevoked = () => agent.assignmentId !== assignmentId ||
       agent.activity.startsWith("Provider disconnected");
@@ -3280,7 +3293,7 @@ export class RoomController {
       snapshot.providerEntry = "complete";
       snapshot.revision++;
       const persisted = structuredClone(snapshot);
-      omitDuplicateActiveTranscripts(persisted);
+      prepareRoomForStorage(persisted);
       this.saving = this.saving.catch(error => { console.error("Previous room save failed:", error); })
         .then(() => this.store.write(persisted));
       try { await this.saving; }
@@ -3767,6 +3780,7 @@ export class RoomController {
       // this durable starting record for the next process to restore instead
       // of launching a provider session after shutdown has started.
       if (this.shuttingDown) return agent;
+      this.startupRestorationPaused = false;
       const startupOperation = this.startAgentSession(agent, profile).catch(error => {
         // A shutdown interruption is recoverable: retain "starting" so the
         // next process retries workspace/session setup instead of treating it
@@ -6816,6 +6830,7 @@ export class RoomController {
 
   private dispatchReadyMeetingFollowUps(): Promise<void> {
     const pass = this.meetingFollowUpScheduler.then(async () => {
+      if (this.startupRestorationPaused) return;
       await this.startReadyAutomaticTeamRevisions();
       await this.runReadyMeetingFollowUps();
       await this.prepareReadyMeetingIntegrations();
