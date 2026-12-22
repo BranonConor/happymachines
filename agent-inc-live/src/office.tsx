@@ -62,7 +62,7 @@ import { acceptedHandoffHistory } from "../../shared/achievement-history";
 import { delegationTeamOptions, hasAvailableTeamDelegate, teamSuccessCheckLabel, teamSuccessCheckSummary } from "../../shared/team-delegation";
 import { meetingRecommendationCandidates } from "./meeting-recommendations";
 import { isTaskReviewVersion, pullRequestEvidenceScope, taskHasReviewableChanges, taskReviewHasLaterCodeChanges, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
-import { subscribeToOfficeRoom } from "./office-room-feed";
+import { subscribeToOfficeRoom, type OfficeFeedStatus } from "./office-room-feed";
 import { TaskCheckSession, taskCheckFreshness } from "./task-check-session";
 import type { CodeDiffFile } from "./code-diff-workspace";
 import { greetingForPersona } from "./greeting";
@@ -451,11 +451,12 @@ function saveQueuedPrompts(queued: readonly QueuedPrompt[]): void {
   } catch { /* Storage may be unavailable. */ }
 }
 
-function DelegationTeamSettings({ manager, coworkers, onSave }: {
+function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable }: {
   manager: AgentPersona;
   coworkers: { id: string; name: string; role?: string; specialties?: string[]; availability: string;
     projectAccess?: string; projectAccessDetail?: string }[];
   onSave: (memberIds: string[] | null) => Promise<boolean>;
+  updatesAvailable: boolean;
 }) {
   const [scope, setScope] = useState<"office" | "team">(manager.teamMemberIds === undefined ? "office" : "team");
   const [memberIds, setMemberIds] = useState(manager.teamMemberIds ?? []);
@@ -515,7 +516,8 @@ function DelegationTeamSettings({ manager, coworkers, onSave }: {
       })}
       {memberIds.length === 0 && <p className="text-muted-foreground">With no teammates selected, new automatic assignments pause.</p>}
     </fieldset>}
-    <Button type="button" size="sm" className="self-start" disabled={saving || !changed} onClick={() => void save()}>
+    {!updatesAvailable && <p role="status">Team changes can be saved when live office updates reconnect. Your selections remain here.</p>}
+    <Button type="button" size="sm" className="self-start" disabled={saving || !changed || !updatesAvailable} onClick={() => void save()}>
       {saving ? "Saving…" : "Save team"}
     </Button>
   </section>;
@@ -535,6 +537,7 @@ function LiveOffice() {
   const worldEnvironments = useMemo(() => [...builtInWorldEnvironments, ...customWorldEnvironments], [builtInWorldEnvironments, customWorldEnvironments]);
   const sceneClockRef = useRef<number | null>(null);
   const [connection, setConnection] = useState("Connecting to local Copilot SDK…");
+  const [officeFeedStatus, setOfficeFeedStatus] = useState<OfficeFeedStatus>({ state: "connecting" });
   const [panelOpen, setPanelOpen] = useState(false);
   const [showAllWork, setShowAllWork] = useState(false);
   const [workSearch, setWorkSearch] = useState("");
@@ -1552,7 +1555,7 @@ function LiveOffice() {
     };
   }, []);
 
-  useEffect(() => subscribeToOfficeRoom((next: SdkRoom) => receiveRoom(next), setConnection), []);
+  useEffect(() => subscribeToOfficeRoom((next: SdkRoom) => receiveRoom(next), setConnection, setOfficeFeedStatus), []);
 
   useEffect(() => {
     let disposed = false;
@@ -5527,6 +5530,15 @@ function LiveOffice() {
             )}
             {!selectedAgent && !agentCreationPending && tab === "agents" && (
               <section className="activity-view conversations-list" aria-label="Agents and conversations">
+                {!sdkRoom ? <div className="org-feed-status" role={officeFeedStatus.state === "interrupted" ? "alert" : "status"}>
+                  {officeFeedStatus.state === "interrupted"
+                    ? <><strong>Office roster unavailable</strong><p>{officeFeedStatus.message} Waiting for the office connection to recover.</p></>
+                    : <p>Loading office roster…</p>}
+                </div> : officeFeedStatus.state !== "live" && <div className="org-feed-status" role="status">
+                  <strong>Showing the last received office data</strong>
+                  <p>{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Connecting to live office updates…"}
+                    {" "}Agent status and team membership may have changed.</p>
+                </div>}
                 {!!sdkRoom?.agents.length && <div className="org-roster-toggle" aria-label="Roster view">
                   <Button size="sm" variant={rosterView === "organization" ? "secondary" : "ghost"}
                     aria-pressed={rosterView === "organization"} onClick={() => setRosterView("organization")}>Organization</Button>
@@ -5550,7 +5562,7 @@ function LiveOffice() {
                 </div>}
                 {rosterView === "organization" && !!sdkRoom?.agents.length && !sdkRoom.agents.some(agent => !agent.archived) &&
                   <p className="org-notice px-4">All agents are archived. Open People to restore them.</p>}
-                {!(sdkRoom?.agents.length) && <Empty className="agents-empty">
+                {sdkRoom && !sdkRoom.agents.length && <Empty className="agents-empty">
                   <EmptyHeader>
                     <EmptyMedia variant="icon"><MenuIcon aria-hidden="true" /></EmptyMedia>
                     <EmptyTitle>Your office is ready for its first agent.</EmptyTitle>
@@ -5815,6 +5827,7 @@ function LiveOffice() {
                               ...readProjects.map(name => `Read · ${name}`)].join("\n") || "No verified project access" };
                         }),
                         sdkRoom?.personas ?? [])}
+                      updatesAvailable={officeFeedStatus.state === "live"}
                       onSave={memberIds => act("persona-delegation-team", { personaId: selectedPersona.id, memberIds })} />}
                     <Disclosure.Root className="agent-settings-more panel-section">
                       <Disclosure.Trigger>More options · notes, career, projects & assignments</Disclosure.Trigger>

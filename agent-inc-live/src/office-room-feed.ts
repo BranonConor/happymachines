@@ -1,10 +1,15 @@
 import type { AssistantStreamUpdate, Room } from "../../server/types";
 import { publishStreamedMessage } from "./streamed-message-store";
 
+export type OfficeFeedStatus =
+  | { state: "connecting" | "live" }
+  | { state: "interrupted"; message: string };
+
 /** One room feed for the lifetime of the office UI, independent of scene loading. */
 export function subscribeToOfficeRoom<Snapshot extends Room>(
   onSnapshot: (snapshot: Snapshot) => void,
   onStatus: (message: string) => void,
+  onFeedStatus?: (status: OfficeFeedStatus) => void,
 ): () => void {
   let disposed = false;
   let feed: EventSource | undefined;
@@ -25,6 +30,7 @@ export function subscribeToOfficeRoom<Snapshot extends Room>(
     }
   };
   const connect = async () => {
+    let receivedStreamSnapshot = false;
     try {
       // Opening the page establishes the local session cookie. Repeat only
       // when a closed feed needs a new cookie, such as after a server restart.
@@ -35,8 +41,15 @@ export function subscribeToOfficeRoom<Snapshot extends Room>(
       feed = stream;
       stream.onmessage = event => {
         if (disposed || feed !== stream) return;
-        try { receiveSnapshot(JSON.parse(event.data) as Snapshot); }
-        catch (error) { onStatus(`Office update failed: ${error instanceof Error ? error.message : String(error)}`); }
+        try {
+          receiveSnapshot(JSON.parse(event.data) as Snapshot);
+          receivedStreamSnapshot = true;
+          onFeedStatus?.({ state: "live" });
+        } catch (error) {
+          const message = `Office update failed: ${error instanceof Error ? error.message : String(error)}`;
+          onStatus(message);
+          onFeedStatus?.({ state: "interrupted", message });
+        }
       };
       stream.addEventListener("stream-message", event => {
         if (disposed || feed !== stream) return;
@@ -54,7 +67,9 @@ export function subscribeToOfficeRoom<Snapshot extends Room>(
       });
       stream.addEventListener("error", () => {
         if (disposed || feed !== stream) return;
-        onStatus("Connection interrupted; reconnecting to the local office…");
+        const message = "Connection interrupted; reconnecting to the local office…";
+        onStatus(message);
+        onFeedStatus?.({ state: "interrupted", message });
         // EventSource handles transient network drops itself. HTTP rejection
         // closes it permanently and needs a fresh page handshake.
         if (stream.readyState === EventSource.CLOSED) {
@@ -69,6 +84,8 @@ export function subscribeToOfficeRoom<Snapshot extends Room>(
       if (!disposed && feed === stream) receiveSnapshot(snapshot);
     } catch (error) {
       if (disposed) return;
+      const message = `Cannot load office data: ${error instanceof Error ? error.message : String(error)}`;
+      if (!receivedStreamSnapshot) onFeedStatus?.({ state: "interrupted", message });
       if (feed) return; // The already-open stream can still deliver a snapshot.
       onStatus(`Cannot reach local SDK office: ${error instanceof Error ? error.message : String(error)}`);
       scheduleReconnect();
