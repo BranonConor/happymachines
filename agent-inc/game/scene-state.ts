@@ -11,6 +11,8 @@ export type SceneAgent = {
   /** Presentation-only work phase; it never controls task execution. */
   activity?: SceneAgentActivity;
   deskIdle?: boolean;
+  /** The active handoff speaker has a visual seat, not a harness reservation. */
+  meetingSeated?: boolean;
   x: number;
   z: number;
   target: Point;

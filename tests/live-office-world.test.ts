@@ -8,6 +8,7 @@ import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
 import { assignLoungeSpots, isLoungeSeat, unreachablePresentationTargets } from "../agent-inc/game/live-layout.js";
 import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
+import { applyShift } from "../agent-inc-live/src/commute.js";
 import { advanceTeamResultReceipt, advanceTeamResultsReceipt, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel,
   teamUpdateCounts, teamUpdatesByManager, type NestedTeamWork, type TeamOwnerUpdate } from "../agent-inc-live/src/team-updates.js";
 import { projectRoomToWorkstations, type WorldProjectionRoom } from "../agent-inc-live/src/world-projection.js";
@@ -45,6 +46,97 @@ test("office lounge uses the two approved sofa seats per side and returns overfl
   for (let slot = 4; slot < 16; slot++) {
     assert.deepEqual(scene.agents[slot]?.target, destinations[slot - 4] ?? workstations[slot].destination);
   }
+});
+
+test("only an active handoff speaker visits a lounge seat and returns to real work", () => {
+  const environment = LIVE_OFFICE_ENVIRONMENT;
+  const meeting: Meeting = { id: "handoff", kind: "meeting", status: "open", agenda: "Coordinate",
+    participantIds: ["speaker", "other"], sharedText: "", maxTurns: 2, nextIndex: 0,
+    turns: [], summary: "", owners: [], createdAt: 1_000, updatedAt: 1_000 };
+  const snapshot: WorldProjectionRoom = {
+    agents: [
+      { id: "speaker", sessionId: "speaker-session", assignmentId: "speaker-assignment", phase: "idle",
+        activity: "Ready", archived: false, deskIndex: 0, createdAt: 1_000, updatedAt: 1_000, idleSince: 1_000 },
+      { id: "other", sessionId: "other-session", phase: "working", activity: "Working", archived: false,
+        deskIndex: 1, createdAt: 1_000, updatedAt: 1_000 },
+      ...Array.from({ length: 4 }, (_, index) => ({ id: `idle-${index}`, sessionId: `idle-session-${index}`,
+        phase: "idle" as const, activity: "Ready", archived: false, deskIndex: index + 4,
+        createdAt: 1_000, updatedAt: 1_000, idleSince: 1_000 })),
+    ],
+    meetings: [meeting],
+    tasks: [{ id: "real-work", agentId: "speaker", assignmentId: "speaker-assignment", userMessageId: "prompt",
+      goal: "Prepare the handoff", status: "running", startedAt: 1_000, updatedAt: 1_000, traceIds: [], trace: [] }],
+  };
+  const scene = createLiveWorldScene(environment);
+  const occupied: boolean[] = [];
+  const project = () => {
+    const saved = structuredClone(snapshot);
+    const placements = projectRoomToWorkstations(snapshot, environment);
+    reconcileLiveWorldScene(scene, placements, occupied, environment, 200_000);
+    assert.deepEqual(snapshot, saved, "scene projection never changes the durable meeting or actors");
+    return placements;
+  };
+  let placements = project();
+  assert.equal(placements[0]!.actor!.meetingTurn, false, "an open handoff is not an active turn");
+  meeting.status = "running";
+  placements = project();
+  const speaker = scene.agents[0]!;
+  assert.equal(placements[0]!.actor!.meetingTurn, true);
+  assert.equal(placements[1]!.actor!.meetingTurn, false);
+  assert.equal(speaker.meetingSeated, true);
+  assert.ok(isLoungeSeat(speaker.target, environment));
+  assert.deepEqual(scene.agents[1]!.target, placements[1]!.destination);
+  const occupiedSeats = [0, 4, 5, 6, 7].map(slot => scene.agents[slot]!.target)
+    .filter(point => isLoungeSeat(point, environment));
+  assert.equal(occupiedSeats.length, 4);
+  assert.equal(new Set(occupiedSeats.map(point => JSON.stringify(point))).size, 4);
+  for (let i = 0; i < 80; i++) moveLiveWorldAgents(scene, 0.5);
+  assert.equal(speaker.state, "idle", "the speaker uses the existing seated idle pose at the lounge");
+  assert.deepEqual({ x: speaker.x, z: speaker.z }, speaker.target);
+  assert.equal(speaker.taskId, 1, "the running turn remains visibly active");
+  assert.ok(!applyShift(scene, placements, new Date(2026, 6, 7, 22).getTime()).includes(0));
+  const restored = structuredClone(snapshot);
+  const rebuilt = createLiveWorldScene(environment);
+  reconcileLiveWorldScene(rebuilt, projectRoomToWorkstations(restored, environment), [], environment, 200_000);
+  assert.deepEqual(rebuilt.agents[0]!.target, speaker.target, "a saved running turn reconstructs its presentation");
+  assert.deepEqual(restored, snapshot);
+
+  meeting.status = "open";
+  snapshot.agents[0]!.phase = "working";
+  snapshot.agents[0]!.updatedAt = 201_000;
+  placements = project();
+  assert.equal(speaker.meetingSeated, false);
+  assert.deepEqual(speaker.target, placements[0]!.destination);
+  for (let i = 0; i < 80; i++) moveLiveWorldAgents(scene, 0.5);
+  assert.equal(speaker.state, "working");
+  for (const status of ["completed", "cancelled", "interrupted"] as const) {
+    meeting.status = status;
+    assert.equal(project()[0]!.actor!.meetingTurn, false);
+    assert.deepEqual(speaker.target, placements[0]!.destination);
+  }
+  meeting.status = "running";
+  meeting.nextIndex = 1;
+  placements = project();
+  assert.equal(placements[0]!.actor!.meetingTurn, false);
+  assert.equal(placements[1]!.actor!.meetingTurn, true, "nextIndex selects the next actual speaker");
+  assert.equal(snapshot.tasks![0]!.status, "running");
+});
+
+test("a running handoff falls back to the workstation in a room without lounge seating", () => {
+  const environment = { ...LIVE_OFFICE_ENVIRONMENT, lounge: undefined };
+  const meeting: Meeting = { id: "handoff", kind: "review", status: "running", agenda: "Review",
+    participantIds: ["speaker", "other"], sharedText: "Material", maxTurns: 1, nextIndex: 0,
+    turns: [], summary: "", owners: [], createdAt: 1, updatedAt: 2 };
+  const snapshot: WorldProjectionRoom = { meetings: [meeting], agents: [
+    { id: "speaker", sessionId: "session", phase: "idle", activity: "Ready", archived: false,
+      deskIndex: 0, createdAt: 1, updatedAt: 1, idleSince: 1 },
+  ] };
+  const placements = projectRoomToWorkstations(snapshot, environment);
+  const scene = createLiveWorldScene(environment);
+  reconcileLiveWorldScene(scene, placements, [], environment, 200_000);
+  assert.deepEqual(scene.agents[0]!.target, placements[0]!.destination);
+  assert.equal(scene.agents[0]!.meetingSeated, false);
+  assert.equal(scene.agents[0]!.taskId, 1);
 });
 
 test("agent workstation facing follows the authored quarter-turn", () => {

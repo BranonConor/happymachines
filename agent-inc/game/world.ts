@@ -2864,7 +2864,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const atDesk = isLive && agent.target.x === agentDeskPositions[index]?.x &&
           agent.target.z === agentDeskPositions[index]?.z;
         const seated = isLive && agent.state === "idle" &&
-          (atDesk || !defaultDeskSlots.has(index) && isLoungeSeat(agent.target, environment));
+          (atDesk || (agent.meetingSeated || !defaultDeskSlots.has(index)) && isLoungeSeat(agent.target, environment));
         model.idleBlend = THREE.MathUtils.damp(model.idleBlend, agent.state === "idle" ? 1 : 0, 5, frameDelta);
         const activityMotion = isLive && agent.state === "working" && agent.activity !== "celebrating"
           ? (model.characterDefinition.activityMotion ?? DEFAULT_CHARACTER_ACTIVITY_MOTION)[agent.activity ?? "working"] : undefined;
