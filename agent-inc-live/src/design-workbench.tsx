@@ -21,7 +21,7 @@ import type { LiveNoticeActivity } from "../../agent-inc/game/sprite-art";
 import { environmentNavigationIssues } from "../../agent-inc/game/live-layout";
 import { ACTIVE_ENVIRONMENT_KEY, ACTIVATE_ENVIRONMENT_KEY, CUSTOM_ENVIRONMENT_INDEX_KEY, ENVIRONMENT_ACTIVATION_EVENT, ENVIRONMENT_ACTIVATION_RESULT_EVENT, ENVIRONMENT_ACTIVATION_RESULT_KEY, customEnvironmentDraftKey, loadWorldEnvironmentCatalog, refreshWorldEnvironmentCatalog } from "../../agent-inc/game/environment-catalog";
 import { createWorld } from "../../agent-inc/game/world";
-import { DAY_LENGTH_SECONDS } from "../../agent-inc/game/lighting";
+import { simulationSecondsForClockTime } from "../../agent-inc/game/lighting";
 import { initialProgress, Simulation } from "../../agent-inc/game/simulation";
 import type { WorldSceneState } from "../../agent-inc/game/scene-state";
 import { createFloorPlant, PixelArtProp } from "../../agent-inc/game/sprite-preview";
@@ -370,12 +370,12 @@ function WorldEnvironmentStage({ environment, previewMinute, mode }: {
         onAgentSelect: () => undefined,
         noticeActivityForStation: () => null,
       });
-      simulation.time = previewMinuteRef.current / 1440 * DAY_LENGTH_SECONDS;
+      simulation.time = simulationSecondsForClockTime(previewMinuteRef.current / 1440, environment.daylightMotion);
       world.capturePositions();
       const draw = (time: number) => {
         if (disposed || !world) return;
         try {
-          simulation.time = previewMinuteRef.current / 1440 * DAY_LENGTH_SECONDS;
+          simulation.time = simulationSecondsForClockTime(previewMinuteRef.current / 1440, environment.daylightMotion);
           world.render(time / 1000, 0, 1, true, false);
           frame = window.requestAnimationFrame(draw);
         } catch (cause) {

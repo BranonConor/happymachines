@@ -1,4 +1,4 @@
-import { DAY_LENGTH_SECONDS } from "../../agent-inc/game/lighting";
+import { simulationSecondsForClockTime } from "../../agent-inc/game/lighting";
 import { deskPresence } from "../../agent-inc/game/desk-behavior";
 import { assignLoungeSpots, routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { workstationDefinitionFor, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
@@ -18,7 +18,7 @@ export function createLiveWorldScene(environment: WorldEnvironmentDefinition, cl
   const lastDeskSlot = Math.max(-1, ...environment.desks.map(desk => desk.slot));
   return {
     mode: "live",
-    time: ((clockTime - environment.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS,
+    time: simulationSecondsForClockTime(clockTime, environment.daylightMotion),
     agents: Array.from({ length: lastDeskSlot + 1 }, (_, id) => makeAgent(id)),
     activeAgentSlots: [],
     workflowIndicators: true,
