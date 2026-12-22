@@ -26,6 +26,9 @@ agent moves them there, swapping with the current occupant when needed. Click
 the computer to open that agent's conversation with the code view. Moving a
 desk assignment doesn't replace the agent's conversation. Agents visit the
 lounge after two uninterrupted idle minutes and return when work resumes.
+During an active handoff turn, only the current speaker is shown in an available
+lounge seat; the scene does not change the handoff or the agent's work. If no
+seat is available, they remain at their workstation.
 Archiving frees the desk; restoring an agent places them at an open desk.
 
 Inside the computer, **Code** shows the selected task branch, changed files,

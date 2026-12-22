@@ -1,17 +1,19 @@
 import type { Point } from "./geometry";
 import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, workstationApproachPoint, type EnvironmentFloorBounds, type WorkstationDefinition, type WorkstationDecorationKind, type WorldEnvironmentDefinition } from "./environment-content";
 
-export function assignLoungeSpots(idle: readonly boolean[], environment: WorldEnvironmentDefinition): (Point | null)[] {
+export function assignLoungeSpots(idle: readonly boolean[], environment: WorldEnvironmentDefinition,
+  reserved: readonly Point[] = []): (Point | null)[] {
   const lounge = environment.lounge;
   if (!lounge) return idle.map(() => null);
-  const occupied = lounge.seatGroups.map(() => 0);
+  const available = lounge.seatGroups.map(group => group.seats.filter(seat =>
+    !reserved.some(point => point.x === seat.x && point.z === seat.z)));
   return idle.map((isIdle, index) => {
     if (!isIdle) return null;
     const preferredGroup = index % lounge.seatGroups.length;
     let groupIndex = -1;
     for (let offset = 0; offset < lounge.seatGroups.length; offset++) {
       const candidate = (preferredGroup + offset) % lounge.seatGroups.length;
-      if (occupied[candidate] < lounge.seatGroups[candidate].seats.length) {
+      if (available[candidate].length) {
         groupIndex = candidate;
         break;
       }
@@ -19,8 +21,7 @@ export function assignLoungeSpots(idle: readonly boolean[], environment: WorldEn
     // A room may have fewer seats than coworkers. Callers keep overflow at
     // their own workstations rather than inventing an occupied lounge seat.
     if (groupIndex < 0) return null;
-    const group = lounge.seatGroups[groupIndex];
-    const spot = group.seats[occupied[groupIndex]++];
+    const spot = available[groupIndex].shift();
     if (!spot) throw new RangeError(`No lounge spot for idle worker ${index}`);
     return spot;
   });

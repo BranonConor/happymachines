@@ -56,7 +56,12 @@ export function reconcileLiveWorldScene(
     if (projected === "thinking" || projected === "working" || projected === "blocked") return "working";
     return deskPresence(actor.status, actor.idleSince, now);
   });
-  const loungeSpots = assignLoungeSpots(presence.slice(minimumDesks).map(value => value === "break"), environment);
+  // Give an active handoff speaker a seat before allocating ordinary breaks.
+  // Only the current turn is known to be active; other participants may work.
+  const meetingSpots = assignLoungeSpots(shown.map(({ actor }) => !!actor?.meetingTurn), environment);
+  const loungeSpots = assignLoungeSpots(presence.slice(minimumDesks).map((value, index) =>
+    value === "break" && !shown[index + minimumDesks]?.actor?.meetingTurn), environment,
+  meetingSpots.filter((point): point is NonNullable<typeof point> => point !== null));
   const representedSlots = new Set<number>();
   shown.forEach(({ slot, actor, destination: deskDestination }, workstationIndex) => {
     representedSlots.add(slot);
@@ -70,17 +75,20 @@ export function reconcileLiveWorldScene(
       agent.activity = undefined;
       agent.state = "idle";
       agent.deskIdle = false;
+      agent.meetingSeated = false;
       return;
     }
     const projectedPresence = activity[workstationIndex]?.presence;
-    agent.activity = activity[workstationIndex]?.characterCue === "celebrating" ? "celebrating" :
+    agent.activity = !actor.meetingTurn && activity[workstationIndex]?.characterCue === "celebrating" ? "celebrating" :
       projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked"
         ? projectedPresence : undefined;
-    const busy = projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
-    const destination = presence[workstationIndex] !== "break" ? deskDestination :
+    const busy = !!actor.meetingTurn || projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
+    const meetingSeat = meetingSpots[workstationIndex];
+    agent.meetingSeated = !!meetingSeat;
+    const destination = meetingSeat ?? (actor.meetingTurn || presence[workstationIndex] !== "break" ? deskDestination :
       workstationIndex < minimumDesks
         ? environment.coffee?.breakSpots[workstationIndex] ?? deskDestination
-        : loungeSpots[workstationIndex - minimumDesks] ?? deskDestination;
+        : loungeSpots[workstationIndex - minimumDesks] ?? deskDestination);
     if (!destination) {
       // A room pack may be incomplete at runtime despite passing validation
       // earlier (for example, after a hot reload). Keep the last safe visual
@@ -119,6 +127,7 @@ export function reconcileLiveWorldScene(
         // The world is a representation of work, never a prerequisite for it.
         agent.route = [];
         agent.target = { x: agent.x, z: agent.z };
+        agent.meetingSeated = false;
       } else {
         agent.route = route;
         agent.target = { ...destination };
@@ -139,6 +148,7 @@ export function reconcileLiveWorldScene(
     agent.activity = undefined;
     agent.state = "idle";
     agent.deskIdle = false;
+    agent.meetingSeated = false;
   }
   occupied.length = scene.agents.length;
   return new Map(shown.map(({ slot }, index) => [slot, activity[index] ?? null]));
@@ -164,7 +174,7 @@ export function moveLiveWorldAgents(scene: LiveWorldSceneState, delta: number): 
       agent.z = waypoint.z;
       if (agent.route.length) agent.route.shift();
       agent.state = agent.route.length || Math.hypot(agent.target.x - agent.x, agent.target.z - agent.z) > 0.02 ?
-        busy ? "walking" : "returning" : busy ? "working" : "idle";
+        busy ? "walking" : "returning" : busy && !agent.meetingSeated ? "working" : "idle";
     }
   }
 }

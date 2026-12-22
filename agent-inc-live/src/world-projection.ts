@@ -30,6 +30,7 @@ export type WorldDeskActor = Actor & {
   idleSince?: number;
   activeTask?: WorldTaskActivitySnapshot;
   teamTone?: TeamDeskNotice;
+  meetingTurn?: boolean;
 };
 export type WorkstationActorProjection = { workstationRecipeId: string; slot: number; actor: WorldDeskActor | null; destination: Point };
 
@@ -112,6 +113,12 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom,
     !agent.archived && agent.deskIndex !== null);
   const workItems = new Map((room.workItems ?? []).map(item => [item.id, item]));
   const teamUpdates = teamUpdatesByManager(room, teamResultsSeenThrough);
+  const meetingSpeakers = new Set((room.meetings ?? []).flatMap(meeting => {
+    if (meeting.status !== "running" || !Number.isSafeInteger(meeting.nextIndex) ||
+        meeting.nextIndex < 0 || !meeting.participantIds.length) return [];
+    const speaker = meeting.participantIds[meeting.nextIndex % meeting.participantIds.length];
+    return speaker ? [speaker] : [];
+  }));
   const latestAttempts = new Map<string, AgentTask>();
   for (const task of room.tasks ?? []) {
     if (!Number.isFinite(task.updatedAt)) continue;
@@ -162,6 +169,7 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom,
       // reconcile a stale provider phase after completion or cancellation.
       activeTask: projectTaskActivity(latestTask),
       teamTone: hasTeamDeskNotice(teamTone) ? teamTone : undefined,
+      meetingTurn: meetingSpeakers.has(agent.id),
     });
   }
   return slots;
