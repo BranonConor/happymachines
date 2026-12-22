@@ -48,8 +48,9 @@ class MockSession implements LiveSession {
   aborts = 0;
   abortError: Error | null = null;
   disconnects = 0;
+  subscriptions = 0;
   directory = "";
-  handler: ((event: AgentRuntimeEvent) => void) | null = null;
+  handlers = new Set<(event: AgentRuntimeEvent) => void>();
   private taskId?: string;
   constructor(readonly sessionId: string) {}
   async send(prompt: string, taskId?: string): Promise<void> {
@@ -67,12 +68,13 @@ class MockSession implements LiveSession {
     return { tokens: 100, calls: 2, filesChanged: 1, startedAt: "2026-01-01T00:00:00Z" };
   }
   onEvent(handler: (event: AgentRuntimeEvent) => void): () => void {
-    this.handler = handler;
-    return () => { this.handler = null; };
+    this.subscriptions++;
+    this.handlers.add(handler);
+    return () => { this.handlers.delete(handler); };
   }
   emit(event: AgentRuntimeEvent): void {
     const taskId = event.taskId ?? this.taskId;
-    this.handler?.(taskId ? { ...event, taskId } : event);
+    for (const handler of this.handlers) handler(taskId ? { ...event, taskId } : event);
     if ((event.type === "session.idle" || event.type === "session.error") && taskId === this.taskId) {
       this.taskId = undefined;
     }
@@ -100,6 +102,10 @@ class MockAdapter implements Adapter {
   teamProposals = new Map<string, (proposal: AgentDelegationProposalInput) => Promise<string>>();
   createGate?: Promise<void>;
   onCreateStarted?: () => void;
+  prepareGate?: Promise<void>;
+  onPrepareStarted?: () => void;
+  resumeGate?: Promise<void>;
+  onResumeStarted?: () => void;
   createError: Error | null = null;
   probed: ModelProfile | undefined;
   failProbeFor: string | undefined;
@@ -113,6 +119,10 @@ class MockAdapter implements Adapter {
   }
   async prepareWorkspace(root: string, agentId: string): Promise<string> {
     this.prepared.push(agentId);
+    if (this.prepareGate) {
+      this.onPrepareStarted?.();
+      await this.prepareGate;
+    }
     return `${root}/agents/${agentId}`;
   }
   async create(workspace: string, permission: (request: AgentPermissionRequest,
@@ -146,6 +156,10 @@ class MockAdapter implements Adapter {
     _isMeetingTurn?: () => boolean, personaGuidance = "",
     proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
     this.resumed.push(id);
+    if (this.resumeGate) {
+      this.onResumeStarted?.();
+      await this.resumeGate;
+    }
     if (this.failResume.has(id)) throw new Error("CLI temporarily unavailable");
     if (this.missing.has(id)) throw new Error(`Failed to load session events: Session not found: ${id}`);
     if (this.workspaces.get(id) !== workspace) throw new Error("Wrong agent workspace");
@@ -800,6 +814,8 @@ test("disconnecting one subscription account aborts only matching agent sessions
   assert.equal(copilotSession.aborts, 0);
   assert.equal(copilotSession.disconnects, 0);
   assert.equal(room.state.agents[0].phase, "error");
+  assert.equal(room.state.agents[0].sessionConnection, "failed");
+  assert.equal(copilotAgent.sessionConnection, "ready");
   assert.equal(room.state.assignments![0].modelProfile?.connectionId, "chatgpt-account");
   await room.newAssignment(agent.id, "Continue with replacement account", "chatgpt-next");
   assert.equal(room.state.assignments![0].status, "interrupted");
@@ -6071,7 +6087,18 @@ test("a real agent setup error stays visible and can be retried", async () => {
   assert.equal(agent.sessionConnection, "ready");
   assert.equal(agent.phase, "idle");
   assert.equal(adapter.sessions.size, 1);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  assert.equal(session.subscriptions, 1, "setup retry attaches the provider session only once");
+  assert.equal(session.handlers.size, 1);
+  await room.retryAgent(agent.id);
+  assert.equal(session.handlers.size, 1);
+  await room.send(agent.id, "Verify event delivery");
+  session.emit(event("assistant.message_delta", { deltaContent: "Once" }));
+  session.emit(event("assistant.message", { content: "Once" }));
+  session.emit(event("session.idle"));
+  assert.equal(agent.messages.filter(message => message.content === "Once").length, 1);
   await room.close();
+  assert.equal(session.handlers.size, 0);
 });
 
 test("a prompt queued before a sign-in failure is delivered once after setup retry", async () => {
@@ -6102,6 +6129,139 @@ test("a prompt queued before a sign-in failure is delivered once after setup ret
   assert.ok(session.sent[0]?.startsWith(prompt));
   assert.deepEqual(room.state.queuedPrompts, []);
   await room.close();
+});
+
+test("reconnect replaces the old event listener without accepting stale events", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  const agent = await createReady(room, 0);
+  const old = adapter.sessions.get(agent.sessionId)!;
+  const staleHandler = [...old.handlers][0]!;
+  old.emit(event("session.error", { message: "provider unavailable" }));
+  const replacement = new MockSession(agent.sessionId);
+  adapter.sessions.set(agent.sessionId, replacement);
+  await room.retryAgent(agent.id);
+  assert.equal(old.handlers.size, 0);
+  assert.equal(replacement.handlers.size, 1);
+  await room.send(agent.id, "Check the replacement session");
+  staleHandler(event("assistant.message", { content: "Stale event" }));
+  replacement.emit(event("assistant.message_delta", { deltaContent: "Current" }));
+  replacement.emit(event("assistant.message", { content: "Current" }));
+  replacement.emit(event("session.idle"));
+  assert.equal(agent.messages.filter(message => message.content === "Current").length, 1);
+  assert.equal(agent.messages.some(message => message.content === "Stale event"), false);
+  await room.close();
+  assert.equal(replacement.handlers.size, 0);
+});
+
+test("disconnecting an account during setup retry does not attach a late session", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  await room.addModelProfile({ id: "chatgpt-test", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  await room.chooseDefaultModelProfile("chatgpt-test");
+  adapter.createError = new Error("Initial startup failed");
+  const agent = await room.create(0, { name: "Retry race" });
+  for (let attempt = 0; attempt < 100 && agent.sessionStartup === "starting"; attempt++) await delay(10);
+  assert.equal(agent.sessionStartup, "failed");
+  adapter.createError = null;
+  let release!: () => void;
+  let started!: () => void;
+  const start = new Promise<void>(resolve => { started = resolve; });
+  adapter.createGate = new Promise<void>(resolve => { release = resolve; });
+  adapter.onCreateStarted = started;
+  const retry = room.retryAgent(agent.id);
+  await start;
+  await room.disconnectProviderAccount("chatgpt-plan", "chatgpt-account");
+  release();
+  await assert.rejects(retry, /provider connection changed/i);
+  const session = [...adapter.sessions.values()][0]!;
+  assert.equal(session.handlers.size, 0);
+  assert.equal(session.disconnects, 1);
+  assert.equal(agent.sessionConnection, "failed");
+  assert.match(agent.activity, /Provider disconnected/);
+  assert.equal(agent.sessionStartup, "failed");
+  adapter.failProbeFor = "chatgpt-test";
+  await assert.rejects(room.retryAgent(agent.id), /provider unavailable/);
+  assert.equal(agent.sessionConnection, "failed");
+  assert.equal(agent.sessionStartup, "failed");
+  adapter.failProbeFor = undefined;
+  await room.retryAgent(agent.id);
+  assert.equal(agent.sessionConnection, "ready");
+  assert.equal(agent.sessionStartup, undefined);
+  assert.equal(agent.phase, "idle");
+  assert.equal([...adapter.sessions.values()].at(-1)?.handlers.size, 1);
+  await room.close();
+});
+
+test("disconnecting an account during workspace preparation prevents provider startup", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  await room.addModelProfile({ id: "chatgpt-test", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  await room.chooseDefaultModelProfile("chatgpt-test");
+  let release!: () => void;
+  let started!: () => void;
+  const start = new Promise<void>(resolve => { started = resolve; });
+  adapter.prepareGate = new Promise<void>(resolve => { release = resolve; });
+  adapter.onPrepareStarted = started;
+  const agent = await room.create(0, { name: "Preparation race" });
+  await start;
+  await room.disconnectProviderAccount("chatgpt-plan", "chatgpt-account");
+  release();
+  await Promise.all((room as unknown as { startupOperations: Set<Promise<void>> }).startupOperations);
+  assert.equal(adapter.sessions.size, 0);
+  assert.equal(agent.sessionConnection, "failed");
+  assert.equal(agent.sessionStartup, "failed");
+  assert.match(agent.activity, /Provider disconnected/);
+  await room.close();
+});
+
+test("a disconnected existing session can reconnect after its account becomes available", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  await room.addModelProfile({ id: "chatgpt-test", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  await room.chooseDefaultModelProfile("chatgpt-test");
+  const agent = await createReady(room, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  await room.disconnectProviderAccount("chatgpt-plan", "chatgpt-account");
+  adapter.failProbeFor = "chatgpt-test";
+  await assert.rejects(room.retryAgent(agent.id), /provider unavailable/);
+  assert.equal(agent.sessionConnection, "failed");
+  adapter.failProbeFor = undefined;
+  await room.retryAgent(agent.id);
+  assert.equal(agent.sessionConnection, "ready");
+  assert.equal(agent.phase, "idle");
+  assert.equal(session.handlers.size, 1);
+  await room.close();
+});
+
+test("disconnecting an account during server restore discards the late session", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const first = await RoomController.open(adapter, store, "/dedicated");
+  await first.addModelProfile({ id: "chatgpt-test", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  await first.chooseDefaultModelProfile("chatgpt-test");
+  const agent = await createReady(first, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  await first.close();
+  const restored = await RoomController.open(adapter, store, "/dedicated");
+  let release!: () => void;
+  let started!: () => void;
+  const start = new Promise<void>(resolve => { started = resolve; });
+  adapter.resumeGate = new Promise<void>(resolve => { release = resolve; });
+  adapter.onResumeStarted = started;
+  const connecting = restored.connect();
+  await start;
+  await restored.disconnectProviderAccount("chatgpt-plan", "chatgpt-account");
+  release();
+  await connecting;
+  assert.equal(session.handlers.size, 0);
+  assert.equal(restored.state.agents[0].sessionConnection, "failed");
+  assert.match(restored.state.agents[0].activity, /Provider disconnected/);
+  await restored.close();
 });
 
 test("one failed resume stays visible while other agents recover independently", async () => {

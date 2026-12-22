@@ -338,6 +338,9 @@ function delegationAvailability(agent: SdkAgent, persona?: AgentPersona): string
   return "Working";
 }
 function setupFailureSummary(detail: string | undefined): string {
+  if (detail && /GitHub Copilot CLI is not signed in/i.test(detail)) {
+    return "GitHub Copilot is not signed in for the HappyMachines server. Sign in in the server's environment, then retry setup. If you changed that environment, restart HappyMachines first. Your agent is saved.";
+  }
   if (detail && /\bENOSPC\b|no space left on device|disk is full/i.test(detail)) {
     return "This computer is out of storage. Free some space, then retry; your agent setup is saved.";
   }
