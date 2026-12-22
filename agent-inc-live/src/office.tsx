@@ -58,6 +58,7 @@ import { currentMeetingPreview, meetingIntegrationReviewProgress, meetingPreview
 import { failedMeetingDependency } from "../../server/meeting-dependencies";
 import { TEAM_RECAP_PROMPT } from "../../shared/team-recap";
 import { delegationTeamOptions, hasAvailableTeamDelegate, teamSuccessCheckLabel, teamSuccessCheckSummary } from "../../shared/team-delegation";
+import { meetingRecommendationCandidates } from "./meeting-recommendations";
 import { isTaskReviewVersion, pullRequestEvidenceScope, taskHasReviewableChanges, taskReviewHasLaterCodeChanges, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
 import { subscribeToOfficeRoom } from "./office-room-feed";
 import type { CodeDiffFile } from "./code-diff-workspace";
@@ -2646,7 +2647,7 @@ function LiveOffice() {
     const selectedRole = [selectedPersona?.profile.title, ...(selectedPersona?.profile.specialties ?? [])]
       .filter(Boolean).join(" ");
     const uncoveredWorkstreams = workstreams.filter(stream => !stream.fit.test(selectedRole));
-    const available = activeAgents.filter(agent => agent.id !== selectedAgent.id && meetingReady(agent))
+    const available = meetingRecommendationCandidates(activeAgents.filter(meetingReady), selectedAgent.id, selectedTeam)
       .map(agent => {
         const persona = personaFor(agent);
         const role = [persona?.profile.title, ...(persona?.profile.specialties ?? [])].filter(Boolean).join(" ");

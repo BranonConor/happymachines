@@ -96,7 +96,11 @@ enter for a turn is forwarded. Repository material requires effective read
 access for every participant and never confers tool permission. Meeting turns
 deny tool requests. **This is not a clean-room review:** agents keep private
 context from earlier work in their own sessions. Finish with a decision
-summary and owner tasks, or cancel the handoff.
+summary and owner tasks, or cancel the handoff. When you ask a manager to plan
+a request with coworkers, suggested participants follow that manager's saved
+team: **Entire office** uses available coworkers, while **Selected teammates**
+uses only that roster. You can still review and change the participants before
+creating the handoff.
 
 You can confirm an assignment outcome, a recorded manual review, or an
 attributed merged GitHub PR to earn XP and credits; an assignment gets its
