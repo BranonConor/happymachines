@@ -554,3 +554,37 @@ and reported no page errors or failed sprite requests.
 | Transit · away | [transit-away](asset-reviews/milestone5-plum-blush-transit-away.png) | `150d7f824281922b54c774ea3f4f9633c31d14713569cba699655d9419afc79c` |
 | Work | [working](asset-reviews/milestone5-plum-blush-working.png) | `9f8fa7e2d5846e7ed7732d056970164a5f611e0d3fad57bc3da7650141a19206` |
 | Unsupported action | [unsupported-action](asset-reviews/milestone5-plum-blush-unsupported-action.png) | `3fc3e8a4f0b42a805594988dc360602c213c32cf220a5ff80bb08eb486690fc7` |
+
+## Milestone 5 appearance integration: Indigo and Cedar, 2026-12-21
+
+Indigo (`happymachines.studio-indigo`) and Cedar (`happymachines.studio-cedar`)
+are selectable **standing only** styles using their own approved
+`indigo-standing-8dir-review-01` and `cedar-standing-8dir-review-01` sheets.
+Their native left, right and away frames remain in use during idle, transit,
+work and unsupported actions; neither pack supplies animation clips or borrows
+another identity. World translation and idle steam remain unchanged.
+
+Coverage is **11 selectable authored styles**: three animated packs (Copper,
+Mint and Lilac) and eight standing-only styles (Rose, Gold, Blue, Aqua, Plum,
+Blush, Indigo and Cedar). Five of 16 approved standing designs remain
+unintegrated: Saffron, Seafoam, Violet, Terracotta and Olive. This is not full
+animation coverage. Explicit prompt evidence remains seven men, six women and
+three unclassified; an 8/8 split is unverified. Saved appearance IDs and
+creation defaults are unchanged; random duplicate-free assignment is separate.
+
+Actual Chromium `createWorld` captures below show both identities at room and
+focused character scales. In each transit direction both positions changed;
+the intended facing and ground contact were visually checked. Working and
+unsupported celebration use the standing frame, and the idle steam is the
+existing fallback. Both approved sheets returned HTTP 200; no page/console
+errors or failed PNG requests were observed. The isolated fixture made no
+provider or generation calls.
+
+| Renderer evidence | Room capture · SHA-256 | Focused capture · SHA-256 |
+| --- | --- | --- |
+| Idle | [room](asset-reviews/milestone5-indigo-cedar-idle-room.png) · `3c22f918fb2c2023e01b97cbc6b505e529eae803b462a8939c7d50c51cfe6221` | [focused](asset-reviews/milestone5-indigo-cedar-idle-character-scale.png) · `535a475f36769206223fbc0e76d2b5d5b52065ba4e4ec3f1fadb4f3f7a0be27b` |
+| Transit left | [room](asset-reviews/milestone5-indigo-cedar-transit-left.png) · `e5486ee790c966d1f72744e4f6009c6c6b659cd82dd2c7c073f1e83731df420f` | [focused](asset-reviews/milestone5-indigo-cedar-transit-left-character-scale.png) · `df75ddf20d1bb502044fd116daf7f9f98f99a90bd432434c3014c98a0d3ff25d` |
+| Transit right | [room](asset-reviews/milestone5-indigo-cedar-transit-right.png) · `1d6d929a63de0c850ebf52e799f956a3288770ceff58ff30bcc23134897f39a0` | [focused](asset-reviews/milestone5-indigo-cedar-transit-right-character-scale.png) · `e11b88af4c58b59d792473185d3faa70379301980f45d41a91190ccbf17ad36a` |
+| Transit away | [room](asset-reviews/milestone5-indigo-cedar-transit-away.png) · `17e33c15cc9eba1f7a2f6bd665c2d07568be13830995b9e83a770e3875e08655` | [focused](asset-reviews/milestone5-indigo-cedar-transit-away-character-scale.png) · `eac911cd65d4d59e334fec2f748946bab4a6788be94790e0ac0dc38f010a6226` |
+| Work | [room](asset-reviews/milestone5-indigo-cedar-working.png) · `a7f2746b15636c39a5991a833dc1fbc1abd1eb7e06f9423e47a326e623513692` | [focused](asset-reviews/milestone5-indigo-cedar-working-character-scale.png) · `d6e643a7964a6ac40c42b4482b55eb7f490721a9ed059d070e1ae81a1b82923e` |
+| Unsupported action | [room](asset-reviews/milestone5-indigo-cedar-unsupported-action.png) · `514093435d43aa2c759ef8b9ff8b1203b67d6f734034f7f73b2b8d12d3a8d71d` | [focused](asset-reviews/milestone5-indigo-cedar-unsupported-action-character-scale.png) · `28f8c4f5309cba8e47fa8591f0a5ba67045b96f640f5e12a1cf74d79ab4423b7` |
