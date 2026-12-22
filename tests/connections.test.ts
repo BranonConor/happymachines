@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGPTSignIn, ConnectionStore } from "../server/connections.js";
@@ -217,6 +217,114 @@ test("ChatGPT refresh is single-flight and disconnect revokes the rotated refres
     assert.equal(refreshCalls, 1);
     assert.equal(await signin.revoke(credential.id), true);
     assert.equal(revokedToken, "rotated-refresh");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("failed credential mutations preserve memory and disk and do not poison later writes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-connection-failure-"));
+  const directory = join(root, "local");
+  const file = join(directory, "connections.json");
+  const original = join(root, "original");
+  const credential = { id: "account", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+    idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh", scopes: ["openid"],
+    expiresAt: 123, updatedAt: 100 };
+  try {
+    const store = new ConnectionStore(file);
+    await store.init();
+    await store.save(credential);
+    const claude = await store.saveClaude("fake-existing-claude-token");
+    const before = await readFile(file, "utf8");
+    const beforeList = store.list();
+    await rename(directory, original);
+    await writeFile(directory, "not a directory");
+    await assert.rejects(store.save({ ...credential, accessToken: "fake-unsaved" }));
+    await assert.rejects(store.save({ ...credential, id: "fake-unsaved-account" }));
+    await assert.rejects(store.saveClaude("fake-new-claude-token"));
+    await assert.rejects(store.remove(claude.id));
+    await assert.rejects(store.remove(credential.id));
+    assert.deepEqual(store.list(), beforeList);
+    assert.equal(store.get(credential.id)?.accessToken, "fake-access");
+    assert.equal(store.getClaude(claude.id)?.token, "fake-existing-claude-token");
+    await rm(directory);
+    await rename(original, directory);
+    assert.equal(await readFile(file, "utf8"), before);
+    await store.save({ ...credential, accessToken: "fake-saved" });
+    const reopened = new ConnectionStore(file);
+    await reopened.init();
+    assert.equal(reopened.get(credential.id)?.accessToken, "fake-saved");
+    assert.equal(reopened.getClaude(claude.id)?.token, "fake-existing-claude-token");
+    assert.deepEqual(reopened.list(), store.list());
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("queued writes use committed snapshots and report post-rename sync failures honestly", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-connection-queue-"));
+  const file = join(root, "connections.json");
+  const credential = { id: "account", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+    idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh", scopes: ["openid"],
+    expiresAt: 123, updatedAt: 100 };
+  try {
+    await new ConnectionStore(file).init();
+    let syncs = 0;
+    const store = new ConnectionStore(file, async () => {
+      if (++syncs === 1) throw new Error("injected directory sync failure");
+    });
+    await store.init();
+    const first = store.save(credential);
+    const second = store.saveClaude("fake-queued-claude-token");
+    const third = store.save({ ...credential, id: "second-account" });
+    await assert.rejects(first, /file was replaced.*durability is unconfirmed/);
+    const [claude] = await Promise.all([second, third]);
+    assert.equal(store.get(credential.id)?.accessToken, "fake-access");
+    assert.equal(store.getClaude(claude.id)?.token, "fake-queued-claude-token");
+    assert.equal(store.get("second-account")?.subject, "subject");
+    const reopened = new ConnectionStore(file);
+    await reopened.init();
+    assert.deepEqual(reopened.list(), store.list());
+    assert.equal(reopened.getClaude(claude.id)?.token, "fake-queued-claude-token");
+    assert.equal(syncs, 3);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("failed refresh leaves the existing credential unchanged and permits retry", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-refresh-failure-"));
+  const directory = join(root, "local");
+  const file = join(directory, "connections.json");
+  const original = join(root, "original");
+  const credential = { id: "account", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+    idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh",
+    scopes: ["openid", "chatgpt.tokens.use.direct"], expiresAt: 0, updatedAt: 100 };
+  try {
+    const store = new ConnectionStore(file);
+    await store.init();
+    await store.save(credential);
+    const retrieved = store.get(credential.id)!;
+    retrieved.accessToken = "fake-mutated";
+    retrieved.scopes.push("fake-scope");
+    assert.equal(store.get(credential.id)?.accessToken, "fake-access");
+    assert.deepEqual(store.get(credential.id)?.scopes, credential.scopes);
+    const signin = new ChatGPTSignIn(store, "test", async () => new Response(JSON.stringify({
+      access_token: "fake-rotated-access", refresh_token: "fake-rotated-refresh", expires_in: 3600
+    }), { status: 200 }));
+    await rename(directory, original);
+    await writeFile(directory, "not a directory");
+    await assert.rejects(signin.accessToken(credential.id));
+    assert.deepEqual(store.get(credential.id), credential);
+    await rm(directory);
+    await rename(original, directory);
+    const reopened = new ConnectionStore(file);
+    await reopened.init();
+    assert.deepEqual(reopened.get(credential.id), credential);
+    assert.equal(await signin.accessToken(credential.id), "fake-rotated-access");
+    const afterRetry = new ConnectionStore(file);
+    await afterRetry.init();
+    assert.equal(afterRetry.get(credential.id)?.refreshToken, "fake-rotated-refresh");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

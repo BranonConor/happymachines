@@ -25,12 +25,17 @@ type VerifyIdToken = (token: string, clientId: string, nonce: string) => Promise
 
 function randomSecret(bytes = 32): string { return randomBytes(bytes).toString("base64url"); }
 
+async function syncCredentialDirectory(directory: string): Promise<void> {
+  const handle = await open(directory, "r");
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
 /** Local per-user credential file, separate from Room state and always written owner-only. */
 export class ConnectionStore {
   private data: StoredCredentialFile = { hostId: `urn:uuid:${randomUUID()}`, credentials: [], claudeCredentials: [] };
   private initialized: Promise<void> | null = null;
   private queue: Promise<void> = Promise.resolve();
-  constructor(private readonly file: string) {}
+  constructor(private readonly file: string, private readonly syncDirectory = syncCredentialDirectory) {}
 
   async init(): Promise<void> {
     if (!this.initialized) this.initialized = (async () => {
@@ -44,28 +49,41 @@ export class ConnectionStore {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Provider credential file is unreadable; refusing to replace it.");
       }
-      if (needsInitialWrite) await this.persist();
+      if (needsInitialWrite) await this.persist(this.data, () => {});
       await chmod(dirname(this.file), 0o700);
       await chmod(this.file, 0o600);
     })();
     await this.initialized;
   }
 
-  private persist(): Promise<void> {
-    const snapshot = JSON.stringify(this.data);
+  private async persist(snapshot: StoredCredentialFile, committed: () => void): Promise<void> {
+    await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
+    await chmod(dirname(this.file), 0o700);
+    const temp = `${this.file}.${randomUUID()}.tmp`;
+    try {
+      const handle = await open(temp, "wx", 0o600);
+      try { await handle.writeFile(JSON.stringify(snapshot)); await handle.sync(); } finally { await handle.close(); }
+      await rename(temp, this.file);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+    // Rename is the commit point: subsequent operations must see the file's
+    // new contents even if syncing its directory fails.
+    committed();
+    try { await this.syncDirectory(dirname(this.file)); }
+    catch (error) {
+      throw new Error("Provider credential file was replaced, but directory sync failed; durability is unconfirmed.", { cause: error });
+    }
+  }
+
+  private mutate<T>(change: (current: StoredCredentialFile) => { snapshot: StoredCredentialFile; result: T }): Promise<T> {
     const next = this.queue.then(async () => {
-      await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-      await chmod(dirname(this.file), 0o700);
-      const temp = `${this.file}.${randomUUID()}.tmp`;
-      try {
-        const handle = await open(temp, "wx", 0o600);
-        try { await handle.writeFile(snapshot); await handle.sync(); } finally { await handle.close(); }
-        await rename(temp, this.file);
-        const directory = await open(dirname(this.file), "r");
-        try { await directory.sync(); } finally { await directory.close(); }
-      } catch (error) { await rm(temp, { force: true }); throw error; }
+      const { snapshot, result } = change(this.data);
+      await this.persist(snapshot, () => { this.data = snapshot; });
+      return result;
     });
-    this.queue = next.catch(() => {});
+    this.queue = next.then(() => undefined, () => undefined);
     return next;
   }
 
@@ -77,26 +95,32 @@ export class ConnectionStore {
       id: item.id, provider: item.provider, label: item.label, connectedAt: item.updatedAt, planUsage: true
     }))];
   }
-  get(id: string): ChatGPTCredential | undefined { return this.data.credentials.find(item => item.id === id); }
+  get(id: string): ChatGPTCredential | undefined {
+    const credential = this.data.credentials.find(item => item.id === id);
+    return credential ? { ...credential, scopes: [...credential.scopes] } : undefined;
+  }
   async save(credential: ChatGPTCredential): Promise<void> {
-    const index = this.data.credentials.findIndex(item => item.id === credential.id);
-    if (index < 0) this.data.credentials.push(credential); else this.data.credentials[index] = credential;
-    await this.persist();
+    const record = { ...credential, scopes: [...credential.scopes] };
+    await this.mutate(current => ({ snapshot: { ...current,
+      credentials: current.credentials.some(item => item.id === record.id)
+        ? current.credentials.map(item => item.id === record.id ? record : item)
+        : [...current.credentials, record] }, result: undefined }));
   }
   async remove(id: string): Promise<void> {
-    this.data.credentials = this.data.credentials.filter(item => item.id !== id);
-    this.data.claudeCredentials = (this.data.claudeCredentials ?? []).filter(item => item.id !== id);
-    await this.persist();
+    await this.mutate(current => ({ snapshot: { ...current,
+      credentials: current.credentials.filter(item => item.id !== id),
+      claudeCredentials: (current.claudeCredentials ?? []).filter(item => item.id !== id) }, result: undefined }));
   }
-  getClaude(id: string): ClaudeCredential | undefined { return (this.data.claudeCredentials ?? []).find(item => item.id === id); }
+  getClaude(id: string): ClaudeCredential | undefined {
+    const credential = (this.data.claudeCredentials ?? []).find(item => item.id === id);
+    return credential ? { ...credential } : undefined;
+  }
   async saveClaude(token: string, label = "Claude Code account"): Promise<PublicConnection> {
     const id = createHash("sha256").update(token).digest("hex").slice(0, 24);
-    this.data.claudeCredentials ??= [];
-    this.data.claudeCredentials = this.data.claudeCredentials.filter(item => item.id !== id);
     const record = { id, provider: "claude" as const, token, label, updatedAt: Date.now() };
-    this.data.claudeCredentials.push(record);
-    await this.persist();
-    return { id, provider: record.provider, label, connectedAt: record.updatedAt, planUsage: true };
+    return this.mutate(current => ({ snapshot: { ...current,
+      claudeCredentials: [...(current.claudeCredentials ?? []).filter(item => item.id !== id), record] },
+      result: { id, provider: record.provider, label, connectedAt: record.updatedAt, planUsage: true } }));
   }
   hostId(): string { return this.data.hostId; }
 }
@@ -201,14 +225,12 @@ export class ChatGPTSignIn {
     if (!response.ok) throw new Error("ChatGPT sign-in expired. Reconnect the account.");
     const next = await response.json() as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number };
     if (!next.access_token || !next.refresh_token) throw new Error("ChatGPT returned an incomplete refresh response.");
-    credential.accessToken = next.access_token;
-    credential.refreshToken = next.refresh_token;
-    credential.idToken = next.id_token ?? credential.idToken;
-    credential.scopes = (next.scope ?? credential.scopes.join(" ")).split(/\s+/).filter(Boolean);
-    credential.expiresAt = Date.now() + (next.expires_in ?? 3600) * 1000;
-    credential.updatedAt = Date.now();
-    await this.store.save(credential);
-    return credential.accessToken;
+    const refreshed = { ...credential, accessToken: next.access_token, refreshToken: next.refresh_token,
+      idToken: next.id_token ?? credential.idToken,
+      scopes: (next.scope ?? credential.scopes.join(" ")).split(/\s+/).filter(Boolean),
+      expiresAt: Date.now() + (next.expires_in ?? 3600) * 1000, updatedAt: Date.now() };
+    await this.store.save(refreshed);
+    return refreshed.accessToken;
   }
 
   async planAccessToken(id: string): Promise<string> {

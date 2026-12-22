@@ -142,6 +142,11 @@ connection list responses omit it, but it does transit that form/request.
 Loading a valid existing connection file hardens its permissions without
 rewriting its contents; explicit account changes and token refresh can still
 write credentials without informed storage consent.
+Explicit credential changes are serialized and staged: a failure before the
+atomic rename leaves the prior in-memory and on-disk records intact. If the
+rename succeeds but the directory sync fails, the new record is visible in
+memory and on disk, but the operation reports that durability is unconfirmed.
+This transaction handling does not provide storage consent or encryption.
 ChatGPT access and refresh tokens are held server-side; an authorization URL
 can include a retained ID-token hint and must not be logged. Neither provider's
 credentials belong in room state, logs, or transcript. An OS-backed credential store is a candidate,
