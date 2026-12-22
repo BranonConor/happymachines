@@ -664,6 +664,85 @@ test("the default model and assigned model provenance survive restart and assign
   await assert.rejects(RoomController.open(adapter, store, "/dedicated"), /model profile changed since creation/);
 });
 
+test("retired model migration preserves the assigned account when generated profile IDs collide", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-model-migration-"));
+  const file = join(root, "state.json");
+  const workspace = join(root, "workspace");
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    room = await RoomController.open(adapter, new FileStore(file), workspace, join(root, "worktrees"));
+    const retired = { id: "saved-plan", kind: "openai", model: "gpt-5.4",
+      engine: "chatgpt-plan", connectionId: "original-account" };
+    const unrelated = { id: "saved-plan-gpt61", kind: "ollama", model: "local-model",
+      endpoint: "http://127.0.0.1:11434/v1" };
+    const otherAccount = { id: "saved-plan-gpt61-2", kind: "openai", model: "gpt-6.1-sol",
+      engine: "chatgpt-plan", connectionId: "other-account" };
+    const matching = { ...retired, id: "saved-plan-gpt61-3", model: "gpt-6.1-sol" };
+    await room.addModelProfile(retired);
+    await room.addModelProfile(unrelated);
+    await room.addModelProfile(otherAccount);
+    await room.addModelProfile(matching);
+    await room.chooseDefaultModelProfile(retired.id);
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Remember this conversation.");
+    const session = adapter.sessions.get(agent.sessionId)!;
+    session.emit(event("assistant.message", { content: "Remembered." }));
+    session.emit(event("session.idle"));
+    await room.close();
+    room = undefined;
+
+    for (let restart = 0; restart < 2; restart++) {
+      room = await RoomController.open(adapter, new FileStore(file), workspace, join(root, "worktrees"));
+      const assignment = room.state.assignments!.find(item => item.id === agent.assignmentId)!;
+      assert.equal(assignment.modelProfile?.engine, "chatgpt-plan");
+      assert.equal(assignment.modelProfile?.connectionId, "original-account");
+      assert.equal(assignment.modelProfile?.model, "gpt-6.1-sol");
+      assert.equal(assignment.modelProfileId, "saved-plan-gpt61-3");
+      assert.equal(room.state.defaultModelProfileId, assignment.modelProfileId);
+      assert.equal(room.state.modelProfiles!.find(profile => profile.id === unrelated.id)?.model, unrelated.model);
+      assert.equal(room.state.modelProfiles!.find(profile => profile.id === otherAccount.id)?.connectionId, "other-account");
+      assert.equal(room.state.modelProfiles!.filter(profile => profile.id === matching.id).length, 1);
+      assert.deepEqual(room.state.agents[0].messages.map(message => message.content), ["Remember this conversation.", "Remembered."]);
+      await room.connect();
+      assert.equal(adapter.profiles.get(agent.sessionId)?.connectionId, "original-account");
+      await room.close();
+      room = undefined;
+    }
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("retired model migration keeps long colliding IDs and accounts distinct", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  let room = await RoomController.open(adapter, store, "/dedicated");
+  const prefix = "a".repeat(62);
+  const first = { id: `${prefix}a`, kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "first-account" };
+  const second = { ...first, id: `${prefix}b`, connectionId: "second-account" };
+  await room.addModelProfile(first);
+  await room.addModelProfile(second);
+  await room.chooseDefaultModelProfile(first.id);
+  const a = await createReady(room, 0);
+  await room.chooseDefaultModelProfile(second.id);
+  const b = await createReady(room, 1);
+  await room.close();
+  room = await RoomController.open(adapter, store, "/dedicated");
+  const firstAssignment = room.state.assignments!.find(item => item.id === a.assignmentId)!;
+  const secondAssignment = room.state.assignments!.find(item => item.id === b.assignmentId)!;
+  assert.notEqual(firstAssignment.modelProfileId, secondAssignment.modelProfileId);
+  assert.ok(firstAssignment.modelProfileId!.length <= 64 && secondAssignment.modelProfileId!.length <= 64);
+  assert.equal(firstAssignment.modelProfile?.connectionId, first.connectionId);
+  assert.equal(secondAssignment.modelProfile?.connectionId, second.connectionId);
+  await room.connect();
+  assert.equal(adapter.profiles.get(a.sessionId)?.connectionId, first.connectionId);
+  assert.equal(adapter.profiles.get(b.sessionId)?.connectionId, second.connectionId);
+  await room.close();
+});
+
 test("a connected alternate engine can replace an unavailable Copilot default and start a new agent", async () => {
   const adapter = new MockAdapter();
   adapter.failProbeFor = "copilot";
