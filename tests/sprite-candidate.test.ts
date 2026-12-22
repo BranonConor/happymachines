@@ -74,7 +74,7 @@ test("Lilac standing sheet remains distinct from the composite runtime work atla
   assert.equal(mappedIntoAuthoredCharacter, false, "standing art alone must not imply a selectable authored character pack");
 });
 
-test("Seafoam and Violet approved standing sheets remain unassigned", async () => {
+test("Seafoam and Violet approved standing sheets map to standing-only selectable identities", async () => {
   const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
   const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
   const expected = [
@@ -115,12 +115,18 @@ test("Seafoam and Violet approved standing sheets remain unassigned", async () =
     assert.match(asset.method, /not a pack or runtime assignment/);
     assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), sha256);
 
-    assert.equal(definitions.some(definition => definition.includes(id) || definition.includes(asset.file)), false,
-      `${name} standing art must not imply a selectable authored character pack`);
+    const definition = JSON.parse(await readFile(path.join(characterDirectory, `happymachines.studio-${name}.json`), "utf8"))
+      .characters.find((character: { id: string }) => character.id === `happymachines.studio-${name}`);
+    assert.ok(definition, `${name} must have a registered authored character identity`);
+    assert.equal(definition.spriteArt.staticFallback, "standing");
+    assert.equal(definition.spriteArt.idle.assetId, id);
+    assert.equal(definition.spriteArt.walking, undefined);
+    assert.ok(definitions.some(content => content.includes(id) || content.includes(asset.file)),
+      `${name} approved standing art must remain mapped to its authored character`);
   }
 });
 
-test("Olive standing sheet preserves its request, provider identity and unassigned pack gate", async () => {
+test("Olive standing sheet preserves its request, provider identity and standing-only character mapping", async () => {
   const assetRoot = path.join(root, "public/assets/hd2d/happymachines-assets");
   const manifest = JSON.parse(await readFile(path.join(assetRoot, "manifest.json"), "utf8"));
   const asset = manifest.assets.find((entry: { id: string }) => entry.id === "olive-standing-8dir-review-01");
@@ -146,10 +152,12 @@ test("Olive standing sheet preserves its request, provider identity and unassign
   assert.equal(asset.sha256, "e9a8e4eac1ccc7d82f3385d3106842828ecb9af59eeeff6dccbff70c90f66bfb");
   assert.equal(createHash("sha256").update(await readFile(path.join(assetRoot, asset.file))).digest("hex"), asset.sha256);
   const directory = path.join(root, "agent-inc/game/characters");
-  const definitions = await Promise.all((await readdir(directory, { withFileTypes: true }))
-    .filter(entry => entry.isFile() && entry.name.endsWith(".json"))
-    .map(entry => readFile(path.join(directory, entry.name), "utf8")));
-  assert.equal(definitions.some(definition => definition.includes(asset.id) || definition.includes(asset.file)), false);
+  const definitionPack = JSON.parse(await readFile(path.join(directory, "happymachines.studio-olive.json"), "utf8"));
+  const definition = definitionPack.characters.find((character: { id: string }) => character.id === "happymachines.studio-olive");
+  assert.ok(definition);
+  assert.equal(definition.spriteArt.staticFallback, "standing");
+  assert.equal(definition.spriteArt.idle.assetId, asset.id);
+  assert.equal(definition.spriteArt.walking, undefined);
 });
 
 test("reviewed directional walking sheets retain their grids, anchors, pixels, and provenance", async () => {
