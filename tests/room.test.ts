@@ -200,6 +200,85 @@ async function createReady(room: RoomController, deskIndex: number, setupComplet
 const event = (type: string, data: Record<string, unknown> = {}): AgentRuntimeEvent => ({ type, data } as unknown as AgentRuntimeEvent);
 const request: AgentPermissionRequest = { kind: "shell", toolCallId: "call-1", fullCommandText: "rm -rf important" };
 
+test("provider entry foundation persists new-room provenance across restart without changing behavior", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  assert.equal(room.state.providerEntry, "pending-entry-foundation");
+  assert.equal((store.saved as Room).providerEntry, "pending-entry-foundation");
+  assert.equal(room.state.defaultModelProfileId, "copilot");
+  assert.deepEqual(room.state.modelProfiles, [COPILOT_PROFILE]);
+  const agent = await createReady(room, 0);
+  const assignment = structuredClone(room.state.assignments![0]);
+  await room.close();
+
+  const reopened = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    assert.equal(reopened.state.providerEntry, "pending-entry-foundation");
+    assert.equal(reopened.state.defaultModelProfileId, "copilot");
+    assert.equal(reopened.state.agents[0].id, agent.id);
+    assert.equal(reopened.state.assignments![0].id, assignment.id);
+    assert.deepEqual(reopened.state.assignments![0].modelProfile, assignment.modelProfile);
+  } finally { await reopened.close(); }
+});
+
+test("provider entry foundation leaves a legacy empty room and its default unchanged", async () => {
+  const store = new MemoryStore();
+  const original = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  await original.addModelProfile({ id: "chosen", kind: "copilot", model: "chosen-model" });
+  await original.chooseDefaultModelProfile("chosen");
+  await original.close();
+  const legacy = structuredClone(store.saved) as Room;
+  delete legacy.providerEntry;
+  legacy.schemaVersion = 39;
+  store.saved = legacy;
+  const room = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  try {
+    assert.equal(room.state.providerEntry, undefined);
+    assert.equal(room.state.defaultModelProfileId, "chosen");
+    assert.deepEqual(room.state.modelProfiles, [COPILOT_PROFILE, { id: "chosen", kind: "copilot", model: "chosen-model" }]);
+    assert.equal((store.saved as Room).providerEntry, undefined);
+    assert.equal(room.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
+  } finally { await room.close(); }
+  const reopened = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  try {
+    assert.equal(reopened.state.providerEntry, undefined);
+    assert.equal(reopened.state.defaultModelProfileId, "chosen");
+  } finally { await reopened.close(); }
+});
+
+test("provider entry foundation preserves legacy agents, assignments and model bindings", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  await room.addModelProfile({ id: "chosen", kind: "copilot", model: "chosen-model" });
+  await room.chooseDefaultModelProfile("chosen");
+  const agent = await createReady(room, 0);
+  await room.close();
+  const legacy = structuredClone(store.saved) as Room;
+  delete legacy.providerEntry;
+  legacy.schemaVersion = 39;
+  store.saved = legacy;
+  const reopened = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    assert.equal(reopened.state.providerEntry, undefined);
+    assert.equal(reopened.state.defaultModelProfileId, "chosen");
+    assert.deepEqual(reopened.state.modelProfiles, legacy.modelProfiles);
+    assert.equal(reopened.state.agents[0].id, agent.id);
+    assert.deepEqual(reopened.state.personas, legacy.personas);
+    assert.deepEqual(reopened.state.assignments, legacy.assignments);
+  } finally { await reopened.close(); }
+});
+
+test("provider entry foundation rejects unknown saved markers without writing", async () => {
+  const store = new MemoryStore();
+  const original = { schemaVersion: 40, workspace: "/dedicated", agents: [], error: null, connected: false,
+    revision: 1, providerEntry: "unexpected" };
+  store.saved = original as unknown as Room;
+  await assert.rejects(RoomController.open(new MockAdapter(), store, "/dedicated"), /Saved provider entry state is invalid/);
+  assert.deepEqual(store.saved, original);
+});
+
 test("provider tool progress keeps safe tool status and drops narration before it reaches room state", async () => {
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
