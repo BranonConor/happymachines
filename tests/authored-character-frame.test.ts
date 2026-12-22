@@ -65,6 +65,8 @@ test("standing-only styles resolve their own approved art across modes and direc
     ["cedar", "cedar-standing-8dir-review-01"],
     ["saffron", "saffron-standing-8dir-review-01"],
     ["seafoam", "seafoam-standing-8dir-review-01"],
+    ["terracotta", "terracotta-standing-8dir-review-01"],
+    ["violet", "violet-standing-8dir-review-01"],
   ] as const) {
     const character = characterDefinitionById(`happymachines.studio-${name}`);
     const definition = character.spriteArt!;
@@ -127,6 +129,7 @@ test("selectable catalog retains the animated and standing-only styles", () => {
     ["happymachines.studio-lilac", false], ["happymachines.studio-mint", false],
     ["happymachines.studio-plum", true], ["happymachines.studio-rose", true],
     ["happymachines.studio-saffron", true], ["happymachines.studio-seafoam", true],
+    ["happymachines.studio-terracotta", true], ["happymachines.studio-violet", true],
   ]);
 });
 
