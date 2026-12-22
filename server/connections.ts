@@ -41,6 +41,8 @@ export class ConnectionStore {
   private data: StoredCredentialFile = { hostId: `urn:uuid:${randomUUID()}`, credentials: [], claudeCredentials: [] };
   private initialized: Promise<void> | null = null;
   private queue: Promise<void> = Promise.resolve();
+  private generation = 0;
+  private disconnecting = new Set<string>();
   constructor(private readonly file: string, private readonly syncDirectory = syncCredentialDirectory,
     private readonly beforeRename: () => Promise<void> = async () => {}) {}
 
@@ -96,7 +98,7 @@ export class ConnectionStore {
     return this.serialize(async () => {
       try {
         const { snapshot, result } = change(this.data);
-        await this.persist(snapshot, () => { this.data = snapshot; committed?.(); });
+        await this.persist(snapshot, () => { this.data = snapshot; this.generation++; committed?.(); });
         return result;
       } catch (error) { failed?.(error); throw error; }
     });
@@ -120,6 +122,7 @@ export class ConnectionStore {
     const record = { ...credential, scopes: [...credential.scopes], storageConsent: STORAGE_CONSENT };
     await this.mutate(current => {
       guard?.();
+      if (this.disconnecting.has(record.id)) throw new Error("This account is being disconnected.");
       const existing = current.credentials.find(item => item.id === record.id);
       if (storageConsent !== true && existing?.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
       return { snapshot: { ...current,
@@ -159,6 +162,19 @@ export class ConnectionStore {
     });
   }
   hostId(): string { return this.data.hostId; }
+  version(): number { return this.generation; }
+  isDisconnecting(id: string): boolean { return this.disconnecting.has(id); }
+  beginDisconnect(id: string): Promise<void> {
+    return this.serialize(() => {
+      if (this.disconnecting.has(id)) throw new Error("This account is already being disconnected.");
+      if (!this.list().some(item => item.id === id)) throw new Error("Selected account was not found.");
+      this.disconnecting.add(id);
+      this.generation++;
+    });
+  }
+  endDisconnect(id: string): Promise<void> {
+    return this.serialize(() => { this.disconnecting.delete(id); this.generation++; });
+  }
 }
 
 export class ChatGPTSignIn {
@@ -340,7 +356,11 @@ export class ChatGPTSignIn {
       idToken: next.id_token ?? credential.idToken,
       scopes: (next.scope ?? credential.scopes.join(" ")).split(/\s+/).filter(Boolean),
       expiresAt: Date.now() + (next.expires_in ?? 3600) * 1000, updatedAt: Date.now() };
-    await this.store.save(refreshed);
+    await this.store.save(refreshed, undefined, () => {
+      if (JSON.stringify(this.store.get(credential.id)) !== JSON.stringify(credential)) {
+        throw new Error("The ChatGPT account changed while credentials were refreshing. Try again.");
+      }
+    });
     return refreshed.accessToken;
   }
 
@@ -358,5 +378,35 @@ export class ChatGPTSignIn {
     const result = await response.json() as { models?: { slug?: string; display_name?: string; visibility?: string }[] };
     return (result.models ?? []).filter(model => model.visibility === "list" && model.slug)
       .map(model => ({ id: model.slug!, name: model.display_name ?? model.slug! }));
+  }
+
+  async selectEntry(id: string, model: string, commit: () => Promise<void>): Promise<void> {
+    await this.store.serialize(() => {
+      if (this.store.isDisconnecting(id)) throw new Error("This account is being disconnected.");
+    });
+    const token = await this.planAccessToken(id);
+    const generation = await this.store.serialize(() => {
+      const credential = this.store.get(id);
+      if (!credential || this.store.isDisconnecting(id) || credential.accessToken !== token || credential.storageConsent !== STORAGE_CONSENT ||
+        !credential.scopes.includes("chatgpt.tokens.use.direct")) {
+        throw new Error("The selected ChatGPT account changed or needs storage consent. Review it and try again.");
+      }
+      return this.store.version();
+    });
+    const response = await this.fetcher(`${RESOURCE}/models`, { signal: AbortSignal.timeout(15_000),
+      headers: { authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error(`Could not validate ChatGPT models (${response.status}).`);
+    const result = await response.json() as { models?: { slug?: string; visibility?: string }[] };
+    if (!Array.isArray(result.models) || !result.models.some(item => item.visibility === "list" && item.slug === model)) {
+      throw new Error("The selected model is no longer available for this account.");
+    }
+    await this.store.serialize(async () => {
+      const credential = this.store.get(id);
+      if (this.store.version() !== generation || !credential || this.store.isDisconnecting(id) || credential.accessToken !== token ||
+        credential.storageConsent !== STORAGE_CONSENT || !credential.scopes.includes("chatgpt.tokens.use.direct")) {
+        throw new Error("The selected account changed while validating the model. Review it and try again.");
+      }
+      await commit();
+    });
   }
 }

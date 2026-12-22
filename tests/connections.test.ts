@@ -9,6 +9,62 @@ import { connectionAction } from "../server/connection-actions.js";
 import { SdkAdapter } from "../server/sdk.js";
 import { validateProfile } from "../server/providers.js";
 
+test("entry revalidates the catalog and serializes account changes with commit", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-entry-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    const credential = { id: "account", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+      idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh",
+      scopes: ["chatgpt.tokens.use.direct"], expiresAt: Date.now() + 600_000, updatedAt: 1 };
+    await store.save(credential, true);
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const signin = new ChatGPTSignIn(store, "test", async () => {
+      entered();
+      await wait;
+      return Response.json({ models: [{ slug: "model", visibility: "list" }] });
+    });
+    let commits = 0;
+    const selection = signin.selectEntry("account", "model", async () => { commits++; });
+    await started;
+    await store.remove("account");
+    release();
+    await assert.rejects(selection, /account changed/);
+    assert.equal(commits, 0);
+    await assert.rejects(signin.selectEntry("missing", "model", async () => { commits++; }), /account|plan usage/i);
+    await store.save(credential, true);
+    await assert.rejects(signin.selectEntry("account", "missing", async () => { commits++; }), /no longer available/);
+    await signin.selectEntry("account", "model", async () => { commits++; });
+    assert.equal(commits, 1);
+    await store.beginDisconnect("account");
+    await assert.rejects(signin.selectEntry("account", "model", async () => { commits++; }), /being disconnected/);
+    await assert.rejects(store.save(credential, true), /being disconnected/);
+    await store.endDisconnect("account");
+    let releaseCommit!: () => void;
+    let startedCommit!: () => void;
+    const committing = new Promise<void>(resolve => { startedCommit = resolve; });
+    const holdCommit = new Promise<void>(resolve => { releaseCommit = resolve; });
+    const selected = signin.selectEntry("account", "model", async () => {
+      startedCommit();
+      await holdCommit;
+      commits++;
+    });
+    await committing;
+    let disconnectStarted = false;
+    const disconnect = store.beginDisconnect("account").then(() => { disconnectStarted = true; });
+    await Promise.resolve();
+    assert.equal(disconnectStarted, false);
+    releaseCommit();
+    await selected;
+    await disconnect;
+    assert.equal(commits, 2);
+    await store.endDisconnect("account");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("cancelling an exchanging ChatGPT attempt prevents a late credential write", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-cancel-oauth-"));
   try {

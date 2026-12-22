@@ -700,6 +700,8 @@ function LiveOffice() {
   const [assignmentModelProfileId, setAssignmentModelProfileId] = useState("");
   const [assignmentSubmitting, setAssignmentSubmitting] = useState(false);
   const [providerConnections, setProviderConnections] = useState<ProviderConnection[]>([]);
+  const [entryProvider, setEntryProvider] = useState<"chatgpt" | "copilot" | "claude" | "">("");
+  const [entrySubmitting, setEntrySubmitting] = useState(false);
   const [providerBusy, setProviderBusy] = useState(false);
   const [chatgptSignInView, setChatgptSignInView] = useState<SignInView | null>(null);
   const [chatgptSignInReady, setChatgptSignInReady] = useState(false);
@@ -1939,7 +1941,7 @@ function LiveOffice() {
       worldRef.current = null;
       sceneRef.current = null;
     };
-  }, [activeEnvironment, sceneAttempt]);
+  }, [activeEnvironment, sceneAttempt, sdkRoom?.providerEntry, !!sdkRoom]);
 
   const names = useMemo(() => new Map(sdkRoom?.agents.map(agent => [agent.sessionId, agentName(sdkRoom, agent)]) ?? []), [sdkRoom]);
   const relatedTaskNames = useMemo(() => new Map(sdkRoom?.agents.map(agent => [agent.id, agentName(sdkRoom, agent)]) ?? []), [sdkRoom]);
@@ -3987,6 +3989,86 @@ function LiveOffice() {
               </div>
             </section>
   );
+
+  if (!sdkRoom) return <main className="provider-entry"><h1>HappyMachines</h1>
+    <p role="status">{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Loading your office…"}</p></main>;
+  if (sdkRoom.providerEntry === "required") return <main className="provider-entry">
+    <section className="provider-entry-content" aria-labelledby="provider-entry-title">
+      <h1 id="provider-entry-title">Choose how your office works</h1>
+      <p>Choose a provider, account and model before entering. Repository access and tool approvals are separate decisions.</p>
+      <fieldset className="provider-entry-providers"><legend>Provider</legend>
+        {([
+          ["chatgpt", "ChatGPT", "chatgpt-plan"],
+          ["copilot", "GitHub Copilot", "copilot"],
+          ["claude", "Claude Code", "claude-code"]
+        ] as const).map(([id, label, mark]) => <label key={id}>
+          <input type="radio" name="entry-provider" value={id} checked={entryProvider === id}
+            onChange={() => { setEntryProvider(id); setModelDraft(newProviderDraft(id === "chatgpt" ? "chatgpt-plan" : id === "claude" ? "claude-code" : "copilot")); }} />
+          <ProviderMark provider={mark} /><span>{label}</span>
+        </label>)}
+      </fieldset>
+      {entryProvider === "copilot" && <p>Interactive Copilot sign-in has not been validated here and is not available for office entry yet.</p>}
+      {entryProvider === "claude" && <p>Third-party Claude subscription use may require Anthropic approval. This route is not available for office entry.</p>}
+      {entryProvider === "chatgpt" && <div className="provider-entry-form">
+        <p>Credentials are stored unencrypted in a local plaintext file. Owner-only file permissions do not protect them from other processes running as your user, administrators, or backups.</p>
+        <label><input type="checkbox" checked={chatgptStorageConsent}
+          onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
+        <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent}
+          onClick={() => void connectChatGPT()}>Continue with ChatGPT</AppButton>
+        {chatgptSignInView && <div>
+          <p role="status">{chatgptSignInView.message}</p>
+          {chatgptSignInView.canCancel && <AppButton type="button" variant="outline"
+            onClick={() => void chatgptSignIn.current?.cancel()}>Check or cancel sign-in</AppButton>}
+          {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline"
+            onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
+        </div>}
+        <AppButton type="button" variant="outline" disabled={providerBusy} onClick={() => void refreshProviderConnections()
+          .catch(error => setActionError(error instanceof Error ? error.message : String(error)))}>Load connected accounts</AppButton>
+        <label>Account
+          <select aria-label="Account" value={modelDraft.connectionId} onChange={event =>
+            setModelDraft(draft => ({ ...draft, connectionId: event.target.value, model: "" }))}>
+            <option value="">Choose an account</option>
+            {providerConnections.filter(item => item.provider === "chatgpt").map(item =>
+              <option value={item.id} key={item.id}>{item.name || item.label}{item.planUsage ? "" : " (sign-in only)"}</option>)}
+          </select>
+        </label>
+        {providerConnections.filter(item => item.provider === "chatgpt" && item.id === modelDraft.connectionId && !item.planUsage).map(item =>
+          <div key={item.id}>
+            <p>This account only supports sign-in. Reconnect and allow plan usage before choosing a model.</p>
+            <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent}
+              onClick={() => void connectChatGPT(item.id)}>Reconnect this account</AppButton>
+          </div>)}
+        {providerConnections.filter(item => item.provider === "chatgpt" && item.id === modelDraft.connectionId && item.storageConsentRequired).map(item =>
+          <div key={item.id}>
+            <label><input type="checkbox" checked={accountStorageConsent[`chatgpt:${item.id}`] === true}
+              onChange={event => setAccountStorageConsent(current => ({ ...current, [`chatgpt:${item.id}`]: event.target.checked }))} />
+              I agree to plaintext storage for this account and future updates.</label>
+            <AppButton type="button" disabled={providerBusy || !accountStorageConsent[`chatgpt:${item.id}`]}
+              onClick={() => void allowAccountStorage(item)}>Allow storage for this account</AppButton>
+          </div>)}
+        {chatgptCatalogLoading && <p role="status">Loading models for the selected account…</p>}
+        {currentChatgptCatalog?.status === "error" && <div><p role="alert">{currentChatgptCatalog.error}</p>
+          <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton></div>}
+        {currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length === 0 && <div>
+          <p role="status">No models are available for this account.</p>
+          <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>
+        </div>}
+        {currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length > 0 && <label>Model
+          <select aria-label="Model" value={modelDraft.model} onChange={event => setModelDraft(draft => ({ ...draft, model: event.target.value }))}>
+            <option value="">Choose a model</option>
+            {currentChatgptCatalog.models.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+          </select>
+        </label>}
+        <AppButton type="button" disabled={entrySubmitting || providerBusy || missingAccount || !modelDraft.model || !chatgptModelAvailable}
+          onClick={() => {
+            setEntrySubmitting(true);
+            void act("provider-entry", { provider: "chatgpt", accountId: modelDraft.connectionId, model: modelDraft.model })
+              .finally(() => setEntrySubmitting(false));
+          }}>{entrySubmitting ? "Entering…" : "Enter office"}</AppButton>
+      </div>}
+      {actionError && <p role="alert">{actionError}</p>}
+    </section>
+  </main>;
 
   return (
     <Drawer open={panelOpen} disablePointerDismissal onOpenChange={(open, details) => {

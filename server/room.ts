@@ -1046,6 +1046,7 @@ export class RoomController {
   private pending = new Map<string, Pending>();
   private access = new Map<string, PendingAccess>();
   private saving: Promise<void> = Promise.resolve();
+  private entrySaveUncertain = false;
   /** Keep reservation changes and room snapshots ordered through durable save or rollback. */
   private characterIdentityQueue: Promise<void> = Promise.resolve();
   private characterIdentitySave?: Promise<void>;
@@ -1152,8 +1153,11 @@ export class RoomController {
         ? saved
         : { agents: saved.agent ? [{ ...saved.agent, deskIndex: 0, archived: false, workspace, workspaceKind: "root", createdAt: now, updatedAt: now }] : [], error: saved.error, connected: saved.connected, workspace, revision: saved.revision }
       : { agents: [], error: null, connected: false, workspace, revision: 0,
-          providerEntry: "pending-entry-foundation" };
-    if (state.providerEntry !== undefined && state.providerEntry !== "pending-entry-foundation") {
+          providerEntry: "required" };
+    if (state.providerEntry !== undefined && state.providerEntry !== "pending-entry-foundation" &&
+      !(saved && "schemaVersion" in saved && typeof saved.schemaVersion === "number" && saved.schemaVersion >= 41 &&
+        (state.providerEntry === "required" || state.providerEntry === "complete")) &&
+      !(saved === null && state.providerEntry === "required")) {
       throw new Error("Saved provider entry state is invalid; state was not changed.");
     }
     const savedWithObjectiveBudgets = (state.schemaVersion ?? 0) >= 38;
@@ -2144,7 +2148,7 @@ export class RoomController {
         throw new Error("Saved persona repository policy is invalid; state was not changed.");
       }
     }
-    state.modelProfiles ??= [COPILOT_PROFILE];
+    state.modelProfiles ??= state.providerEntry === "required" ? [] : [COPILOT_PROFILE];
     if (!Array.isArray(state.modelProfiles)) {
       throw new Error("Saved model profiles are invalid; state was not changed.");
     }
@@ -2180,9 +2184,15 @@ export class RoomController {
       }
       if (state.defaultModelProfileId === oldProfile.id) state.defaultModelProfileId = nextProfile.id;
     }
-    if (!state.modelProfiles.some(profile => profile.id === "copilot")) state.modelProfiles.unshift(COPILOT_PROFILE);
-    state.defaultModelProfileId ??= "copilot";
-    if (!state.modelProfiles.some(profile => profile.id === state.defaultModelProfileId) ||
+    if (state.providerEntry !== "required" && state.providerEntry !== "complete") {
+      if (!state.modelProfiles.some(profile => profile.id === "copilot")) state.modelProfiles.unshift(COPILOT_PROFILE);
+      state.defaultModelProfileId ??= "copilot";
+    }
+    if (state.providerEntry === "required" && (state.agents.length || state.assignments!.length ||
+      state.modelProfiles.length || state.defaultModelProfileId !== undefined)) {
+      throw new Error("Saved provider entry state is invalid; state was not changed.");
+    }
+    if ((state.providerEntry !== "required" && !state.modelProfiles.some(profile => profile.id === state.defaultModelProfileId)) ||
       state.assignments!.some(assignment => !state.modelProfiles!.some(profile => profile.id === (assignment.modelProfileId ?? "copilot")))) {
       throw new Error("An assignment references an unavailable model profile; state was not changed.");
     }
@@ -2460,7 +2470,9 @@ export class RoomController {
   }
 
   private async persistCurrentState(): Promise<void> {
+    if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
     while (this.characterIdentitySave) await this.characterIdentitySave;
+    if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
     this.accountObjectiveTime();
     this.syncAssignmentMessages();
     const persisted = structuredClone(this.state);
@@ -2468,7 +2480,10 @@ export class RoomController {
     for (const agent of persisted.agents) delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
-    }).then(() => this.store.write(persisted));
+    }).then(() => {
+      if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
+      return this.store.write(persisted);
+    });
     try { await this.saving; }
     catch (error) {
       this.failObjectives(error);
@@ -2477,10 +2492,12 @@ export class RoomController {
   }
 
   private async publish(fromEconomy = false, fromCharacterIdentity = false): Promise<void> {
+    if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
     if (!fromEconomy && !fromCharacterIdentity) await this.economyQueue;
     if (!fromCharacterIdentity) {
       while (this.characterIdentitySave) await this.characterIdentitySave;
     }
+    if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
     this.flushStreamUpdates();
     if (this.streamSaveTimer) clearTimeout(this.streamSaveTimer);
     this.streamSaveTimer = undefined;
@@ -2493,7 +2510,10 @@ export class RoomController {
     for (const agent of persisted.agents) delete (agent as Agent & { trustedLocal?: boolean }).trustedLocal;
     this.saving = this.saving.catch(error => {
       console.error("Previous room save failed:", error);
-    }).then(() => this.store.write(persisted));
+    }).then(() => {
+      if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
+      return this.store.write(persisted);
+    });
     try { await this.saving; }
     catch (error) {
       this.failObjectives(error);
@@ -3007,6 +3027,9 @@ export class RoomController {
   }
 
   connect(forceProbe = false): Promise<void> {
+    if (this.state.providerEntry === "required" || this.entrySaveUncertain) {
+      return forceProbe ? Promise.reject(new Error("Choose a provider, account and model before entering the office.")) : Promise.resolve();
+    }
     if (this.connecting) {
       if (!forceProbe) return this.connecting;
       // An explicit retry may arrive while the lightweight startup call is
@@ -3232,7 +3255,49 @@ export class RoomController {
     return profile;
   }
 
+  private requireEnteredOffice(): void {
+    if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
+    if (this.state.providerEntry === "required") throw new Error("Choose a provider, account and model before entering the office.");
+  }
+
+  providerEntryLocked(): boolean {
+    return this.state.providerEntry === "required" || this.entrySaveUncertain;
+  }
+
+  assertProviderEntryRequired(): void {
+    if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
+    if (this.state.providerEntry !== "required") throw new Error("Office entry has already been completed or is not required.");
+  }
+
+  async completeProviderEntry(connectionId: string, model: string): Promise<void> {
+    const profile = validateProfile({ id: "chatgpt", kind: "openai", engine: "chatgpt-plan", connectionId, model });
+    if (RETIRED_CHATGPT_PLAN_MODELS.has(profile.model)) throw new Error("This model is no longer available.");
+    await this.withCharacterIdentitySave(async () => {
+      this.assertProviderEntryRequired();
+      const snapshot = structuredClone(this.state);
+      snapshot.modelProfiles = [profile];
+      snapshot.defaultModelProfileId = profile.id;
+      snapshot.providerEntry = "complete";
+      snapshot.revision++;
+      const persisted = structuredClone(snapshot);
+      omitDuplicateActiveTranscripts(persisted);
+      this.saving = this.saving.catch(error => { console.error("Previous room save failed:", error); })
+        .then(() => this.store.write(persisted));
+      try { await this.saving; }
+      catch (error) {
+        this.entrySaveUncertain = true;
+        throw new Error("Office entry could not be confirmed. Restart to check the saved state before trying again.", { cause: error });
+      }
+      Object.assign(this.state, snapshot);
+      for (const listener of this.listeners) {
+        try { listener(snapshot); }
+        catch (error) { console.error("Room update subscriber failed after state was saved:", error); }
+      }
+    });
+  }
+
   async addModelProfile(input: unknown): Promise<void> {
+    this.requireEnteredOffice();
     const profile = validateProfile(input);
     if (this.state.modelProfiles!.some(item => item.id === profile.id)) throw new Error("Model profile ID already exists; profiles are immutable to preserve assignment provenance.");
     this.state.modelProfiles!.push(profile);
@@ -3240,6 +3305,7 @@ export class RoomController {
   }
 
   async chooseDefaultModelProfile(id: string): Promise<void> {
+    this.requireEnteredOffice();
     const profile = this.profile(id);
     sessionModel(profile);
     this.state.defaultModelProfileId = id;
@@ -3605,6 +3671,7 @@ export class RoomController {
   }
 
   async create(deskIndex: number, newProfile?: NewAgentProfile, requestId?: string): Promise<Agent> {
+    this.requireEnteredOffice();
     if (requestId === undefined) return this.withCharacterIdentitySave(() => this.createAgent(deskIndex, newProfile));
     if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new Error("Invalid agent creation request ID.");
     const fingerprint = createHash("sha256").update(JSON.stringify([

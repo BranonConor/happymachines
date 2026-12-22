@@ -213,16 +213,21 @@ and no Copilot prerequisite, implicit fallback, or provider switching for
 native alternatives. Current Copilot default and global connection surfaces
 need evaluation rather than an assumption of equal entry.
 
-The provider-entry foundation records `pending-entry-foundation` only when a
-room is genuinely new. Saved rooms without the marker, including empty rooms,
-remain returning rooms. This marker is persisted across restart but does not
-gate the UI or server actions, represent a provider choice, or change the
-current Copilot default. Equal-provider entry and server-enforced selection
-remain unimplemented. Offices may be used while this foundation is deployed,
-so the marker is creation provenance, not proof that an office is still new.
-When entry enforcement is introduced, its migration must treat every existing
-foundation-marked room as returning; only rooms created under the enforcement
-version may start in an actionable selection-required state.
+The historical `pending-entry-foundation` marker is inert creation provenance,
+not proof that an office is still new. Every existing room, including marked,
+empty, and previously used rooms, remains a returning office. A room first
+created under schema 41 instead requires explicit entry and has no default
+profile. Its ChatGPT account and model are validated against the account's
+current catalog, then saved together with the completed entry state. Concurrent
+account changes invalidate the selection. If the save cannot be confirmed,
+restart the server to inspect the saved state before trying again.
+
+Entry presents ChatGPT, GitHub Copilot, and Claude Code without a Copilot
+prerequisite. ChatGPT uses the existing sign-in flow and requires affirmative
+plaintext storage consent. Copilot interactive sign-in is not validated here;
+third-party Claude subscription use may require Anthropic approval. Neither is
+presented as a working entry route. Credential storage consent is not provider
+authorization or tool approval.
 
 Before **40**, define capability and model availability semantics per
 connection, distinguish catalog from authorized inference, preserve immutable
