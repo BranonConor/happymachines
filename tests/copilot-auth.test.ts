@@ -174,6 +174,123 @@ test("in-flight device polling is cancelled before credentials can commit", asyn
   });
 });
 
+test("cancelled or superseded token responses cannot resume identity verification or save credentials", async () => {
+  for (const action of ["cancel", "supersede"] as const) {
+    for (const delayed of ["fetch", "json"] as const) {
+      await withStore(async store => {
+        let now = 1_000_000;
+        let entered!: () => void;
+        let release!: () => void;
+        const inFlight = new Promise<void>(resolve => { entered = resolve; });
+        const waiting = new Promise<void>(resolve => { release = resolve; });
+        let identityCalls = 0;
+        const signIn = new CopilotSignIn(store, { clientId: "oauth-client" }, async input => {
+          const url = String(input);
+          if (url.endsWith("/device/code")) return deviceResponse();
+          if (url.endsWith("/oauth/access_token")) {
+            if (delayed === "fetch") { entered(); await waiting; return tokenResponse(); }
+            const response = tokenResponse();
+            const json = response.json.bind(response);
+            response.json = async () => { entered(); await waiting; return json(); };
+            return response;
+          }
+          if (url === "https://api.github.com/user") {
+            identityCalls++;
+            return Response.json({ id: 12345, login: "fixture-user" });
+          }
+          throw new Error("Unexpected fake endpoint.");
+        }, { now: () => now });
+        const attempt = await signIn.start("browser", true);
+        now += 5_000;
+        const poll = signIn.poll("browser", attempt.attemptId);
+        await inFlight;
+        if (action === "cancel") assert.deepEqual(await signIn.cancel("browser", attempt.attemptId), { status: "cancelled" });
+        else await signIn.start("browser", true);
+        release();
+        assert.deepEqual(await poll, { status: "cancelled" }, `${action} during ${delayed}`);
+        assert.equal(identityCalls, 0);
+        assert.deepEqual(store.list(), []);
+      });
+    }
+  }
+});
+
+test("a late older startup cannot supersede a newer startup for the same owner", async () => {
+  await withStore(async store => {
+    let firstEntered!: () => void;
+    let release!: (response: Response) => void;
+    const entered = new Promise<void>(resolve => { firstEntered = resolve; });
+    let requests = 0;
+    const signIn = new CopilotSignIn(store, { clientId: "oauth-client" }, async () => {
+      if (++requests === 1) {
+        firstEntered();
+        return await new Promise<Response>(resolve => { release = resolve; });
+      }
+      return deviceResponse();
+    });
+    const older = signIn.start("browser", true);
+    await entered;
+    const newer = await signIn.start("browser", true);
+    release(deviceResponse());
+    await assert.rejects(older, /superseded|cancelled/i);
+    assert.equal((await signIn.poll("browser", newer.attemptId)).status, "pending");
+  });
+});
+
+test("starting a replacement cancels an older startup even if the replacement fails, without affecting another owner", async () => {
+  await withStore(async store => {
+    const releases: ((response: Response) => void)[] = [];
+    let entered!: () => void;
+    const bothEntered = new Promise<void>(resolve => { entered = resolve; });
+    const signIn = new CopilotSignIn(store, { clientId: "oauth-client" }, async () => {
+      if (releases.length === 2) return new Response(null, { status: 503 });
+      return await new Promise<Response>(resolve => {
+        releases.push(resolve);
+        if (releases.length === 2) entered();
+      });
+    });
+    const old = signIn.start("browser-a", true);
+    const other = signIn.start("browser-b", true);
+    await bothEntered;
+    await assert.rejects(signIn.start("browser-a", true), /503/);
+    releases[0](deviceResponse());
+    releases[1](deviceResponse());
+    await assert.rejects(old, /cancelled/i);
+    const active = await other;
+    assert.equal((await signIn.poll("browser-b", active.attemptId)).status, "pending");
+    assert.deepEqual(store.list(), []);
+  });
+});
+
+test("expired token responses do not trigger account verification", async () => {
+  await withStore(async store => {
+    let now = 1_000_000;
+    let entered!: () => void;
+    let release!: (response: Response) => void;
+    const inFlight = new Promise<void>(resolve => { entered = resolve; });
+    let identityCalls = 0;
+    const signIn = new CopilotSignIn(store, { clientId: "oauth-client" }, async input => {
+      const url = String(input);
+      if (url.endsWith("/device/code")) return deviceResponse();
+      if (url.endsWith("/oauth/access_token")) {
+        entered();
+        return await new Promise<Response>(resolve => { release = resolve; });
+      }
+      identityCalls++;
+      return Response.json({ id: 12345, login: "fixture-user" });
+    }, { now: () => now });
+    const attempt = await signIn.start("browser", true);
+    now += 5_000;
+    const poll = signIn.poll("browser", attempt.attemptId);
+    await inFlight;
+    now = attempt.expiresAt;
+    release(tokenResponse());
+    assert.match((await poll).error ?? "", /expired/i);
+    assert.equal(identityCalls, 0);
+    assert.deepEqual(store.list(), []);
+  });
+});
+
 test("credential write failures reconcile queued cancellation at the commit point", async () => {
   for (const postCommit of [false, true]) {
     const root = await mkdtemp(join(tmpdir(), "happymachines-copilot-write-"));

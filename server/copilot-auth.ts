@@ -85,6 +85,13 @@ export class CopilotSignIn {
     if (this.attempts.has(requestedId) || this.starting.has(requestedId) || this.unknownCancellations.has(requestedId)) {
       throw new Error("This sign-in attempt is no longer available. Start a new sign-in.");
     }
+    for (const [id, previous] of this.starting) {
+      if (previous.owner === owner) {
+        previous.cancelled = true;
+        this.unknownCancellations.set(id, { owner, at: this.timing.now() });
+        previous.controller.abort();
+      }
+    }
     const startup = { owner, cancelled: false, controller: new AbortController() };
     this.starting.set(requestedId, startup);
     try {
@@ -161,6 +168,18 @@ export class CopilotSignIn {
     const controller = new AbortController();
     attempt.polling = controller;
     attempt.nextPollAt = this.timing.now() + attempt.intervalSeconds * 1000;
+    const stopped = (): { status: "cancelled" | "failed"; error?: string } | undefined => {
+      if (attempt.status === "cancelled") return { status: "cancelled" };
+      if (attempt.status === "failed") return { status: "failed", error: attempt.error };
+      if (this.timing.now() >= attempt.expiresAt || controller.signal.aborted) {
+        attempt.status = "failed";
+        attempt.deviceCode = "";
+        attempt.error = this.timing.now() >= attempt.expiresAt
+          ? "The device code expired. Start a new sign-in." : "GitHub sign-in was interrupted. Start a new sign-in.";
+        return { status: "failed", error: attempt.error };
+      }
+      return undefined;
+    };
     try {
       const response = await this.fetcher(ACCESS_TOKEN_URL, {
         method: "POST",
@@ -169,8 +188,12 @@ export class CopilotSignIn {
         body: new URLSearchParams({ client_id: attempt.clientId, device_code: attempt.deviceCode,
           grant_type: "urn:ietf:params:oauth:grant-type:device_code" })
       });
+      const afterFetch = stopped();
+      if (afterFetch) return afterFetch;
       if (!response.ok) throw safeResponseError(response.status);
       const result = await response.json() as DeviceTokenResponse;
+      const afterBody = stopped();
+      if (afterBody) return afterBody;
       if (result.error === "authorization_pending") return { status: "pending", retryAfterMs: attempt.intervalSeconds * 1000 };
       if (result.error === "slow_down") {
         attempt.intervalSeconds = Math.min(attempt.intervalSeconds + 5, 60);
