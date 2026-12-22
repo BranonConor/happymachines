@@ -10,6 +10,7 @@ export type Review = { id: string; kind: string; detail: string; tool: string };
 import type { RemoteRepository, RepositorySnapshot } from "./github-repositories.js";
 import type { ModelProfile } from "./providers.js";
 import type { ProgressEvent } from "./progression.js";
+import type { Objective } from "../shared/hackathon.js";
 export type RepositoryRequest = { id: string; repoHint: string; purpose: string; scope: "read" | "edit";
   configuredProject?: string;
   status?: "resolving" | "review" | "cloning" | "error"; candidates?: RemoteRepository[];
@@ -19,7 +20,7 @@ export const MAX_AGENTS = 16;
 /** One manager plus the largest team that can fit in the office. */
 export const MAX_TEAM_DELEGATION_TASKS = MAX_AGENTS - 1;
 /** Latest room state schema; migrations and the saved-state type advance together. */
-export const CURRENT_ROOM_SCHEMA_VERSION = 37 as const;
+export const CURRENT_ROOM_SCHEMA_VERSION = 38 as const;
 export type PersonaMemory = { id: string; text: string; provenance: string; approvedAt: number };
 export type AgentPersona = {
   id: string; name: string; artId: number; appearanceId?: string; characterDefinitionId?: string; createdAt: number; updatedAt: number;
@@ -54,6 +55,7 @@ export type AgentTaskAutomatedReview = { outcome: "ready" | "needs-attention" | 
   verificationSequence?: number; reviewer: string; reviewedAt: number };
 /** Stable user intent; retries are separate AgentTask attempts linked to this record. */
 export type AgentWorkItem = { id: string; agentId: string; assignmentId: string; goal: string;
+  objective?: Objective;
   /** User-grounded review points, carried unchanged across retries. */
   reviewCriteria?: string[]; sourceMeetingId?: string; status: AgentTaskStatus; createdAt: number; updatedAt: number;
   activeRunId?: string; runIds: string[]; delegationProposals?: AgentDelegationProposal[];
@@ -300,7 +302,7 @@ export type ProviderReconnectPreset = "quick" | "steady" | "patient";
 export type QueuedPrompt = { agentId: string; assignmentId: string; requestId: string; prompt: string; createdAt: number;
   /** Delivery may have reached the provider before a crash or connection failure. Never replay it automatically. */
   deliveryState?: "needs-review"; recoveryTaskId?: string; deliveryError?: string };
-export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | typeof CURRENT_ROOM_SCHEMA_VERSION; personas?: AgentPersona[]; assignments?: Assignment[];
+export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | typeof CURRENT_ROOM_SCHEMA_VERSION; personas?: AgentPersona[]; assignments?: Assignment[];
   tasks?: AgentTask[];
   workItems?: AgentWorkItem[];
   /** User messages waiting for an agent's active or starting turn to finish. */

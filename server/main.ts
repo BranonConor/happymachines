@@ -608,6 +608,18 @@ const server = createServer(async (request, response) => {
           body.retryOfTaskId as string | undefined, undefined, undefined, body.freshWorktree as boolean | undefined);
         return json(response, 200, room.state);
       }
+      if (url.pathname === "/api/objective-control" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.workItemId !== "string" ||
+          !["pause", "resume", "cancel", "verify"].includes(String(body.action)) ||
+          body.taskId !== undefined && typeof body.taskId !== "string" ||
+          body.evidence !== undefined && typeof body.evidence !== "string") {
+          throw new Error("Choose an objective and a valid control action.");
+        }
+        await room.controlObjective(body.workItemId, body.action as "pause" | "resume" | "cancel" | "verify",
+          body.taskId as string | undefined, body.evidence as string | undefined);
+        return json(response, 200, room.state);
+      }
       if ((url.pathname === "/api/queue-prompt" || url.pathname === "/api/queue-startup-prompt") && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.prompt !== "string" || typeof body.agentId !== "string" || typeof body.requestId !== "string") {

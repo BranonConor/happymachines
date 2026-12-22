@@ -47,6 +47,9 @@ jobs:
       - name: Verify chat transcript and trace rendering
         run: npm test -- tests/conversation-transcript.test.tsx
 
+      - name: Verify persistent objective stops and recovery
+        run: npm test -- --test-name-pattern='hackathon|objective' tests/room.test.ts tests/hackathon.test.ts
+
       - name: Verify live world simulation
         run: npm test -- tests/live-office-world.test.ts
 

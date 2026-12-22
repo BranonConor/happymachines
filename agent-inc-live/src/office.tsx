@@ -1,7 +1,7 @@
 import { contractorsFor, ContractorList } from "./contractors";
 import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
-import { goalCommand, isGoal, outcome, roundLimit } from "../../shared/hackathon";
+import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppButton, IconButton, Disclosure, SelectField, Toggle } from "./controls";
@@ -2033,6 +2033,7 @@ function LiveOffice() {
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
   const draft = selectedAgent ? chatDrafts.get(selectedAgent.id) ?? "" : "";
   const goalMode = /^\s*\/goal(?:\s|$)/.test(draft);
+  const [objectiveEvidence, setObjectiveEvidence] = useState<Record<string, string>>({});
   const hackathons = useMemo(() => {
     const latest = new Map<string, AgentTask>();
     for (const task of sdkRoom?.tasks ?? []) {
@@ -2042,6 +2043,8 @@ function LiveOffice() {
     }
     return [...latest.values()].reverse();
   }, [selectedAgent?.assignmentId, sdkRoom?.tasks]);
+  const latestObjective = sdkRoom?.workItems?.find(item =>
+    item.id === (hackathons[0]?.workItemId ?? hackathons[0]?.runGroupId))?.objective;
   const returnManager = teamDrilldown && selectedAgent?.id === teamDrilldown.teammateId
     ? sdkRoom?.agents.find(agent => agent.id === teamDrilldown.managerId && !agent.archived) : undefined;
   const selectedAgentBusy = !!selectedAgent && ["thinking", "working", "permission"].includes(selectedAgent.phase);
@@ -5993,22 +5996,55 @@ function LiveOffice() {
             <section className="hackathon-tools" aria-label="Hackathons">
               <Button type="button" variant={goalMode ? "secondary" : "ghost"} size="sm"
                 aria-pressed={goalMode} disabled={!goalMode && draft.length + goalCommand.length > 12000}
-                title="Pursue a goal for up to six rounds, using this agent’s permissions"
+                title="Pursue a persistent objective with visible stop conditions and durable limits"
                 onClick={() => {
                   updateChatDraft(selectedAgent.id, goalMode ? draft.replace(/^\s*\/goal\s*/, "") : goalCommand + draft);
                   document.getElementById("chat-prompt")?.focus();
                 }}>⚑ Hackathon</Button>
-              {goalMode && <span>Up to {roundLimit} rounds · stop anytime</span>}
+              {goalMode && <span>{defaultObjectiveLimits.maxTurns} turns · 30-minute lifetime · pause or cancel anytime.
+                {" "}Configure: /goal [turns=100 minutes=30] objective</span>}
               {!!hackathons.length && <details key={selectedAgent.id}>
-                <summary>{hackathons[0].status === "running" ? `Round ${hackathons[0].attempt} / ${roundLimit}` : "Goal history"}</summary>
+                <summary>Objective progress and stop controls · {latestObjective?.status ?? "history"}
+                  {latestObjective && ` · ${latestObjective.turnsUsed}/${latestObjective.maxTurns} turns`}</summary>
                 <section>
-                  {hackathons.map(task => <article key={task.id}>
+                  {hackathons.map(task => {
+                    const item = sdkRoom?.workItems?.find(candidate => candidate.id === (task.workItemId ?? task.runGroupId));
+                    const objective = item?.objective;
+                    return <article key={task.id}>
                     <strong>{task.goal.slice(goalCommand.length)}</strong>
-                    <small>Round {task.attempt} · {task.status !== "completed" ? task.status :
-                      outcome(task.finalSummary) === "Goal reached" ? "Reported complete" : "Paused"}</small>
+                    <small>Attempt {task.attempt} · {objective?.status ?? "Legacy goal: review before continuing"}</small>
+                    {objective && <>
+                      <p role="status">{objective.reason}</p>
+                      <small>{objective.turnsUsed} / {objective.maxTurns} provider turns reserved ·{" "}
+                        {Math.ceil(objective.elapsedMs / 1000)} / {objective.maxDurationMs / 1000} lifetime seconds accounted</small>
+                      <p>Stops: human-verified completion, pause, cancellation, blocker, repeated no-progress, or resource limit.
+                        Publishing and other consequential external actions need explicit human authorization.</p>
+                      <div className="flex flex-wrap gap-2">
+                        {objective.status === "running" && <Button type="button" size="sm" variant="outline"
+                          onClick={() => void act("objective-control", { workItemId: item.id, action: "pause" })}>Pause objective</Button>}
+                        {["paused", "blocked", "awaiting-verification"].includes(objective.status) &&
+                          <Button type="button" size="sm" variant="outline" disabled={selectedAgentBusy}
+                            onClick={() => void act("objective-control", { workItemId: item.id, taskId: task.id, action: "resume" })}>Resume objective</Button>}
+                        {!objectiveTerminal(objective) && <Button type="button" size="sm" variant="ghost"
+                          onClick={() => void act("objective-control", { workItemId: item.id, action: "cancel" })}>Cancel objective</Button>}
+                      </div>
+                      {objective.status === "awaiting-verification" && <FieldGroup>
+                        <Field>
+                          <FieldLabel htmlFor={`objective-evidence-${item.id}`}>I inspected every criterion: human verification evidence</FieldLabel>
+                          <Textarea id={`objective-evidence-${item.id}`} rows={3} maxLength={2000}
+                            placeholder="After inspecting deliverables and every acceptance criterion, record what you verified."
+                            value={objectiveEvidence[item.id] ?? ""}
+                            onChange={event => setObjectiveEvidence(current => ({ ...current, [item.id]: event.target.value }))} />
+                        </Field>
+                        <Button type="button" size="sm" disabled={!objectiveEvidence[item.id]?.trim() || selectedAgentBusy}
+                          onClick={() => void act("objective-control", { workItemId: item.id, taskId: task.id, action: "verify",
+                            evidence: objectiveEvidence[item.id] })}>Verify completion</Button>
+                      </FieldGroup>}
+                      {objective.completion && <p>Human verification: {objective.completion.evidence}</p>}
+                    </>}
                     <p>{task.finalSummary ?? task.error}</p>
                     {task.branch && <code>{task.branch}</code>}
-                  </article>)}
+                  </article>; })}
                 </section>
               </details>}
             </section>

@@ -8046,24 +8046,27 @@ test("a failed state write rejects its edit but does not permanently block later
   assert.equal((await RoomController.open(new MockAdapter(), store, "/dedicated")).state.personas?.[0].memories.length, 2);
 });
 
-test("hackathon continues the same work item, caps rounds and restores its history", async () => {
+test("hackathon continues beyond six rounds with observed progress and restores its history", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
   const room = await RoomController.open(adapter, store, "/dedicated");
   const agent = await createReady(room, 0);
   const session = adapter.sessions.get(agent.sessionId)!;
   await room.send(agent.id, "/goal Draft the release notes");
-  for (let round = 1; round <= 6; round++) {
+  for (let round = 1; round <= 8; round++) {
     assert.equal(session.sent.length, round);
+    session.emit(event("tool.execution_start", { toolCallId: `edit-${round}`, toolName: "apply_patch",
+      arguments: { path: `release-${round}.md` } }));
+    session.emit(event("tool.execution_complete", { toolCallId: `edit-${round}`, result: { success: true, filesChanged: round } }));
     session.emit(event("assistant.message", { content: `Draft ${round}\nAnother round needed` }));
     session.emit(event("session.idle"));
     await new Promise(resolve => setImmediate(resolve));
   }
-  assert.equal(session.sent.length, 6);
+  assert.equal(session.sent.length, 9);
   assert.equal(room.state.workItems!.length, 1);
   await room.close();
   const reopened = await RoomController.open(new MockAdapter(), store, "/dedicated");
-  assert.equal(reopened.state.tasks!.at(-1)?.attempt, 6);
+  assert.equal(reopened.state.tasks!.at(-1)?.attempt, 9);
   await reopened.close();
 });
 
@@ -8084,6 +8087,555 @@ test("hackathons stop on completion, missing status or blockers and standard cha
     session.emit(event("session.idle"));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(session.sent.length, before + 1);
+    const item = room.state.workItems?.at(-1);
+    if (item?.objective) await room.controlObjective(item.id, "cancel");
   }
   await room.close();
+});
+
+async function objectiveFixture(prompt = "/goal Draft the release notes", store = new MemoryStore(), maxTaskHistory?: number) {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined, undefined, undefined, maxTaskHistory);
+  const agent = await createReady(room, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  await room.send(agent.id, prompt);
+  const item = room.state.workItems!.at(-1)!;
+  return { room, store, adapter, agent, session, item, objective: item.objective! };
+}
+async function finishObjective(session: MockSession, summary = "Another round needed", progress?: number) {
+  if (progress !== undefined) {
+    session.emit(event("tool.execution_start", { toolName: "apply_patch", toolCallId: `edit-${progress}`,
+      arguments: { path: `release-${progress}.md` } }));
+    session.emit(event("tool.execution_complete", { toolCallId: `edit-${progress}`, result: { success: true, filesChanged: progress } }));
+  }
+  session.emit(event("assistant.message", { content: `Saved progress\n${summary}` }));
+  session.emit(event("session.idle"));
+  await new Promise(resolve => setImmediate(resolve));
+}
+
+test("objective completion requires explicit human verification, never assistant claimed done", async () => {
+  const { room, session, item, objective } = await objectiveFixture();
+  try {
+    await finishObjective(session, "Goal reached");
+    const task = room.state.tasks!.at(-1)!;
+    assert.equal(objective.status, "awaiting-verification");
+    assert.equal(session.sent.length, 1);
+    await assert.rejects(room.controlObjective(item.id, "verify", task.id, ""), /human verification evidence/);
+    await room.controlObjective(item.id, "verify", task.id, "Inspected the release notes and checked each requested change against the release diff.");
+    assert.equal(objective.status, "completed");
+    assert.equal(objective.completion?.taskId, task.id);
+    await assert.rejects(room.controlObjective(item.id, "resume", task.id), /final stop/);
+  } finally { await room.close(); }
+});
+
+test("objective completion reported on the final budgeted turn remains reviewable after restart", async () => {
+  const { room, store, adapter, session, item } = await objectiveFixture("/goal [turns=1 minutes=30] Draft notes");
+  await finishObjective(session, "Goal reached");
+  await room.close();
+  const restored = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    await restored.connect();
+    const objective = restored.state.workItems![0].objective!;
+    assert.equal(objective.status, "awaiting-verification");
+    assert.equal(objective.turnsUsed, 1);
+    await restored.controlObjective(item.id, "verify", restored.state.tasks!.at(-1)!.id, "Human inspected the notes against every criterion.");
+    assert.equal(objective.status, "completed");
+    assert.equal(session.sent.length, 1, "human verification never spends another provider turn");
+  } finally { await restored.close(); }
+});
+
+test("objective pause/resume preserves budgets, concurrent resumes reserve one turn and cancellation wins late events", async () => {
+  const { room, session, agent, item, objective } = await objectiveFixture("/goal [turns=4 minutes=30] Draft notes");
+  try {
+    await room.controlObjective(item.id, "pause");
+    assert.equal(objective.status, "paused");
+    assert.equal(session.aborts, 1);
+    const first = room.state.tasks!.at(-1)!;
+    const results = await Promise.allSettled([
+      room.controlObjective(item.id, "resume", first.id),
+      room.controlObjective(item.id, "resume", first.id),
+    ]);
+    assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+    assert.equal(session.sent.length, 2);
+    assert.equal(objective.turnsUsed, 2);
+    const active = room.state.tasks!.at(-1)!;
+    await room.controlObjective(item.id, "cancel");
+    session.emit({ ...event("assistant.message", { content: "Goal reached" }), taskId: active.id });
+    session.emit({ ...event("session.idle"), taskId: active.id });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(objective.status, "cancelled");
+    assert.equal(active.status, "cancelled");
+    assert.equal(session.sent.length, 2);
+    await room.controlObjective(item.id, "cancel");
+    assert.equal(session.aborts, 2);
+    await assert.rejects(room.send(agent.id, active.goal, undefined, randomUUID(), active.id), /objective controls/);
+    await assert.rejects(room.controlObjective(item.id, "resume", active.id), /final stop/);
+  } finally { await room.close(); }
+});
+
+test("objective blockers and repeated no-progress results stop visibly without resetting on resume", async () => {
+  const { room, session, item, objective } = await objectiveFixture();
+  try {
+    await finishObjective(session, "Goal paused");
+    assert.equal(objective.status, "blocked");
+    assert.match(objective.reason, /blocker/);
+    await room.controlObjective(item.id, "resume", room.state.tasks!.at(-1)!.id);
+    await finishObjective(session, "Another round needed", 1);
+    await finishObjective(session, "Another round needed", 1);
+    await finishObjective(session, "Another round needed", 1);
+    assert.equal(objective.status, "blocked");
+    assert.match(objective.reason, /no new observed tool results/);
+    assert.equal(objective.noProgress, 2);
+    assert.equal(objective.turnsUsed, 4);
+    assert.equal(session.sent.length, 4);
+    await room.controlObjective(item.id, "resume", room.state.tasks!.at(-1)!.id);
+    await finishObjective(session);
+    assert.equal(objective.status, "blocked");
+    assert.equal(session.sent.length, 5, "resuming cannot reset the no-progress counter");
+  } finally { await room.close(); }
+});
+
+test("objective provider-turn budget is durable across crash recovery and cannot be extended by resume", async () => {
+  const { room, adapter, store, session, agent, item, objective } =
+    await objectiveFixture("/goal [turns=3 minutes=30] Draft notes");
+  await finishObjective(session, "Another round needed", 1);
+  assert.equal(objective.turnsUsed, 2);
+  const crashed = structuredClone(store.saved);
+  await room.close();
+  const restoredStore = new MemoryStore();
+  restoredStore.saved = crashed;
+  const restored = await RoomController.open(adapter, restoredStore, "/dedicated");
+  try {
+    await restored.connect();
+    const recovered = restored.state.workItems!.find(candidate => candidate.id === item.id)!;
+    assert.equal(recovered.objective!.status, "paused");
+    assert.match(recovered.objective!.reason, /never replayed/);
+    assert.equal(session.sent.length, 2, "restart and reconnect never automatically replay an uncertain send");
+    const previous = restored.state.tasks!.at(-1)!;
+    assert.equal(previous.status, "interrupted");
+    await restored.controlObjective(item.id, "resume", previous.id);
+    assert.equal(recovered.objective!.turnsUsed, 3);
+    await finishObjective(session, "Another round needed", 3);
+    assert.equal(recovered.objective!.status, "resource-limit");
+    await assert.rejects(restored.controlObjective(item.id, "resume", restored.state.tasks!.at(-1)!.id), /final stop/);
+    assert.equal(session.sent.length, 3);
+    assert.equal(restored.state.agents.find(candidate => candidate.id === agent.id)!.phase, "idle");
+  } finally { await restored.close(); }
+});
+
+test("objective lifetime timer aborts an otherwise endless provider turn", async t => {
+  const { room, session, objective } = await objectiveFixture("/goal [turns=100 minutes=1] Draft notes");
+  try {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    // The timer was armed before fake timers, so re-arm through pause/resume.
+    const item = room.state.workItems!.at(-1)!;
+    await room.controlObjective(item.id, "pause");
+    await room.controlObjective(item.id, "resume", room.state.tasks!.at(-1)!.id);
+    t.mock.timers.tick(60_000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(objective.status, "resource-limit");
+    assert.equal(session.aborts, 2);
+    assert.equal(session.sent.length, 2);
+  } finally {
+    t.mock.timers.reset();
+    await room.close();
+  }
+});
+
+test("objective restart counts downtime and rejects backward wall-clock accounting without calls", async () => {
+  const { room, store, adapter } = await objectiveFixture("/goal [turns=10 minutes=1] Draft notes");
+  const saved = structuredClone(store.saved) as Room;
+  await room.close();
+  for (const accountedAt of [Date.now() - 120_000, Date.now() + 120_000]) {
+    const fixture = structuredClone(saved);
+    fixture.workItems![0].objective!.accountedAt = accountedAt;
+    const restartedStore = new MemoryStore();
+    restartedStore.saved = fixture;
+    const restarted = await RoomController.open(adapter, restartedStore, "/dedicated");
+    assert.equal(restarted.state.workItems![0].objective!.status, "resource-limit");
+    await restarted.close();
+  }
+});
+
+test("objective persistence failure fails closed before dispatch and surfaces a visible error", async () => {
+  const { room, store, session, agent, item, objective } = await objectiveFixture();
+  try {
+    await room.controlObjective(item.id, "pause");
+    const snapshots: Room[] = [];
+    const unsubscribe = room.subscribe(snapshot => snapshots.push(structuredClone(snapshot)));
+    store.failNextWrite = true;
+    await assert.rejects(room.controlObjective(item.id, "resume", room.state.tasks!.at(-1)!.id), /persistence failure/);
+    assert.equal(session.sent.length, 1);
+    assert.equal(objective.status, "error");
+    assert.ok(snapshots.some(snapshot => snapshot.error?.includes("persistence")));
+    unsubscribe();
+    await assert.rejects(room.controlObjective(item.id, "resume", room.state.tasks!.at(-1)!.id), /persistence failed/);
+    await assert.rejects(room.send(agent.id, "Try ordinary chat"), /persistence failed/);
+    assert.equal(room.state.agents.find(candidate => candidate.id === agent.id)!.phase, "error");
+  } finally { await room.close(); }
+});
+
+test("objective failed human-verification save never leaves a success-shaped completion", async () => {
+  const { room, store, session, item, objective } = await objectiveFixture();
+  try {
+    await finishObjective(session, "Goal reached");
+    store.failNextWrite = true;
+    await assert.rejects(room.controlObjective(item.id, "verify", room.state.tasks!.at(-1)!.id, "Inspected every acceptance criterion."), /persistence failure/);
+    assert.equal(objective.status, "error");
+    assert.equal(objective.completion, undefined);
+  } finally { await room.close(); }
+});
+
+class GatedObjectiveStore extends MemoryStore {
+  gate?: Promise<void>;
+  entered?: () => void;
+  override async write(room: Room): Promise<void> {
+    if (this.gate) {
+      const gate = this.gate;
+      this.gate = undefined;
+      this.entered?.();
+      await gate;
+    }
+    await super.write(room);
+  }
+  hold() {
+    let release!: () => void;
+    this.gate = new Promise<void>(resolve => { release = resolve; });
+    const entered = new Promise<void>(resolve => { this.entered = resolve; });
+    return { release, entered };
+  }
+}
+
+test("objective cancellation during continuation save prevents dispatch and survives file-backed restart", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "objective-stop-"));
+  const gated = new GatedObjectiveStore();
+  const { room, session, item, objective } = await objectiveFixture(undefined, gated);
+  try {
+    const gate = gated.hold();
+    const finishing = finishObjective(session, "Another round needed", 1);
+    await gate.entered;
+    const stopping = room.controlObjective(item.id, "cancel");
+    gate.release();
+    await Promise.all([finishing, stopping]);
+    assert.equal(objective.status, "cancelled");
+    assert.equal(session.sent.length, 1);
+    await room.close();
+    const file = new FileStore(join(directory, "state.json"));
+    await file.write(gated.saved as Room);
+    const restarted = await RoomController.open(new MockAdapter(), file, "/dedicated");
+    assert.equal(restarted.state.workItems![0].objective!.status, "cancelled");
+    assert.equal(restarted.state.workItems![0].objective!.turnsUsed, 1);
+    await restarted.close();
+  } finally {
+    await room.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("objective cancellation during resumed preparation wins and reserves but never sends the revoked turn", async () => {
+  const store = new GatedObjectiveStore();
+  const { room, session, item, objective } = await objectiveFixture(undefined, store);
+  try {
+    await room.controlObjective(item.id, "pause");
+    const gate = store.hold();
+    const resuming = room.controlObjective(item.id, "resume", room.state.tasks!.at(-1)!.id);
+    await gate.entered;
+    const cancelling = room.controlObjective(item.id, "cancel");
+    gate.release();
+    await assert.rejects(resuming, /stopped/);
+    await cancelling;
+    assert.equal(objective.status, "cancelled");
+    assert.equal(objective.turnsUsed, 2, "a reserved uncertain turn is never refunded");
+    assert.equal(session.sent.length, 1);
+  } finally { await room.close(); }
+});
+
+test("objective cancellation revokes an in-flight human completion save", async () => {
+  const store = new GatedObjectiveStore();
+  const { room, session, item, objective } = await objectiveFixture(undefined, store);
+  try {
+    await finishObjective(session, "Goal reached");
+    const gate = store.hold();
+    const verifying = room.controlObjective(item.id, "verify", room.state.tasks!.at(-1)!.id, "Human inspected every criterion.");
+    await gate.entered;
+    const cancelling = room.controlObjective(item.id, "cancel");
+    gate.release();
+    await assert.rejects(verifying, /superseded by a stop/);
+    await cancelling;
+    assert.equal(objective.status, "cancelled");
+    assert.equal(objective.completion, undefined);
+    assert.equal((store.saved as Room).workItems![0].objective!.status, "cancelled");
+  } finally { await room.close(); }
+});
+
+test("objective duplicate cancellation waits for the same durable result, including a failed idle save", async () => {
+  const store = new GatedObjectiveStore();
+  const { room, session, item } = await objectiveFixture(undefined, store);
+  try {
+    await finishObjective(session, "Goal paused");
+    const gate = store.hold();
+    const cancel = room.controlObjective(item.id, "cancel");
+    await gate.entered;
+    const duplicate = room.controlObjective(item.id, "cancel");
+    let settled = false;
+    void duplicate.then(() => { settled = true; }, () => { settled = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    const acknowledgedBeforeSave = settled;
+    store.failNextWrite = true;
+    gate.release();
+    const results = await Promise.allSettled([cancel, duplicate]);
+    assert.equal(acknowledgedBeforeSave, false, "a repeated cancellation must not acknowledge an uncommitted stop");
+    assert.equal(results.every(result => result.status === "rejected"), true);
+    assert.match(room.state.error!, /persistence/);
+  } finally { await room.close(); }
+});
+
+test("objective starts are idempotent and do not permit an independent budget through delegation", async () => {
+  const { room, session, agent, item } = await objectiveFixture();
+  try {
+    await assert.rejects(room.proposeTeamWork(agent.id, { rationale: "More budget", tasks: [{ brief: "Continue the objective" }] }), /budget covers one agent only/);
+    await room.controlObjective(item.id, "cancel");
+    const requestId = randomUUID();
+    await Promise.all([
+      room.send(agent.id, "/goal A new objective", undefined, requestId),
+      room.send(agent.id, "/goal A new objective", undefined, requestId),
+    ]);
+    assert.equal(session.sent.length, 2);
+    assert.equal(room.state.workItems!.at(-1)!.objective!.turnsUsed, 1);
+    await assert.rejects(room.send(agent.id, "/goal Changed intent", undefined, requestId), /different work/);
+  } finally { await room.close(); }
+});
+
+test("objective shell actions always need explicit human permission, including within an Edit workspace", async () => {
+  const { room, adapter, session, agent, item } = await objectiveFixture();
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "objective-permission-")));
+  try {
+    room.state.projects!.push({ repository: { fullName: "acme/app", url: "https://github.com/acme/app",
+      privacy: "private", sizeKiB: 1, defaultBranch: "main" }, sharedRead: true, sharedWrite: true });
+    agent.repository = { path: directory, name: "fixture", scope: "edit", configuredProject: "acme/app",
+      worktree: { path: directory, branch: "agentcorp/fixture" } };
+    const unsubscribe = room.subscribe(() => {});
+    const pending = adapter.permissions.get(agent.sessionId)!({ kind: "shell", toolCallId: "publish",
+      fullCommandText: "git push", path: directory });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(agent.phase, "permission");
+    assert.ok(agent.review);
+    room.decide(agent.id, agent.review!.id, false);
+    assert.equal((await pending).kind, "reject");
+    unsubscribe();
+    await room.controlObjective(item.id, "cancel");
+    assert.equal(session.sent.length, 1, "permission testing never executes a shell command or provider send");
+  } finally {
+    await room.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("objective permission preflight cannot install approval after pause, cancel or lifetime expiry", async () => {
+  for (const action of ["pause", "cancel", "limit", "elapsed"] as const) {
+    const { room, adapter, session, agent, item, objective } = await objectiveFixture();
+    const unsubscribe = room.subscribe(() => {});
+    try {
+      room.state.projects!.push({ repository: { fullName: "acme/app", url: "https://github.com/acme/app",
+        privacy: "private", sizeKiB: 1, defaultBranch: "main" }, sharedRead: true, sharedWrite: true });
+      agent.repository = { path: "/dedicated", name: "fixture", scope: "edit", configuredProject: "acme/app",
+        worktree: { path: "/dedicated", branch: "agentcorp/fixture" } };
+      let entered!: () => void, release!: () => void;
+      const preflight = new Promise<void>(resolve => { entered = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      Object.defineProperty(room, "isAuthorizedEditOperation", { value: async () => {
+        entered();
+        await gate;
+        return true;
+      } });
+      const pending = adapter.permissions.get(agent.sessionId)!({ kind: "write", fileName: "/dedicated/notes.md" });
+      await preflight;
+      if (action === "elapsed") objective.elapsedMs = objective.maxDurationMs;
+      else await room.controlObjective(item.id, action);
+      release();
+      await new Promise(resolve => setImmediate(resolve));
+      // Reproduce a late click if an obsolete preflight installed a review.
+      if (agent.review) room.decide(agent.id, agent.review.id, true);
+      assert.equal((await pending).kind, "reject", `${action} must revoke the original permission invocation`);
+      assert.equal(agent.review, undefined);
+      assert.equal(objective.status, action === "pause" ? "paused" : action === "cancel" ? "cancelled" : "resource-limit");
+      assert.equal(session.sent.length, 1);
+    } finally { unsubscribe(); await room.close(); }
+  }
+});
+
+test("objective human approval rechecks elapsed lifetime before the expiry timer runs", async () => {
+  const { room, adapter, session, agent, objective } = await objectiveFixture();
+  const unsubscribe = room.subscribe(() => {});
+  try {
+    const pending = adapter.permissions.get(agent.sessionId)!({ kind: "shell", fullCommandText: "git push" });
+    const reviewId = agent.review!.id;
+    objective.elapsedMs = objective.maxDurationMs;
+    room.decide(agent.id, reviewId, true);
+    assert.equal((await pending).kind, "reject");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(objective.status, "resource-limit");
+    assert.equal(session.aborts, 1);
+    assert.equal(agent.review, undefined);
+    assert.equal(agent.phase, "idle");
+  } finally { unsubscribe(); await room.close(); }
+});
+
+test("objective pending human permissions are one-time and revoked by every explicit stop", async () => {
+  for (const action of ["pause", "cancel", "limit"] as const) {
+    const { room, adapter, agent, item } = await objectiveFixture();
+    const unsubscribe = room.subscribe(() => {});
+    try {
+      const permission = adapter.permissions.get(agent.sessionId)!;
+      const first = permission({ kind: "shell", toolCallId: "first", fullCommandText: "git push" });
+      const firstId = agent.review!.id;
+      room.decide(agent.id, firstId, true);
+      assert.deepEqual(await first, { kind: "approve" }, "decision contains no persistent permission grant");
+      const next = permission({ kind: "shell", toolCallId: "next", fullCommandText: "git push" });
+      const nextId = agent.review!.id;
+      assert.notEqual(nextId, firstId, "identical command requires a fresh decision");
+      await room.controlObjective(item.id, action);
+      assert.notEqual((await next).kind, "approve");
+      assert.throws(() => room.decide(agent.id, nextId, true), /stale/);
+      if (action === "pause") {
+        await room.send(agent.id, "An unrelated ordinary question");
+        const ordinary = permission({ kind: "shell", fullCommandText: "echo ordinary" });
+        room.decide(agent.id, agent.review!.id, true);
+        assert.deepEqual(await ordinary, { kind: "approve" }, "paused objectives do not revoke ordinary chat permissions");
+      }
+    } finally { unsubscribe(); await room.close(); }
+  }
+});
+
+test("objective malformed and unknown trace metadata cannot strand completion or manufacture progress", async () => {
+  const { room, session, objective } = await objectiveFixture();
+  try {
+    for (const outputSummary of ["not JSON", JSON.stringify({ narrative: "I completed everything" })]) {
+      const task = room.state.tasks!.at(-1)!;
+      task.trace.push({ id: randomUUID(), title: "Legacy result", toolName: "apply_patch",
+        toolCallId: randomUUID(), status: "done", startedAt: Date.now(), outputSummary });
+      await finishObjective(session);
+    }
+    assert.equal(objective.status, "blocked");
+    assert.equal(objective.noProgress, 2);
+    assert.match(objective.reason, /no new observed tool results/);
+    assert.equal(session.sent.length, 2);
+  } finally { await room.close(); }
+});
+
+test("objective observed branch changes continue beyond six rounds without provider result metadata", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "objective-code-")));
+  const repo = join(directory, "repo");
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    await writeFile(join(repo, "README.md"), "Initial notes\n");
+    execFileSync("git", ["-C", repo, "add", "README.md"]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"]);
+    room = await RoomController.open(adapter, new MemoryStore(), "/dedicated", join(directory, "trees"), new FixtureSource(repo));
+    const agent = await createReady(room, 0);
+    await room.addProject((await room.lookupProject("fixture"))[0], false);
+    await room.setPersonaProject(agent.id, "Fixture/fixture", "write");
+    await room.send(agent.id, "/goal Edit the release notes in README.md");
+    const session = adapter.sessions.get(agent.sessionId)!;
+    const branch = room.state.tasks!.at(-1)!.branch;
+    for (let round = 1; round <= 8; round++) {
+      await writeFile(join(agent.repository!.worktree!.path, "README.md"), `Release notes revision ${round}\n`);
+      // Some providers emit only text output, which the trace deliberately omits.
+      session.emit(event("tool.execution_start", { toolName: "apply_patch", toolCallId: `edit-${round}`,
+        arguments: { path: "README.md" } }));
+      session.emit(event("tool.execution_complete", { toolCallId: `edit-${round}`, result: "File updated" }));
+      await finishObjective(session);
+      for (let wait = 0; wait < 200 && session.sent.length < round + 1; wait++) await delay(10);
+      assert.equal(session.sent.length, round + 1, room.state.workItems![0].objective!.reason);
+      assert.equal(room.state.tasks!.at(-1)!.branch, branch, "continuation resumes the same branch");
+    }
+    assert.equal(room.state.workItems![0].objective!.noProgress, 0);
+  } finally {
+    await room?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("objective pause and concurrent cancellation share one abort and cancellation remains final", async () => {
+  const { room, session, item, objective } = await objectiveFixture();
+  try {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    session.abort = async () => { session.aborts++; await gate; };
+    const pause = room.controlObjective(item.id, "pause");
+    const cancel = room.controlObjective(item.id, "cancel");
+    const duplicateCancel = room.controlObjective(item.id, "cancel");
+    release();
+    await Promise.all([pause, cancel, duplicateCancel]);
+    assert.equal(session.aborts, 1);
+    assert.equal(objective.status, "cancelled");
+  } finally { await room.close(); }
+});
+
+test("objective failed abort still revokes late events, further sends and tool permissions", async () => {
+  const { room, adapter, session, agent, item, objective } = await objectiveFixture();
+  try {
+    session.abortError = new Error("Mock abort failed");
+    await assert.rejects(room.stop(agent.id), /Mock abort failed/);
+    assert.equal(objective.status, "cancelled");
+    session.emit(event("assistant.message", { content: "Goal reached" }));
+    session.emit(event("session.idle"));
+    await assert.rejects(room.send(agent.id, "New work"), /not confirmed termination/);
+    assert.equal((await adapter.permissions.get(agent.sessionId)!(request)).kind, "reject");
+    assert.equal(room.state.tasks!.at(-1)!.status, "running", "uncertain provider termination is never claimed complete");
+    assert.equal(room.state.workItems!.find(candidate => candidate.id === item.id)!.objective!.completion, undefined);
+  } finally {
+    session.abortError = null;
+    await room.close();
+  }
+});
+
+test("objective progress and budgets survive history pruning while paused", async () => {
+  const { room, store, adapter, session, agent, item } = await objectiveFixture(undefined, undefined, 50);
+  await room.controlObjective(item.id, "pause");
+  for (let index = 0; index < 55; index++) {
+    await room.send(agent.id, `Ordinary message ${index}`);
+    await finishObjective(session, "Ordinary reply");
+  }
+  assert.ok(room.state.workItems!.some(candidate => candidate.id === item.id));
+  assert.equal(room.state.workItems!.find(candidate => candidate.id === item.id)!.objective!.turnsUsed, 1);
+  await room.close();
+  const restarted = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    await restarted.connect();
+    const recovered = restarted.state.workItems!.find(candidate => candidate.id === item.id)!;
+    await restarted.controlObjective(item.id, "resume", recovered.runIds.at(-1)!);
+    assert.equal(recovered.objective!.turnsUsed, 2);
+  } finally { await restarted.close(); }
+});
+
+test("objective schema migration pauses legacy completion claims and validates durable counters before saving", async () => {
+  const { room, store, adapter, session } = await objectiveFixture();
+  await finishObjective(session, "Goal reached");
+  await room.close();
+  const legacy = structuredClone(store.saved) as Room;
+  legacy.schemaVersion = 37;
+  delete legacy.workItems![0].objective;
+  const legacyStore = new MemoryStore();
+  legacyStore.saved = legacy;
+  const migrated = await RoomController.open(adapter, legacyStore, "/dedicated");
+  assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
+  assert.equal(migrated.state.workItems![0].objective!.status, "paused");
+  assert.equal(migrated.state.workItems![0].objective!.completion, undefined);
+  assert.equal(migrated.state.workItems![0].objective!.turnsUsed, legacy.tasks!.at(-1)!.attempt);
+  await migrated.close();
+  const damaged = structuredClone(legacyStore.saved) as Room;
+  damaged.workItems![0].objective!.turnsUsed = 0;
+  const brokenStore = new MemoryStore();
+  brokenStore.saved = structuredClone(damaged);
+  await assert.rejects(RoomController.open(adapter, brokenStore, "/dedicated"), /budget is behind/);
+  assert.deepEqual(brokenStore.saved, damaged, "invalid state must not be overwritten");
+  const missingBudget = structuredClone(store.saved) as Room;
+  delete missingBudget.workItems![0].objective;
+  const missingStore = new MemoryStore();
+  missingStore.saved = structuredClone(missingBudget);
+  await assert.rejects(RoomController.open(adapter, missingStore, "/dedicated"), /objective budget.*missing/);
+  assert.deepEqual(missingStore.saved, missingBudget, "current-schema corruption must never reset the budget");
 });
