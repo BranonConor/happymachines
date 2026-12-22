@@ -58,8 +58,13 @@ send prompts to the Responses API through Codex app-server; Claude Code profiles
 use Anthropic's Agent SDK. BYOM sends prompts, context, and tool content to the
 endpoint **you** configure. OAuth/setup tokens are stored as **unencrypted
 plaintext** in `.local/connections.json`, with owner-only Unix file permissions.
-The app does not currently request separate informed consent for plaintext
-storage. Tokens are not included in room state or connection-list responses;
+Those permissions do not protect against processes running as the same user,
+administrators, or backups. The app requires explicit plaintext-storage consent
+before a new ChatGPT sign-in or Claude token save. Existing accounts are not
+presumed to have consent; in Connected accounts, allow storage for each account
+without reconnecting before updating its credentials. An expired ChatGPT token
+cannot be refreshed until consent is recorded. Declining consent leaves existing
+credentials unchanged. Tokens are not included in room state or connection-list responses;
 the Claude setup token is submitted through the local settings form. See
 [provider authentication findings](provider-auth-contract-findings.md) for
 provider policy and lifecycle limitations. ChatGPT disconnect attempts remote

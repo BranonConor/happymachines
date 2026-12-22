@@ -104,10 +104,10 @@ export class ConnectionStore {
     return credential ? { ...credential, scopes: [...credential.scopes] } : undefined;
   }
   async save(credential: ChatGPTCredential, storageConsent?: boolean): Promise<void> {
+    const record = { ...credential, scopes: [...credential.scopes], storageConsent: STORAGE_CONSENT };
     await this.mutate(current => {
-      const existing = current.credentials.find(item => item.id === credential.id);
+      const existing = current.credentials.find(item => item.id === record.id);
       if (storageConsent !== true && existing?.storageConsent !== STORAGE_CONSENT) throw new Error(CONSENT_REQUIRED);
-      const record = { ...credential, scopes: [...credential.scopes], storageConsent: STORAGE_CONSENT };
       return { snapshot: { ...current,
         credentials: existing ? current.credentials.map(item => item.id === record.id ? record : item)
           : [...current.credentials, record] }, result: undefined };

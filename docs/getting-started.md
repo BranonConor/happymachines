@@ -78,8 +78,14 @@ agents**. Ollama's default loopback endpoint is
 must use HTTPS, without URL credentials or query parameters.
 
 **Provider support and credential storage:** The app currently stores connection
-tokens in an owner-only but **unencrypted plaintext** local file, without a
-separate plaintext-storage consent step. Anthropic's current SDK guidance
+tokens in an **unencrypted plaintext** local file with owner-only Unix
+permissions. These permissions do not protect tokens from processes running as
+the same user, administrators, or backups. Connected accounts asks for explicit
+storage consent before a new ChatGPT sign-in or Claude token save. Existing
+accounts do not automatically acquire consent; use **Allow storage for this
+account** without reconnecting before updating their credentials. Expired
+ChatGPT credentials cannot be refreshed until consent is recorded.
+Anthropic's current SDK guidance
 requires clarification or prior approval before offering third-party Claude
 subscription login. See [provider authentication findings](provider-auth-contract-findings.md)
 before using or offering a subscription connection. These routes have not

@@ -78,7 +78,9 @@ test("legacy credentials require explicit account consent before refresh or repl
     await assert.rejects(store.allowStorage(legacy.id, "chatgpt", false), /storage consent is required/i);
     await assert.rejects(store.allowStorage("missing", "chatgpt", true), /not found/);
     assert.equal(await readFile(file, "utf8"), contents);
-    await store.allowStorage(legacy.id, "chatgpt", true);
+    const approval = store.allowStorage(legacy.id, "chatgpt", true);
+    const queuedSave = store.save(legacy);
+    await Promise.all([approval, queuedSave]);
     assert.equal(store.list()[0].storageConsentRequired, false);
     assert.equal(store.list()[1].storageConsentRequired, true);
     assert.equal(await signin.planAccessToken(legacy.id), "fake-new-access");
@@ -379,6 +381,30 @@ test("failed credential mutations preserve memory and disk and do not poison lat
     assert.equal(reopened.get(credential.id)?.accessToken, "fake-saved");
     assert.equal(reopened.getClaude(claude.id)?.token, "fake-existing-claude-token");
     assert.deepEqual(reopened.list(), store.list());
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("save snapshots credential fields at invocation before queued writes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-connection-snapshot-"));
+  const file = join(root, "connections.json");
+  try {
+    const store = new ConnectionStore(file);
+    await store.init();
+    const credential = { id: "original-account", provider: "chatgpt" as const, clientId: "client", subject: "subject",
+      idToken: "fake-id", accessToken: "fake-original", refreshToken: "fake-refresh", scopes: ["openid"],
+      expiresAt: 123, updatedAt: 100 };
+    const save = store.save(credential, true);
+    credential.id = "changed-account";
+    credential.accessToken = "fake-changed";
+    credential.scopes.push("changed-scope");
+    await save;
+    const reopened = new ConnectionStore(file);
+    await reopened.init();
+    assert.equal(reopened.get("changed-account"), undefined);
+    assert.equal(reopened.get("original-account")?.accessToken, "fake-original");
+    assert.deepEqual(reopened.get("original-account")?.scopes, ["openid"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
