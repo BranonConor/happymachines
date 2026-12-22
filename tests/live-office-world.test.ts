@@ -7,7 +7,7 @@ import { approvedSpriteAssetById, ENVIRONMENT_ASSET_REGISTRY } from "../agent-in
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
 import { assignLoungeSpots, isLoungeSeat, unreachablePresentationTargets } from "../agent-inc/game/live-layout.js";
-import { createLiveWorldScene, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
+import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
 import { advanceTeamResultReceipt, advanceTeamResultsReceipt, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel,
   teamUpdateCounts, teamUpdatesByManager, type NestedTeamWork, type TeamOwnerUpdate } from "../agent-inc-live/src/team-updates.js";
 import { projectRoomToWorkstations, type WorldProjectionRoom } from "../agent-inc-live/src/world-projection.js";
@@ -405,6 +405,57 @@ test("an unreachable visual desk destination keeps the active task projected and
   assert.equal(actor.taskId, 3);
   assert.equal(activity.get(2)?.presence, "thinking");
   assert.equal(task.status, "running");
+});
+
+test("reconciled task activity keeps a stale idle actor at work rather than on break", () => {
+  const task: AgentTask = {
+    id: "work", agentId: "worker", assignmentId: "assignment", userMessageId: "prompt",
+    goal: "Check the room guide", status: "running", startedAt: 200_000, updatedAt: 200_000,
+    traceIds: ["check"], trace: [{ id: "check", title: "Run typecheck", status: "running", startedAt: 200_000 }],
+  };
+  const snapshot: WorldProjectionRoom = {
+    agents: [{ id: "worker", sessionId: "session", assignmentId: "assignment", phase: "idle",
+      activity: "Ready", archived: false, deskIndex: 0, createdAt: 1_000, updatedAt: 1_000, idleSince: 1_000 }],
+    tasks: [task],
+  };
+  const before = structuredClone(snapshot);
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const placements = projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT);
+  const occupied: boolean[] = [];
+  const activity = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 201_000);
+
+  assert.equal(activity.get(0)?.workstationNotice, "checks");
+  assert.equal(activity.get(0)?.presence, "working");
+  assert.deepEqual(scene.agents[0]?.target, placements[0]?.destination);
+  assert.equal(scene.agents[0]?.deskIdle, false);
+  assert.equal(scene.agents[0]?.taskId, 1);
+  moveLiveWorldAgents(scene, 1_000);
+  const actor = placements[0]!.actor!;
+  const projectedTask = actor.activeTask!;
+  actor.activeTask = { ...projectedTask, trace: [] };
+  assert.equal(reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 201_001).get(0)?.presence, "thinking");
+  assert.deepEqual(scene.agents[0]?.target, placements[0]?.destination);
+  actor.activeTask = { ...projectedTask, trace: [], events: [
+    { id: "failed", sequence: 1, type: "tool.failed", occurredAt: 201_002, summary: "" },
+  ] };
+  const blocked = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 201_002).get(0);
+  assert.equal(blocked?.presence, "blocked");
+  assert.deepEqual(scene.agents[0]?.target, placements[0]?.destination);
+  actor.activeTask = { ...projectedTask, status: "completed", completedAt: 201_003, needsHumanAttention: true };
+  const completed = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 201_003).get(0);
+  assert.equal(completed?.presence, "waiting");
+  assert.equal(completed?.characterCue, "celebrating");
+  assert.equal(scene.agents[0]?.taskId, undefined);
+  const review = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 207_003).get(0);
+  assert.equal(review?.workstationNotice, "review");
+  assert.equal(review?.presence, "waiting");
+  actor.activeTask = { ...projectedTask, status: "cancelled", completedAt: 207_004 };
+  const cancelled = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 207_004).get(0);
+  assert.equal(cancelled?.presence, "waiting");
+  assert.equal(cancelled?.characterCue, undefined);
+  assert.deepEqual(scene.agents[0]?.target, LIVE_OFFICE_ENVIRONMENT.coffee!.breakSpots[0],
+    "ordinary idle breaks resume after work is cleared");
+  assert.deepEqual(snapshot, before, "animation cannot change provider or task state");
 });
 
 test("a stale workstation recipe falls back without taking down live agent activity", () => {
