@@ -4,12 +4,30 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
+import { chromium, type Locator } from "playwright-core";
 import { build } from "vite";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   : chromium.executablePath();
+
+const readDrawerMotion = (locator: Locator) => locator.evaluate(element => {
+  const style = getComputedStyle(element);
+  const properties = style.transitionProperty.split(",");
+  const durationValues = style.transitionDuration.split(",");
+  const delayValues = style.transitionDelay.split(",");
+  const durationsMs: number[] = [];
+  const delaysMs: number[] = [];
+  for (let index = 0; index < properties.length; index++) {
+    const duration = durationValues[index % durationValues.length]!.trim();
+    const delay = delayValues[index % delayValues.length]!.trim();
+    const durationAmount = Number.parseFloat(duration);
+    const delayAmount = Number.parseFloat(delay);
+    durationsMs.push(duration.endsWith("ms") ? durationAmount : durationAmount * 1000);
+    delaysMs.push(delay.endsWith("ms") ? delayAmount : delayAmount * 1000);
+  }
+  return { property: style.transitionProperty, durationsMs, delaysMs };
+});
 
 test("Overview anchor uses production theme CSS and preserves accessible states", {
   skip: !existsSync(chrome) && "A local Chromium installation is required",
@@ -93,17 +111,19 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           const panel = page.locator("#workspace-navigation");
           const summary = panel.locator(".overview-office");
           await summary.waitFor();
-          const reducedOverviewMotion = await panel.evaluate(element => {
-            const style = getComputedStyle(element);
-            return {
-              property: style.transitionProperty,
-              durationMs: Number.parseFloat(style.transitionDuration) *
-                (style.transitionDuration.endsWith("ms") ? 1 : 1000),
-            };
-          });
-          assert.ok(reducedOverviewMotion.durationMs <= 50, "Overview drawer respects reduced motion");
+          const reducedOverviewMotion = await readDrawerMotion(panel);
+          assert.ok(reducedOverviewMotion.durationsMs.every(duration => duration <= 1),
+            "All Overview drawer transition durations respect reduced motion");
+          assert.ok(reducedOverviewMotion.delaysMs.every(delay => Math.abs(delay) <= 1),
+            "All Overview drawer transition delays respect reduced motion");
           assert.ok(reducedOverviewMotion.property.split(",").map(property => property.trim()).includes("transform"),
             "Overview drawer retains its transform transition property");
+          const reducedOverviewAnimations = await panel.evaluate(element =>
+            [...element.querySelectorAll(".activity-view, .workspace-navigation-content > *")]
+              .map(content => getComputedStyle(content).animationName));
+          assert.ok(reducedOverviewAnimations.length > 0);
+          assert.ok(reducedOverviewAnimations.every(animation => animation === "none"),
+            "Overview content entrance animations are disabled for reduced motion");
           await page.waitForFunction(() => {
             const rect = document.querySelector("#workspace-navigation")?.getBoundingClientRect();
             return rect && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
@@ -165,6 +185,9 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           if (process.env.OFFICE_SCREENSHOT_DIR) {
             await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `overview-${theme}-${width}-expanded.png`) });
           }
+          const slowFrameSession = width === 320 && theme === "light"
+            ? await context.newCDPSession(page) : null;
+          if (slowFrameSession) await slowFrameSession.send("Emulation.setCPUThrottlingRate", { rate: 4 });
           const storeEntry = panel.getByRole("button", { name: "Open Store" });
           await storeEntry.scrollIntoViewIfNeeded();
           await storeEntry.focus();
@@ -172,32 +195,38 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           const storeBack = page.getByRole("button", { name: "Back to Overview" });
           await storeBack.waitFor();
           await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Back to Overview");
+          const waitForReturnedStoreFocus = async () => {
+            await storeEntry.waitFor();
+            await page.waitForFunction(() => document.activeElement?.textContent === "Open Store →", null,
+              { timeout: slowFrameSession ? 10_000 : 2_000 });
+            await page.waitForFunction(() => {
+              const element = document.activeElement;
+              if (!(element instanceof HTMLElement)) return false;
+              const rect = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+              return hit === element || element.contains(hit);
+            }, null, { timeout: slowFrameSession ? 10_000 : 2_000 }).catch(async error => {
+              const state = await page.evaluate(() => {
+                const element = document.activeElement;
+                const drawer = document.querySelector<HTMLElement>("#workspace-navigation");
+                const content = document.querySelector<HTMLElement>(".workspace-navigation-content");
+                const rect = element instanceof HTMLElement ? element.getBoundingClientRect() : null;
+                return {
+                  rect: rect?.toJSON(),
+                  scrollTop: content?.scrollTop,
+                  expanded: document.querySelector(".navigation-toggle")?.getAttribute("aria-expanded"),
+                  transform: drawer ? getComputedStyle(drawer).transform : null,
+                  transitionDuration: drawer ? getComputedStyle(drawer).transitionDuration : null,
+                };
+              });
+              throw new Error(`${width}px ${theme}: Store focus did not return visibly: ${JSON.stringify(state)}; ${error}`);
+            });
+          };
           if (process.env.OFFICE_SCREENSHOT_DIR) {
             await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `store-${theme}-${width}.png`) });
           }
           await page.keyboard.press("Escape");
-          await storeEntry.waitFor();
-          await page.waitForFunction(() => document.activeElement?.textContent === "Open Store →");
-          await page.waitForFunction(() => {
-            const element = document.activeElement;
-            if (!(element instanceof HTMLElement)) return false;
-            const rect = element.getBoundingClientRect();
-            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-            return hit === element || element.contains(hit);
-          }, null, { timeout: 2_000 }).catch(async error => {
-            const state = await page.evaluate(() => {
-              const element = document.activeElement;
-              const drawer = document.querySelector<HTMLElement>("#workspace-navigation");
-              const rect = element instanceof HTMLElement ? element.getBoundingClientRect() : null;
-              return {
-                rect: rect?.toJSON(),
-                expanded: document.querySelector(".navigation-toggle")?.getAttribute("aria-expanded"),
-                transform: drawer ? getComputedStyle(drawer).transform : null,
-                transitionDuration: drawer ? getComputedStyle(drawer).transitionDuration : null,
-              };
-            });
-            throw new Error(`${width}px ${theme}: Store focus did not return visibly: ${JSON.stringify(state)}; ${error}`);
-          });
+          await waitForReturnedStoreFocus();
           const returnedFocus = await storeEntry.evaluate(element => {
             const rect = element.getBoundingClientRect();
             const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -208,6 +237,16 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           });
           assert.ok(returnedFocus.visibleFocus && returnedFocus.inBounds && returnedFocus.uncovered,
             `Returned focus at ${width}px in ${theme}: ${JSON.stringify(returnedFocus)}`);
+          if (slowFrameSession) {
+            for (let cycle = 0; cycle < 2; cycle++) {
+              await storeEntry.focus();
+              await page.keyboard.press("Enter");
+              await storeBack.waitFor();
+              await page.keyboard.press("Escape");
+              await waitForReturnedStoreFocus();
+            }
+            await slowFrameSession.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+          }
           if (process.env.OFFICE_SCREENSHOT_DIR) {
             await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `overview-${theme}-${width}-return.png`) });
           }
@@ -234,17 +273,17 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             const panel = document.querySelector("#system-panel");
             return !!panel && panel.contains(document.activeElement);
           });
-          const reducedManagementMotion = await otherPanel.evaluate(element => {
-            const style = getComputedStyle(element);
-            return {
-              property: style.transitionProperty,
-              durationMs: Number.parseFloat(style.transitionDuration) *
-                (style.transitionDuration.endsWith("ms") ? 1 : 1000),
-            };
-          });
-          assert.ok(reducedManagementMotion.durationMs <= 50, "Management drawer respects reduced motion");
+          const reducedManagementMotion = await readDrawerMotion(otherPanel);
+          assert.ok(reducedManagementMotion.durationsMs.every(duration => duration <= 1),
+            "All management drawer transition durations respect reduced motion");
+          assert.ok(reducedManagementMotion.delaysMs.every(delay => Math.abs(delay) <= 1),
+            "All management drawer transition delays respect reduced motion");
           assert.ok(reducedManagementMotion.property.split(",").map(property => property.trim()).includes("transform"),
             "Management drawer retains its transform transition property");
+          const managementContent = otherPanel.locator(".activity-view").first();
+          await managementContent.waitFor();
+          assert.equal(await managementContent.evaluate(element => getComputedStyle(element).animationName), "none",
+            "Management content entrance animations are disabled for reduced motion");
           assert.equal(await otherPanel.evaluate(element => {
             const probe = document.createElement("div");
             probe.style.backgroundColor = "var(--popover)";
@@ -266,15 +305,11 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             await standardPage.getByRole("button", { name: "Open Overview" }).click();
             const standardOverview = standardPage.locator("#workspace-navigation");
             await standardOverview.waitFor({ state: "visible" });
-            const standardOverviewMotion = await standardOverview.evaluate(element => {
-              const style = getComputedStyle(element);
-              return {
-                property: style.transitionProperty,
-                durationMs: Number.parseFloat(style.transitionDuration) *
-                  (style.transitionDuration.endsWith("ms") ? 1 : 1000),
-              };
-            });
-            assert.equal(standardOverviewMotion.durationMs, 240, "Overview drawer keeps its normal transition");
+            const standardOverviewMotion = await readDrawerMotion(standardOverview);
+            assert.ok(standardOverviewMotion.durationsMs.every(duration => duration === 240),
+              "Overview drawer keeps all normal transition durations");
+            assert.ok(standardOverviewMotion.delaysMs.every(delay => Math.abs(delay) <= 1),
+              "Overview drawer preserves its normal transition delays");
             assert.equal(standardOverviewMotion.property, reducedOverviewMotion.property,
               "Overview drawer preserves transition properties between motion preferences");
             await standardOverview.getByRole("button", { name: "Close Overview" }).click();
@@ -282,15 +317,11 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             await standardPage.getByRole("button", { name: /Manage agents/ }).click();
             const standardManagement = standardPage.locator("#system-panel");
             await standardManagement.waitFor({ state: "visible" });
-            const standardManagementMotion = await standardManagement.evaluate(element => {
-              const style = getComputedStyle(element);
-              return {
-                property: style.transitionProperty,
-                durationMs: Number.parseFloat(style.transitionDuration) *
-                  (style.transitionDuration.endsWith("ms") ? 1 : 1000),
-              };
-            });
-            assert.equal(standardManagementMotion.durationMs, 240, "Management drawer keeps its normal transition");
+            const standardManagementMotion = await readDrawerMotion(standardManagement);
+            assert.ok(standardManagementMotion.durationsMs.every(duration => duration === 240),
+              "Management drawer keeps all normal transition durations");
+            assert.ok(standardManagementMotion.delaysMs.every(delay => Math.abs(delay) <= 1),
+              "Management drawer preserves its normal transition delays");
             assert.equal(standardManagementMotion.property, reducedManagementMotion.property,
               "Management drawer preserves transition properties between motion preferences");
           }

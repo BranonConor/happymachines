@@ -757,7 +757,6 @@ function LiveOffice() {
   const returnAgentFocus = useRef<"edit" | "settings" | null>(null);
   const storeEntry = useRef<HTMLButtonElement>(null);
   const storeBack = useRef<HTMLButtonElement>(null);
-  const returnStoreFocus = useRef(false);
   const storeReturnClosing = useRef(false);
   const sceneRef = useRef<LiveWorldSceneState | null>(null);
   const worldRef = useRef<World | null>(null);
@@ -1207,7 +1206,6 @@ function LiveOffice() {
     }
   }, [panelOpen, selected, settingsOpen, profileEditingId]);
   const backToOverview = () => {
-    returnStoreFocus.current = true;
     storeReturnClosing.current = true;
     setTeamUpdateOpenFor(null);
     setPanelOpen(false);
@@ -1391,10 +1389,6 @@ function LiveOffice() {
   useLayoutEffect(() => {
     if (selected) return;
     if (panelOpen && tab === "store") storeBack.current?.focus();
-    else if (leftMenuOpen && returnStoreFocus.current) {
-      returnStoreFocus.current = false;
-      storeEntry.current?.focus();
-    }
   }, [panelOpen, selected, tab, leftMenuOpen]);
 
   useEffect(() => {
@@ -4281,7 +4275,9 @@ function LiveOffice() {
           finalFocus={() => {
             if (!storeReturnClosing.current) return true;
             storeReturnClosing.current = false;
-            return storeEntry.current;
+            const target = storeEntry.current;
+            target?.scrollIntoView({ block: "nearest" });
+            return target;
           }}
         className="live-sidebar-popup h-[var(--drawer-height)] max-h-none"
           contentClassName={`sidebar activity-panel sidebar-open ${selectedAgent ? "chat-open" : ""} relative inset-auto h-full w-full max-h-full transform-none border-0 rounded-[inherit] bg-transparent p-0 shadow-none`}
