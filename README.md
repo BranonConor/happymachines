@@ -1,18 +1,20 @@
-# HappyMachines
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/brand/happymachines-horizontal-dark.svg">
+  <img src="public/brand/happymachines-horizontal-light.svg" alt="HappyMachines" width="460">
+</picture>
 
-<img src="public/favicon.svg" alt="HappyMachines pixel mark" width="64" height="64">
+**A local workspace for AI agents, with an office you can explore.**
+Give each agent a desk, a conversation, and a job; you stay in charge of what
+it can read or change. HappyMachines starts provider-native agent sessions on
+your machine in an office adapted from
+[AgentCorp](https://github.com/BranonConor/agentcorp). It does not connect to
+agents already running in provider apps or CLIs.
 
-**A little 3D office for your local AI helpers.** Give each agent a desk, a
-conversation, and a job; you stay in charge of what it can read or change.
-HappyMachines runs provider-native agent sessions in your machine, in the original
-[AgentCorp](https://github.com/BranonConor/agentcorp) office. It does not connect
-to agents already running in provider apps or CLIs.
-
-### Take a look around
+## Around the office
 
 | In the office | What you can do |
 | --- | --- |
-| **Desks & chats** | Hire up to 16 agents, chat with them at their desks, and move or swap seats in the office. Conversations stay with each agent. |
+| **Desks & chats** | Hire up to 16 agents, chat at their desks, and move or swap seats. Conversations stay with each agent. New agents get a random unused authored character: three of the 16 styles have walking animation; the rest are standing-only. |
 | **Projects & assignments** | Give an agent Read or Edit access to a verified GitHub repo. Edit lets HappyMachines manage the code branch and routine work steps behind the scenes. |
 | **Manager-led teams** | Give a manager a team and an outcome. It can split the work across eligible teammates, track their progress, and bring their results back for your review. |
 | **Meetings & reviews** | Hand selected agents an agenda and excerpts, approving each turn yourself. Record decisions and follow-ups. |
@@ -30,10 +32,11 @@ Dependency installs reject a mismatched Node version. Run
 `npm run node:check` to see which Node the project commands use.
 For the default Copilot profile, install and sign in to
 [Copilot CLI](https://github.com/github/copilot-sdk/blob/main/docs/getting-started.md)
-(`copilot login` if needed). ChatGPT plan use requires the Codex CLI; Claude Code
-use requires a token from `claude setup-token`. BYOM model profiles do not require
-a Copilot subscription. Provider setup and assignment selection are in the app's
-Overview settings.
+(`copilot login` if needed). ChatGPT plan use requires the Codex CLI and account
+connection; Claude Code requires a token from `claude setup-token`. BYOM model
+profiles do not require a Copilot subscription. Private repositories and
+authenticated merged-PR verification require separate GitHub CLI authentication.
+Provider setup and assignment selection are in the app's Overview settings.
 
 ```sh
 git clone https://github.com/BranonConor/happymachines.git
@@ -45,6 +48,8 @@ npm run dev
 Open the printed URL (normally **http://127.0.0.1:4174**) on the **same machine**.
 The app creates a dedicated default workspace and state under `.local/`. To use
 separate ones, pass `--workspace ./sandbox` and `--state .local/other-state.json`.
+The workspace must be an empty scratch directory or one previously marked by
+HappyMachines; don't use your home directory or an existing checkout.
 Both `.local/` and `./sandbox` are gitignored. [Setup and model profiles](docs/getting-started.md)
 covers alternate paths, ports, and credentials.
 

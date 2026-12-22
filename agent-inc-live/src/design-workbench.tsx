@@ -4243,7 +4243,7 @@ function Workbench() {
 
   return <main className="hm-design" data-active-asset={activeId}>
     <header className="hm-design-header">
-      <a className="hm-brand" href="/" aria-label="Return to HappyMachines office"><img src="/brand/happymachines-icon-light.svg" alt="" /><span>HAPPY<span className="hm-brand-star">&gt;_*</span>MACHINES</span></a>
+      <a className="hm-brand" href="/" aria-label="Return to HappyMachines office"><img src="/brand/happymachines-face-light.svg" alt="" /><span>HAPPY<span className="hm-brand-star">&gt;_*</span>MACHINES</span></a>
       <div className="hm-header-copy"><span className="hm-eyebrow">INTERNAL TOOL · VISUAL SYSTEM</span><h1>Asset workbench</h1></div>
       <div className="hm-build-badge"><i /> Shared production assets <span>{PIXEL_ASSET_REGISTRY.length} registered</span></div>
     </header>
