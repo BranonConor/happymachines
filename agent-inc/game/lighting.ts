@@ -2,6 +2,11 @@ import { type EnvironmentDaylightKeyframe, type EnvironmentDaylightMotion } from
 
 export const DAY_LENGTH_SECONDS = 240;
 
+export function simulationSecondsForClockTime(clockTime: number, motion: EnvironmentDaylightMotion): number {
+  const time = clockTime - motion.clockOffset;
+  return ((time % 1 + 1) % 1) * DAY_LENGTH_SECONDS;
+}
+
 export type Daylight = {
   time: number;
   hour: number;
