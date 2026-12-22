@@ -19,7 +19,10 @@ export async function connectionAction(path: string, body: Record<string, unknow
   if (path === "/api/connections/copilot/start") {
     if (body.storageConsent !== true) throw new Error("Plaintext credential storage consent is required. Review and allow storage for this account in Connected accounts.");
     if (typeof body.browserId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.browserId)) throw new Error("Invalid sign-in client.");
-    return copilotSignIn.start(body.browserId, true);
+    if (typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.attemptId)) {
+      throw new Error("Invalid sign-in attempt.");
+    }
+    return copilotSignIn.start(body.browserId, true, body.attemptId);
   }
   if (path === "/api/connections/copilot/poll" || path === "/api/connections/copilot/cancel") {
     if (typeof body.browserId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.browserId) ||

@@ -343,7 +343,9 @@ test("connection API actions require affirmative consent and do not claim failed
     await assert.rejects(invoke("/api/connections/chatgpt/start", {}), /storage consent is required/i);
     await assert.rejects(invoke("/api/connections/copilot/start", { browserId: "test-browser" }), /storage consent is required/i);
     await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "invalid browser" }), /sign-in client/i);
-    await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser" }), /not configured/i);
+    await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser" }), /sign-in attempt/i);
+    await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser",
+      attemptId: "11111111-1111-4111-8111-111111111111" }), /not configured/i);
     await assert.rejects(invoke("/api/connections/copilot/poll", { browserId: "test-browser", attemptId: "bad" }), /sign-in attempt/i);
     await assert.rejects(invoke("/api/connections/claude/connect", claude), /storage consent is required/i);
     await assert.rejects(invoke("/api/connections/claude/connect", { ...claude, storageConsent: "true" }), /storage consent is required/i);

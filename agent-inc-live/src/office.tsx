@@ -722,11 +722,6 @@ function LiveOffice() {
     models: { id: string; name: string }[]; error?: string;
   } | null>(null);
   const [chatgptCatalogAttempt, setChatgptCatalogAttempt] = useState(0);
-  const [copilotCatalog, setCopilotCatalog] = useState<{
-    accountId: string; attempt: number; status: "loading" | "error" | "ready";
-    models: { id: string; name: string }[]; error?: string;
-  } | null>(null);
-  const [copilotCatalogAttempt, setCopilotCatalogAttempt] = useState(0);
   const [modelDraft, setModelDraft] = useState(() => newProviderDraft("ollama"));
   const matchingAccounts = providerConnections.filter(item => !item.disconnected && item.provider ===
     (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : modelDraft.engine === "github-copilot" ? "copilot" : "claude"));
@@ -738,12 +733,7 @@ function LiveOffice() {
   const chatgptModelAvailable = modelDraft.engine !== "chatgpt-plan" ||
     (currentChatgptCatalog?.status === "ready" &&
       currentChatgptCatalog.models.some(item => item.id === modelDraft.model));
-  const currentCopilotCatalog = copilotCatalog?.accountId === modelDraft.connectionId &&
-    copilotCatalog.attempt === copilotCatalogAttempt ? copilotCatalog : null;
-  const copilotCatalogLoading = modelDraft.engine === "github-copilot" && !missingAccount &&
-    (!currentCopilotCatalog || currentCopilotCatalog.status === "loading");
-  const copilotModelAvailable = modelDraft.engine !== "github-copilot" ||
-    (currentCopilotCatalog?.status === "ready" && currentCopilotCatalog.models.some(item => item.id === modelDraft.model));
+  const copilotModelAvailable = modelDraft.engine !== "github-copilot";
   const [copilotModels, setCopilotModels] = useState<{ id: string; name: string }[] | null>(null);
   const [profileEditingId, setProfileEditingId] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState({
@@ -917,7 +907,6 @@ function LiveOffice() {
   const onCopilotConnected = async (id?: string) => {
     await refreshProviderConnections();
     if (id) setModelDraft(draft => draft.engine === "github-copilot" ? { ...draft, connectionId: id, model: "" } : draft);
-    setCopilotCatalogAttempt(attempt => attempt + 1);
   };
   useEffect(() => {
     const browserKey = "happymachines.chatgpt.browser";
@@ -986,29 +975,6 @@ function LiveOffice() {
       });
     return () => { live = false; };
   }, [modelDraft.engine, modelDraft.connectionId, missingAccount, chatgptCatalogAttempt]);
-  useEffect(() => {
-    if (modelDraft.engine !== "github-copilot" || !modelDraft.connectionId || missingAccount) return;
-    let live = true;
-    const accountId = modelDraft.connectionId;
-    const attempt = copilotCatalogAttempt;
-    setCopilotCatalog({ accountId, attempt, status: "loading", models: [] });
-    void apiFetch(`/api/connections/copilot/models?id=${encodeURIComponent(accountId)}`, { cache: "no-store" })
-      .then(async response => {
-        const result = await response.json() as { id: string; name: string }[] | { error?: string };
-        if (!response.ok || !Array.isArray(result)) {
-          throw new Error(!Array.isArray(result) && result.error ? result.error : "Could not load models for this GitHub account.");
-        }
-        if (live) {
-          setCopilotCatalog({ accountId, attempt, status: "ready", models: result });
-          setModelDraft(draft => draft.engine === "github-copilot" && draft.connectionId === accountId &&
-            !result.some(item => item.id === draft.model) ? { ...draft, model: "" } : draft);
-        }
-      }).catch(error => {
-        if (live) setCopilotCatalog({ accountId, attempt, status: "error", models: [],
-          error: error instanceof Error ? error.message : String(error) });
-      });
-    return () => { live = false; };
-  }, [modelDraft.engine, modelDraft.connectionId, missingAccount, copilotCatalogAttempt]);
   const connectChatGPT = async (connectionId?: string) => {
     setActionError("");
     const session = chatgptSignIn.current;
@@ -1033,7 +999,6 @@ function LiveOffice() {
       if (!response.ok || !Array.isArray(result.connections)) throw new Error(result.error ?? "Could not disconnect the account.");
       setProviderConnections(result.connections);
       setChatgptCatalog(null);
-      setCopilotCatalog(null);
       setModelDraft(draft => draft.connectionId === id ? { ...draft, model: "" } : draft);
       const provider = providerConnections.find(item => item.id === id)?.provider;
       if (provider === "claude") setActionError("Disconnected locally. Revoke the Claude Code setup token from Claude account Settings → Claude Code.");
@@ -3826,7 +3791,7 @@ function LiveOffice() {
                   <div className="activity-row-heading"><strong>{item.disconnected ? item.label : item.name || item.label}</strong>
                     <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
                       item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" :
-                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub Copilot connected" : "Claude Code connected"}</Badge></div>
+                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected · Copilot unavailable" : "Claude Code connected"}</Badge></div>
                   {item.storageConsentRequired && <>
                     <p>Storage consent is required before this account's credentials can be updated. Existing credentials remain unchanged until then.</p>
                     <label className="overview-storage-consent"><input type="checkbox" checked={accountStorageConsent[`${item.provider}:${item.id}`] === true}
@@ -3859,7 +3824,7 @@ function LiveOffice() {
                   <p>Saved profiles are fixed. To change an existing agent’s model, start a new assignment.</p>
                   <form className="overview-model-form" onSubmit={event => {
                   event.preventDefault();
-                  if (missingAccount || chatgptCatalogLoading || copilotCatalogLoading ||
+                  if (missingAccount || chatgptCatalogLoading ||
                     !chatgptModelAvailable || !copilotModelAvailable) return;
                   const profile: ModelProfile = {
                     id: modelDraft.id.trim(),
@@ -3904,20 +3869,9 @@ function LiveOffice() {
                         ...copilotModels.map(item => ({ value: item.id, label: item.name }))]}
                       onValueChange={model => setModelDraft(draft => ({ ...draft, model }))} />}
                   </>}
-                  {modelDraft.engine === "github-copilot" && !missingAccount && <>
-                    {copilotCatalogLoading && <p role="status">Loading models for the selected GitHub account…</p>}
-                    {currentCopilotCatalog?.status === "error" && <>
-                      <p role="alert">{currentCopilotCatalog.error ?? "Could not load models for this GitHub account."} No profile was saved.</p>
-                      <AppButton type="button" onClick={() => setCopilotCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>
-                    </>}
-                    {currentCopilotCatalog?.status === "ready" && currentCopilotCatalog.models.length === 0 &&
-                      <p role="status">No Copilot models are available to this GitHub account.</p>}
-                    {currentCopilotCatalog?.status === "ready" && currentCopilotCatalog.models.length > 0 &&
-                      <SelectField label="Model" value={modelDraft.model}
-                        onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
-                        options={[{ value: "", label: "Choose a model", disabled: true },
-                          ...currentCopilotCatalog.models.map(item => ({ value: item.id, label: item.name }))]} />}
-                  </>}
+                  {modelDraft.engine === "github-copilot" && <p role="status">
+                    GitHub account models and profiles are unavailable until Copilot runtime token isolation is verified.
+                  </p>}
                   {modelDraft.engine === "chatgpt-plan" && !missingAccount && <>
                     {chatgptCatalogLoading && <p role="status">Loading models for the selected account…</p>}
                     {currentChatgptCatalog?.status === "error" && <>
@@ -3970,7 +3924,7 @@ function LiveOffice() {
                   <label>Profile ID <Input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} value={modelDraft.id}
                     onChange={event => setModelDraft(draft => ({ ...draft, id: event.target.value }))} /></label>
                   <small>GitHub access and tool permissions stay separate.</small>
-                  <AppButton type="submit" disabled={missingAccount || chatgptCatalogLoading || copilotCatalogLoading ||
+                  <AppButton type="submit" disabled={missingAccount || chatgptCatalogLoading ||
                     !chatgptModelAvailable || !copilotModelAvailable || !modelDraft.model.trim()} className="overview-primary">Save profile</AppButton>
                 </form>
                 </Disclosure.Panel>
@@ -4090,23 +4044,9 @@ function LiveOffice() {
               <option value={item.id} key={item.id}>{item.name || item.label}</option>)}
           </select>
         </label>
-        {missingAccount && <p role="status">Connect a GitHub Copilot account above to continue.</p>}
-        {copilotCatalogLoading && <p role="status">Loading models for the selected GitHub account…</p>}
-        {currentCopilotCatalog?.status === "error" && <div><p role="alert">{currentCopilotCatalog.error}</p>
-          <AppButton type="button" onClick={() => setCopilotCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton></div>}
-        {currentCopilotCatalog?.status === "ready" && currentCopilotCatalog.models.length === 0 && <div>
-          <p role="status">No Copilot models are available to this GitHub account.</p>
-          <AppButton type="button" onClick={() => setCopilotCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>
-        </div>}
-        {currentCopilotCatalog?.status === "ready" && currentCopilotCatalog.models.length > 0 && <label>Model
-          <select aria-label="Model" value={modelDraft.model} onChange={event =>
-            setModelDraft(draft => ({ ...draft, model: event.target.value }))}>
-            <option value="">Choose a model</option>
-            {currentCopilotCatalog.models.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-          </select>
-        </label>}
+        <p role="status">Office entry with a GitHub account is unavailable until Copilot runtime token isolation is verified. Choose another provider to enter.</p>
         <AppButton type="button" disabled={entrySubmitting || providerBusy || missingAccount ||
-          copilotCatalogLoading || !copilotModelAvailable || !modelDraft.model}
+          !copilotModelAvailable || !modelDraft.model}
           onClick={() => {
             setEntrySubmitting(true);
             void act("provider-entry", { provider: "copilot", accountId: modelDraft.connectionId, model: modelDraft.model })

@@ -57,6 +57,8 @@ function safeResponseError(status: number): Error {
 
 export class CopilotSignIn {
   private readonly attempts = new Map<string, DeviceAttempt>();
+  private readonly starting = new Map<string, { owner: string; cancelled: boolean; controller: AbortController }>();
+  private readonly unknownCancellations = new Map<string, { owner: string; at: number }>();
   private readonly refreshing = new Map<string, Promise<string>>();
   private readonly rotatedDuringDisconnect = new Map<string, CopilotCredential>();
 
@@ -70,66 +72,80 @@ export class CopilotSignIn {
         typeof this.configuration.clientSecret === "string" && this.configuration.clientSecret.length <= 4096);
   }
 
-  async start(owner: string, storageConsent: boolean): Promise<{
+  async start(owner: string, storageConsent: boolean, requestedId: string = randomUUID()): Promise<{
     attemptId: string; userCode: string; verificationUri: string; expiresAt: number; intervalSeconds: number;
   }> {
     if (!this.configured()) {
       throw new Error("Copilot sign-in is not configured. The server owner must register a GitHub OAuth App with device flow enabled and set HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID before restarting. Device-flow token refresh does not require a client secret; HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET is optional and enables remote grant revocation on disconnect.");
     }
     if (storageConsent !== true) throw new Error(STORAGE_CONSENT);
-    for (const [id, attempt] of this.attempts) {
-      if (this.timing.now() - attempt.expiresAt > 30 * 60_000) this.attempts.delete(id);
+    for (const [id, cancellation] of this.unknownCancellations) {
+      if (this.timing.now() - cancellation.at > 30 * 60_000) this.unknownCancellations.delete(id);
     }
-    const response = await this.fetcher(DEVICE_CODE_URL, {
-      method: "POST",
-      signal: AbortSignal.timeout(10_000),
-      headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_id: this.configuration.clientId!.trim(), scope: "read:user offline_access" })
-    });
-    if (!response.ok) throw safeResponseError(response.status);
-    const result = await response.json() as DeviceCodeResponse;
-    if (typeof result.device_code !== "string" || result.device_code.length < 10 || result.device_code.length > 4096 ||
-      /\s/.test(result.device_code) || typeof result.user_code !== "string" ||
-      !/^[A-Za-z0-9-]{4,32}$/.test(result.user_code) ||
-      typeof result.verification_uri !== "string" || typeof result.expires_in !== "number" ||
-      !Number.isFinite(result.expires_in) || result.expires_in < 60 || result.expires_in > 86_400) {
-      throw new Error(result.error === "device_flow_disabled"
-        ? "Device flow is disabled for the configured GitHub OAuth App. Enable it in the app settings and try again."
-        : "GitHub returned an incomplete device authorization response.");
+    if (this.attempts.has(requestedId) || this.starting.has(requestedId) || this.unknownCancellations.has(requestedId)) {
+      throw new Error("This sign-in attempt is no longer available. Start a new sign-in.");
     }
-    const verificationUri = new URL(result.verification_uri);
-    if (verificationUri.protocol !== "https:" || verificationUri.hostname !== "github.com" || verificationUri.port ||
-      verificationUri.pathname !== "/login/device" ||
-      verificationUri.username || verificationUri.password || verificationUri.search || verificationUri.hash) {
-      throw new Error("GitHub returned an unsupported device verification URL.");
-    }
-    const intervalSeconds = typeof result.interval === "number" && Number.isFinite(result.interval)
-      ? Math.max(1, Math.min(60, Math.ceil(result.interval))) : 5;
-    const attempt: DeviceAttempt = {
-      id: randomUUID(), owner, clientId: this.configuration.clientId!.trim(), deviceCode: result.device_code,
-      userCode: result.user_code, verificationUri: verificationUri.toString(),
-      expiresAt: this.timing.now() + result.expires_in * 1000, intervalSeconds,
-      nextPollAt: this.timing.now() + intervalSeconds * 1000, disconnectEpochs: this.store.epochs(),
-      status: "pending"
-    };
-    await this.store.serialize(() => {
-      for (const previous of this.attempts.values()) {
-        if (previous.owner === owner && (previous.status === "pending" || previous.status === "exchanging")) {
-          previous.status = "cancelled";
-          previous.deviceCode = "";
-          previous.polling?.abort();
-        }
+    const startup = { owner, cancelled: false, controller: new AbortController() };
+    this.starting.set(requestedId, startup);
+    try {
+      for (const [id, attempt] of this.attempts) {
+        if (this.timing.now() - attempt.expiresAt > 30 * 60_000) this.attempts.delete(id);
       }
-      this.attempts.set(attempt.id, attempt);
-    });
-    return { attemptId: attempt.id, userCode: attempt.userCode, verificationUri: attempt.verificationUri,
-      expiresAt: attempt.expiresAt, intervalSeconds: attempt.intervalSeconds };
+      const response = await this.fetcher(DEVICE_CODE_URL, {
+        method: "POST",
+        signal: AbortSignal.any([startup.controller.signal, AbortSignal.timeout(10_000)]),
+        headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: this.configuration.clientId!.trim(), scope: "read:user offline_access" })
+      });
+      if (!response.ok) throw safeResponseError(response.status);
+      const result = await response.json() as DeviceCodeResponse;
+      if (typeof result.device_code !== "string" || result.device_code.length < 10 || result.device_code.length > 4096 ||
+        /\s/.test(result.device_code) || typeof result.user_code !== "string" ||
+        !/^[A-Za-z0-9-]{4,32}$/.test(result.user_code) ||
+        typeof result.verification_uri !== "string" || typeof result.expires_in !== "number" ||
+        !Number.isFinite(result.expires_in) || result.expires_in < 60 || result.expires_in > 86_400) {
+        throw new Error(result.error === "device_flow_disabled"
+          ? "Device flow is disabled for the configured GitHub OAuth App. Enable it in the app settings and try again."
+          : "GitHub returned an incomplete device authorization response.");
+      }
+      const verificationUri = new URL(result.verification_uri);
+      if (verificationUri.protocol !== "https:" || verificationUri.hostname !== "github.com" || verificationUri.port ||
+        verificationUri.pathname !== "/login/device" ||
+        verificationUri.username || verificationUri.password || verificationUri.search || verificationUri.hash) {
+        throw new Error("GitHub returned an unsupported device verification URL.");
+      }
+      const intervalSeconds = typeof result.interval === "number" && Number.isFinite(result.interval)
+        ? Math.max(1, Math.min(60, Math.ceil(result.interval))) : 5;
+      const attempt: DeviceAttempt = {
+        id: requestedId, owner, clientId: this.configuration.clientId!.trim(), deviceCode: result.device_code,
+        userCode: result.user_code, verificationUri: verificationUri.toString(),
+        expiresAt: this.timing.now() + result.expires_in * 1000, intervalSeconds,
+        nextPollAt: this.timing.now() + intervalSeconds * 1000, disconnectEpochs: this.store.epochs(),
+        status: "pending"
+      };
+      await this.store.serialize(() => {
+        if (startup.cancelled) throw new Error("GitHub sign-in was cancelled.");
+        for (const previous of this.attempts.values()) {
+          if (previous.owner === owner && (previous.status === "pending" || previous.status === "exchanging")) {
+            previous.status = "cancelled";
+            previous.deviceCode = "";
+            previous.polling?.abort();
+          }
+        }
+        this.attempts.set(attempt.id, attempt);
+      });
+      return { attemptId: attempt.id, userCode: attempt.userCode, verificationUri: attempt.verificationUri,
+        expiresAt: attempt.expiresAt, intervalSeconds: attempt.intervalSeconds };
+    } finally {
+      if (this.starting.get(requestedId) === startup) this.starting.delete(requestedId);
+    }
   }
 
   async poll(owner: string, id: string): Promise<{ status: "pending" | "completed" | "cancelled" | "failed";
     retryAfterMs?: number; connectionId?: string; error?: string; connections?: PublicConnection[] }> {
     const attempt = this.requireAttempt(owner, id);
-    if (attempt.status === "completed") return { status: "completed", connectionId: attempt.connectionId, connections: this.store.list() };
+    if (attempt.connectionId) return { status: "completed", connectionId: attempt.connectionId,
+      connections: this.store.list(), ...(attempt.error ? { error: attempt.error } : {}) };
     if (attempt.status === "cancelled") return { status: "cancelled" };
     if (attempt.status === "failed") return { status: "failed", error: attempt.error };
     if (this.timing.now() >= attempt.expiresAt) {
@@ -216,9 +232,25 @@ export class CopilotSignIn {
         attempt.status = "completed";
         attempt.deviceCode = "";
         attempt.connectionId = accountId;
+      }, error => {
+        attempt.deviceCode = "";
+        if (attempt.status === "completed") {
+          attempt.error = "The account was saved, but directory sync failed; durability is unconfirmed.";
+        } else if (attempt.status === "cancelled" || attempt.status === "failed") {
+          return;
+        } else {
+          attempt.status = "failed";
+          attempt.error = this.timing.now() >= attempt.expiresAt
+            ? "The device code expired before sign-in completed."
+            : error instanceof Error && error.message === "This Copilot account was disconnected during sign-in. Start again."
+              ? error.message
+            : "Could not save the GitHub account. Start a new sign-in.";
+        }
       });
       return { status: "completed", connectionId: accountId, connections: this.store.list() };
     } catch (error) {
+      if (attempt.status === "completed") return { status: "completed", connectionId: attempt.connectionId,
+        connections: this.store.list(), ...(attempt.error ? { error: attempt.error } : {}) };
       if (attempt.status === "exchanging" && !controller.signal.aborted) {
         attempt.status = "failed";
         attempt.deviceCode = "";
@@ -233,13 +265,27 @@ export class CopilotSignIn {
   }
 
   async cancel(owner: string, id: string): Promise<{ status: "cancelled" | "completed" | "failed" | "unknown";
-    connectionId?: string }> {
+    connectionId?: string; error?: string }> {
     const attempt = this.attempts.get(id);
-    if (!attempt) return { status: "unknown" };
+    if (!attempt) {
+      const startup = this.starting.get(id);
+      if (startup) {
+        if (startup.owner !== owner) throw new Error("Sign-in attempt not found for this client.");
+        startup.cancelled = true;
+        this.unknownCancellations.set(id, { owner, at: this.timing.now() });
+        startup.controller.abort();
+        return { status: "cancelled" };
+      }
+      const previous = this.unknownCancellations.get(id);
+      if (previous && previous.owner !== owner) throw new Error("Sign-in attempt not found for this client.");
+      this.unknownCancellations.set(id, { owner, at: this.timing.now() });
+      return { status: "unknown" };
+    }
     if (attempt.owner !== owner) throw new Error("Sign-in attempt not found for this client.");
     return this.store.serialize(() => {
-      if (attempt.status === "completed") return { status: "completed" as const, connectionId: attempt.connectionId };
-      if (attempt.status === "failed") return { status: "failed" as const };
+      if (attempt.status === "completed") return { status: "completed" as const, connectionId: attempt.connectionId,
+        ...(attempt.error ? { error: attempt.error } : {}) };
+      if (attempt.status === "failed") return { status: "failed" as const, error: attempt.error };
       attempt.status = "cancelled";
       attempt.deviceCode = "";
       attempt.polling?.abort();

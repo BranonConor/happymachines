@@ -79,6 +79,13 @@ the token record, and requires affirmative plaintext-storage consent. Missing
 client ID configuration is reported as setup, not treated as a successful
 connection.
 
+The browser saves only a nonsecret attempt identifier before starting the
+device request. On unmount or reload it checks and cancels that attempt before
+allowing another sign-in. If the server no longer knows the outcome, the user
+must review connected accounts and explicitly acknowledge the uncertainty;
+acknowledging clears only the local reference. A credential rename followed by
+a directory-sync failure is reported as connected with durability unconfirmed.
+
 Operator registration steps are in GitHub's [Create an OAuth
 App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
 guide: under GitHub Settings → Developer settings → OAuth Apps, choose **New

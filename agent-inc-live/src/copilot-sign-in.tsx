@@ -2,23 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { AppButton } from "./controls";
 
 type DeviceAttempt = {
-  attemptId: string;
-  userCode: string;
-  verificationUri: string;
-  expiresAt: number;
-  intervalSeconds: number;
-  retryAfterMs?: number;
+  attemptId: string; userCode: string; verificationUri: string; expiresAt: number;
+  intervalSeconds: number; retryAfterMs?: number;
 };
-type PollResponse = {
-  status: "pending" | "completed" | "cancelled" | "failed";
-  retryAfterMs?: number;
-  connectionId?: string;
-  error?: string;
-};
+type Outcome = { status?: "pending" | "completed" | "cancelled" | "failed" | "unknown";
+  retryAfterMs?: number; connectionId?: string; error?: string };
 
-async function request(fetcher: typeof fetch, path: string, body?: Record<string, unknown>): Promise<Response> {
+const browserKey = "happymachines.copilot.browser";
+const attemptKey = "happymachines.copilot.attempt";
+const connectedMessage = "GitHub account connected. Copilot account runtime use remains disabled pending token-isolation verification.";
+
+async function request(fetcher: typeof fetch, path: string, body?: Record<string, unknown>, keepalive = false): Promise<Response> {
   return fetcher(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body) } : { cache: "no-store" });
+    body: JSON.stringify(body), keepalive } : { cache: "no-store" });
 }
 
 export function CopilotSignIn({ fetcher, onConnected, disabled = false }: {
@@ -31,126 +27,194 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false }: {
   const [browserId, setBrowserId] = useState("");
   const [storageConsent, setStorageConsent] = useState(false);
   const [attempt, setAttempt] = useState<DeviceAttempt | null>(null);
+  const [attemptId, setAttemptId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unknownReviewed, setUnknownReviewed] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const onConnectedRef = useRef(onConnected);
+  const mounted = useRef(false);
+  const ownerRef = useRef("");
+  const attemptRef = useRef("");
+  const cancelling = useRef(false);
+  const cancelRef = useRef<(keepalive?: boolean) => Promise<void>>(async () => {});
 
   useEffect(() => { onConnectedRef.current = onConnected; }, [onConnected]);
 
-  useEffect(() => {
-    let active = true;
+  const clearReference = () => {
+    if (sessionStorage.getItem(attemptKey) === attemptRef.current) sessionStorage.removeItem(attemptKey);
+    attemptRef.current = "";
+    if (mounted.current) {
+      setAttempt(null);
+      setAttemptId("");
+      setUnknownReviewed(false);
+    }
+  };
+
+  const cancel = async (keepalive = false) => {
+    const id = attemptRef.current;
+    if (!id || !ownerRef.current || cancelling.current) return;
+    cancelling.current = true;
+    if (mounted.current) { setBusy(true); setError(""); }
     try {
-      const key = "happymachines.copilot.browser";
-      const saved = sessionStorage.getItem(key);
+      const response = await request(fetcher, "/api/connections/copilot/cancel",
+        { browserId: ownerRef.current, attemptId: id }, keepalive);
+      const result = await response.json() as Outcome;
+      if (!response.ok || !result.status || !["cancelled", "completed", "failed", "unknown"].includes(result.status)) {
+        throw new Error(result.error ?? "Could not confirm the GitHub sign-in outcome.");
+      }
+      if (result.status === "unknown") {
+        if (!mounted.current) return;
+        await onConnectedRef.current();
+        if (!mounted.current) return;
+        setAttempt(null);
+        setUnknownReviewed(true);
+        setMessage("The sign-in outcome is unknown because the server no longer has this attempt. Review Connected accounts, then acknowledge the unknown outcome to clear only the local reference.");
+        return;
+      }
+      clearReference();
+      if (!mounted.current) return;
+      if (result.status === "completed") {
+        setMessage(`${connectedMessage}${result.error ? ` ${result.error}` : ""}`);
+        try { await onConnectedRef.current(result.connectionId); }
+        catch (reason) {
+          if (mounted.current) setError(`GitHub account connected.${result.error ? ` ${result.error}` : ""} The account list could not be refreshed: ${reason instanceof Error ? reason.message : String(reason)}`);
+        }
+      } else if (result.status === "failed") {
+        setError(result.error ?? "GitHub sign-in failed. Start a new sign-in.");
+      } else setMessage("GitHub sign-in was cancelled.");
+    } catch (reason) {
+      if (mounted.current) setError(`Could not confirm the GitHub sign-in outcome: ${reason instanceof Error ? reason.message : String(reason)}. Check the outcome before starting again.`);
+      else console.error("Could not confirm GitHub sign-in cancellation; the saved reference will be checked on return.");
+    } finally {
+      cancelling.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
+  cancelRef.current = cancel;
+
+  useEffect(() => {
+    mounted.current = true;
+    try {
+      const saved = sessionStorage.getItem(browserKey);
       const id = saved && /^[a-f0-9-]{36}$/i.test(saved) ? saved : crypto.randomUUID();
-      sessionStorage.setItem(key, id);
+      sessionStorage.setItem(browserKey, id);
+      const previous = sessionStorage.getItem(attemptKey);
+      if (previous && !/^[a-f0-9-]{36}$/i.test(previous)) throw new Error("The saved sign-in reference is invalid.");
+      ownerRef.current = id;
       setBrowserId(id);
-    } catch {
-      setError("Browser storage is unavailable; reload this page before starting GitHub sign-in.");
+      if (previous) {
+        attemptRef.current = previous;
+        setAttemptId(previous);
+        void cancelRef.current();
+      }
+    } catch (reason) {
+      setError(`Browser storage is unavailable or invalid; GitHub sign-in is disabled. ${reason instanceof Error ? reason.message : ""}`);
     }
     void request(fetcher, "/api/connections/copilot/status").then(async response => {
-      const result = await response.json() as {
-        configured?: boolean; accountRuntimeMessage?: string; error?: string
-      };
+      const result = await response.json() as { configured?: boolean; accountRuntimeMessage?: string; error?: string };
       if (!response.ok || typeof result.configured !== "boolean") {
         throw new Error(result.error ?? "Could not check GitHub Copilot sign-in setup.");
       }
-      if (active) {
+      if (mounted.current) {
         setConfigured(result.configured);
         setRuntimeMessage(result.accountRuntimeMessage ??
           "GitHub Copilot account runtime use is disabled pending token-isolation verification.");
       }
     }).catch(reason => {
-      if (active) setError(reason instanceof Error ? reason.message : "Could not check GitHub Copilot sign-in setup.");
+      if (mounted.current) setError(reason instanceof Error ? reason.message : "Could not check GitHub Copilot sign-in setup.");
     });
-    return () => { active = false; };
+    const onPageHide = () => { void cancelRef.current(true); };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      mounted.current = false;
+      void cancelRef.current(true);
+    };
   }, [fetcher]);
 
   useEffect(() => {
-    if (!attempt) return;
+    if (!attempt || !browserId) return;
     let active = true;
     const timer = window.setTimeout(() => {
       void (async () => {
-        setBusy(true);
         try {
-          const response = await request(fetcher, "/api/connections/copilot/poll", {
-            browserId, attemptId: attempt.attemptId
-          });
-          const result = await response.json() as PollResponse & { error?: string };
+          const response = await request(fetcher, "/api/connections/copilot/poll",
+            { browserId, attemptId: attempt.attemptId });
+          const result = await response.json() as Outcome;
           if (!response.ok) throw new Error(result.error ?? "Could not check GitHub sign-in.");
-          if (!active) return;
+          if (!active || cancelling.current || attemptRef.current !== attempt.attemptId) return;
           if (result.status === "pending") {
             setAttempt({ ...attempt, retryAfterMs: Math.max(1000, result.retryAfterMs ?? attempt.intervalSeconds * 1000) });
             setMessage("Waiting for you to approve sign-in with GitHub.");
           } else if (result.status === "completed" && result.connectionId) {
-            setAttempt(null);
-            setMessage("GitHub account connected. Copilot account runtime use remains disabled pending token-isolation verification.");
-            await onConnectedRef.current(result.connectionId);
-          } else if (result.status === "failed") {
-            setAttempt(null);
-            setError(result.error ?? "GitHub sign-in could not be completed.");
-          } else {
-            setAttempt(null);
-            setMessage(result.status === "cancelled" ? "GitHub sign-in was cancelled." : "GitHub sign-in ended.");
-          }
+            clearReference();
+            setMessage(`${connectedMessage}${result.error ? ` ${result.error}` : ""}`);
+            try { await onConnectedRef.current(result.connectionId); }
+            catch (reason) {
+              if (active) setError(`GitHub account connected.${result.error ? ` ${result.error}` : ""} The account list could not be refreshed: ${reason instanceof Error ? reason.message : String(reason)}`);
+            }
+          } else if (result.status === "failed" || result.status === "cancelled") {
+            clearReference();
+            if (result.status === "failed") setError(result.error ?? "GitHub sign-in could not be completed.");
+            else setMessage("GitHub sign-in was cancelled.");
+          } else throw new Error("GitHub sign-in returned an unknown outcome.");
         } catch (reason) {
-          if (active) {
+          if (active && !cancelling.current) {
             setAttempt(null);
-            setError(reason instanceof Error ? reason.message : "Could not check GitHub sign-in.");
+            setError(`${reason instanceof Error ? reason.message : "Could not check GitHub sign-in."} Check the outcome before starting again.`);
           }
-        } finally {
-          if (active) setBusy(false);
         }
       })();
     }, attempt.retryAfterMs ?? attempt.intervalSeconds * 1000);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [attempt?.attemptId, attempt?.retryAfterMs, browserId, fetcher]);
+  }, [attempt, browserId, fetcher]);
 
   const start = async () => {
+    if (attemptRef.current || !browserId) return;
     setError("");
     setMessage("");
     setBusy(true);
+    let id = "";
+    let retained = false;
     try {
-      const response = await request(fetcher, "/api/connections/copilot/start", {
-        browserId, storageConsent
-      });
+      id = crypto.randomUUID();
+      sessionStorage.setItem(attemptKey, id);
+      attemptRef.current = id;
+      retained = true;
+      setAttemptId(id);
+      const response = await request(fetcher, "/api/connections/copilot/start", { browserId, attemptId: id, storageConsent });
       const result = await response.json() as DeviceAttempt & { error?: string };
-      if (!response.ok || !result.attemptId || !result.userCode || !result.verificationUri ||
+      if (!response.ok || result.attemptId !== id || !result.userCode || !result.verificationUri ||
         typeof result.expiresAt !== "number" || typeof result.intervalSeconds !== "number") {
         throw new Error(result.error ?? "Could not start GitHub sign-in.");
       }
+      if (!mounted.current || cancelling.current || attemptRef.current !== id) return;
       setAttempt(result);
       setStorageConsent(false);
       setMessage("Enter this one-time code on GitHub. HappyMachines will check for approval.");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not start GitHub sign-in.");
-    } finally { setBusy(false); }
+      if (!retained || attemptRef.current === id) {
+        if (mounted.current) setError(reason instanceof Error ? reason.message : "Could not start GitHub sign-in.");
+        if (attemptRef.current === id) await cancelRef.current(!mounted.current);
+      }
+    } finally { if (mounted.current && (!attemptRef.current || attemptRef.current === id)) setBusy(false); }
   };
 
-  const cancel = async () => {
-    if (!attempt) return;
-    setBusy(true);
-    setError("");
+  const acknowledgeUnknown = () => {
+    if (!unknownReviewed) return;
     try {
-      const response = await request(fetcher, "/api/connections/copilot/cancel", {
-        browserId, attemptId: attempt.attemptId
-      });
-      const result = await response.json() as { status?: string; connectionId?: string; error?: string };
-      if (!response.ok) throw new Error(result.error ?? "Could not cancel GitHub sign-in.");
-      setAttempt(null);
-      setMessage(result.status === "completed"
-        ? "GitHub account connected. Copilot account runtime use remains disabled pending token-isolation verification."
-        : "GitHub sign-in was cancelled.");
-      if (result.status === "completed") await onConnectedRef.current(result.connectionId);
+      clearReference();
+      setError("");
+      setMessage("The previous sign-in outcome remains unknown. Its local reference was cleared; connected accounts were not changed.");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not cancel GitHub sign-in.");
-    } finally { setBusy(false); }
+      setError(`Could not clear the local sign-in reference: ${reason instanceof Error ? reason.message : String(reason)}`);
+    }
   };
 
   return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
     {runtimeMessage && <p role="status">{runtimeMessage}</p>}
-    {configured === false ? <>
+    {configured === false && !attemptId ? <>
       <p>GitHub Copilot sign-in is not configured for this server.</p>
       <p>Server owner setup: register a GitHub OAuth App, enable device flow, then set
         {" "}HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID in the server environment. A client secret is not needed for device-flow sign-in or refresh;
@@ -159,19 +223,26 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false }: {
     </> : <>
       <p>Sign in with GitHub’s one-time device code. The request asks to read your account identity and keep this connection active; repository access remains a separate decision.</p>
       <p>HappyMachines stores the account’s access and refresh tokens as plaintext on this computer.</p>
-      {attempt ? <div className="copilot-device-code">
+      {attempt && <div className="copilot-device-code">
         <strong>{attempt.userCode}</strong>
         <a href={attempt.verificationUri} target="_blank" rel="noopener noreferrer">Open GitHub to enter the code</a>
         <small>Code expires {new Date(attempt.expiresAt).toLocaleTimeString()}.</small>
-        <AppButton type="button" variant="outline" disabled={busy || disabled} onClick={() => void cancel()}>Cancel sign-in</AppButton>
-      </div> : <label className="overview-storage-consent">
-        <input type="checkbox" checked={storageConsent} disabled={busy}
-          onChange={event => setStorageConsent(event.target.checked)} />
-        I agree to plaintext storage of this GitHub account’s access and refresh tokens on this computer.
-      </label>}
-      {!attempt && <AppButton type="button" className="overview-primary" disabled={configured !== true || busy || disabled || !browserId || !storageConsent}
-        onClick={() => void start()}>Continue with GitHub</AppButton>}
-      {(message || error) && <p role={error ? "alert" : "status"}>{error || message}</p>}
+      </div>}
+      {attemptId ? <>
+        {!unknownReviewed && <AppButton type="button" variant="outline" disabled={busy || disabled}
+          onClick={() => void cancel()}>{attempt ? "Cancel sign-in" : "Check sign-in outcome"}</AppButton>}
+        {unknownReviewed && <AppButton type="button" variant="outline" disabled={busy}
+          onClick={acknowledgeUnknown}>Acknowledge unknown outcome</AppButton>}
+      </> : <>
+        <label className="overview-storage-consent">
+          <input type="checkbox" checked={storageConsent} disabled={busy}
+            onChange={event => setStorageConsent(event.target.checked)} />
+          I agree to plaintext storage of this GitHub account’s access and refresh tokens on this computer.
+        </label>
+        <AppButton type="button" className="overview-primary" disabled={configured !== true || busy || disabled || !browserId || !storageConsent}
+          onClick={() => void start()}>Continue with GitHub</AppButton>
+      </>}
     </>}
+    {(message || error) && <p role={error ? "alert" : "status"}>{error || message}</p>}
   </section>;
 }

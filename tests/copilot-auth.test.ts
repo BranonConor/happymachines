@@ -174,6 +174,124 @@ test("in-flight device polling is cancelled before credentials can commit", asyn
   });
 });
 
+test("credential write failures reconcile queued cancellation at the commit point", async () => {
+  for (const postCommit of [false, true]) {
+    const root = await mkdtemp(join(tmpdir(), "happymachines-copilot-write-"));
+    try {
+      const file = join(root, "connections.json");
+      await new ConnectionStore(file).init();
+      let entered!: () => void;
+      let release!: () => void;
+      const writing = new Promise<void>(resolve => { entered = resolve; });
+      const wait = new Promise<void>(resolve => { release = resolve; });
+      const fail = async () => { entered(); await wait; throw new Error("synthetic write failure"); };
+      const store = new ConnectionStore(file, postCommit ? fail : async () => {}, postCommit ? async () => {} : fail);
+      await store.init();
+      let now = 1_000_000;
+      const signIn = new CopilotSignIn(store, { clientId: "oauth-client" }, async input => {
+        const url = String(input);
+        if (url.endsWith("/device/code")) return deviceResponse();
+        if (url.endsWith("/oauth/access_token")) return tokenResponse();
+        if (url === "https://api.github.com/user") return Response.json({ id: 12345, login: "fixture-user" });
+        throw new Error("Unexpected fake endpoint.");
+      }, { now: () => now });
+      const attempt = await signIn.start("browser", true);
+      now += 5_000;
+      const poll = signIn.poll("browser", attempt.attemptId);
+      await writing;
+      const cancel = signIn.cancel("browser", attempt.attemptId);
+      release();
+      const [result, cancelled] = await Promise.all([poll, cancel]);
+      assert.equal(result.status, postCommit ? "completed" : "failed");
+      assert.equal(cancelled.status, result.status);
+      assert.match(result.error ?? "", postCommit ? /durability is unconfirmed/ : /could not save/i);
+      assert.match(cancelled.error ?? "", postCommit ? /durability is unconfirmed/ : /could not save/i);
+      assert.equal(store.list().length, postCommit ? 1 : 0);
+      if (postCommit) assert.match((await signIn.poll("browser", attempt.attemptId)).error ?? "", /durability is unconfirmed/);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("expiry while verifying identity prevents a credential commit", async () => {
+  await withStore(async store => {
+    let now = 1_000_000;
+    let entered!: () => void;
+    let release!: (response: Response) => void;
+    const verifying = new Promise<void>(resolve => { entered = resolve; });
+    const signIn = new CopilotSignIn(store, { clientId: "oauth-client" }, async input => {
+      const url = String(input);
+      if (url.endsWith("/device/code")) return deviceResponse();
+      if (url.endsWith("/oauth/access_token")) return tokenResponse();
+      if (url === "https://api.github.com/user") {
+        entered();
+        return await new Promise<Response>(resolve => { release = resolve; });
+      }
+      throw new Error("Unexpected fake endpoint.");
+    }, { now: () => now });
+    const attempt = await signIn.start("browser", true);
+    now += 5_000;
+    const pending = signIn.poll("browser", attempt.attemptId);
+    await verifying;
+    now = attempt.expiresAt;
+    release(Response.json({ id: 12345, login: "fixture-user" }));
+    assert.match((await pending).error ?? "", /expired/i);
+    assert.deepEqual(store.list(), []);
+  });
+});
+
+test("cancellation during identity verification remains cancelled if the provider ignores abort", async () => {
+  await withStore(async store => {
+    let now = 1_000_000;
+    let entered!: () => void;
+    let release!: (response: Response) => void;
+    const verifying = new Promise<void>(resolve => { entered = resolve; });
+    const signIn = new CopilotSignIn(store, { clientId: "oauth-client" }, async input => {
+      const url = String(input);
+      if (url.endsWith("/device/code")) return deviceResponse();
+      if (url.endsWith("/oauth/access_token")) return tokenResponse();
+      if (url === "https://api.github.com/user") {
+        entered();
+        return await new Promise<Response>(resolve => { release = resolve; });
+      }
+      throw new Error("Unexpected fake endpoint.");
+    }, { now: () => now });
+    const attempt = await signIn.start("browser", true);
+    now += 5_000;
+    const pending = signIn.poll("browser", attempt.attemptId);
+    await verifying;
+    assert.deepEqual(await signIn.cancel("browser", attempt.attemptId), { status: "cancelled" });
+    release(Response.json({ id: 12345, login: "fixture-user" }));
+    assert.deepEqual(await pending, { status: "cancelled" });
+    assert.deepEqual(store.list(), []);
+  });
+});
+
+test("startup cancellation and unknown recovery prevent delayed starts from creating an attempt", async () => {
+  await withStore(async store => {
+    let entered!: () => void;
+    let release!: (response: Response) => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const signIn = new CopilotSignIn(store, { clientId: "oauth-client" }, async () => {
+      entered();
+      return await new Promise<Response>(resolve => { release = resolve; });
+    });
+    const id = "11111111-1111-4111-8111-111111111111";
+    const pending = signIn.start("browser", true, id);
+    await started;
+    await assert.rejects(signIn.cancel("other-browser", id), /not found/);
+    assert.deepEqual(await signIn.cancel("browser", id), { status: "cancelled" });
+    release(deviceResponse());
+    await assert.rejects(pending, /cancelled/i);
+    await assert.rejects(signIn.poll("browser", id), /not found/);
+    await assert.rejects(signIn.start("browser", true, id), /no longer available/);
+
+    const unknownId = "22222222-2222-4222-8222-222222222222";
+    assert.deepEqual(await signIn.cancel("browser", unknownId), { status: "unknown" });
+    await assert.rejects(signIn.start("browser", true, unknownId), /no longer available/);
+    assert.deepEqual(store.list(), []);
+  });
+});
+
 test("refresh rotates credentials atomically, enforces GitHub host binding, and preserves rotation for disconnect revocation", async () => {
   await withStore(async store => {
     let now = 4_000_000;
