@@ -231,6 +231,8 @@ test("fresh rooms require explicit provider entry across restart", async () => {
   const entered = await RoomController.open(adapter, store, "/dedicated");
   assert.equal(entered.state.providerEntry, "complete");
   assert.equal(entered.state.defaultModelProfileId, "chatgpt");
+  assert.deepEqual(entered.state.modelProfiles, [{ id: "chatgpt", kind: "openai", engine: "chatgpt-plan",
+    connectionId: "account", model: "model" }]);
   await entered.close();
 });
 
@@ -6181,8 +6183,8 @@ test("archived sprite identity stays fixed and a conflicting restore is refused 
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, store, "/dedicated");
   const original = await createReady(room, 0);
+  await setCharacterDefinition(room, original.id, DEFAULT_CHARACTER_DEFINITION_ID, "happymachines.coworker.rose");
   const persona = original.persona;
-  await setCharacterDefinition(room, original.id, DEFAULT_CHARACTER_DEFINITION_ID);
   await room.archive(original.id);
   for (let i = 0; i < MAX_AGENTS; i++) await createReady(room, i);
   const conflicting = room.state.agents.find(a => !a.archived && a.persona === persona)!;
