@@ -11,6 +11,11 @@ automated, scripted/mock, and live-provider evidence separate. A test pass does
 not establish provider authorization, operating-system isolation, or a
 successful user journey.
 
+For later provider-policy and plaintext-storage findings, see the dated
+[provider authentication review](provider-auth-contract-findings.md); the
+historical prerequisite table below is not evidence that a subscription route
+is approved for this product.
+
 ## Evidence at this snapshot
 
 | Area | Status | Evidence and scope |

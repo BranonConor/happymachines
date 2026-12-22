@@ -56,10 +56,14 @@ the project process running against deleted settings.
 Copilot and API-key profiles use the Copilot SDK runtime. ChatGPT plan profiles
 send prompts to the Responses API through Codex app-server; Claude Code profiles
 use Anthropic's Agent SDK. BYOM sends prompts, context, and tool content to the
-endpoint **you** configure. OAuth/setup tokens are stored in `.local/connections.json`
-with owner-only file permissions and are never included in room state or browser
-responses. ChatGPT disconnect attempts remote refresh-token revocation before
-clearing local credentials. Optional Brave web search sends **each query** to
+endpoint **you** configure. OAuth/setup tokens are stored as **unencrypted
+plaintext** in `.local/connections.json`, with owner-only Unix file permissions.
+The app does not currently request separate informed consent for plaintext
+storage. Tokens are not included in room state or connection-list responses;
+the Claude setup token is submitted through the local settings form. See
+[provider authentication findings](provider-auth-contract-findings.md) for
+provider policy and lifecycle limitations. ChatGPT disconnect attempts remote
+refresh-token revocation before clearing local credentials. Optional Brave web search sends **each query** to
 Brave without an individual search prompt, and the query joins SDK tool-call
 history; leave it disabled if that is not acceptable. Private repo lookup
 may use your separate `gh` login. Do not paste secrets into prompts, notes,

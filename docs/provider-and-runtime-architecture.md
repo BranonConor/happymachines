@@ -1,5 +1,12 @@
 # Provider and agent runtime architecture
 
+**Authentication qualification:** The implementation described here is not
+proof of live provider access. In particular, Anthropic's current third-party
+login policy requires clarification or prior approval before offering the
+Claude subscription route. See the dated [authentication and contract
+findings](provider-auth-contract-findings.md) for provider support, plaintext
+storage, lifecycle gaps, and milestone prerequisites.
+
 ## Current state
 
 HappyMachines has an application-owned runtime contract for room events, permissions,
@@ -82,9 +89,10 @@ thread and never needs that worker's repository access.
 
 ## Claude Code / Agent SDK
 
-Claude Code uses a separate setup-token entry (`claude setup-token`) and stores the
-token only in the protected local connection vault. HappyMachines passes it to the
-Agent SDK as `CLAUDE_CODE_OAUTH_TOKEN`; it never reads private CLI credential files.
+The existing Claude Code implementation accepts a separate setup token and stores the
+token in an owner-only, **plaintext** local connection file. It does not establish
+that HappyMachines is approved to offer Claude subscription login. HappyMachines
+passes it to the Agent SDK as `CLAUDE_CODE_OAUTH_TOKEN`; it never reads private CLI credential files.
 Tool approval callbacks are translated to the room's permission review. Claude
 also receives HappyMachines' in-process repository research and access-request
 tools, plus web search when it is configured. Repository research is read-only
@@ -118,7 +126,7 @@ covered by synthetic tests, not authenticated live-provider verification.
 ## Migration sequence
 
 1. **Implemented foundation:** application-owned runtime events and permission decisions; Copilot translation at the adapter boundary.
-2. **Implemented local connections:** private atomic credential vault; ChatGPT OAuth refresh and remote revoke; Claude setup-token storage and disconnect.
+2. **Implemented local connections:** atomic owner-only plaintext credential file; ChatGPT OAuth refresh and attempted remote revoke; Claude setup-token storage and local disconnect. This is not encrypted storage or evidence of provider approval.
 3. **Implemented first runtimes:** ChatGPT plan through Codex app-server and Claude through Agent SDK. Copilot, Claude, and new Codex threads expose the same bounded repository research, access-request, and configured web-search tools. Existing Codex threads retain the tools registered when they were created. Continue aligning usage and runtime-specific sandbox semantics across providers.
 4. Keep API keys, Azure, Ollama, and compatible endpoints as explicit model profiles. Consider OpenRouter-style gateways as one option, not the abstraction for subscription sign-in.
 

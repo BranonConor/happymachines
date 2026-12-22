@@ -77,16 +77,24 @@ agents**. Ollama's default loopback endpoint is
 `http://127.0.0.1:11434/v1` and needs no key by default. Remote endpoints
 must use HTTPS, without URL credentials or query parameters.
 
+**Provider support and credential storage:** The app currently stores connection
+tokens in an owner-only but **unencrypted plaintext** local file, without a
+separate plaintext-storage consent step. Anthropic's current SDK guidance
+requires clarification or prior approval before offering third-party Claude
+subscription login. See [provider authentication findings](provider-auth-contract-findings.md)
+before using or offering a subscription connection. These routes have not
+been live-verified in the bounded beta.
+
 For subscription-backed engines, first connect an account in the
 **Connected accounts** section. ChatGPT opens its OAuth consent
 screen; choose an account with plan usage enabled, then add a **ChatGPT**
 profile and select one of that account's offered models. If the list fails or
 is empty, check the selected account's connection and use **Retry model list**.
 The profile cannot be saved until an offered model is selected; retrying the
-list does not sign in or change existing assignments. For
-Claude Code, run `claude setup-token` and paste the generated token into the
-local settings form, then add a **Claude Code subscription** profile. Both
-profiles can be selected for new agents or a new assignment on an existing
+list does not sign in or change existing assignments. The existing settings
+also expose a Claude setup-token profile, but that implementation is not proof
+that the subscription route is authorized for this product. Both
+profile kinds can be selected for new agents or a new assignment on an existing
 persona. Copilot sign-in, API-key endpoints, and subscription accounts are
 separate choices.
 
