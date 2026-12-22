@@ -2799,15 +2799,15 @@ export class RoomController {
       const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
       if (!assignment) throw new Error("The agent's model assignment is unavailable; its session was not changed.");
       const profile = this.profile(assignment.modelProfileId!);
+      agent.activity = "Reconnecting to provider…";
+      agent.sessionConnection = "starting";
+      agent.updatedAt = Date.now();
       this.unsubscribers.get(agentId)?.();
       this.unsubscribers.delete(agentId);
       const current = this.sessions.get(agentId);
       this.sessions.delete(agentId);
       if (current) await current.disconnect().catch(() => {});
       if (connectionWasRevoked()) throw new Error("The provider connection changed while reconnecting. Reconnect the account to resume.");
-      agent.activity = "Reconnecting to provider…";
-      agent.sessionConnection = "starting";
-      agent.updatedAt = Date.now();
       await this.publish();
       await this.adapter.probe(profile);
       if (this.shuttingDown) throw new Error("The server is shutting down; reconnect was stopped.");

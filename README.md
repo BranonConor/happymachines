@@ -30,9 +30,10 @@ another version is first on your PATH, and pass it to helper processes. They can
 find pinned installations managed by nvm, asdf, mise, Volta, fnm, or nodenv.
 Dependency installs reject a mismatched Node version. Run
 `npm run node:check` to see which Node the project commands use.
-For the default Copilot profile, install and sign in to
-[Copilot CLI](https://github.com/github/copilot-sdk/blob/main/docs/getting-started.md)
-(`copilot login` if needed). ChatGPT plan use requires the Codex CLI and account
+For the default Copilot profile, sign in in the HappyMachines server environment
+using the [Copilot SDK setup guide](https://github.com/github/copilot-sdk/blob/main/docs/getting-started.md).
+The SDK includes its runtime; a separate Copilot CLI on `PATH` is not required.
+ChatGPT plan use requires the Codex CLI and account
 connection; Claude Code requires a token from `claude setup-token`. BYOM model
 profiles do not require a Copilot subscription. Private repositories and
 authenticated merged-PR verification require separate GitHub CLI authentication.

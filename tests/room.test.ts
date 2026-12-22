@@ -6181,6 +6181,16 @@ test("disconnecting an account during setup retry does not attach a late session
   assert.equal(agent.sessionConnection, "failed");
   assert.match(agent.activity, /Provider disconnected/);
   assert.equal(agent.sessionStartup, "failed");
+  adapter.failProbeFor = "chatgpt-test";
+  await assert.rejects(room.retryAgent(agent.id), /provider unavailable/);
+  assert.equal(agent.sessionConnection, "failed");
+  assert.equal(agent.sessionStartup, "failed");
+  adapter.failProbeFor = undefined;
+  await room.retryAgent(agent.id);
+  assert.equal(agent.sessionConnection, "ready");
+  assert.equal(agent.sessionStartup, undefined);
+  assert.equal(agent.phase, "idle");
+  assert.equal([...adapter.sessions.values()].at(-1)?.handlers.size, 1);
   await room.close();
 });
 
@@ -6204,6 +6214,26 @@ test("disconnecting an account during workspace preparation prevents provider st
   assert.equal(agent.sessionConnection, "failed");
   assert.equal(agent.sessionStartup, "failed");
   assert.match(agent.activity, /Provider disconnected/);
+  await room.close();
+});
+
+test("a disconnected existing session can reconnect after its account becomes available", async () => {
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, new MemoryStore(), "/dedicated");
+  await room.addModelProfile({ id: "chatgpt-test", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  await room.chooseDefaultModelProfile("chatgpt-test");
+  const agent = await createReady(room, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  await room.disconnectProviderAccount("chatgpt-plan", "chatgpt-account");
+  adapter.failProbeFor = "chatgpt-test";
+  await assert.rejects(room.retryAgent(agent.id), /provider unavailable/);
+  assert.equal(agent.sessionConnection, "failed");
+  adapter.failProbeFor = undefined;
+  await room.retryAgent(agent.id);
+  assert.equal(agent.sessionConnection, "ready");
+  assert.equal(agent.phase, "idle");
+  assert.equal(session.handlers.size, 1);
   await room.close();
 });
 
