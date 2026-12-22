@@ -6,7 +6,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-design button { cursor: pointer; }
 .hm-design-header { min-height: 78px; display: flex; align-items: center; gap: 28px; padding: 12px clamp(16px,2.2vw,32px); border-bottom: 1px solid var(--border); background: var(--background); }
 .hm-brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
-.hm-brand img { display: block; width: 36px; height: 38px; }
+.hm-brand img { display: block; width: 36px; height: 36px; }
 .hm-header-copy { display: flex; align-items: baseline; gap: 17px; padding-left: 24px; border-left: 1px solid var(--border); }
 .hm-eyebrow { display: block; color: var(--muted-foreground); font-size: .67rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .hm-header-copy h1 { margin: 0; }
@@ -350,7 +350,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
   .hm-design-header { min-height: 64px; gap: 14px; padding: 9px 12px; flex-wrap: wrap; }
   .hm-header-copy { padding-left: 14px; gap: 8px; }
   .hm-header-copy .hm-eyebrow { display: none; }
-  .hm-brand img { width: 30px; height: 32px; }
+  .hm-brand img { width: 30px; height: 30px; }
   .hm-build-badge { display: none; }
   .hm-workbench-layout { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; padding: 14px 12px; }
   .hm-library { width: 100%; height: auto; min-height: 0; max-height: none; }
@@ -386,6 +386,5 @@ html.hm-design-document #root {
   overflow: visible !important;
 }
 html.hm-design-document { overflow-x: hidden !important; overflow-y: auto !important; }
-
 
 

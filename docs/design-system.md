@@ -4,14 +4,19 @@ HappyMachines pairs a restrained, precise control surface with the expressive pi
 
 ## Brand assets
 
-The SVG files in `public/brand/` are the canonical supplied artwork. Use the matching light or dark horizontal logo in the HUD and matching symbol for standalone marks and the favicon. Keep their aspect ratio and original fills. Do not add effects to the logo artwork.
+The horizontal logos and face SVGs in `public/brand/` are the supplied artwork. Use the matching light or dark horizontal logo in the HUD and face for standalone UI marks and the favicon. The face files preserve the original artwork from commit `20b1fc7`. Keep their aspect ratio and original fills. Do not add effects to the logo artwork.
 
 | Asset | Use |
 | --- | --- |
 | `happymachines-horizontal-light.svg` | Wordmark on light surfaces |
 | `happymachines-horizontal-dark.svg` | Wordmark on dark surfaces |
-| `happymachines-icon-light.svg` | Standalone mark on light surfaces |
-| `happymachines-icon-dark.svg` | Standalone mark on dark surfaces |
+| `happymachines-face-light.svg` | Face on light surfaces |
+| `happymachines-face-dark.svg` | Face on dark surfaces |
+
+`happymachines-icon-light.svg` and `happymachines-icon-dark.svg` are the separate
+legacy pixel badges used by the office world, not the modern face. The root
+`favicon.svg` mirrors the light face for direct requests; the app selects the
+light or dark face for its browser tab according to its theme.
 
 The exact core fills from the supplied assets are charcoal `#25282A` and warm cream `#F8F3E5`. Supporting neutrals and semantic status colors are defined in `agent-inc-live/design-system.css` and are UI decisions, not additional logo colors.
 
