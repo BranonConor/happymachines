@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium, type Locator } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
 import { build } from "vite";
 
 const chrome = process.platform === "darwin"
@@ -28,6 +28,26 @@ const readDrawerMotion = (locator: Locator) => locator.evaluate(element => {
   }
   return { property: style.transitionProperty, durationsMs, delaysMs };
 });
+
+const readFocusState = (target: Locator) => target.evaluate(element => {
+  const rect = element.getBoundingClientRect();
+  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  const style = getComputedStyle(element);
+  return {
+    focused: document.activeElement === element,
+    visibleFocus: style.outlineStyle !== "none" && style.outlineWidth !== "0px" || style.boxShadow !== "none",
+    inBounds: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight,
+    uncovered: hit === element || element.contains(hit),
+  };
+});
+
+const assertVisibleFocus = async (page: Page, target: Locator, expectedText: string, label: string) => {
+  await target.waitFor();
+  await page.waitForFunction(text => document.activeElement?.textContent === text, expectedText);
+  const state = await readFocusState(target);
+  assert.ok(state.focused && state.visibleFocus && state.inBounds && state.uncovered,
+    `${label}: ${JSON.stringify(state)}`);
+};
 
 test("Overview anchor uses production theme CSS and preserves accessible states", {
   skip: !existsSync(chrome) && "A local Chromium installation is required",
@@ -295,7 +315,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           await page.keyboard.press("Escape");
           await otherPanel.waitFor({ state: "hidden" });
           await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Manage agents"));
-          if (width === 1280 && theme === "light") {
+          if ((width === 320 || width === 1280) && theme === "light") {
             const standardPage = await context.newPage();
             await standardPage.emulateMedia({ reducedMotion: "no-preference" });
             await standardPage.addInitScript(`localStorage.setItem("agentcorp-harness-theme", "${theme}");
@@ -312,6 +332,21 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
               "Overview drawer preserves its normal transition delays");
             assert.equal(standardOverviewMotion.property, reducedOverviewMotion.property,
               "Overview drawer preserves transition properties between motion preferences");
+            const standardStoreEntry = standardOverview.getByRole("button", { name: "Open Store" });
+            await standardStoreEntry.scrollIntoViewIfNeeded();
+            await standardStoreEntry.focus();
+            await standardPage.keyboard.press("Enter");
+            const standardStoreBack = standardPage.getByRole("button", { name: "Back to Overview" });
+            await standardStoreBack.waitFor();
+            await standardPage.keyboard.press("Escape");
+            await assertVisibleFocus(standardPage, standardStoreEntry, "Open Store →",
+              `${width}px normal-motion Store Escape return`);
+            await standardStoreEntry.focus();
+            await standardPage.keyboard.press("Enter");
+            await standardStoreBack.waitFor();
+            await standardStoreBack.click();
+            await assertVisibleFocus(standardPage, standardStoreEntry, "Open Store →",
+              `${width}px normal-motion Store back-button return`);
             await standardOverview.getByRole("button", { name: "Close Overview" }).click();
             await standardPage.getByRole("button", { name: "Open Overview" }).waitFor();
             await standardPage.getByRole("button", { name: /Manage agents/ }).click();
