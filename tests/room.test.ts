@@ -102,6 +102,7 @@ class MockAdapter implements Adapter {
   failResume = new Set<string>();
   missing = new Set<string>();
   deleted: string[] = [];
+  deletedProfiles: (ModelProfile | undefined)[] = [];
   grants = new Map<string, RepositoryGrant | undefined>();
   research = new Map<string, (fullName: string) => Promise<RepositoryGrant | undefined>>();
   deleteError: Error | null = null;
@@ -180,9 +181,10 @@ class MockAdapter implements Adapter {
     if (proposeTeamWork) this.teamProposals.set(id, proposeTeamWork);
     return this.sessions.get(id)!;
   }
-  async deleteSession(id: string): Promise<void> {
+  async deleteSession(id: string, profile?: ModelProfile): Promise<void> {
     if (this.deleteError) throw this.deleteError;
     this.deleted.push(id);
+    this.deletedProfiles.push(profile);
     this.sessions.delete(id);
   }
   async stop(): Promise<void> {}
@@ -8195,6 +8197,7 @@ test("firing retains files and history; SDK deletion is an explicit separate ret
   assert.equal(room.state.assignments?.find(item => item.personaId === kept.id)?.status, "completed");
   await room.fire(deleted.id, "delete-sdk");
   assert.deepEqual(adapter.deleted, [deleted.sessionId]);
+  assert.deepEqual(adapter.deletedProfiles, [room.state.assignments!.find(item => item.personaId === deleted.id)!.modelProfile]);
   assert.equal(room.state.agents.length, 0);
   assert.equal(room.state.assignments!.find(item => item.personaId === kept.id)?.retention, "keep");
   assert.equal(room.state.assignments!.find(item => item.personaId === deleted.id)?.retention, "delete-sdk");
@@ -8204,6 +8207,24 @@ test("firing retains files and history; SDK deletion is an explicit separate ret
   assert.equal(new Set(reloaded.state.personas?.map(persona => persona.name.toLocaleLowerCase())).size,
     reloaded.state.personas?.length);
   await reloaded.close();
+});
+
+test("SDK deletion uses the assignment profile snapshot, with a legacy profile-id fallback", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  const original = await createReady(room, 0);
+  const legacy = await createReady(room, 1);
+  const assignment = room.state.assignments!.find(item => item.id === original.assignmentId)!;
+  const legacyAssignment = room.state.assignments!.find(item => item.id === legacy.assignmentId)!;
+  const snapshot = structuredClone(assignment.modelProfile!);
+  const currentProfile = room.state.modelProfiles!.find(item => item.id === assignment.modelProfileId)!;
+  currentProfile.model = "changed-after-assignment";
+  delete legacyAssignment.modelProfile;
+  await room.fire(original.id, "delete-sdk");
+  await room.fire(legacy.id, "delete-sdk");
+  assert.deepEqual(adapter.deletedProfiles, [snapshot, currentProfile]);
+  await room.close();
 });
 
 test("setup gates first chat, applies instructions to the unused SDK identity, and snapshots later edits", async () => {

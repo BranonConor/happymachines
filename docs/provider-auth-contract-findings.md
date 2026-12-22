@@ -62,6 +62,24 @@ cancel, expiry, refresh, revoke, and restart before offering interactive
 Copilot connections. A chosen account must not silently become the ambient
 CLI, environment, or another user's account.
 
+`SdkAdapter` now routes operations through a client context selected from the
+profile. Its production resolver maps every existing profile to the same
+ambient client, preserving existing behavior; the injected multi-context
+factory is exercised only with fixtures. Context IDs must be nonsecret and
+uniquely identify immutable client configuration for the adapter's lifetime.
+This boundary does not implement Copilot account login, credential rotation,
+or account isolation in production. It must not be used to pass real tokens
+until those lifecycle and subprocess boundaries are established.
+
+The pinned SDK's `dist/client.js` sets `COPILOT_SDK_AUTH_TOKEN` in the spawned
+runtime environment when the client-level `gitHubToken` option is used, and
+passes its name via `--auth-token-env`. The SDK's extension documentation
+describes filtering sensitive variables for extension processes, but that is
+not proof that shell tools or every subprocess exclude this token. No
+account-token path is exposed by this change; verify that propagation with
+isolated synthetic fixtures before enabling one. Runtime session-scoped token
+providers also require version-specific validation and safe error handling.
+
 ### ChatGPT plan through Codex app-server
 
 OpenAI documents [Sign in with ChatGPT for open-source/local

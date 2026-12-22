@@ -8069,7 +8069,9 @@ export class RoomController {
       this.sessions.delete(agentId);
       if (retention === "delete-sdk") {
         try {
-          await this.adapter.deleteSession(agent.sessionId);
+          const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId)!;
+          await this.adapter.deleteSession(agent.sessionId,
+            assignment.modelProfile ?? this.profile(assignment.modelProfileId!));
         } catch (error) {
           this.report(error, agent);
           throw error;
