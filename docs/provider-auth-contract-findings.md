@@ -27,10 +27,17 @@ metadata](https://unpkg.com/@github/copilot-sdk@1.0.34/package.json),
 and [Claude types](https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.295/sdk.d.ts)
 were inspected as public package source; local `node_modules` was absent.
 The repository does not pin the external Codex executable: `server/codex.ts`
-resolves it from `HAPPYMACHINES_CODEX_PATH` or `PATH`. Its actual installed
-version and compatibility were not checked. The public [app-server
+resolves it from `HAPPYMACHINES_CODEX_PATH`, `PATH`, or the macOS ChatGPT
+application's bundled binary. Its actual installed version and compatibility
+were not checked. The public [app-server
 documentation](https://developers.openai.com/codex/app-server/) is not a
 version-specific proof for that executable.
+
+The milestone 42–46 source handoff below is anchored to HappyMachines merge
+`b71da8967187b45cd926a3b32cd26cab3c8e8ae6` (tree
+`aed6a36821389a1af37cfb1d134c90dd9aa2982b`). It incorporates the separately
+provided Codex source review; no Codex CLI version, config loader, native
+enforcement, provider, or network probe was executed for this handoff.
 
 ## Supported routes and current integration
 
@@ -86,7 +93,9 @@ must review connected accounts and explicitly acknowledge the uncertainty;
 acknowledging clears only the local reference. A credential rename followed by
 a directory-sync failure is reported as connected with durability unconfirmed.
 
-Operator registration steps are in GitHub's [Create an OAuth
+The product operator's one-time app registration supplies the client ID; each
+end user does not create their own OAuth App. Operator registration steps are
+in GitHub's [Create an OAuth
 App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
 guide: under GitHub Settings → Developer settings → OAuth Apps, choose **New
 OAuth App**, enter the actual public application name, homepage URL, and
@@ -121,9 +130,9 @@ sessions and the account runtime before attempting GitHub grant revocation and
 removing local tokens; the UI reports an unconfirmed remote revocation rather
 than claiming success. These OAuth lifecycle behaviors are source and
 fake-response test assertions, not evidence of a live login or revocation.
-The OAuth client ID is not configured in the inspected server environment,
-so no live device authorization, identity response, catalog, or model
-acceptance was run.
+The prior review reported that the OAuth client ID was not configured in the
+then-inspected server environment; this handoff did not inspect it. No live
+device authorization, identity response, catalog, or model acceptance was run.
 
 The pinned SDK's `dist/client.js` sets `COPILOT_SDK_AUTH_TOKEN` in the spawned
 runtime environment when the client-level `gitHubToken` option is used, and
@@ -146,9 +155,14 @@ the implementation is in a native binary; `copilot-runtime --help` rejects
 the flag, and string inspection is not proof of child environment filtering.
 An attempt to inspect the exact upstream runtime source was blocked by
 organization SAML authorization. Keep account runtime use hard-gated until
-version-specific evidence establishes token isolation or a supported runtime
-control is adopted. Neither a successful OAuth device connection nor a
-catalog response alone would prove this subprocess boundary.
+evidence establishes token isolation for the runtime and supported platforms
+in use, or a supported runtime control is adopted and verified. This is not a
+requirement for inaccessible source code or a unique proof standard for
+Copilot: equivalent documented controls and observed boundary evidence may
+establish the claim. Neither a successful OAuth device connection nor a
+catalog response alone would prove this subprocess boundary. The ambient
+Copilot route remains separate and is not covered by an account-token
+protection claim.
 
 ### ChatGPT plan through Codex app-server
 
@@ -175,6 +189,45 @@ fact ([accounts and sessions](https://developers.openai.com/siwc/token-sharing-o
 With the documented `env_key` configuration, refresh requires restarting
 app-server and resuming its saved thread. Model and tool limits are
 provider-specific ([preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)).
+
+#### Versioned Codex permission-profile source evidence
+
+The separately supplied source review identifies official release
+`rust-v0.138.0`, commit `c18e9f478bc940ef1ef8e1c426364c0fe3d86b73`,
+released 2026-06-08, with an unsigned annotated tag. The observations below
+apply to this **one version**, not a minimum-version guarantee or the
+unidentified executable discovered by HappyMachines:
+
+- The experimental `thread/start` and `thread/resume` request `permissions`
+  field requires `experimentalApi` and cannot coexist with the request
+  `sandbox` field. See the [versioned protocol
+  types](https://github.com/openai/codex/blob/rust-v0.138.0/codex-rs/app-server-protocol/src/protocol/v2/thread.rs)
+  and [app-server README](https://github.com/openai/codex/blob/rust-v0.138.0/codex-rs/app-server/README.md).
+- [`thread_processor::build_thread_config_overrides`](https://github.com/openai/codex/blob/rust-v0.138.0/codex-rs/app-server/src/request_processors/thread_processor.rs)
+  maps request `permissions` to `ConfigOverrides.default_permissions`.
+  [`Config::load_config_with_layer_stack`](https://github.com/openai/codex/blob/rust-v0.138.0/codex-rs/core/src/config/mod.rs)
+  makes an explicit override activate profile mode over loaded legacy
+  fallback. Conflicts involving a `sandbox_mode` override are specific
+  override-field checks, not proof that loaded legacy defaults win.
+  `resolve_effective_permission_selection` proceeds through
+  `compile_permission_profile_selection` and `resolve_permission_profile` in
+  [core permissions](https://github.com/openai/codex/blob/rust-v0.138.0/codex-rs/core/src/config/permissions.rs).
+- Managed `constrained_permission_profile` and
+  `apply_managed_filesystem_constraints` apply after selection; replacement
+  clears the selected identity. `activePermissionProfile` reports selected ID
+  and `extends` provenance via `config_snapshot`, not an attestation of the
+  final compiled filesystem rules. A profile name alone cannot prove a
+  credential deny.
+
+The current [official permissions documentation](https://developers.openai.com/codex/permissions/)
+describes this feature as Beta, including read/write deny precedence and
+platform constraints; profile permissions and legacy configuration defaults
+are not composed. HappyMachines currently sends legacy thread `sandbox`
+settings and configures `sandbox_workspace_write.writable_roots`; it has no
+permission-profile implementation. No recommendation to switch is an
+acceptance result. Even `thread/start` without a turn loads user, system,
+project and managed configuration, instructions, and persistence; it is not
+assumed hermetic.
 
 In source, `ChatGPTSignIn` keeps an in-memory pending attempt, validates the
 returning identity before replacing the selected record, gates plan use on
@@ -338,7 +391,7 @@ protect direct native tools, MCP servers, host processes, other providers,
 older credential copies or a malicious same-user process; the SDK runtime itself
 still receives its token.
 
-Before **39**, establish an explicit provider/account state model including
+The historical **39** prerequisite was an explicit provider/account state model including
 unavailable, approval-required, pending/cancelled, expired, disconnected and
 unconfirmed revocation; supported secure storage/consent; account ownership;
 and no Copilot prerequisite, implicit fallback, or provider switching for
@@ -375,11 +428,14 @@ tests cover create/resume/send, tool/permission translation, and lifecycle
 continuity without live credentials.
 
 This closes the feasible local routing-continuity gap, not provider validation
-or the full **39** parity claim. Remaining external limits are the unpinned
+or a live-provider parity claim. This does not reopen the completed historical
+39–41 milestones; their bounded synthetic evidence is distinct from later live
+acceptance. Remaining external limits are the unpinned
 Codex executable/protocol compatibility, Anthropic's unresolved third-party
 subscription approval and supported route, and Copilot's unvalidated account
-authentication lifecycle. **41** requires operator OAuth App configuration,
-live Copilot acceptance, and enforceable isolation/limits.
+authentication lifecycle. A separate live-provider acceptance requires
+operator OAuth App configuration, live Copilot acceptance, and enforceable
+isolation/limits; this does not reopen the completed synthetic handoff.
 Milestone 36's live beta remains blocked as described in
 [beta readiness](beta-readiness.md).
 
