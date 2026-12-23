@@ -197,6 +197,9 @@ case "$command" in
   doctor)
     exec "$NODE_BIN" scripts/doctor.mjs "$@"
     ;;
+  test-claude-canary)
+    exec sh scripts/run-claude-tool-canary.sh "$NODE_BIN"
+    ;;
   build)
     validate_world
     exec "$NODE_BIN" node_modules/vite/bin/vite.js build "$@"

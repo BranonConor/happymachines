@@ -156,6 +156,47 @@ have different native tool sets and permission behavior; custom tool parity
 does not make their filesystem sandboxes equivalent.
 Review the Agent SDK's Anthropic Commercial Terms before redistributing the app.
 
+### Synthetic Claude tool-boundary canary
+
+On macOS, `npm run test:claude-canary` runs an opt-in, real-adapter regression
+with a disposable Git repository, worktree, synthetic credential files and a
+scripted Messages server bound to loopback. The launcher clears the environment,
+uses temporary homes and an outer Seatbelt profile denying non-loopback outbound
+network; it refuses to run without macOS `sandbox-exec`. The SDK receives only
+a synthetic API key and a loopback endpoint. Do not run the fixture directly:
+its launcher supplies the isolation. It does not use a provider login, real
+credentials, production, or preview. The fixture cleans up its temporary data.
+
+The original corrected run on source `187080c7b6018fd1e771f1746f5ab9adbaff2505`
+used Node 22.23.1, Agent SDK 0.3.295 and bundled Claude runtime 2.1.295.
+It used the real `ClaudeCodeSession`, `RoomController.permission` and
+HappyMachines in-process MCP handlers with a test-constructed active Edit grant,
+not full application or room startup. The `queryFactory` substitutes the
+synthetic transport and injects a tool-free initialization message. An earlier
+unprimed synthetic stream timed out before a model turn; that does not establish
+whether normal production startup succeeds or fails. The maintained canary
+retains the primer and tests the same boundary, not full startup.
+
+The run completed 15 scenarios: worktree Read, Edit, Write and Grep and a
+tracked README MCP read succeeded. The room callback rejected direct and
+symlink-alias credential Read/Write, credential Grep and symlink-alias Glob;
+the credential file remained unchanged. Credential Edit instead failed at the
+native read-before-edit precondition, before the callback. In-worktree Read and
+Grep ran without the callback, so it is incorrect to claim every native tool is
+mediated by it. The app MCP rejected traversal, an untracked path below a symlink alias,
+and access after grant revocation. The alias rejection was an exact-tracked-file
+check, not proof of subsequent symlink canonicalization.
+
+A separate vendor-only experiment explicitly approved native tools and a local
+stdio MCP server: their synthetic credential Read/Write operations succeeded
+despite the configured filesystem denies, while workspace controls succeeded.
+This illustrates that the [Claude command sandbox](https://code.claude.com/docs/en/sandboxing)
+is not the enforcement layer for those routes; it does **not** show that
+HappyMachines approves them. Neither experiment establishes authenticated or
+live-provider behavior, other MCP servers, hooks, extensions, atomic symlink-race
+safety, all native tools, or universal process containment. Repeat separately
+for other OS/runtime versions and treat the fixture as bounded evidence only.
+
 ## Provider-native contractors
 
 The team surfaces show provider-reported contractor observations from the owning
