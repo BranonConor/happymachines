@@ -119,10 +119,15 @@ offline backup of `.local/connections.json`, then start once with
 Without that flag startup refuses to move an existing store. The move preserves
 the file bytes and existing consent; no account is signed in, refreshed or
 disconnected by migration. If both old and new stores exist, if a legacy
-`connections.json.*.tmp` exists, or if an old owner marker cannot be verified,
-startup refuses to choose. Stop all servers, inspect and reconcile the files
-offline, and retain any needed backup encrypted. Other legacy backups are not
-discovered or moved automatically.
+`connections.json.*.tmp` exists in either `.local` or
+`.local/provider-credentials`, or if an old owner marker cannot be verified,
+startup refuses to choose, even when a canonical store is present. Stop all
+servers and inspect both canonical files and temporary files offline; a
+temporary file may be the only copy of a rotated credential or a newer
+uncommitted write. Preserve needed copies in encrypted storage, reconcile the
+intended store, then remove or move the resolved temporary files before
+restarting. Do not assume the canonical file is always the newest copy. Other
+legacy backups are not discovered or moved automatically.
 
 Updated servers hold `.local/provider-credentials.owner` and
 `.local/provider-credentials/connections.json.owner` until process exit.
@@ -140,8 +145,20 @@ Do not remove the legacy guard during ordinary recovery. If migration stopped
 before the rename, retry with the migration flag; if the private store exists
 and the legacy store does not, restart normally. If both or neither exist,
 stop and reconcile or restore an encrypted backup offline: startup will not
-create an empty replacement. An incomplete or older legacy owner marker also
-requires offline inspection; never delete an active owner's marker.
+create an empty replacement for an established store.
+
+A fresh installation stages an empty `initial-store.json` in the private
+directory and syncs it before creating the legacy guard; a complete stage with
+no other store is resumed on restart. A crash during the initial write can
+leave an incomplete stage: stop all servers, preserve and inspect it and any
+other credential files offline. Only if you have verified this was a fresh
+installation with no previous connected accounts and no other recoverable
+credential data, remove the incomplete stage and retry. Never discard a stage
+or other file merely because its name suggests it is empty; if an existing
+store or backup might exist, reconcile or restore it instead. A staged file
+alongside a canonical store is ambiguous and requires offline reconciliation.
+An incomplete or older legacy owner marker also requires offline inspection;
+never delete an active owner's marker.
 
 To roll back to an older ownership-aware release, stop all servers, preserve an
 encrypted copy of the current private store, and move that store back to

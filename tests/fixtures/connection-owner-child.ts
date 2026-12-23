@@ -3,8 +3,11 @@ import { openOwnedConnectionStore, openPrivateConnectionStore } from "../../serv
 
 const file = process.argv[2];
 try {
-  const store = process.argv[3] === "private" || process.argv[3] === "migrate"
-    ? await openPrivateConnectionStore(file, process.argv[3] === "migrate")
+  const mode = process.argv[3];
+  const store = mode === "private" || mode === "migrate" || mode?.startsWith("fail-init-")
+    ? await openPrivateConnectionStore(file, mode === "migrate", async phase => {
+      if (mode === `fail-init-${phase}`) throw new Error(`injected ${phase} failure`);
+    })
     : await openOwnedConnectionStore(file);
   if (process.argv[3] === "fail-after-open") throw new Error("injected startup failure");
   let delayed = false;

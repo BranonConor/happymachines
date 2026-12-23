@@ -314,3 +314,76 @@ test("migration respects a live legacy owner and resumes safely from a pre-renam
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("private atomic remnants block fresh initialization, migration, and existing stores without changing files", async () => {
+  for (const state of ["fresh", "legacy", "private"] as const) {
+    const root = await mkdtemp(join(tmpdir(), "connection-private-remnant-"));
+    let attempt: ChildProcess | undefined;
+    try {
+      const directory = join(root, "provider-credentials");
+      await mkdir(directory);
+      const remnant = join(directory, "connections.json.fake.tmp");
+      await writeFile(remnant, initial);
+      if (state === "legacy") await writeFile(join(root, "connections.json"), initial);
+      if (state === "private") await writeFile(join(directory, "connections.json"), initial);
+      attempt = child(root, state === "legacy" ? "migrate" : "private");
+      assert.match(String((await message(attempt)).message), /private credential temporary files/i);
+      assert.deepEqual(await exited(attempt), [1, null]);
+      assert.equal(await readFile(remnant, "utf8"), initial);
+      await assert.rejects(lstat(join(root, "connections.json.owner")), { code: "ENOENT" });
+      if (state !== "private") await assert.rejects(lstat(join(directory, "connections.json")), { code: "ENOENT" });
+      else assert.equal(await readFile(join(directory, "connections.json"), "utf8"), initial);
+    } finally {
+      if (attempt?.exitCode === null && attempt.signalCode === null) attempt.kill("SIGKILL");
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("fresh initialization recovers after staged, guard and initial-commit failures without replacing an established store", async () => {
+  for (const phase of ["before-stage", "after-stage-write", "after-stage", "after-guard", "after-initial-commit"]) {
+    const root = await mkdtemp(join(tmpdir(), "connection-private-init-"));
+    let owner: ChildProcess | undefined;
+    try {
+      owner = child(root, `fail-init-${phase}`);
+      assert.match(String((await message(owner)).message), /injected/, phase);
+      assert.deepEqual(await exited(owner), [1, null]);
+      owner = child(root, "private");
+      assert.equal((await message(owner)).event, "ready", phase);
+      owner.send("stop");
+      assert.deepEqual(await exited(owner), [0, null]);
+      const file = join(root, "provider-credentials", "connections.json");
+      const before = await readFile(file, "utf8");
+      assert.deepEqual(JSON.parse(before).credentials, []);
+      await rm(file);
+      const missing = child(root, "private");
+      assert.match(String((await message(missing)).message), /neither store is present/);
+      assert.deepEqual(await exited(missing), [1, null]);
+      await assert.rejects(lstat(file), { code: "ENOENT" });
+    } finally {
+      if (owner?.exitCode === null && owner.signalCode === null) owner.kill("SIGKILL");
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("incomplete or conflicting initial stage is preserved for offline recovery", async () => {
+  const root = await mkdtemp(join(tmpdir(), "connection-private-stage-"));
+  const stage = join(root, "provider-credentials", "initial-store.json");
+  try {
+    const failed = child(root, "fail-init-after-stage-open");
+    assert.match(String((await message(failed)).message), /injected/);
+    assert.deepEqual(await exited(failed), [1, null]);
+    const incomplete = child(root, "private");
+    assert.match(String((await message(incomplete)).message), /staged initial provider store is incomplete/);
+    assert.deepEqual(await exited(incomplete), [1, null]);
+    assert.equal(await readFile(stage, "utf8"), "");
+    await writeFile(stage, JSON.stringify({ hostId: "fixture", credentials: [] }));
+    await writeFile(join(root, "connections.json"), initial);
+    const conflict = child(root, "migrate");
+    assert.match(String((await message(conflict)).message), /staged initial store and an existing/);
+    assert.deepEqual(await exited(conflict), [1, null]);
+    assert.equal(await readFile(join(root, "connections.json"), "utf8"), initial);
+    assert.ok(await readFile(stage, "utf8"));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
