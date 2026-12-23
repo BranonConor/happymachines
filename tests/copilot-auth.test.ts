@@ -59,7 +59,10 @@ test("device sign-in verifies identity, handles pending and slowdown, and stores
         }
         return tokenResponse();
       }
-      if (url === "https://api.github.com/user") return Response.json({ id: 12345, login: "fixture-user", name: "Fixture User" });
+      if (url === "https://api.github.com/user") {
+        assert.equal(store.outputRedactor.redact(`${access}/${refresh}`), "[redacted]/[redacted]");
+        return Response.json({ id: 12345, login: "fixture-user", name: "Fixture User" });
+      }
       throw new Error("Unexpected fake endpoint.");
     };
     const signIn = new CopilotSignIn(store, { clientId: "oauth-client" },
@@ -442,6 +445,9 @@ test("refresh rotates credentials atomically, enforces GitHub host binding, and 
     await store.remove("copilot-account");
     signIn.endDisconnect("copilot-account");
     await store.endDisconnect("copilot-account");
+    for (const token of [access, refresh, refreshedAccess, refreshedRefresh]) {
+      assert.equal(store.outputRedactor.redact(token), "[redacted]", "late output includes retired and uncommitted rotation tokens");
+    }
     assert.deepEqual(store.list().map(item => ({ disconnected: item.disconnected, provider: item.provider })),
       [{ disconnected: true, provider: "copilot" }]);
   });

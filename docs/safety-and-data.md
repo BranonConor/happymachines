@@ -96,6 +96,72 @@ replies and complete transcripts are not automatically forwarded. However,
 the participants' existing sessions retain previously seen private context.
 **A meeting is a human-approved handoff, not an isolated clean room.**
 
+### Bounded application-output credential redaction
+
+The server keeps a private, process-only literal registry for all connected
+accounts: Claude setup tokens, ChatGPT ID/access/refresh tokens, and Copilot
+access/refresh tokens. It loads existing credentials before opening the room
+and registers newly received candidates before verification or save. Rotated,
+removed, disconnected and unsuccessfully saved candidates remain registered
+until the process exits, so late provider output can still be redacted. This
+does not undo a disconnect or retain retired credentials on disk. After a
+restart, only credentials still in the connection file are known.
+
+New provider display text is redacted before it enters room state, live chat
+events or room persistence. The covered fields are assistant replies, published
+plan titles, displayed tool names and supported argument/result/error summaries,
+session errors, and their derived task traces, summaries, checkpoints and meeting
+responses. Tool results still retain only typed execution metadata, not raw
+stdout/stderr. Tool-free meeting suggestions redact task/criteria text; advisory
+reviews redact summary, criteria notes, finding titles/details and paths. The
+main HTTP request-error response and its corresponding log message use the same
+redactor. Existing configured environment-secret matching is included.
+
+**Assistant text is temporarily buffered rather than streamed token by token.**
+A pending reply and "Preparing protected response" status remain visible, along
+with live tool/plan progress. Text appears after a complete assistant message,
+or successful idle completion when the provider supplies only deltas. An idle
+answer ending in a possible credential prefix has that suffix explicitly
+withheld; an innocuous ending matching such a prefix can also be masked.
+Cancellation, error, disconnect and shutdown discard unfinished text and show
+an explicit withheld-output notice. Finalized answers remain available, but
+unfinished assistant text is not checkpointed or recovered after restart.
+
+Each agent's private buffer accepts at most 1,048,576 UTF-16 code units, with at
+most 16 buffers. Overflow fails and aborts the affected turn rather than
+truncating it. The registry accepts at most 4,096 distinct nonempty literals,
+65,536 UTF-16 code units per literal, and 4,194,304 total code units, including
+environment literals encountered by this boundary. Registration is atomic;
+there is no minimum-length filter or eviction. A capacity failure rejects the
+credential operation and latches output protection unavailable until restart.
+New provider display output fails with a fixed notice; stop/disconnect/shutdown
+remain available. Do not retry sign-in repeatedly after that notice. Review
+the configured/stored credential volume before restarting; oversized stored
+registries prevent startup.
+
+Matching runs synchronously on the server's main thread. Large answers and
+near-capacity registries can block every agent and HTTP request for seconds;
+these memory limits are not response-time guarantees. The boundary processes
+new display fields, not whole room snapshots, and idle completion performs one
+literal replacement pass after checking the ambiguous suffix. It does not yield
+to other requests or impose a scan deadline. The synthetic matcher tests report
+typical-size and near-capacity timings; these are measurements, not service-level
+guarantees.
+
+This is **application-output defense in depth**, not DLP or credential
+isolation. Matching is exact and case-sensitive. Unknown, historical,
+encoded/transformed secrets, already delivered text, and old saved history
+are not repaired. Registering a new token cannot retract earlier output.
+Opaque correlation IDs and permission decisions are not rewritten. Raw
+permission payloads, repository/diff/check/preview/model-catalog and account
+metadata HTTP responses, and callbacks outside the listed room display path
+are not covered by this claim. Nor does it cover all server logs, native/SDK
+history or telemetry, shell/MCP/subprocess output, filesystem/environment
+access, or network exfiltration. User-authored input is not silently scrubbed;
+existing credential-input validation can reject it. Trust the server and
+provider runtimes as credential-bearing components. Milestone 44 still needs
+its broader isolation and live-provider acceptance.
+
 ## State, backups, and recovery
 
 By default, the versioned JSON room state is in **`.local/state.json`**

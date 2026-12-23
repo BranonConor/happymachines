@@ -205,6 +205,9 @@ test("refresh finishing during disconnect revokes the rotated token without comm
     await store.remove(credential.id);
     await store.endDisconnect(credential.id);
     assert.equal(store.get(credential.id), undefined);
+    for (const token of [credential.accessToken, credential.refreshToken, credential.idToken, "rotated-access", "rotated-refresh"]) {
+      assert.equal(store.outputRedactor.redact(token), "[redacted]", "late output remains protected after disconnect");
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

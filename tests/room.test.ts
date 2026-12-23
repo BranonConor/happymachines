@@ -22,6 +22,9 @@ import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
 import { progression, RANKS, type ProgressEvent } from "../server/progression.js";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster.js";
 import { DEFAULT_CHARACTER_DEFINITION_ID } from "../agent-inc/game/character-definition-catalog.js";
+import { ConnectionStore } from "../server/connections.js";
+import { ASSISTANT_BUFFER_EXCEEDED, ASSISTANT_BUFFER_LIMIT, CredentialOutputRedactor, INCOMPLETE_CREDENTIAL,
+  INTERRUPTED_OUTPUT, OUTPUT_REDACTION_UNAVAILABLE, type OutputRedactor } from "../server/output-redaction.js";
 
 class MemoryStore implements Store {
   saved: Room | LegacyRoom | null = null;
@@ -1158,12 +1161,342 @@ test("two SDK sessions retain independent streamed turns and resume from their o
   await room.close();
   const recovered = await openReturningRoom(adapter, store, "/dedicated");
   assert.deepEqual(recovered.state.agents[0].messages.map(m => [m.role, m.content]), [["user", "First prompt"], ["assistant", "Hi there"]]);
-  assert.deepEqual(recovered.state.agents[1].messages.map(m => [m.role, m.content]), [["user", "Second prompt"], ["assistant", "Partial"]]);
+  assert.deepEqual(recovered.state.agents[1].messages.map(m => [m.role, m.content]), [["user", "Second prompt"], ["assistant", INTERRUPTED_OUTPUT]]);
   assert.equal(recovered.state.agents[1].phase, "interrupted");
   assert.equal(recovered.state.agents[1].messages.at(-1)?.pending, false);
   await recovered.connect();
   assert.deepEqual(adapter.resumed, [a.sessionId, b.sessionId]);
   await recovered.close();
+});
+
+function openProtectedRoom(adapter: Adapter, store: Store, redactor: OutputRedactor, workspace = "/dedicated",
+  worktrees?: string, repositories?: RepositorySource): Promise<RoomController> {
+  return openReturningRoom(adapter, store, workspace, worktrees, repositories,
+    undefined, undefined, undefined, undefined, undefined, false, redactor);
+}
+
+test("protected assistant output withholds every split across room, stream, checkpoint and reconnect surfaces", async () => {
+  const root = await mkdtemp(join(tmpdir(), "protected-output-"));
+  const adapter = new MockAdapter();
+  const store = new FileStore(join(root, "room.json"));
+  const credentials = new ConnectionStore(join(root, "credentials.json"));
+  await credentials.init();
+  const literals: string[] = [];
+  for (const id of ["one", "two"]) {
+    const c = { id, provider: "chatgpt" as const, clientId: "client", subject: id, scopes: [], expiresAt: 0, updatedAt: 1,
+      idToken: `id-canary-${id}`, accessToken: `access-canary-${id}`, refreshToken: `refresh-canary-${id}` };
+    const p = { id: `copilot-${id}`, provider: "copilot" as const, clientId: "client", subject: id, login: id,
+      accessToken: `github-canary-${id}`, refreshToken: `github-refresh-${id}`, expiresAt: 0, refreshExpiresAt: 0, updatedAt: 1 };
+    await credentials.save(c, true);
+    await credentials.saveCopilot(p, true);
+    await credentials.saveClaude(`claude-canary-${id}`, "Fixture", true);
+    literals.push(c.idToken, c.accessToken, c.refreshToken, p.accessToken, p.refreshToken, `claude-canary-${id}`);
+  }
+  const room = await openProtectedRoom(adapter, store, credentials.outputRedactor);
+  const visible: string[] = [];
+  const streamed: string[] = [];
+  const off = room.subscribe(value => { visible.push(JSON.stringify(value)); });
+  const offStream = room.subscribeStream(value => { streamed.push(JSON.stringify(value)); });
+  try {
+    const a = await createReady(room, 0);
+    const b = await createReady(room, 1);
+    const session = adapter.sessions.get(a.sessionId)!;
+    for (const literal of literals) {
+      for (let split = 1; split < literal.length; split++) {
+        await room.send(a.id, "Give a safe fixture answer.");
+        const answer = `Answer: ${literal}.`;
+        session.emit(event("assistant.message_delta", { deltaContent: `Answer: ${literal.slice(0, split)}` }));
+        const pending = a.messages.at(-1)!;
+        assert.equal(pending.pending, true);
+        assert.equal(pending.content, "");
+        const reconnect: string[] = [];
+        room.subscribeStream(update => { if ("message" in update) reconnect.push(update.message.content); })();
+        assert.ok(reconnect.length);
+        assert.ok(reconnect.every(content => content === ""), "even a partial credential stays private");
+        session.emit(event("tool.execution_start", { toolCallId: "interleaved", toolName: "read_file" }));
+        session.emit(event("assistant.message_delta", { deltaContent: literal.slice(split) + "." }));
+        if (split % 2) session.emit(event("assistant.message", { content: answer }));
+        session.emit(event("session.idle"));
+        assert.equal(a.messages.at(-1)?.content, "Answer: [redacted].");
+        await room.setProviderReconnectPreset(room.state.providerReconnectPreset === "steady" ? "quick" : "steady");
+        const disk = await readFile(join(root, "room.json"), "utf8");
+        assert.ok(!disk.includes(literal));
+      }
+    }
+    await room.send(a.id, "Hold the first answer.");
+    await room.send(b.id, "Finish the second answer.");
+    const splitToken = literals[0]!;
+    for (const char of splitToken) session.emit(event("assistant.message_delta", { deltaContent: char }));
+    adapter.sessions.get(b.sessionId)!.emit(event("assistant.message", { content: "Independent safe answer." }));
+    adapter.sessions.get(b.sessionId)!.emit(event("session.idle"));
+    // Let the real stream checkpoint timer run, without finalizing A.
+    await delay(1_650);
+    assert.equal(a.messages.at(-1)?.content, "");
+    assert.equal(b.messages.at(-1)?.content, "Independent safe answer.");
+    assert.ok(!(await readFile(join(root, "room.json"), "utf8")).includes(splitToken));
+    session.emit(event("session.idle"));
+    assert.equal(a.messages.at(-1)?.content, "[redacted]");
+    await room.close();
+    const restarted = await openProtectedRoom(adapter, store, credentials.outputRedactor);
+    assert.equal(restarted.state.agents[0]!.messages.at(-1)?.content, "[redacted]");
+    await restarted.close();
+    for (const literal of literals) {
+      assert.ok(!visible.join("").includes(literal), "room/SSE state payloads stay sanitized");
+      assert.ok(!streamed.join("").includes(literal), "assistant SSE payloads stay sanitized");
+    }
+  } finally {
+    off();
+    offStream();
+    await room.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("protected output finalizes safe idle text and masks both stored and env credential-prefix suffixes", async () => {
+  const redactor = new CredentialOutputRedactor();
+  redactor.register(["stored-idle-canary"]);
+  const old = process.env.HM_OUTPUT_TEST_TOKEN;
+  process.env.HM_OUTPUT_TEST_TOKEN = "environment-idle-canary";
+  const adapter = new MockAdapter();
+  const room = await openProtectedRoom(adapter, new MemoryStore(), redactor);
+  try {
+    const agent = await createReady(room, 0);
+    const session = adapter.sessions.get(agent.sessionId)!;
+    for (const literal of ["stored-idle-canary", "environment-idle-canary"]) {
+      for (let split = 1; split < literal.length; split++) {
+        await room.send(agent.id, "Give an idle fixture answer.");
+        session.emit(event("assistant.message_delta", { deltaContent: `Answer: ${literal.slice(0, split)}` }));
+        session.emit(event("session.idle"));
+        assert.equal(agent.messages.at(-1)?.content, `Answer: ${INCOMPLETE_CREDENTIAL}`);
+      }
+    }
+    await room.send(agent.id, "Give a complete fixture answer.");
+    session.emit(event("assistant.message_delta", { deltaContent: "Ordinary answer." }));
+    session.emit(event("session.idle"));
+    assert.equal(agent.messages.at(-1)?.content, "Ordinary answer.");
+    await room.send(agent.id, "Prefer the authoritative final.");
+    session.emit(event("assistant.message_delta", { deltaContent: "Superseded private draft" }));
+    session.emit(event("assistant.message", { content: "Authoritative final." }));
+    session.emit(event("session.idle"));
+    assert.equal(agent.messages.at(-1)?.content, "Authoritative final.");
+  } finally {
+    if (old === undefined) delete process.env.HM_OUTPUT_TEST_TOKEN;
+    else process.env.HM_OUTPUT_TEST_TOKEN = old;
+    await room.close();
+  }
+});
+
+test("protected unfinished text is not recovered after error, abort, disconnect or shutdown", async () => {
+  for (const terminal of ["error", "abort", "disconnect", "shutdown"] as const) {
+    const adapter = new MockAdapter();
+    const store = new MemoryStore();
+    const redactor = new CredentialOutputRedactor();
+    redactor.register(["interrupted-credential-canary"]);
+    const room = await openProtectedRoom(adapter, store, redactor);
+    try {
+      await room.addModelProfile({ id: "fixture-claude", kind: "anthropic", engine: "claude-code",
+        model: "fixture", connectionId: "fixture-account" });
+      await room.chooseDefaultModelProfile("fixture-claude");
+      const agent = await createReady(room, 0);
+      const session = adapter.sessions.get(agent.sessionId)!;
+      await room.send(agent.id, "First fixture reply.");
+      session.emit(event("assistant.message", { content: "Already finalized." }));
+      session.emit(event("session.idle"));
+      await room.send(agent.id, "Second fixture reply.");
+      const taskId = room.state.tasks!.at(-1)!.id;
+      session.emit(event("assistant.message_delta", { deltaContent: "unfinished interrupted-credential" }));
+      if (terminal === "error") session.emit(event("session.error", { message: "Failed interrupted-credential-canary" }));
+      if (terminal === "abort") await room.stop(agent.id);
+      if (terminal === "disconnect") await room.disconnectProviderAccount("claude-code", "fixture-account");
+      if (terminal === "shutdown") await room.close();
+      assert.equal(agent.messages.at(-1)?.content, INTERRUPTED_OUTPUT);
+      assert.equal(agent.messages.at(-1)?.pending, false);
+      assert.ok(agent.messages.some(message => message.content === "Already finalized."));
+      session.emit({ ...event("assistant.message_delta", { deltaContent: "late raw content" }), taskId });
+      assert.ok(!JSON.stringify(room.state).includes("late raw content"));
+      await room.close();
+      const saved = JSON.stringify(store.saved);
+      assert.ok(!saved.includes("unfinished interrupted-credential"));
+      assert.ok(saved.includes(INTERRUPTED_OUTPUT));
+      const restarted = await openProtectedRoom(adapter, store, redactor);
+      assert.equal(restarted.state.agents[0]!.messages.at(-1)?.content, INTERRUPTED_OUTPUT);
+      await restarted.close();
+    } finally { await room.close(); }
+  }
+});
+
+test("a crash checkpoint recovers the protected placeholder as an explicit withheld-output notice", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const redactor = new CredentialOutputRedactor();
+  redactor.register(["crash-credential-canary"]);
+  const room = await openProtectedRoom(adapter, store, redactor);
+  let restarted: RoomController | undefined;
+  try {
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Prepare a fixture answer.");
+    adapter.sessions.get(agent.sessionId)!.emit(event("assistant.message_delta", { deltaContent: "private crash-credential" }));
+    await room.setProviderReconnectPreset(room.state.providerReconnectPreset === "steady" ? "quick" : "steady");
+    const recovered = new MemoryStore();
+    recovered.saved = structuredClone(store.saved);
+    assert.ok(!JSON.stringify(recovered.saved).includes("private crash-credential"));
+    restarted = await openProtectedRoom(new MockAdapter(), recovered, redactor);
+    assert.equal(restarted.state.agents[0]!.messages.at(-1)?.content, INTERRUPTED_OUTPUT);
+    assert.equal(restarted.state.agents[0]!.messages.at(-1)?.pending, false);
+    assert.equal(restarted.state.agents[0]!.phase, "interrupted");
+  } finally {
+    await restarted?.close();
+    await room.close();
+  }
+});
+
+test("protected output bounds fail explicitly, preserve terminal control, and permit a fresh safe turn", async () => {
+  const adapter = new MockAdapter();
+  const redactor = new CredentialOutputRedactor();
+  const room = await openProtectedRoom(adapter, new MemoryStore(), redactor);
+  try {
+    const agent = await createReady(room, 0);
+    const session = adapter.sessions.get(agent.sessionId)!;
+    await room.send(agent.id, "Exercise the buffer boundary.");
+    session.emit(event("assistant.message_delta", { deltaContent: "x".repeat(ASSISTANT_BUFFER_LIMIT) }));
+    assert.equal(agent.phase, "thinking");
+    session.emit(event("assistant.message_delta", { deltaContent: "x" }));
+    assert.equal(agent.phase, "error");
+    assert.equal(room.state.tasks!.at(-1)?.status, "failed");
+    assert.equal(room.state.tasks!.at(-1)?.error, ASSISTANT_BUFFER_EXCEEDED);
+    assert.equal(session.aborts, 1);
+    assert.equal(agent.messages.at(-1)?.content, INTERRUPTED_OUTPUT);
+    session.emit(event("assistant.message", { content: "Late text must not replace the error." }));
+    assert.ok(!JSON.stringify(room.state).includes("Late text"));
+    await room.send(agent.id, "Start a new safe turn.");
+    session.emit(event("assistant.message", { content: "Fresh safe answer." }));
+    session.emit(event("session.idle"));
+    assert.equal(agent.messages.at(-1)?.content, "Fresh safe answer.");
+
+    await room.send(agent.id, "Now the credential registry is unavailable.");
+    assert.throws(() => redactor.register(["x".repeat(64 * 1024 + 1)]));
+    session.emit(event("assistant.message_delta", { deltaContent: "must-not-escape" }));
+    assert.equal(agent.phase, "error");
+    assert.equal(room.state.error, OUTPUT_REDACTION_UNAVAILABLE);
+    assert.equal(room.state.tasks!.at(-1)?.status, "failed");
+    assert.equal(room.state.tasks!.at(-1)?.error, OUTPUT_REDACTION_UNAVAILABLE);
+    assert.ok(!JSON.stringify(room.state).includes("must-not-escape"));
+    await assert.rejects(room.send(agent.id, "Try another turn."), { message: OUTPUT_REDACTION_UNAVAILABLE });
+  } finally { await room.close(); }
+});
+
+test("provider display strings and nested summary inputs are sanitized before formatting or truncation", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const redactor = new CredentialOutputRedactor();
+  const token = "format-canary/with-path";
+  const longToken = "long-canary-" + "x".repeat(800);
+  redactor.register([token, longToken]);
+  const room = await openProtectedRoom(adapter, store, redactor);
+  try {
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Inspect a fixture and summarize it.");
+    const session = adapter.sessions.get(agent.sessionId)!;
+    session.emit(event("assistant.plan_updated", { steps: [{ id: "original", title: longToken, status: "running" }] }));
+    assert.equal(room.state.tasks!.at(-1)?.publishedPlan?.steps[0]?.title, "[redacted]");
+    session.emit(event("tool.execution_start", { toolCallId: "path", toolName: "read_file",
+      arguments: { path: `/fixture/${token}` } }));
+    assert.equal(agent.trace!.at(-1)?.inputSummary, '{"path":"[redacted]"}');
+    session.emit(event("tool.execution_complete", { toolCallId: "path",
+      error: { nested: { error: token }, status: "failed" } }));
+    session.emit(event("tool.execution_start", { toolCallId: "changes", toolName: "apply_patch",
+      arguments: JSON.stringify({ changes: [{ path: `/fixture/${token}` }] }) }));
+    assert.equal(agent.trace!.at(-1)?.inputSummary, '{"files":["[redacted]"]}');
+    session.emit(event("tool.execution_complete", { toolCallId: "changes", result: { stdout: token, exitCode: 0 } }));
+    session.emit(event("tool.execution_start", { toolCallId: "opaque", mcpToolName: token }));
+    session.emit(event("tool.execution_progress", { toolCallId: "opaque", toolName: token, summary: token }));
+    assert.equal(agent.trace!.at(-1)?.toolName, "[redacted]");
+    assert.equal(agent.trace!.at(-1)?.toolCallId, "opaque");
+    session.emit(event("assistant.message", { content: `Summary: ${longToken} done.` }));
+    session.emit(event("session.idle"));
+    const task = room.state.tasks!.at(-1)!;
+    assert.equal(task.finalSummary, "Summary: [redacted] done.");
+    assert.ok(!JSON.stringify(task).includes("long-canary"));
+    await room.close();
+    assert.ok(!JSON.stringify(store.saved).includes("with-path"));
+    assert.ok(!JSON.stringify(store.saved).includes("format-canary"));
+    assert.ok(!JSON.stringify(store.saved).includes("long-canary"));
+  } finally { await room.close(); }
+});
+
+test("tool-free meeting suggestions redact provider task and criteria text while preserving dependency IDs", async () => {
+  const redactor = new CredentialOutputRedactor();
+  redactor.register(["planning-secret-canary"]);
+  class PlanningAdapter extends MockAdapter {
+    suggestions: { agentId: string; task: string; criteria: string[]; dependsOn: string[] }[] = [];
+    async draftMeetingPlan(): Promise<typeof this.suggestions> { return this.suggestions; }
+  }
+  const adapter = new PlanningAdapter();
+  const room = await openProtectedRoom(adapter, new MemoryStore(), redactor);
+  try {
+    const a = await createReady(room, 0);
+    const b = await createReady(room, 1);
+    const meeting = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
+      agenda: "Prepare fixture suggestions", sharedText: "", maxTurns: 2 });
+    adapter.suggestions = [
+      { agentId: a.id, task: "Inspect planning-secret-canary", criteria: ["Protect planning-secret-canary"], dependsOn: [] },
+      { agentId: b.id, task: "Review safe results", criteria: ["Keep criteria unchanged"], dependsOn: [a.id] },
+    ];
+    const suggestions = await room.draftMeetingPlan(meeting.id);
+    assert.deepEqual(suggestions, [
+      { agentId: a.id, task: "Inspect [redacted]", criteria: ["Protect [redacted]"], dependsOn: [] },
+      { agentId: b.id, task: "Review safe results", criteria: ["Keep criteria unchanged"], dependsOn: [a.id] },
+    ]);
+    assert.throws(() => redactor.register(["x".repeat(64 * 1024 + 1)]));
+    await assert.rejects(room.draftMeetingPlan(meeting.id), { message: OUTPUT_REDACTION_UNAVAILABLE });
+  } finally { await room.close(); }
+});
+
+test("tool-free advisory review redacts every display field before room persistence", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "redaction-review-")));
+  const token = "review-credential-canary";
+  class ReviewAdapter extends MockAdapter {
+    async reviewTaskDiff(): Promise<NonNullable<AgentTask["automatedReview"]>> {
+      return { outcome: "needs-attention", summary: `Review ${token}`,
+        criteria: [{ status: "needs-work", note: `Criterion ${token}` }],
+        findings: [{ severity: "warning", title: `Title ${token}`, detail: `Detail ${token}`, path: `src/${token}.ts`, line: 1 }],
+        codeFingerprint: "ignored", criteriaFingerprint: "ignored", reviewer: "fixture", reviewedAt: 0 };
+    }
+  }
+  const adapter = new ReviewAdapter();
+  const store = new MemoryStore();
+  const redactor = new CredentialOutputRedactor();
+  redactor.register([token]);
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    await writeFile(join(root, "README.md"), "Before\n");
+    execFileSync("git", ["-C", root, "add", "README.md"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "Fixture"]);
+    room = await openProtectedRoom(adapter, store, redactor, join(root, "workspace"), join(root, "trees"), new FixtureSource(root));
+    const [project] = await room.lookupProject("Fixture/redaction");
+    await room.addProject(project, true, true);
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Edit README.md in Fixture/redaction to clarify its purpose.");
+    const task = room.state.tasks!.at(-1)!;
+    task.reviewCriteria = ["Clarify the purpose"];
+    const worktree = agent.repository?.worktree?.path;
+    assert.ok(worktree);
+    await writeFile(join(worktree, "README.md"), "After\n");
+    const session = adapter.sessions.get(agent.sessionId)!;
+    session.emit(event("assistant.message", { content: "Updated the fixture." }));
+    session.emit(event("session.idle"));
+    await room.reviewTaskDiff(task.id);
+    assert.equal(task.automatedReview?.summary, "Review [redacted]");
+    assert.equal(task.automatedReview?.criteria[0]?.note, "Criterion [redacted]");
+    assert.deepEqual(task.automatedReview?.findings[0], { severity: "warning", title: "Title [redacted]",
+      detail: "Detail [redacted]", path: "src/[redacted].ts", line: 1 });
+    await room.close();
+    assert.ok(!JSON.stringify(store.saved).includes(token));
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("provider replay after tool activity saves one assistant reply per task", async () => {
