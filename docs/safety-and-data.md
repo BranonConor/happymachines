@@ -110,7 +110,10 @@ installation, under the canonical `.local` directory. The credential file and
 private directory must not be symbolic links; the credential file must not
 have hard links. Claude worker sessions request the SDK's fail-closed command
 sandbox with this canonical directory in `denyRead` and `denyWrite`, including
-in scratch sessions and after working-directory changes. A working directory
+in scratch sessions and after working-directory changes. Scratch commands also
+require a working supported sandbox backend; if it is unavailable or unsupported
+on the platform, commands fail rather than running unsandboxed. Backend
+availability and compatibility have not been independently validated. A working directory
 or writable Git/worktree root that overlaps it is rejected. This is a
 configuration, not a verified full isolation boundary: the host, Claude runtime,
 direct provider tools, MCP tools, other providers and same-user processes remain
