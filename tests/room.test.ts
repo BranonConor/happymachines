@@ -22,6 +22,7 @@ import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
 import { progression, RANKS, type ProgressEvent } from "../server/progression.js";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster.js";
 import { DEFAULT_CHARACTER_DEFINITION_ID } from "../agent-inc/game/character-definition-catalog.js";
+import { characterAppearanceIndexById } from "../agent-inc/game/character-appearance-content.js";
 import { ConnectionStore } from "../server/connections.js";
 import { ASSISTANT_BUFFER_EXCEEDED, ASSISTANT_BUFFER_LIMIT, CredentialOutputRedactor, INCOMPLETE_CREDENTIAL,
   INTERRUPTED_OUTPUT, OUTPUT_REDACTION_UNAVAILABLE, type OutputRedactor } from "../server/output-redaction.js";
@@ -3342,10 +3343,20 @@ test("team membership and an empty team persist through a file-backed restart", 
 test("a manager delegates only to saved teammates and queued work honors membership changes", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
-  let room = await openReturningRoom(adapter, store, "/dedicated");
+  let room = await openReturningRoom(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
   try {
-    const manager = await room.create(0, { name: "Manager" });
-    const member = await room.create(1, { name: "Researcher" });
+    const originalRandom = Math.random;
+    let manager: Agent;
+    let member: Agent;
+    try {
+      Math.random = () => 0.999;
+      manager = await room.create(0, { name: "Manager" });
+      Math.random = () => (characterAppearanceIndexById("happymachines.coworker.copper") + 0.5) / (MAX_AGENTS - 1);
+      member = await room.create(1, { name: "Researcher" });
+    } finally {
+      Math.random = originalRandom;
+    }
     const other = await room.create(2, { name: "Writer" });
     const setupIncomplete = await createReady(room, 3, false);
     for (let attempt = 0; attempt < 100 &&
@@ -3356,8 +3367,17 @@ test("a manager delegates only to saved teammates and queued work honors members
       return ready;
     };
     const memberPersona = room.state.personas!.find(persona => persona.id === member.id)!;
-    await room.editPersona(member.id, { name: "Researcher", artId: memberPersona.artId, instructions: "",
+    assert.equal(room.state.personas!.find(persona => persona.id === manager.id)!.characterDefinitionId,
+      "happymachines.studio-copper");
+    assert.equal(memberPersona.appearanceId, "happymachines.coworker.copper");
+    const memberIdentity = memberPersona.characterDefinitionId;
+    const memberAppearance = memberPersona.appearanceId;
+    assert.equal(memberIdentity, SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[1]);
+    await room.editPersona(member.id, { name: "Researcher", artId: memberPersona.artId,
+      appearanceId: memberAppearance, characterDefinitionId: memberIdentity, instructions: "",
       workingStyle: "", specialties: ["API design", "Accessibility"], title: "Frontend Engineer", rank: "" });
+    assert.equal(room.state.personas!.find(persona => persona.id === member.id)!.characterDefinitionId, memberIdentity);
+    assert.equal(room.state.personas!.find(persona => persona.id === member.id)!.appearanceId, memberAppearance);
     await assert.rejects(room.setDelegationTeam(manager.id, [manager.id]), /distinct coworkers/);
     await assert.rejects(room.setDelegationTeam(manager.id, ["missing"]), /distinct coworkers/);
     await assert.rejects(room.setDelegationTeam(manager.id, [member.id, member.id]), /distinct coworkers/);
