@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmod, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey, type JWTPayload } from "jose";
+import { CredentialOutputRedactor, type OutputRedactor } from "./output-redaction.js";
 
 const ISSUER = "https://auth.openai.com";
 const RESOURCE = "https://api.openai.com/v1";
@@ -46,6 +47,8 @@ async function syncCredentialDirectory(directory: string): Promise<void> {
 
 /** Local per-user credential file, separate from Room state and always written owner-only. */
 export class ConnectionStore {
+  #output = new CredentialOutputRedactor();
+  readonly outputRedactor: OutputRedactor;
   private data: StoredCredentialFile = { hostId: `urn:uuid:${randomUUID()}`, credentials: [], claudeCredentials: [] };
   private initialized: Promise<void> | null = null;
   private queue: Promise<void> = Promise.resolve();
@@ -53,7 +56,18 @@ export class ConnectionStore {
   private disconnecting = new Set<string>();
   private disconnectEpochs = new Map<string, number>();
   constructor(private readonly file: string, private readonly syncDirectory = syncCredentialDirectory,
-    private readonly beforeRename: () => Promise<void> = async () => {}) {}
+    private readonly beforeRename: () => Promise<void> = async () => {}) {
+    const redactor = this.#output;
+    this.outputRedactor = Object.freeze({
+      redact: (text: string, extra?: readonly string[]) => redactor.redact(text, extra),
+      finish: (text: string, extra?: readonly string[]) => redactor.finish(text, extra),
+      get unavailable() { return redactor.unavailable; }
+    });
+  }
+
+  registerCredentialTokens(credential: { token?: unknown; idToken?: unknown; accessToken?: unknown; refreshToken?: unknown }): void {
+    this.#output.register([credential.token, credential.idToken, credential.accessToken, credential.refreshToken]);
+  }
 
   get credentialDirectory(): string { return dirname(this.file); }
 
@@ -70,6 +84,11 @@ export class ConnectionStore {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Provider credential file is unreadable; refusing to replace it.");
       }
+      this.#output.register([
+        ...this.data.credentials.flatMap(item => [item.idToken, item.accessToken, item.refreshToken]),
+        ...(this.data.claudeCredentials ?? []).map(item => item.token),
+        ...(this.data.copilotCredentials ?? []).flatMap(item => [item.accessToken, item.refreshToken]),
+      ]);
       if (needsInitialWrite) await this.persist(this.data, () => {});
       await chmod(dirname(this.file), 0o700);
       await chmod(this.file, 0o600);
@@ -150,6 +169,7 @@ export class ConnectionStore {
   epoch(id: string): number { return this.disconnectEpochs.get(id) ?? 0; }
   async save(credential: ChatGPTCredential, storageConsent?: boolean, guard?: () => void, committed?: () => void,
     failed?: (error: unknown) => void): Promise<void> {
+    this.registerCredentialTokens(credential);
     const record = { ...credential, scopes: [...credential.scopes], storageConsent: STORAGE_CONSENT };
     await this.mutate(current => {
       guard?.();
@@ -193,6 +213,7 @@ export class ConnectionStore {
   }
   async saveCopilot(credential: CopilotCredential, storageConsent?: boolean, guard?: () => void,
     committed?: () => void, failed?: (error: unknown) => void): Promise<void> {
+    this.registerCredentialTokens(credential);
     const record = { ...credential, storageConsent: STORAGE_CONSENT };
     await this.mutate(current => {
       guard?.();
@@ -213,6 +234,7 @@ export class ConnectionStore {
     }, committed, failed);
   }
   async saveClaude(token: string, label = "Claude Code account", storageConsent?: boolean): Promise<PublicConnection> {
+    this.registerCredentialTokens({ token });
     const id = createHash("sha256").update(token).digest("hex").slice(0, 24);
     return this.mutate(current => {
       const existing = (current.claudeCredentials ?? []).find(item => item.id === id);
@@ -429,6 +451,7 @@ export class ChatGPTSignIn {
           code_verifier: attempt.verifier, redirect_uri: attempt.redirectUri, resource: RESOURCE }) });
       if (!tokenResponse.ok) throw new Error(`ChatGPT token exchange failed (${tokenResponse.status}). Start a fresh sign-in.`);
       const tokens = await tokenResponse.json() as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number };
+      this.store.registerCredentialTokens({ accessToken: tokens.access_token, refreshToken: tokens.refresh_token, idToken: tokens.id_token });
       if (!tokens.access_token || !tokens.refresh_token || !tokens.id_token) throw new Error("ChatGPT returned an incomplete credential response.");
       const verified = await this.verifyIdToken(tokens.id_token, returnedClientId, attempt.nonce);
       const subject = verified.sub;
@@ -491,6 +514,7 @@ export class ChatGPTSignIn {
         refresh_token: credential.refreshToken, resource: RESOURCE }) });
     if (!response.ok) throw new Error("ChatGPT sign-in expired. Reconnect the account.");
     const next = await response.json() as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number };
+    this.store.registerCredentialTokens({ accessToken: next.access_token, refreshToken: next.refresh_token, idToken: next.id_token });
     if (!next.access_token || !next.refresh_token) throw new Error("ChatGPT returned an incomplete refresh response.");
     const refreshed = { ...credential, accessToken: next.access_token, refreshToken: next.refresh_token,
       idToken: next.id_token ?? credential.idToken,

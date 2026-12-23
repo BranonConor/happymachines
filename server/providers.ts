@@ -116,11 +116,19 @@ export function sessionModel(profile: ModelProfile, env: NodeJS.ProcessEnv = pro
 
 export function safeProviderError(error: unknown, env: NodeJS.ProcessEnv = process.env, credentialNames: string[] = []): string {
   let message = error instanceof Error ? error.message : String(error);
+  for (const secret of providerCredentialLiterals(env, credentialNames)) {
+    message = message.replaceAll(secret, "[redacted]");
+  }
+  return message;
+}
+
+export function providerCredentialLiterals(env: NodeJS.ProcessEnv, credentialNames: string[] = []): string[] {
+  const literals: string[] = [];
   for (const [name, secret] of Object.entries(env)) {
     const secretName = /(?:token|secret|password|passwd|credential|api[_-]?key|authorization|private[_-]?key)/i.test(name);
     if (secret && (secretName || credentialNames.includes(name))) {
-      message = message.replaceAll(secret, "[redacted]");
+      literals.push(secret);
     }
   }
-  return message;
+  return literals;
 }

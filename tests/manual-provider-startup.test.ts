@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { get } from "node:http";
+import { get, request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,13 @@ test("manual startup serves a saved errored agent without starting the provider 
       agents: [{ id: "agent-1", sessionId: "session-1", workspace, workspaceKind: "root",
         deskIndex: 0, archived: false, createdAt: 1, updatedAt: 1, phase: "error",
         activity: "Saved provider error", messages: [] }]
+    }));
+    const credentialCanary = "z9k4w7";
+    await mkdir(join(root, ".local/provider-credentials"), { recursive: true });
+    await writeFile(join(root, ".local/provider-credentials/connections.json"), JSON.stringify({
+      hostId: "fixture", credentials: [], claudeCredentials: [
+        { id: "fixture-claude", provider: "claude", token: credentialCanary, label: "Fixture", updatedAt: 1 },
+      ],
     }));
     const listener = createServer();
     listener.listen(0, "127.0.0.1");
@@ -80,12 +87,28 @@ test("manual startup serves a saved errored agent without starting the provider 
     });
     assert.equal(state.agents[0].sessionConnection, "paused");
     assert.equal(state.agents[0].activity, "Saved provider error");
+    const failure = await new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
+      const post = request(`http://127.0.0.1:${port}/api/model-default`, {
+        method: "POST", headers: { cookie, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" },
+      }, response => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", chunk => { body += chunk; });
+        response.on("end", () => { resolve({ status: response.statusCode, body }); });
+      });
+      post.on("error", reject);
+      post.end(credentialCanary); // Deliberately invalid JSON echoed by the parser's error.
+    });
+    assert.equal(failure.status, 400);
+    assert.ok(!failure.body.includes(credentialCanary));
+    assert.match(failure.body, /\[redacted\]/);
     await new Promise(resolve => setTimeout(resolve, 100));
     await assert.rejects(readFile(marker), { code: "ENOENT" });
     server.kill("SIGTERM");
     const [exitCode, signal] = await once(server, "exit");
     assert.equal(exitCode, 0, errors);
     assert.equal(signal, null);
+    assert.ok(!errors.includes(credentialCanary), "the corresponding request-error log is also sanitized");
     await assert.rejects(readFile(marker), { code: "ENOENT" });
     server = launch(false);
     server.stdout!.resume();

@@ -13,7 +13,7 @@ import { TaskPreviewManager } from "./task-preview.js";
 import { TaskCheckRunner } from "./task-checks.js";
 import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
-import { safeProviderError } from "./providers.js";
+import { providerCredentialLiterals } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
 import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE, CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
 import { openPrivateConnectionStore } from "./connection-ownership.js";
@@ -115,7 +115,7 @@ if (removedRuntimeHomes) console.log(`Cleaned up ${removedRuntimeHomes} abandone
 const releaseStateOwnership = await FileStore.acquireOwnership(statePath);
 const room = await RoomController.open(adapter, new FileStore(statePath),
   workspace, resolve(root, "../.local/worktrees"), repositories, undefined, undefined, maxTeamTasks, maxTaskHistory,
-  undefined, args.includes("--manual-provider-startup"));
+  undefined, args.includes("--manual-provider-startup"), connectionStore.outputRedactor);
 const taskPreviews = new TaskPreviewManager();
 const taskChecks = new TaskCheckRunner();
 
@@ -1095,8 +1095,9 @@ const server = createServer(async (request, response) => {
       throw error;
     }
   } catch (error) {
-    const message = safeProviderError(error, process.env,
-      room.state.modelProfiles?.flatMap(profile => profile.credentialEnv ? [profile.credentialEnv] : []) ?? []);
+    const message = connectionStore.outputRedactor.redact(error instanceof Error ? error.message : String(error),
+      providerCredentialLiterals(process.env,
+        room.state.modelProfiles?.flatMap(profile => profile.credentialEnv ? [profile.credentialEnv] : []) ?? []));
     console.error("Request failed:", message);
     const stateConflict = error instanceof StoreConflictError;
     json(response, stateConflict ? 409 : error instanceof SyntaxError ? 400 : 422, { error: message });

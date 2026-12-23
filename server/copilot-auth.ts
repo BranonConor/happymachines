@@ -192,6 +192,7 @@ export class CopilotSignIn {
       if (afterFetch) return afterFetch;
       if (!response.ok) throw safeResponseError(response.status);
       const result = await response.json() as DeviceTokenResponse;
+      this.store.registerCredentialTokens({ accessToken: result.access_token, refreshToken: result.refresh_token });
       const afterBody = stopped();
       if (afterBody) return afterBody;
       if (result.error === "authorization_pending") return { status: "pending", retryAfterMs: attempt.intervalSeconds * 1000 };
@@ -374,6 +375,7 @@ export class CopilotSignIn {
     });
     if (!response.ok) throw safeResponseError(response.status);
     const result = await response.json() as DeviceTokenResponse;
+    this.store.registerCredentialTokens({ accessToken: result.access_token, refreshToken: result.refresh_token });
     if (typeof result.access_token !== "string" || result.access_token.length < 20 || result.access_token.length > 4096 ||
       /\s/.test(result.access_token) || typeof result.refresh_token !== "string" ||
       result.refresh_token.length < 20 || result.refresh_token.length > 4096 || /\s/.test(result.refresh_token) ||

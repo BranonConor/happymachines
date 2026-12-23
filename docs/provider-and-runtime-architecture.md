@@ -28,6 +28,56 @@ Room-level rollback restores the prior grant and working directory. If that also
 fails, HappyMachines disconnects the uncertain session, closes any active task as
 interrupted, and requires a reconnect under the saved grant before more work can run.
 
+### Room display-output boundary
+
+`ConnectionStore` privately owns `CredentialOutputRedactor`; its output facade
+provides string redaction and delta-only completion, not a credential
+enumerator. Initialization registers every stored account's token fields.
+ChatGPT and Copilot initial/refresh response hooks register candidate fields
+before identity verification, cancellation/error paths or rotation caches;
+direct saves also register before persistence/consent guards. Removal and
+rotation never evict a literal during that process. The registry is not saved
+with room data, and a new process does not know retired historical values.
+
+`main.ts` injects this facade into `RoomController` and uses it for the main
+request-error response/log. The room combines stored literals with the existing
+environment-secret matcher before formatting or truncating provider display
+fields. It retains IDs, discriminants, numeric/status values and permission
+semantics, rather than recursively rewriting entire events or user-authored
+state. Tool input summaries redact the selected argument strings before
+deriving filenames or command labels. Tool output remains typed metadata only.
+Tool-free suggested plans and advisory reviews use the same textual boundary.
+
+Raw assistant deltas stay in a private per-agent buffer, never a room message,
+SSE payload or storage checkpoint. Public pending placeholders and tool/status
+updates remain live. A complete message replaces its buffered draft; successful
+delta-only idle completion redacts the whole buffer and masks any ambiguous
+trailing stored/environment credential prefix. Error/stop/disconnect/session
+replacement/shutdown replace unfinished text with a visible withheld notice.
+This intentionally removes unfinished-text recovery and token-level assistant
+streaming until a more incremental protected boundary is accepted.
+
+Buffers are limited to 1 Mi UTF-16 code units per agent and `MAX_AGENTS` buffers;
+overflow fails the turn and requests abort. Registration is atomic, with a
+4,096-literal / 64 Ki-code-unit-per-literal / 4 Mi-code-unit-total limit and
+no silent eviction. Capacity failure latches protection unavailable, rejects
+new candidates and fails further protected output until restart. The matcher
+uses explicitly metered prefix-table literal searches, a bounded candidate heap
+and longest-first ties, not credential-sized regexes or unmetered `indexOf`.
+Completion-prefix matching shares each literal's prefix table. Per-call scan
+work is capped at 1 Mi units, reserving three times source length and marker
+growth for copying, plus table allocation, comparisons/fallbacks and heap work
+(including rejected overlaps). Candidate registration has a separate 16 Mi-unit
+pre-hash budget that still accepts the combined memory
+limits. Work exhaustion latches the same fixed unavailable failure: no raw
+fallback or partial success. Event ingress fails the affected task before
+publishing, blocks its objective, and performs protected terminal cleanup once;
+abort-induced idle/error callbacks cannot re-abort, complete or reconnect it.
+Matching is still synchronous, not a hard real-time deadline or worker boundary.
+See [the precise covered fields, work bounds and exclusions](safety-and-data.md#bounded-application-output-credential-redaction).
+This does not establish OS/runtime isolation, universal HTTP/log sanitation,
+historical cleanup or network containment.
+
 ## Recommended shape
 
 Keep credentials, model access, and agent runtimes as distinct layers:

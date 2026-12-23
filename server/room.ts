@@ -13,7 +13,9 @@ import type { AgentTaskDiffSnapshot, AssistantStreamUpdate, PrerequisiteCodeVers
 import { createMeetingIntegrationWorktree, createResearchWorktree, normalizeWorktreeRegistry, previewBranchSetIntegration, publishMeetingIntegrationWorktree, readMeetingIntegrationDiff, readWorktreeDiff, recoverResearchWorktrees, validateMeetingIntegrationWorktree, validateOwnedResearchWorktree, validatePublishWorktree, validateRepository, WorktreeResumeError, type AccessIntent, type BranchIntegrationPreview, type RepositoryGrant } from "./repository.js";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
 import { CACHE_AGE_MS, validateRemoteRepository, type RemotePullRequestStatus, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "./github-repositories.js";
-import { CHATGPT_PLAN_DEFAULT_MODEL, COPILOT_PROFILE, RETIRED_CHATGPT_PLAN_MODELS, safeProviderError, sessionModel, validateProfile, type ModelProfile } from "./providers.js";
+import { CHATGPT_PLAN_DEFAULT_MODEL, COPILOT_PROFILE, RETIRED_CHATGPT_PLAN_MODELS, providerCredentialLiterals, sessionModel, validateProfile, type ModelProfile } from "./providers.js";
+import { ASSISTANT_BUFFER_EXCEEDED, ASSISTANT_BUFFER_LIMIT, CredentialOutputRedactor, INTERRUPTED_OUTPUT,
+  OUTPUT_REDACTION_UNAVAILABLE, type OutputRedactor } from "./output-redaction.js";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
   type ProgressEvent, type Specialty, type UpgradeId } from "./progression.js";
 import { verifyMergedPullRequest, type MergedPullRequest } from "./merged-pr.js";
@@ -803,7 +805,7 @@ function isPublishCommand(command: string, branch: string, defaultBranch: string
   });
 }
 
-function summarizeToolPayload(value: unknown, limit = 700): string | undefined {
+function summarizeToolPayload(value: unknown, limit = 700, redact: (text: string) => string = text => text): string | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   // Tool output can contain source files, environment values, or arbitrary
   // user data. Keep only tiny, typed execution metadata; never copy stdout,
@@ -813,7 +815,7 @@ function summarizeToolPayload(value: unknown, limit = 700): string | undefined {
   if (Number.isSafeInteger(result.exitCode)) safe.exitCode = result.exitCode as number;
   if (typeof result.success === "boolean") safe.success = result.success;
   if (typeof result.status === "string" && /^(?:completed|failed|error|cancelled|success)$/i.test(result.status)) {
-    safe.status = result.status.toLowerCase();
+    safe.status = redact(result.status).toLowerCase();
   }
   if (Number.isSafeInteger(result.filesChanged) && (result.filesChanged as number) >= 0) {
     safe.filesChanged = result.filesChanged as number;
@@ -889,12 +891,16 @@ function safeTaskEventSummary(event: AgentTaskEvent, traceById: ReadonlyMap<stri
 }
 
 /** Keep persisted trace inputs informative without storing source bodies or arbitrary shell arguments. */
-function summarizeToolInput(toolName: string, value: unknown): string | undefined {
+function summarizeToolInput(toolName: string, value: unknown, redact: (text: string) => string = text => text): string | undefined {
   const tool = toolName.toLowerCase().replace(/[\s_-]+/g, "");
   let input: Record<string, unknown> | undefined;
   if (value && typeof value === "object" && !Array.isArray(value)) {
     input = value as Record<string, unknown>;
   } else if (typeof value === "string") {
+    if (value.length > ASSISTANT_BUFFER_LIMIT) {
+      redact(value);
+      return undefined;
+    }
     // Providers don't all serialize tool arguments the same way. Accept a
     // JSON-encoded object, and accept a plain string only for shell tools;
     // the shell summarizer below reduces it to a safe command label.
@@ -910,7 +916,7 @@ function summarizeToolInput(toolName: string, value: unknown): string | undefine
   if (!input) return undefined;
   if (["bash", "shell", "commandexecution"].includes(tool)) {
     const commandValue = [input.command, input.cmd, input.script].find((item): item is string => typeof item === "string");
-    const command = commandValue?.trim() ?? "";
+    const command = commandValue ? redact(commandValue).trim() : "";
     if (!command) return undefined;
     const routine = recognizedVerificationCommand(command) ??
       command.match(/^git\s+(?:status(?:\s+--short)?|diff\s+--stat|branch\s+--show-current)$/i)?.[0];
@@ -924,20 +930,20 @@ function summarizeToolInput(toolName: string, value: unknown): string | undefine
   }
   if (["view", "read", "readfile", "cat", "open"].includes(tool)) {
     const path = [input.file_path, input.path].find((item): item is string => typeof item === "string");
-    const file = path?.split(/[\\/]/).filter(Boolean).at(-1);
+    const file = path ? redact(path).split(/[\\/]/).filter(Boolean).at(-1) : undefined;
     return file ? JSON.stringify({ path: file }) : undefined;
   }
   // Search terms often contain task text, customer data, or secrets. The tool
   // identity itself is enough context for the trace, so don't persist them.
   if (["applypatch", "edit", "write", "filechange"].includes(tool)) {
     const changes = Array.isArray(input.changes) ? input.changes : [];
-    const paths = changes.flatMap(change => {
+    const paths = changes.slice(0, 8).flatMap(change => {
       if (!change || typeof change !== "object") return [];
       const path = (change as Record<string, unknown>).path;
-      return typeof path === "string" ? [path.split(/[\\/]/).filter(Boolean).at(-1) ?? "file"] : [];
+      return typeof path === "string" ? [redact(path).split(/[\\/]/).filter(Boolean).at(-1) ?? "file"] : [];
     });
     const path = [input.fileName, input.file_path, input.path].find((item): item is string => typeof item === "string");
-    if (!paths.length && path) paths.push(path.split(/[\\/]/).filter(Boolean).at(-1) ?? "file");
+    if (!paths.length && path) paths.push(redact(path).split(/[\\/]/).filter(Boolean).at(-1) ?? "file");
     return paths.length ? JSON.stringify({ files: [...new Set(paths)].slice(0, 8) }) : undefined;
   }
   // MCP tool names are provider-specific; retain the call identity in the trace title,
@@ -1045,6 +1051,8 @@ export class RoomController {
   private listeners = new Set<(room: Room) => void>();
   private streamListeners = new Set<(update: AssistantStreamUpdate) => void>();
   private pendingStreamMessages = new Map<string, StreamedAssistantMessage>();
+  private assistantBuffers = new Map<string, { sessionId: string; taskId?: string; messageId: string; text: string }>();
+  private assistantOutputBlocked = new Set<string>();
   private streamUiTimer?: NodeJS.Timeout;
   private streamSaveTimer?: NodeJS.Timeout;
   private pending = new Map<string, Pending>();
@@ -1124,7 +1132,8 @@ export class RoomController {
     private readonly verifyPr: (repository: string, number: number) => Promise<MergedPullRequest> = verifyMergedPullRequest,
     private maxAutomaticMeetingFollowUps = DEFAULT_MAX_AUTOMATIC_MEETING_FOLLOWUPS,
     private readonly maxTaskHistory = DEFAULT_MAX_TASK_HISTORY,
-    private readonly randomCharacterDefinition = Math.random) {
+    private readonly randomCharacterDefinition = Math.random,
+    private readonly outputRedactor: OutputRedactor = new CredentialOutputRedactor()) {
     this.state = state;
   }
 
@@ -1133,7 +1142,8 @@ export class RoomController {
     verifyPr: (repository: string, number: number) => Promise<MergedPullRequest> = verifyMergedPullRequest,
     maxAutomaticMeetingFollowUps = DEFAULT_MAX_AUTOMATIC_MEETING_FOLLOWUPS,
     maxTaskHistory = DEFAULT_MAX_TASK_HISTORY,
-    randomCharacterDefinition = Math.random, manualProviderStartup = false): Promise<RoomController> {
+    randomCharacterDefinition = Math.random, manualProviderStartup = false,
+    outputRedactor: OutputRedactor = new CredentialOutputRedactor()): Promise<RoomController> {
     if (!Number.isInteger(meetingTimeoutMs) || meetingTimeoutMs < 1 || meetingTimeoutMs > MEETING_TIMEOUT_MS) {
       throw new Error("Meeting timeout must be a positive bounded number of milliseconds.");
     }
@@ -1248,7 +1258,7 @@ export class RoomController {
       throw new Error("Saved agent roster is invalid; state was not changed.");
     }
     const room = new RoomController(adapter, store, state, worktreeRoot, repositories, meetingTimeoutMs, verifyPr,
-      state.teamConcurrency, maxTaskHistory, randomCharacterDefinition);
+      state.teamConcurrency, maxTaskHistory, randomCharacterDefinition, outputRedactor);
     room.startupRestorationPaused = manualProviderStartup && state.agents.some(agent => !agent.archived);
     room.state.connected = false;
     room.state.error = null;
@@ -2229,7 +2239,10 @@ export class RoomController {
         agent.phase = "interrupted";
         agent.activity = "Turn interrupted by restart";
         const draft = [...agent.messages].reverse().find(message => message.role === "assistant" && message.pending);
-        if (draft) draft.pending = false;
+        if (draft) {
+          if (!draft.content) draft.content = INTERRUPTED_OUTPUT;
+          draft.pending = false;
+        }
       }
       // An unexpected process exit bypasses shutdown(), so process-local trace
       // rows can otherwise remain visibly "running" after their task has been
@@ -2432,6 +2445,27 @@ export class RoomController {
     }
   }
 
+  private finishAssistantBuffer(agent: Agent, interrupted = false): void {
+    const buffered = this.assistantBuffers.get(agent.id);
+    this.assistantBuffers.delete(agent.id);
+    if (!buffered) return;
+    const message = agent.messages.find(item => item.id === buffered.messageId);
+    if (!message?.pending) return;
+    message.content = interrupted ? INTERRUPTED_OUTPUT : this.outputRedactor.finish(buffered.text, this.environmentCredentials());
+    message.pending = false;
+    if (this.outputRedactor.unavailable) this.state.error = OUTPUT_REDACTION_UNAVAILABLE;
+  }
+
+  private failAssistantOutput(agent: Agent, taskId: string | undefined, reason: string): void {
+    if (this.assistantOutputBlocked.has(agent.id)) return;
+    this.finishAssistantBuffer(agent, true);
+    this.assistantOutputBlocked.add(agent.id);
+    this.event(agent.id, { type: "session.error", data: { message: reason }, ...(taskId ? { taskId } : {}) }, true);
+    void this.sessions.get(agent.id)?.abort().catch(error => {
+      this.report(new Error(`Could not stop the failed protected output turn: ${this.redact(error)}`), agent);
+    });
+  }
+
   private discardStreamDraft(agent: Agent, messageId: string): void {
     if (this.pendingStreamMessages.get(agent.sessionId)?.message.id === messageId) {
       this.pendingStreamMessages.delete(agent.sessionId);
@@ -2498,6 +2532,7 @@ export class RoomController {
   }
 
   private async publish(fromEconomy = false, fromCharacterIdentity = false): Promise<void> {
+    if (this.outputRedactor.unavailable) this.state.error = OUTPUT_REDACTION_UNAVAILABLE;
     if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
     if (!fromEconomy && !fromCharacterIdentity) await this.economyQueue;
     if (!fromCharacterIdentity) {
@@ -2876,6 +2911,7 @@ export class RoomController {
   private report(error: unknown, agent?: Agent): void {
     const message = this.redact(error);
     if (agent) {
+      this.finishAssistantBuffer(agent, true);
       agent.sessionConnection = "failed";
       agent.phase = "error";
       agent.activity = message;
@@ -2891,6 +2927,7 @@ export class RoomController {
     // Do not tear down a replacement session if a future caller changes the
     // lifecycle locking around workspace transitions.
     if (this.sessions.get(agent.id) !== session) return;
+    this.finishAssistantBuffer(agent, true);
     this.unsubscribers.get(agent.id)?.();
     this.unsubscribers.delete(agent.id);
     this.sessions.delete(agent.id);
@@ -3013,9 +3050,20 @@ export class RoomController {
     this.reconnectTimers.set(agent.id, timer);
   }
 
-  private redact(text: unknown): string {
-    return safeProviderError(text, process.env, this.state.modelProfiles?.flatMap(profile =>
+  private environmentCredentials(): string[] {
+    return providerCredentialLiterals(process.env, this.state.modelProfiles?.flatMap(profile =>
       profile.credentialEnv ? [profile.credentialEnv] : []) ?? []);
+  }
+
+  private redact(text: unknown): string {
+    const result = this.outputRedactor.redact(text instanceof Error ? text.message : String(text), this.environmentCredentials());
+    if (this.outputRedactor.unavailable) this.state.error = OUTPUT_REDACTION_UNAVAILABLE;
+    return result;
+  }
+
+  private requireOutputProtection(): void {
+    this.redact("");
+    if (this.outputRedactor.unavailable) throw new Error(OUTPUT_REDACTION_UNAVAILABLE);
   }
 
   private offerFreshWorktreeRetry(agent: Agent, assignmentId: string | undefined, repository: string | undefined): boolean {
@@ -3343,6 +3391,7 @@ export class RoomController {
     }
     for (const agent of affected) {
       this.clearReconnect(agent.id);
+      this.finishAssistantBuffer(agent, true);
       // Publish the intent before awaiting provider shutdown so an in-flight
       // reconnect can see the revocation and discard any late session result.
       agent.phase = "error";
@@ -3827,9 +3876,10 @@ export class RoomController {
     this.clearReconnect(agentId);
     this.sessions.set(agentId, session);
     const agent = this.agent(agentId);
+    this.finishAssistantBuffer(agent, true);
     agent.sessionConnection = "ready";
     const assignmentId = agent.assignmentId;
-    this.unsubscribers.set(agentId, session.onEvent(event => {
+    const unsubscribe = session.onEvent(event => {
       // Some providers can flush an already-queued callback after unsubscribe
       // or disconnect. Ignore it once this session has been replaced, or the
       // agent has been moved to another assignment, so stale lifecycle events
@@ -3838,7 +3888,11 @@ export class RoomController {
       if (this.sessions.get(agentId) !== session || !current || current.archived ||
         current.assignmentId !== assignmentId) return;
       try { this.event(agentId, event); } catch (error) { this.report(error, current); }
-    }));
+    });
+    this.unsubscribers.set(agentId, () => {
+      this.finishAssistantBuffer(agent, true);
+      unsubscribe();
+    });
   }
 
   private agent(agentId: string): Agent {
@@ -5178,6 +5232,7 @@ export class RoomController {
   }
 
   private async performTaskDiffReview(taskId: string, requestedProfileId?: string): Promise<void> {
+    this.requireOutputProtection();
     const task = this.state.tasks?.find(item => item.id === taskId);
     if (!task || task.status !== "completed") throw new Error("Only completed code tasks can receive an automated review.");
     if (!task.repository || !task.branch || task.repositoryAccess !== "edit" || !task.reviewCriteria?.length) {
@@ -5244,6 +5299,7 @@ export class RoomController {
         criteria: task.reviewCriteria.slice(0, 8).map(() => ({ status: "unclear" as const,
           note: "There is no visible code change to compare with this check." })), findings: [] }
       : await this.adapter.reviewTaskDiff(profile, reviewContext);
+    this.requireOutputProtection();
     const latest = this.state.tasks?.find(item => item.id === taskId);
     if (!latest || latest.status !== "completed" || latest.repository !== task.repository || latest.branch !== task.branch ||
         createHash("sha256").update(JSON.stringify(latest.reviewCriteria ?? [])).digest("hex") !== criteriaFingerprint) {
@@ -5282,9 +5338,10 @@ export class RoomController {
       draft.criteria.some(item => item.status === "needs-work") || draft.findings.some(item => item.severity === "blocking")
         ? "needs-attention" : draft.outcome === "ready" && draft.criteria.some(item => item.status === "unclear")
           ? "inconclusive" : draft.outcome;
-    reviewTarget.automatedReview = { outcome,
-      summary: this.redact(reviewDiffTruncated
-        ? `${draft.summary} The visible diff was incomplete, so this is only a partial review.` : draft.summary).slice(0, 1000),
+    const summary = this.redact(reviewDiffTruncated
+      ? `${draft.summary} The visible diff was incomplete, so this is only a partial review.` : draft.summary).slice(0, 1000);
+    this.requireOutputProtection();
+    reviewTarget.automatedReview = { outcome, summary,
       criteria, findings, codeFingerprint: before.contentFingerprint, criteriaFingerprint, verificationSequence,
       reviewer: before.files.length === 0 ? "HappyMachines · no changed files" :
         `${profile.id} · ${profile.engine ?? profile.kind} · ${profile.model}`.slice(0, 120), reviewedAt: Date.now() };
@@ -6384,6 +6441,7 @@ export class RoomController {
   }
 
   private async createMeetingPlanDraft(id: string): Promise<{ agentId: string; task: string; criteria: string[]; dependsOn: string[] }[]> {
+    this.requireOutputProtection();
     const meeting = this.meeting(id);
     if (!(["open", "interrupted"].includes(meeting.status)) || meeting.participantIds.some(agentId => this.meetingTurns.has(agentId))) {
       throw new Error("Finish the current team turn before asking for a task plan.");
@@ -6423,8 +6481,14 @@ export class RoomController {
     });
     const context = contextFor(meeting);
     const safeContext = this.redact(context);
+    this.requireOutputProtection();
     if (safeContext.length > 16_000) throw new Error("This team conversation is too long to plan safely. Shorten its shared notes and outcome, then try again.");
-    const plan = await this.adapter.draftMeetingPlan(planningProfile, safeContext);
+    const suggested = await this.adapter.draftMeetingPlan(planningProfile, safeContext);
+    this.requireOutputProtection();
+    const plan = suggested.map(item => ({
+      ...item, task: this.redact(item.task), criteria: item.criteria.map(value => this.redact(value)),
+    }));
+    this.requireOutputProtection();
     const latestMeeting = this.meeting(id);
     if (!(latestMeeting.status === "open" || latestMeeting.status === "interrupted") ||
       contextFor(latestMeeting) !== context) {
@@ -8575,6 +8639,7 @@ export class RoomController {
     if (!session) throw new Error("Agent SDK session is unavailable; cannot confirm cancellation.");
     this.lifecycle.add(agentId);
     this.stopping.add(agentId);
+    this.finishAssistantBuffer(agent, true);
     const objective = this.objectiveFor(task);
     const objectiveWorkItemId = task?.workItemId ?? task?.runGroupId;
     if (objective && objectiveWorkItemId) {
@@ -8606,7 +8671,7 @@ export class RoomController {
       }
       if (agent.accessRequest) this.resolveAccess(agentId, agent.accessRequest.id, "denied", `${message}.`);
       await abort;
-      this.endMeetingTurn(agentId, "Turn stopped; partial response remains in the agent transcript.");
+      this.endMeetingTurn(agentId, "Turn stopped; unfinished assistant output was withheld.");
       agent.review = undefined;
       const last = agent.messages.at(-1);
       if (last?.pending) last.pending = false;
@@ -8719,6 +8784,7 @@ export class RoomController {
     handoffFromTaskId?: string, messageRole: Message["role"] = "user", recoverySourceTaskId?: string,
     orchestrationRootWorkItemId?: string): Promise<void> {
     if (this.shuttingDown) throw new Error("The local office is shutting down; try again after it restarts.");
+    this.requireOutputProtection();
     const agent = this.agent(agentId);
     const prompt = text.trim();
     if (this.objectivePersistenceFailures.has(agentId)) {
@@ -8907,6 +8973,8 @@ export class RoomController {
       }
     }
     this.stopped.delete(agentId);
+    this.finishAssistantBuffer(agent, true);
+    this.assistantOutputBlocked.delete(agentId);
     this.armedTaskGrants.delete(agentId);
     const sentAt = Date.now();
     if (manualRecapSources.length) {
@@ -9313,7 +9381,7 @@ ${delegationTeam}
     }
   }
 
-  private event(agentId: string, event: AgentRuntimeEvent): void {
+  private event(agentId: string, event: AgentRuntimeEvent, protectedFailure = false): void {
     const agent = this.agent(agentId);
     if (agent.archived) return;
     // One persistent session can host many attempts. Require exact run identity
@@ -9328,21 +9396,45 @@ ${delegationTeam}
     // event here would persist a false task.completed before stop() can record
     // task.cancelled (and could briefly mark a meeting owner complete).
     if (this.stopping.has(agentId) || this.stopped.has(agentId)) return;
+    if (this.shuttingDown) return;
+    // The protected failure already performed terminal cleanup. In particular,
+    // abort-induced idle/error callbacks must not complete or restart the turn.
+    if (this.assistantOutputBlocked.has(agentId) && !protectedFailure) return;
+    this.redact("");
+    if (this.outputRedactor.unavailable && event.type !== "session.error") {
+      this.failAssistantOutput(agent, event.taskId, OUTPUT_REDACTION_UNAVAILABLE);
+      return;
+    }
     switch (event.type) {
       case "assistant.message_delta": {
         const delta = event.data.deltaContent;
         if (!delta) break;
         const task = this.activeTask(agentId);
-        let draft = agent.messages.at(-1);
-        if (!draft || draft.role !== "assistant" || !draft.pending || draft.taskId !== task?.id) {
-          draft = { id: randomUUID(), role: "assistant", content: "", pending: true, ...(task ? { taskId: task.id } : {}) };
-          agent.messages.push(draft);
+        let buffered = this.assistantBuffers.get(agentId);
+        if (buffered && (buffered.sessionId !== agent.sessionId || buffered.taskId !== task?.id)) {
+          this.finishAssistantBuffer(agent, true);
+          buffered = undefined;
         }
-        draft.content = this.redact(draft.content + delta);
+        if (!buffered) {
+          if (this.assistantBuffers.size >= MAX_AGENTS) {
+            this.failAssistantOutput(agent, event.taskId, ASSISTANT_BUFFER_EXCEEDED);
+            return;
+          }
+          const draft: StreamedAssistantMessage["message"] = { id: randomUUID(), role: "assistant", content: "", pending: true,
+            ...(task ? { taskId: task.id } : {}) };
+          buffered = { sessionId: agent.sessionId, taskId: task?.id, messageId: draft.id, text: "" };
+          this.assistantBuffers.set(agentId, buffered);
+          agent.messages.push(draft);
+          this.scheduleStreamUpdate(agent, draft);
+        }
+        if (buffered.text.length + delta.length > ASSISTANT_BUFFER_LIMIT) {
+          this.failAssistantOutput(agent, event.taskId, ASSISTANT_BUFFER_EXCEEDED);
+          return;
+        }
+        buffered.text += delta;
         agent.phase = "thinking";
-        agent.activity = "Speaking";
+        agent.activity = "Preparing protected response";
         agent.updatedAt = Date.now();
-        this.scheduleStreamUpdate(agent, draft as StreamedAssistantMessage["message"]);
         return;
       }
       case "assistant.plan_updated": {
@@ -9367,7 +9459,13 @@ ${delegationTeam}
         break;
       }
       case "assistant.message": {
-        const last = agent.messages.at(-1);
+        if (event.data.content.length > ASSISTANT_BUFFER_LIMIT) {
+          this.failAssistantOutput(agent, event.taskId, ASSISTANT_BUFFER_EXCEEDED);
+          return;
+        }
+        const buffered = this.assistantBuffers.get(agentId);
+        const last = buffered ? agent.messages.find(item => item.id === buffered.messageId) : agent.messages.at(-1);
+        this.assistantBuffers.delete(agentId);
         const content = this.redact(event.data.content);
         const task = this.activeTask(agentId);
         const finalSummary = content.trim().slice(0, 2000);
@@ -9426,16 +9524,16 @@ ${delegationTeam}
         // delegated-work start for the same call. Enrich the existing row
         // instead of leaving a duplicate permanently marked as unknown.
         if (existingStep) {
-          const actualToolName = event.data.mcpToolName || event.data.toolName || existingStep.toolName || "tool";
+          const actualToolName = this.redact(event.data.mcpToolName || event.data.toolName || existingStep.toolName || "tool");
           existingStep.toolName = actualToolName;
           existingStep.title = safeTraceToolTitle(actualToolName);
-          const input = summarizeToolInput(actualToolName, event.data.arguments);
+          const input = summarizeToolInput(actualToolName, event.data.arguments, text => this.redact(text));
           if (input) existingStep.inputSummary = this.redact(input);
           this.saveTaskTrace(this.activeTask(agentId), existingStep);
           agent.activity = existingStep.title;
           break;
         }
-        const actualToolName = event.data.mcpToolName || event.data.toolName || "tool";
+        const actualToolName = this.redact(event.data.mcpToolName || event.data.toolName || "tool");
         const knownToolTitles: Record<string, string> = {
           bash: "Run command", apply_patch: "Edit files", view: "Read file", read: "Read file",
           glob: "Find files", rg: "Search files", grep: "Search files",
@@ -9446,7 +9544,7 @@ ${delegationTeam}
         // often contain the task prompt. Use our normalized tool name instead.
         const title = safeTraceToolTitle(actualToolName) || readableTool.slice(0, 64);
         agent.trace ??= [];
-        const input = summarizeToolInput(actualToolName, event.data.arguments);
+        const input = summarizeToolInput(actualToolName, event.data.arguments, text => this.redact(text));
         const traceStep: AgentTraceStep = { id: randomUUID(), title, toolName: actualToolName,
           ...(toolCallId ? { toolCallId } : {}),
           ...(input ? { inputSummary: this.redact(input) } : {}), status: "running", startedAt: Date.now() };
@@ -9474,7 +9572,7 @@ ${delegationTeam}
         if (runningStep) {
           runningStep.status = event.data.unknown ? "unknown" : event.data.cancelled ? "cancelled" : event.data.error ? "error" : "done";
           runningStep.completedAt = Date.now();
-          const output = summarizeToolPayload(event.data.error ?? event.data.result);
+          const output = summarizeToolPayload(event.data.error ?? event.data.result, 700, text => this.redact(text));
           delete runningStep.outputSummary;
           if (output) runningStep.outputSummary = this.redact(output);
           if (!event.data.unknown && runningStep.toolName?.toLowerCase() === "bash" && verificationCommand(runningStep.inputSummary)) {
@@ -9503,8 +9601,8 @@ ${delegationTeam}
         // model narration, delegated prompts, or snippets of command output.
         // Keep only the bounded tool name and let the trace show its status.
         delete progressStep.progressSummary;
-        const toolName = event.data.toolName && /^[\w.:/-]{1,64}$/.test(event.data.toolName)
-          ? event.data.toolName : undefined;
+        const safeToolName = event.data.toolName ? this.redact(event.data.toolName) : undefined;
+        const toolName = safeToolName && /^[\w.:/-]{1,64}$/.test(safeToolName) ? safeToolName : undefined;
         const changed = toolName && progressStep.progressToolName !== toolName;
         if (toolName) progressStep.progressToolName = toolName;
         agent.activity = progressStep.title;
@@ -9518,6 +9616,11 @@ ${delegationTeam}
         // after streaming deltas. Keep the partial text, but don't leave the
         // transcript looking as if generation is still in progress.
         {
+          this.finishAssistantBuffer(agent);
+          if (this.outputRedactor.unavailable) {
+            this.failAssistantOutput(agent, event.taskId, OUTPUT_REDACTION_UNAVAILABLE);
+            return;
+          }
           const pendingMessage = [...agent.messages].reverse().find(message => message.role === "assistant" && message.pending);
           if (pendingMessage) pendingMessage.pending = false;
         }
@@ -9558,6 +9661,7 @@ ${delegationTeam}
         // A provider failure may arrive mid-stream. Preserve any text already
         // shown and end its pending state so the chat can recover or retry.
         {
+          this.finishAssistantBuffer(agent, true);
           const pendingMessage = [...agent.messages].reverse().find(message => message.role === "assistant" && message.pending);
           if (pendingMessage) pendingMessage.pending = false;
         }
@@ -9585,6 +9689,11 @@ ${delegationTeam}
       default:
         return;
     }
+    if (this.outputRedactor.unavailable && event.type !== "session.error") {
+      this.failAssistantOutput(agent, event.taskId, OUTPUT_REDACTION_UNAVAILABLE);
+      return;
+    }
+    if (this.outputRedactor.unavailable) this.assistantOutputBlocked.add(agentId);
     const activeTask = this.activeTask(agentId);
     if (activeTask) activeTask.updatedAt = Date.now();
     agent.updatedAt = Date.now();
@@ -9597,7 +9706,7 @@ ${delegationTeam}
       event.type === "session.idle" || event.type === "session.error";
     void this.publish().then(async () => {
       if (refreshDiff && !(nextRound?.repository && nextRound.branch)) this.scheduleTaskDiffRefresh(refreshTask, event.type !== "tool.execution_progress");
-      if (event.type === "session.error") this.scheduleTransientReconnect(agent, agent.activity);
+      if (event.type === "session.error" && !this.assistantOutputBlocked.has(agentId)) this.scheduleTransientReconnect(agent, agent.activity);
       if (event.type === "session.error") return this.dispatchReadyMeetingFollowUps();
       if (!becameIdle) return undefined;
       if (nextRound?.repository && nextRound.branch && this.objectiveFor(nextRound)?.status === "running") {
@@ -9869,6 +9978,7 @@ ${delegationTeam}
 
   private async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    for (const agent of this.state.agents) this.finishAssistantBuffer(agent, true);
     for (const timer of this.objectiveTimers.values()) clearTimeout(timer);
     this.objectiveTimers.clear();
     for (const item of this.state.workItems ?? []) {

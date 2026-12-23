@@ -18,6 +18,7 @@ import { FileStore } from "../server/storage.js";
 import type { Agent, AgentTask, Meeting } from "../server/types.js";
 import { WebSearch } from "../server/web-search.js";
 import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
+import { INTERRUPTED_OUTPUT } from "../server/output-redaction.js";
 
 async function openReturningRoom(...args: Parameters<typeof RoomController.open>): Promise<RoomController> {
   const [, store, workspace] = args;
@@ -420,8 +421,9 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
 
       const initialAttemptId = researchOwner.taskId;
       const partialMessage = await waitFor(() => researcher.messages.find(message =>
-        message.taskId === initialAttemptId && message.role === "assistant" && message.content === partialResearch),
-        "the interrupted attempt's partial assistant message");
+        message.taskId === initialAttemptId && message.role === "assistant" && message.pending),
+        "the interrupted attempt's protected assistant placeholder");
+      assert.equal(partialMessage.content, "");
       assert.equal(partialMessage.pending, true);
       const sessionIds = [manager, researcher, reviewer].map(agent => agent.sessionId);
       await office.close();
@@ -438,7 +440,7 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
       assert.equal(savedResearchOwner.status, "interrupted");
       assert.equal(savedResearchOwner.taskId, interruptedAttempt.id);
       const savedPartialMessage = savedResearcher.messages.find(message => message.id === partialMessage.id);
-      assert.equal(savedPartialMessage?.content, partialResearch);
+      assert.equal(savedPartialMessage?.content, INTERRUPTED_OUTPUT);
       assert.equal(savedPartialMessage.pending, false);
       assert.equal(savedReviewOwner.status, "queued");
       assert.equal(savedReviewOwner.taskId, undefined);
