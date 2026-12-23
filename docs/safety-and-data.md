@@ -37,8 +37,26 @@ Copilot and Claude's native runtimes to sandbox their command tools: the
 approved repository is read-only, while an Edit task's worktree and its shared
 Git metadata are writable. Copilot sessions fail to start if their runtime is
 too old to enforce the sandbox; Claude commands fail closed if the sandbox
-cannot start. HappyMachines' own tool permission checks remain active as a
-second layer. The Codex app-server applies its own workspace access rules.
+cannot start. Copilot scratch sessions also request a native sandbox with the
+scratch directory writable. Copilot checks for a usable backend and the
+reported shell, network, and denied-path capabilities before starting or
+resuming a session, changing its directory, and sending a turn. Its session
+policy denies the canonical provider-credential directory, disables sandbox
+bypass, and requests sandboxing for MCP, language-server and extension
+processes. Overlapping working directories and repository paths are rejected.
+Policy updates must succeed before a directory change; an unconfirmed update
+blocks sends until access is restored or the session is reconnected.
+HappyMachines' own tool permission checks remain active as a second layer.
+The Codex app-server applies its own workspace access rules.
+
+This requirement also applies when the user has disabled the runtime sandbox
+in their own settings: HappyMachines requests it for these sessions. If the
+backend or required capability is unavailable, the runtime is too old, or
+managed policy rejects the requested configuration, Copilot/API-key/local-model
+agent sessions cannot start or resume; they do not fall back to unsandboxed
+tools. Scratch child processes now receive the existing repository sandbox
+network policy: outbound access is enabled and host-local network access is
+disabled, subject to managed restrictions.
 
 These boundaries differ by provider and are not a complete machine-wide
 isolation guarantee. Copilot's sandbox also grants access to developer
@@ -47,6 +65,33 @@ different sandbox backends and expose different tools; actions outside the
 assigned repository workflow can still be blocked. Give
 Edit access only to repositories and agents you trust, and don't paste secrets
 into chat.
+
+The Copilot path deny is a native runtime policy, not proof of isolation from
+the trusted host, the runtime itself, in-process HappyMachines tools, or every
+provider-native tool and extension. Filesystem paths and backend availability
+can change after checks. It does not mask environment credentials or establish
+isolation of tokens passed over session RPC. The separate connected Copilot
+account runtime remains disabled pending that evidence. Existing outbound
+network policy for sandboxed repository sessions is unchanged.
+
+The opt-in macOS synthetic canary `tests/copilot-sandbox-native.test.ts`
+exercises the adapter's scratch filesystem policy with SDK `1.0.34`, bundled
+runtime `1.0.112`, and Node `22.23.1`. It uses a synthetic home and credential
+directory, no account or model request, and invokes native Bash and a
+test-only stdio MCP server with positive workspace writes and denied credential
+reads and writes. The canary replaces only the child network policy with an
+explicit loopback-only policy; this is not the production network policy or a
+host-wide network boundary. Run it with the pinned Node/npm on PATH and an
+empty environment, for example:
+
+```sh
+env -i HOME=/tmp TMPDIR=/tmp PATH="<pinned-node-bin>:/usr/bin:/bin:/usr/sbin:/sbin" \
+  HM_RUN_SYNTHETIC_COPILOT_SANDBOX=1 npm test -- tests/copilot-sandbox-native.test.ts
+```
+
+It does not exercise token-provider RPC, extensions, built-in file tools,
+repository worktrees, or native resume/restart; mocked lifecycle tests are not
+native enforcement evidence.
 
 The computer's **Preview** app can start a project's `dev` script only after a
 person clicks Start preview and the server revalidates the task's current Edit

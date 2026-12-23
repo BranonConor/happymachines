@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -35,6 +35,14 @@ class FixtureClient extends CopilotClient {
   override async getAuthStatus(): ReturnType<CopilotClient["getAuthStatus"]> {
     this.calls.push(`probe:${this.token}`);
     return { isAuthenticated: true };
+  }
+  override async getStatus(): ReturnType<CopilotClient["getStatus"]> {
+    return { version: "1.0.112", protocolVersion: 1 };
+  }
+  override get rpc(): CopilotClient["rpc"] {
+    return { sandbox: { getHostSupport: async () => ({ supported: true, capabilities: [
+      { name: "shell", supported: true }, { name: "denied_paths", supported: true }, { name: "network", supported: true }
+    ] }) } } as unknown as CopilotClient["rpc"];
   }
   override async listModels(): ReturnType<CopilotClient["listModels"]> {
     this.calls.push(`models:${this.token}`);
@@ -81,7 +89,9 @@ const profile = (id: string): ModelProfile => ({ id, kind: "copilot", model: "au
 const permission = async () => ({ kind: "approve" as const });
 
 test("SDK operations retain the immutable client context selected for each profile", async () => {
-  const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-client-context-")));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-client-context-")));
+  const workspace = join(root, "workspace"), credentials = join(root, "credentials");
+  await Promise.all([mkdir(workspace), mkdir(credentials)]);
   const clients = new Map<string, FixtureClient>();
   const routing: CopilotClientRouting = {
     contextForProfile: selected => ({ id: selected.id }),
@@ -92,7 +102,7 @@ test("SDK operations retain the immutable client context selected for each profi
       return client;
     }
   };
-  const adapter = new SdkAdapter(workspace, new WebSearch({}), undefined, undefined, routing);
+  const adapter = new SdkAdapter(workspace, new WebSearch({}), undefined, undefined, routing, credentials);
   const a = profile("account-a");
   const b = profile("account-b");
   try {
@@ -123,7 +133,7 @@ test("SDK operations retain the immutable client context selected for each profi
     await sessionB.disconnect();
   } finally {
     await adapter.stop();
-    await rm(workspace, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
   assert.equal(clients.get(a.id)!.calls.filter(call => call === "stop").length, 1);
   assert.equal(clients.get(b.id)!.calls.filter(call => call === "stop").length, 1);
