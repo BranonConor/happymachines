@@ -1,7 +1,8 @@
 import { BuiltInTools, CopilotClient, ToolSet, type GitHubTokenProvider, type PermissionRequestResult, type SandboxConfig, type SessionEvent, type Tool } from "@github/copilot-sdk";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { access, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
 import { MAX_TEAM_DELEGATION_TASKS, type Adapter, type AgentDelegationProposalInput, type AgentPermissionDecision, type AgentPermissionRequest, type AgentRuntimeEvent, type AgentTaskAutomatedReview, type LiveSession } from "./types.js";
 import { repositoryTool, repositoryRequestTool, repositorySandboxPaths, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import { WebSearch } from "./web-search.js";
@@ -173,29 +174,52 @@ function versionAtLeast(actual: string, minimum: string): boolean {
   return true;
 }
 
-async function copilotSandboxConfig(client: CopilotClient, repository?: RepositoryGrant, readOnlyWorkspace?: string): Promise<SandboxConfig | undefined> {
-  if (!repository && !readOnlyWorkspace) return undefined;
-  const runtime = await client.getStatus();
-  // The bundled runtime from SDK 1.0.34 is 1.0.112. Older custom runtimes may
-  // silently ignore sandboxConfig, so never start a repository session on them.
-  if (!versionAtLeast(runtime.version, "1.0.112")) {
-    throw new Error(`Copilot runtime ${runtime.version} cannot enforce the repository sandbox. Update the Copilot runtime before using an assigned repository.`);
+async function copilotSandboxConfig(client: CopilotClient, cwd: string, credentialDirectory: string | undefined,
+  repository?: RepositoryGrant): Promise<{ cwd: string; config: SandboxConfig; identity: { dev: number; ino: number } }> {
+  if (!credentialDirectory) throw new Error("The provider credential directory is required for Copilot sessions.");
+  const info = await lstat(credentialDirectory);
+  if (!info.isDirectory() || info.isSymbolicLink() || await realpath(credentialDirectory) !== credentialDirectory) {
+    throw new Error("The provider credential directory moved or became a symlink; refusing to configure the Copilot sandbox.");
   }
-  const paths = repository ? await repositorySandboxPaths(repository) : { repository: readOnlyWorkspace! };
-  return {
+  await access(credentialDirectory, constants.R_OK | constants.X_OK);
+  const workingDirectory = await realpath(cwd);
+  const paths = repository ? await repositorySandboxPaths(repository) : undefined;
+  const inside = (parent: string, child: string) => {
+    const path = relative(parent, child);
+    return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
+  };
+  if ([workingDirectory, ...(paths ? [paths.repository, ...[paths.worktree, paths.gitCommonDir].filter((path): path is string => !!path)] : [])]
+    .some(path => inside(path, credentialDirectory) || inside(credentialDirectory, path))) {
+    throw new Error("The Copilot working directory or repository path overlaps the provider credential directory.");
+  }
+  const runtime = await client.getStatus();
+  if (!versionAtLeast(runtime.version, "1.0.112")) {
+    throw new Error(`Copilot runtime ${runtime.version} cannot enforce the required sandbox. Update the Copilot runtime.`);
+  }
+  const support = await client.rpc.sandbox.getHostSupport();
+  if (!support.supported) throw new Error(`Copilot sandbox backend unavailable: ${support.reason ?? "unsupported host"}`);
+  for (const name of ["shell", "denied_paths", "network"]) {
+    const capability = support.capabilities.find(item => item.name === name);
+    if (!capability?.supported) throw new Error(`Copilot sandbox capability ${name} unavailable: ${capability?.reason ?? "not reported"}`);
+  }
+  return { cwd: workingDirectory, identity: { dev: info.dev, ino: info.ino }, config: {
     enabled: true,
     addCurrentWorkingDirectory: false,
     sandboxMcpServers: true,
+    sandboxLspServers: true,
+    sandboxExtensions: true,
     allowBypass: false,
     allowDevToolAccess: true,
     userPolicy: {
       filesystem: {
-        readonlyPaths: [paths.repository],
-        ...(paths.worktree && paths.gitCommonDir ? { readwritePaths: [paths.worktree, paths.gitCommonDir] } : {})
+        ...(paths ? { readonlyPaths: [paths.repository] } : {}),
+        ...(!paths ? { readwritePaths: [workingDirectory] } :
+          paths.worktree && paths.gitCommonDir ? { readwritePaths: [paths.worktree, paths.gitCommonDir] } : {}),
+        deniedPaths: [credentialDirectory]
       },
       network: { allowOutbound: true, allowLocalNetwork: false }
     }
-  };
+  } };
 }
 
 function permissionResult(decision: AgentPermissionDecision): PermissionRequestResult {
@@ -245,6 +269,7 @@ function runtimeEvent(event: SessionEvent): AgentRuntimeEvent | undefined {
 
 export class SdkAdapter implements Adapter {
   private readonly clients = new Map<string, Promise<CopilotClient>>();
+  private copilotCredentialIdentity?: { dev: number; ino: number };
   private stopping = false;
   private stopOperation: Promise<void> | null = null;
   constructor(private readonly workspace: string, readonly search = new WebSearch({
@@ -257,6 +282,15 @@ export class SdkAdapter implements Adapter {
   private claudeSandbox(cwd: string, repository?: RepositoryGrant) {
     if (!this.credentialDirectory) throw new Error("The provider credential directory is required for Claude sessions.");
     return claudeSandboxSettings(cwd, this.credentialDirectory, repository);
+  }
+  private async copilotSandbox(client: CopilotClient, cwd: string, repository?: RepositoryGrant) {
+    const policy = await copilotSandboxConfig(client, cwd, this.credentialDirectory, repository);
+    if (this.copilotCredentialIdentity && (this.copilotCredentialIdentity.dev !== policy.identity.dev ||
+      this.copilotCredentialIdentity.ino !== policy.identity.ino)) {
+      throw new Error("The provider credential directory changed identity; restart HappyMachines before continuing.");
+    }
+    this.copilotCredentialIdentity ??= policy.identity;
+    return policy;
   }
   protected startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]): Promise<LiveSession> {
     return ClaudeCodeSession.start(options);
@@ -576,7 +610,8 @@ export class SdkAdapter implements Adapter {
     const model = sessionModel(profile);
     const client = await this.ready(profile);
     if (profile.kind === "copilot") await this.probe(profile);
-    const sandboxConfig = await copilotSandboxConfig(client, repository);
+    const sandbox = await this.copilotSandbox(client, repository?.worktree?.path ?? workspace, repository);
+    if (sandbox.cwd !== (repository?.worktree?.path ?? workspace)) throw new Error("Agent working directory moved or became a symlink; refusing to start.");
     const accountAuth = await this.accountSessionOptions(profile);
     let session: Awaited<ReturnType<CopilotClient["createSession"]>>;
     try {
@@ -585,17 +620,17 @@ export class SdkAdapter implements Adapter {
       ...model,
       ...accountAuth.sdkOptions,
       streaming: true,
-      workingDirectory: repository?.worktree?.path ?? workspace,
+      workingDirectory: sandbox.cwd,
       availableTools: this.tools(!!proposeTeamWork),
       tools: this.customTools(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),
       onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
-      ...(sandboxConfig ? { sandboxConfig } : {}),
+      sandboxConfig: sandbox.config,
       systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search, repository, !!proposeTeamWork)}\n\n${personaGuidance}` }
       });
     } catch (error) {
       throw accountAuth.sanitizeError(error);
     }
-    return this.wrap(session, client, accountAuth);
+    return this.wrap(session, client, sandbox, repository, accountAuth);
   }
 
   async resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, isMeetingTurn?: () => boolean, personaGuidance = "", proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
@@ -631,26 +666,27 @@ export class SdkAdapter implements Adapter {
     const model = sessionModel(profile);
     const client = await this.ready(profile);
     if (profile.kind === "copilot") await this.probe(profile);
-    const sandboxConfig = await copilotSandboxConfig(client, repository);
+    const sandbox = await this.copilotSandbox(client, repository?.worktree?.path ?? workspace, repository);
+    if (sandbox.cwd !== (repository?.worktree?.path ?? workspace)) throw new Error("Agent working directory moved or became a symlink; refusing to resume.");
     const accountAuth = await this.accountSessionOptions(profile);
     let session: Awaited<ReturnType<CopilotClient["resumeSession"]>>;
     try {
       session = await client.resumeSession(id, {
       ...model,
       ...accountAuth.sdkOptions,
-      workingDirectory: repository?.worktree?.path ?? workspace,
+      workingDirectory: sandbox.cwd,
       streaming: true,
       availableTools: this.tools(!!proposeTeamWork),
       tools: this.customTools(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),
       continuePendingWork: false,
       onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
-      ...(sandboxConfig ? { sandboxConfig } : {}),
+      sandboxConfig: sandbox.config,
       systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search, repository, !!proposeTeamWork)}\n\n${personaGuidance}` }
       });
     } catch (error) {
       throw accountAuth.sanitizeError(error);
     }
-    return this.wrap(session, client, accountAuth);
+    return this.wrap(session, client, sandbox, repository, accountAuth);
   }
 
   async deleteSession(id: string, profile: ModelProfile = COPILOT_PROFILE): Promise<void> {
@@ -670,7 +706,13 @@ export class SdkAdapter implements Adapter {
     }
   }
 
-  private wrap(session: Awaited<ReturnType<CopilotClient["createSession"]>>, client: CopilotClient, auth: SessionAccountAuth = accountSessionAuth()): LiveSession {
+  private wrap(session: Awaited<ReturnType<CopilotClient["createSession"]>>, client: CopilotClient,
+    initialSandbox: Awaited<ReturnType<SdkAdapter["copilotSandbox"]>>, initialRepository?: RepositoryGrant,
+    auth: SessionAccountAuth = accountSessionAuth()): LiveSession {
+    let activeSandbox = initialSandbox;
+    let activeRepository = initialRepository;
+    let policyUncertain = false;
+    let transitionInProgress = false;
     let activeTaskId: string | undefined;
     let taskTodoBaseline: Map<string, string> | null = null;
     let planReadVersion = 0;
@@ -679,6 +721,12 @@ export class SdkAdapter implements Adapter {
     return {
       sessionId: session.sessionId,
       send: async (prompt: string, taskId?: string) => {
+        if (policyUncertain || transitionInProgress) throw new Error("Copilot sandbox transition is unconfirmed; restore access or reconnect before continuing.");
+        const expected = activeSandbox;
+        const current = await this.copilotSandbox(client, expected.cwd, activeRepository);
+        if (policyUncertain || transitionInProgress || activeSandbox !== expected || JSON.stringify(current) !== JSON.stringify(expected)) {
+          throw new Error("Copilot sandbox paths changed; reconnect before continuing.");
+        }
         activeTaskId = taskId;
         planReadVersion++;
         taskTodoBaseline = null;
@@ -690,20 +738,27 @@ export class SdkAdapter implements Adapter {
           taskTodoBaseline = new Map(existing.rows.flatMap(row => typeof row.id === "string" ? [[row.id,
             JSON.stringify([row.title ?? "", row.status ?? ""])] as [string, string]] : []));
         } catch { /* Plan reporting is optional; tool and task activity continue. */ }
-        try { await session.send({ prompt }); }
+        try {
+          if (policyUncertain || transitionInProgress || activeSandbox !== expected) throw new Error("Copilot sandbox changed while preparing the turn; retry after access is restored.");
+          await session.send({ prompt });
+        }
         catch (error) { activeTaskId = undefined; throw auth.sanitizeError(error); }
       },
       abort: () => session.abort(),
       setWorkingDirectory: async (path, _access = "read", repository?: RepositoryGrant) => {
-        const sandboxConfig = await copilotSandboxConfig(client, repository, path);
-        if (sandboxConfig) {
-          const result = await session.rpc.options.update({ sandboxConfig });
-          // Copilot reports policy rejection as a successful RPC with
-          // `success: false`; treating that as applied would move the session
-          // into a repository while it still has the previous permissions.
+        if (transitionInProgress) throw new Error("A Copilot sandbox transition is already in progress.");
+        transitionInProgress = true;
+        try {
+          const sandbox = await this.copilotSandbox(client, path, repository);
+          policyUncertain = true;
+          const result = await session.rpc.options.update({ sandboxConfig: sandbox.config });
+          // A successful RPC can still report policy rejection.
           if (!result.success) throw new Error("Copilot did not apply the updated repository access policy.");
-        }
-        await session.rpc.metadata.setWorkingDirectory({ workingDirectory: path });
+          await session.rpc.metadata.setWorkingDirectory({ workingDirectory: sandbox.cwd });
+          activeSandbox = sandbox;
+          activeRepository = repository;
+          policyUncertain = false;
+        } finally { transitionInProgress = false; }
       },
       getUsage: async () => {
         const metrics = await session.rpc.usage.getMetrics();

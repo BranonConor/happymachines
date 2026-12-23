@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
-    name: Validate app and world content
+  validate_linux:
+    name: Validate Linux app and world content
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -53,8 +53,53 @@ jobs:
       - name: Verify live world simulation
         run: npm test -- tests/live-office-world.test.ts
 
-      - name: Verify unsigned SDK and local Git handoffs
-        run: npm test -- tests/sdk-provider.test.ts
+      - name: Verify Copilot sandbox policy and unsupported-host handling
+        run: npm test -- tests/copilot-sandbox-policy.test.ts tests/sdk-client-context.test.ts
 
       - name: Build production app
         run: npm run build
+
+  validate_sdk_macos:
+    name: Verify native SDK and local Git handoffs
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use pinned npm
+        run: npm install --global npm@10.9.8
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify unsigned SDK and local Git handoffs
+        run: |
+          mkdir -p "$RUNNER_TEMP/hm-sdk-home"
+          env -i HOME="$RUNNER_TEMP/hm-sdk-home" TMPDIR="$RUNNER_TEMP/hm-sdk-home" \
+            XDG_CONFIG_HOME="$RUNNER_TEMP/hm-sdk-home/config" XDG_STATE_HOME="$RUNNER_TEMP/hm-sdk-home/state" \
+            XDG_CACHE_HOME="$RUNNER_TEMP/hm-sdk-home/cache" GIT_CONFIG_NOSYSTEM=1 \
+            COPILOT_TELEMETRY_DISABLED=1 PATH="$PATH" npm test -- tests/sdk-provider.test.ts
+
+      - name: Verify synthetic native sandbox canary
+        run: |
+          env -i HOME="$RUNNER_TEMP/hm-sdk-home" TMPDIR="$RUNNER_TEMP/hm-sdk-home" \
+            PATH="$PATH" HM_RUN_SYNTHETIC_COPILOT_SANDBOX=1 \
+            npm test -- tests/copilot-sandbox-native.test.ts
+
+  quality:
+    name: Validate app and world content
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [validate_linux, validate_sdk_macos]
+    steps:
+      - name: Require Linux and macOS validation
+        run: |
+          test "${{ needs.validate_linux.result }}" = success
+          test "${{ needs.validate_sdk_macos.result }}" = success

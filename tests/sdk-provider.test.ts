@@ -131,8 +131,8 @@ test("unsigned SDK session streams an OpenAI-compatible local model response", {
 });
 
 class UnsignedOfficeAdapter extends SdkAdapter {
-  constructor(private readonly fixtureWorkspace: string, search = new WebSearch({})) {
-    super(fixtureWorkspace, search);
+  constructor(private readonly fixtureWorkspace: string, search = new WebSearch({}), credentialDirectory?: string) {
+    super(fixtureWorkspace, search, undefined, undefined, undefined, credentialDirectory);
   }
 
   protected override createCopilotClient(): CopilotClient {
@@ -171,7 +171,9 @@ test("unsigned Copilot agent setup fails with a sign-in instruction instead of a
 
 test("Copilot create and resume honor SDK authentication status and propagate probe failures",
   { timeout: 30_000 }, async () => {
-    const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-copilot-auth-status-")));
+    const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-copilot-auth-status-")));
+    const workspace = join(root, "workspace"), credentials = join(root, "credentials");
+    await Promise.all([mkdir(workspace), mkdir(credentials)]);
     let statusCalls = 0;
     let failStatus = false;
     let authenticated = true;
@@ -200,7 +202,7 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
       }
     }
     const adapter = new AuthStatusAdapter(workspace, new WebSearch({ provider: "brave", key: "fixture" },
-      async () => Response.json({ web: { results: [] } }), () => 10_000));
+      async () => Response.json({ web: { results: [] } }), () => 10_000), credentials);
     const permission = async () => ({ kind: "approve" as const });
     try {
       const created = await adapter.create(workspace, permission, undefined, undefined, undefined, undefined,
@@ -236,7 +238,7 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
       await retried.disconnect();
     } finally {
       await adapter.stop();
-      await rm(workspace, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
     }
   });
 
@@ -257,7 +259,9 @@ function streamModelReply(response: ServerResponse, model: string, delta: object
 
 test("unsigned SDK delegation waits for an explicit retry after restart, then carries updated outcomes to the reviewer and recap",
   { timeout: 45_000 }, async () => {
-    const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-sdk-team-")));
+    const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-sdk-team-")));
+    const workspace = join(root, "workspace"), credentials = join(root, "credentials");
+    await Promise.all([mkdir(workspace), mkdir(credentials)]);
     const stateFile = join(workspace, "state.json");
     const model = "qwen2.5:7b";
     const managerPrompt = "Coordinate a short office orientation with the team.";
@@ -378,7 +382,7 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
       assert.fail(`Timed out waiting for ${description}. Room error: ${room?.state.error ?? "none"}`);
     }
 
-    const openRoom = () => openReturningRoom(new UnsignedOfficeAdapter(workspace), new FileStore(stateFile),
+    const openRoom = () => openReturningRoom(new UnsignedOfficeAdapter(workspace, new WebSearch({}), credentials), new FileStore(stateFile),
       workspace, join(workspace, "worktrees"));
     try {
       await new Promise<void>((resolve, reject) => {
@@ -492,7 +496,7 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
           mock.close(() => resolve());
           mock.closeAllConnections();
         });
-        await rm(workspace, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
       }
     }
   });
@@ -501,6 +505,7 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
   { timeout: 45_000 }, async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-sdk-git-")));
     const workspace = join(root, "workspace");
+    const credentials = join(root, "credentials");
     const repositoryPath = join(root, "repository");
     const model = "qwen2.5:7b";
     const fullName = "Fixture/office-guide";
@@ -599,7 +604,7 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
     const commit = (path: string, subject: string) =>
       git(path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", subject);
     try {
-      await mkdir(repositoryPath);
+      await Promise.all([mkdir(repositoryPath), mkdir(credentials)]);
       git(repositoryPath, "init", "-qb", "main");
       for (const { file } of workers) await writeFile(join(repositoryPath, file), originalLine + "\n");
       git(repositoryPath, "add", ...workers.map(({ file }) => file));
@@ -628,7 +633,7 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
       });
       const address = mock.address();
       assert.ok(address && typeof address !== "string");
-      const office: RoomController = await openReturningRoom(new UnsignedOfficeAdapter(workspace),
+      const office: RoomController = await openReturningRoom(new UnsignedOfficeAdapter(workspace, new WebSearch({}), credentials),
         new FileStore(join(root, "state.json")), workspace, join(root, "worktrees"), source);
       room = office;
       await office.addModelProfile({ id: "local-fixture", kind: "ollama", model,
