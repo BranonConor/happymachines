@@ -191,7 +191,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
 test("Codex app-server streams turns, applies room permission decisions, and resumes on repository changes", { timeout: 20_000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-codex-")));
   const workspace = join(root, "workspace");
-  const credentialDirectory = join(root, "provider-credentials");
+  const credentialDirectory = join(root, "provider = é😀 \"\\\t\n\u0001\u007f");
   await mkdir(workspace);
   await mkdir(credentialDirectory);
   const binary = join(root, "mock-codex.mjs");
@@ -199,7 +199,7 @@ test("Codex app-server streams turns, applies room permission decisions, and res
   const threadParamsFile = join(workspace, "thread-start.json");
   const original = process.env.HAPPYMACHINES_CODEX_PATH;
   const originalHome = process.env.HAPPYMACHINES_CODEX_HOME;
-  const codexHome = join(root, "private-codex-home");
+  const codexHome = join(root, "private = é😀 \"\\\t\n\u0001\u007f");
   await writeFile(binary, `#!/usr/bin/env node
 import readline from "node:readline";
 import { writeFileSync } from "node:fs";
@@ -260,8 +260,9 @@ for await (const line of rl) {
     assert.ok(args.includes('default_permissions="happymachines-read"'));
     const profileOverride = args.find(argument => argument.startsWith("permissions.happymachines-read="));
     assert.ok(profileOverride);
-    assert.ok(profileOverride.includes(JSON.stringify(codexHome)));
-    assert.ok(profileOverride.includes(JSON.stringify(credentialDirectory)));
+    assert.ok(profileOverride.includes(`${JSON.stringify(codexHome).replace(/\u007f/g, "\\u007f")}="deny"`));
+    assert.ok(profileOverride.includes(`${JSON.stringify(credentialDirectory).replace(/\u007f/g, "\\u007f")}="deny"`));
+    assert.ok(profileOverride.endsWith("}}"));
     assert.ok(args.includes("sandbox_workspace_write.writable_roots=[]"));
     assert.ok(args.includes("sandbox_workspace_write.network_access=false"));
     const threadStart = JSON.parse(await readFile(threadParamsFile, "utf8")) as Record<string, unknown>;
