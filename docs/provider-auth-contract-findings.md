@@ -316,6 +316,22 @@ callbacks are different controls, not identical OS isolation. Provider-native
 tools, visibility, model capabilities, and enforcement differ. Do not invent
 hidden reasoning or imply unsupported controls are enforced.
 
+For the Claude worker adapter, the pinned Agent SDK 0.3.295 receives the
+canonical private credential directory in command sandbox `denyRead` and
+`denyWrite` settings for create, resume and directory relaunch, including
+scratch sessions. Configuration tests use synthetic files and real temporary
+Git worktrees; they do not execute the vendor sandbox. The separately callable
+`@anthropic-ai/sandbox-runtime` package is not installed with this SDK, whose
+platform CLI is bundled, so an offline vendor enforcement probe was not
+available here. No authenticated Claude turn was attempted. The SDK describes
+`allowRead` as taking precedence over `denyRead`; `settingSources: []` excludes
+user/project/local settings but not managed policy, so effective policy and
+platform behavior require separate verification. Overlapping working directories
+or writable roots are rejected rather than relying on precedence. This does not
+protect direct native tools, MCP servers, host processes, other providers,
+older credential copies or a malicious same-user process; the SDK runtime itself
+still receives its token.
+
 Before **39**, establish an explicit provider/account state model including
 unavailable, approval-required, pending/cancelled, expired, disconnected and
 unconfirmed revocation; supported secure storage/consent; account ownership;

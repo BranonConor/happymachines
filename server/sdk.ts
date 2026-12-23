@@ -251,7 +251,13 @@ export class SdkAdapter implements Adapter {
     provider: process.env.AGENTCORP_SEARCH_PROVIDER, key: process.env.AGENTCORP_BRAVE_API_KEY
   }), private readonly claudeToken?: (connectionId: string) => string | undefined,
     private readonly chatGPTAccessToken?: (connectionId: string) => Promise<string | undefined>,
-    private readonly clientRouting?: CopilotClientRouting) {}
+    private readonly clientRouting?: CopilotClientRouting,
+    private readonly credentialDirectory?: string) {}
+
+  private claudeSandbox(cwd: string, repository?: RepositoryGrant) {
+    if (!this.credentialDirectory) throw new Error("The provider credential directory is required for Claude sessions.");
+    return claudeSandboxSettings(cwd, this.credentialDirectory, repository);
+  }
   private tools(teamProposalAvailable: boolean): ToolSet {
     const tools = new ToolSet().addBuiltIn(BuiltInTools.Isolated).addBuiltIn(["bash", "view", "rg", "glob", "apply_patch"]);
     tools.addCustom("research_attached_repository").addCustom("request_repository_access");
@@ -552,7 +558,8 @@ export class SdkAdapter implements Adapter {
       if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
       return ClaudeCodeSession.start({ cwd: repository?.worktree?.path ?? repository?.path ?? workspace, model: profile.model, token,
         ...(sessionId ? { sessionId } : {}), permission, isMeetingTurn,
-        sandbox: await claudeSandboxSettings(repository),
+        sandbox: await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository),
+        sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),
         mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),
         guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code", repository,
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
@@ -604,7 +611,8 @@ export class SdkAdapter implements Adapter {
       if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
       return ClaudeCodeSession.start({ cwd: repository?.worktree?.path ?? repository?.path ?? workspace, model: profile.model, token,
         sessionId: id, permission, isMeetingTurn,
-        sandbox: await claudeSandboxSettings(repository),
+        sandbox: await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository),
+        sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),
         mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),
         guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code", repository,
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });

@@ -1,5 +1,7 @@
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { SandboxSettings } from "@anthropic-ai/claude-agent-sdk";
+import { lstat, realpath } from "node:fs/promises";
+import { isAbsolute, relative, sep } from "node:path";
 import type { AgentPermissionDecision, AgentPermissionInvocation, AgentPermissionRequest, AgentRuntimeEvent, LiveSession } from "./types.js";
 import { repositorySandboxPaths, type RepositoryGrant } from "./repository.js";
 
@@ -14,16 +16,35 @@ function claudeEnvironment(token: string): Record<string, string> {
   return { ...env, CLAUDE_CODE_OAUTH_TOKEN: token, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" };
 }
 
-export async function claudeSandboxSettings(repository?: RepositoryGrant): Promise<SandboxSettings | undefined> {
-  if (!repository) return undefined;
-  const paths = await repositorySandboxPaths(repository);
+function overlaps(left: string, right: string): boolean {
+  const inside = (parent: string, child: string) => {
+    const path = relative(parent, child);
+    return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
+  };
+  return inside(left, right) || inside(right, left);
+}
+
+export async function claudeSandboxSettings(cwd: string, credentialDirectory: string,
+  repository?: RepositoryGrant): Promise<SandboxSettings> {
+  const info = await lstat(credentialDirectory);
+  if (!info.isDirectory() || info.isSymbolicLink() || await realpath(credentialDirectory) !== credentialDirectory) {
+    throw new Error("The provider credential directory moved or became a symlink; refusing to configure the Claude sandbox.");
+  }
+  const workingDirectory = await realpath(cwd);
+  if (workingDirectory !== cwd) throw new Error("The Claude working directory moved or became a symlink.");
+  const paths = repository ? await repositorySandboxPaths(repository) : undefined;
+  const writableRoots = paths?.worktree && paths.gitCommonDir ? [paths.worktree, paths.gitCommonDir] : [];
+  if ([workingDirectory, ...writableRoots].some(path => overlaps(path, credentialDirectory))) {
+    throw new Error("The Claude working directory or a writable repository path overlaps the provider credential directory.");
+  }
   return {
     enabled: true,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
     filesystem: {
-      denyWrite: [paths.repository],
-      ...(paths.worktree && paths.gitCommonDir ? { allowWrite: [paths.worktree, paths.gitCommonDir] } : {})
+      denyRead: [credentialDirectory],
+      denyWrite: [...(paths ? [paths.repository] : []), credentialDirectory],
+      ...(writableRoots.length ? { allowWrite: writableRoots } : {})
     },
     network: { allowLocalBinding: false }
   };
@@ -139,7 +160,8 @@ class MessageQueue implements AsyncIterable<SDKUserMessage> {
 /** Claude Code's official Agent SDK adapter. Credentials come from the local account vault. */
 export class ClaudeCodeSession {
   static async start(options: { cwd: string; model: string; token: string; sessionId?: string; permission: Permission;
-    isMeetingTurn?: () => boolean; guidance?: string; sandbox?: SandboxSettings;
+    isMeetingTurn?: () => boolean; guidance?: string; sandbox: SandboxSettings;
+    sandboxForDirectory: (cwd: string, repository?: RepositoryGrant) => Promise<SandboxSettings>;
     mcpServers?: () => Record<string, import("@anthropic-ai/claude-agent-sdk").McpSdkServerConfigWithInstance> },
     queryFactory: typeof query = query): Promise<LiveSession> {
     const listeners = new Set<(event: AgentRuntimeEvent) => void>();
@@ -162,6 +184,7 @@ export class ClaudeCodeSession {
     let currentSessionId = options.sessionId ?? "";
     let cwd = options.cwd;
     let sandbox = options.sandbox;
+    let running = false;
     let input!: MessageQueue;
     let processQuery!: ReturnType<typeof query>;
     let pump!: Promise<void>;
@@ -328,6 +351,7 @@ export class ClaudeCodeSession {
       try {
         await Promise.race([init, timeout]);
         currentSessionId = await Promise.race([sessionIdReady, timeout]);
+        running = true;
       } catch (error) {
         input.close();
         processQuery.close();
@@ -345,12 +369,15 @@ export class ClaudeCodeSession {
       },
       abort: async () => { await processQuery.interrupt(); },
       setWorkingDirectory: async (path, _access = "read", repository?: RepositoryGrant) => {
-        const nextSandbox = await claudeSandboxSettings(repository);
-        if (path === cwd && JSON.stringify(nextSandbox) === JSON.stringify(sandbox)) return;
-        await processQuery.interrupt();
-        input.close();
-        processQuery.close();
-        await pump;
+        const nextSandbox = await options.sandboxForDirectory(path, repository);
+        if (running && path === cwd && JSON.stringify(nextSandbox) === JSON.stringify(sandbox)) return;
+        if (running) {
+          await processQuery.interrupt();
+          input.close();
+          processQuery.close();
+          running = false;
+          await pump;
+        }
         cwd = path;
         sandbox = nextSandbox;
         await launch(currentSessionId);

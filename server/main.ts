@@ -107,7 +107,7 @@ const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getCl
       ? copilotSignIn.tokenProvider(profile.connectionId) : undefined,
     tokenForProfile: profile => profile.engine === "github-copilot" && profile.connectionId
       ? copilotSignIn.accessToken(profile.connectionId) : Promise.resolve(undefined)
-  });
+  }, connectionStore.credentialDirectory);
 const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
 const statePath = resolve(value("--state") ?? resolve(root, "../.local/happymachines-dev-state.json"));
 const removedRuntimeHomes = await cleanAbandonedPrivateRuntimeHomes();
