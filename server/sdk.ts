@@ -606,6 +606,7 @@ export class SdkAdapter implements Adapter {
     const client = await this.ready(profile);
     if (profile.kind === "copilot") await this.probe(profile);
     const sandbox = await this.copilotSandbox(client, repository?.worktree?.path ?? workspace, repository);
+    if (sandbox.cwd !== (repository?.worktree?.path ?? workspace)) throw new Error("Agent working directory moved or became a symlink; refusing to start.");
     const accountAuth = await this.accountSessionOptions(profile);
     let session: Awaited<ReturnType<CopilotClient["createSession"]>>;
     try {
@@ -614,7 +615,7 @@ export class SdkAdapter implements Adapter {
       ...model,
       ...accountAuth.sdkOptions,
       streaming: true,
-      workingDirectory: repository?.worktree?.path ?? workspace,
+      workingDirectory: sandbox.cwd,
       availableTools: this.tools(!!proposeTeamWork),
       tools: this.customTools(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),
       onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
@@ -660,13 +661,14 @@ export class SdkAdapter implements Adapter {
     const client = await this.ready(profile);
     if (profile.kind === "copilot") await this.probe(profile);
     const sandbox = await this.copilotSandbox(client, repository?.worktree?.path ?? workspace, repository);
+    if (sandbox.cwd !== (repository?.worktree?.path ?? workspace)) throw new Error("Agent working directory moved or became a symlink; refusing to resume.");
     const accountAuth = await this.accountSessionOptions(profile);
     let session: Awaited<ReturnType<CopilotClient["resumeSession"]>>;
     try {
       session = await client.resumeSession(id, {
       ...model,
       ...accountAuth.sdkOptions,
-      workingDirectory: repository?.worktree?.path ?? workspace,
+      workingDirectory: sandbox.cwd,
       streaming: true,
       availableTools: this.tools(!!proposeTeamWork),
       tools: this.customTools(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),

@@ -15,7 +15,9 @@ test("Copilot policy follows scratch and repository lifecycle, and rejects unsaf
   const repo = join(root, "repo"), tree = join(root, "tree");
   const configs: SandboxConfig[] = [];
   const directories: string[] = [];
+  const createdDirectories: string[] = [];
   let version = "1.0.112", supported = true, deniedPaths = true, updateAccepted = true, sends = 0, failDirectory = false;
+  let onAuth: (() => Promise<void>) | undefined;
   let updateGate: Promise<void> | undefined;
   let updateStarted: (() => void) | undefined;
   const session = {
@@ -36,13 +38,17 @@ test("Copilot policy follows scratch and repository lifecycle, and rejects unsaf
   const client = {
     start: async () => {}, stop: async () => [],
     getStatus: async () => ({ version }),
-    getAuthStatus: async () => ({ isAuthenticated: true }),
+    getAuthStatus: async () => { await onAuth?.(); return { isAuthenticated: true }; },
     rpc: { sandbox: { getHostSupport: async () => ({ supported, capabilities: [
       { name: "shell", supported: true }, { name: "denied_paths", supported: deniedPaths },
       { name: "network", supported: true }
     ] }) } },
-    createSession: async ({ sandboxConfig }: { sandboxConfig: SandboxConfig }) => { configs.push(sandboxConfig); return session; },
-    resumeSession: async (_id: string, { sandboxConfig }: { sandboxConfig: SandboxConfig }) => { configs.push(sandboxConfig); return session; }
+    createSession: async ({ sandboxConfig, workingDirectory }: { sandboxConfig: SandboxConfig; workingDirectory: string }) => {
+      configs.push(sandboxConfig); createdDirectories.push(workingDirectory); return session;
+    },
+    resumeSession: async (_id: string, { sandboxConfig, workingDirectory }: { sandboxConfig: SandboxConfig; workingDirectory: string }) => {
+      configs.push(sandboxConfig); createdDirectories.push(workingDirectory); return session;
+    }
   } as unknown as CopilotClient;
   class FixtureAdapter extends SdkAdapter {
     protected override createCopilotClient(): CopilotClient { return client; }
@@ -59,6 +65,7 @@ test("Copilot policy follows scratch and repository lifecycle, and rejects unsaf
     const grant: RepositoryGrant = { path: repo, name: "fixture", scope: "edit", worktree: { path: tree, branch: "fixture" } };
     const adapter = new FixtureAdapter(scratch, new WebSearch({}), undefined, undefined, undefined, credentials);
     const created = await adapter.create(scratch, permission);
+    assert.equal(createdDirectories.at(-1), scratch);
     assert.deepEqual(configs[0], {
       enabled: true, addCurrentWorkingDirectory: false, sandboxMcpServers: true, sandboxLspServers: true,
       sandboxExtensions: true, allowBypass: false, allowDevToolAccess: true,
@@ -119,11 +126,23 @@ test("Copilot policy follows scratch and repository lifecycle, and rejects unsaf
     version = "1.0.112";
     const resumed = await adapter.resume("fixture", scratch, permission);
     assert.deepEqual(configs.at(-1), configs[0]);
+    assert.equal(createdDirectories.at(-1), scratch);
     await resumed.disconnect();
     const resumedEdit = await adapter.resume("fixture", scratch, permission, grant);
+    assert.equal(createdDirectories.at(-1), tree);
     assert.deepEqual(configs.at(-1)?.userPolicy?.filesystem, { readonlyPaths: [repo],
       readwritePaths: [tree, await realpath(join(repo, ".git"))], deniedPaths: [credentials] });
     await resumedEdit.disconnect();
+    for (const operation of ["create", "resume"] as const) {
+      const mutable = join(root, `mutable-${operation}`);
+      await mkdir(mutable);
+      onAuth = async () => { await rename(mutable, `${mutable}-original`); await symlink(next, mutable); };
+      const previousCount = createdDirectories.length;
+      await assert.rejects(operation === "create" ? adapter.create(mutable, permission) :
+        adapter.resume("fixture", mutable, permission), /became a symlink/);
+      assert.equal(createdDirectories.length, previousCount);
+      onAuth = undefined;
+    }
     await rename(credentials, join(root, "moved"));
     await symlink(join(root, "moved"), credentials);
     await assert.rejects(created.send("fixture"), /symlink/);

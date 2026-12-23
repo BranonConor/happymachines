@@ -44,17 +44,21 @@ resuming a session, changing its directory, and sending a turn. Its session
 policy denies the canonical provider-credential directory, disables sandbox
 bypass, and requests sandboxing for MCP, language-server and extension
 processes. Overlapping working directories and repository paths are rejected.
-Policy updates must succeed before a directory change; an unconfirmed update
-blocks sends until access is restored or the session is reconnected.
+Both old and new policies request the same credential deny during directory
+changes. Policy updates must report success before a directory change; an
+unconfirmed update blocks later sends until access is restored or the session
+is reconnected. Updating the policy and working directory is not atomic with
+already-running tools, and a failed update does not stop such tools.
 HappyMachines' own tool permission checks remain active as a second layer.
 The Codex app-server applies its own workspace access rules.
 
 This requirement also applies when the user has disabled the runtime sandbox
 in their own settings: HappyMachines requests it for these sessions. If the
-backend or required capability is unavailable, the runtime is too old, or
-managed policy rejects the requested configuration, Copilot/API-key/local-model
-agent sessions cannot start or resume; they do not fall back to unsandboxed
-tools. Scratch child processes now receive the existing repository sandbox
+backend or required capability is unavailable, or the runtime is too old,
+Copilot/API-key/local-model agent sessions do not start or resume. The SDK
+documents rejecting conflicting managed policy, but HappyMachines does not
+independently inspect the effective managed configuration. Scratch child
+processes now receive the existing repository sandbox
 network policy: outbound access is enabled and host-local network access is
 disabled, subject to managed restrictions.
 
