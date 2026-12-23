@@ -149,9 +149,11 @@ An objective uses the existing Edit grant for supported worktree file and shell
 operations without a per-call review. Unsupported or out-of-scope requests are
 denied; managed approval cannot be supplied by this automatic policy. Pause,
 cancellation, and lifetime expiry revoke in-flight permission checks. The
-separately validated publishing exception excludes objectives and requires a
-connected viewer; unattended publishing is not supported. The worktree check
-is not a shell sandbox and does not by itself constrain command effects.
+separately validated publishing exception also applies to a running objective
+without a connected viewer, provided its task, grant, registered branch and
+remote still match. The worktree check is not a shell sandbox and does not by
+itself constrain command effects. Permission callbacks cannot make validation
+and subsequent execution atomic; provider sandbox and network behavior varies.
 An objective's budget covers one agent only: if team work is necessary, pause and create a separate
 authorized team request rather than escaping the objective budget through
 delegation.

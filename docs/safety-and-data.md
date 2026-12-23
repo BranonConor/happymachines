@@ -20,11 +20,16 @@ is narrower. There is no separate worktree-approval or autonomy switch.
 Publishing is limited to the active agent's verified Edit worktree. HappyMachines
 checks that the branch and GitHub remote still match the grant before it
 automatically approves a push or pull request command on an ordinary turn
-while a viewer is connected. Objectives and unattended publishing are not
-covered by this exception. Pull request commands
+or a running objective, including when no viewer is connected. The running
+task, registered worktree, assignment, session, grant and write eligibility
+must still match after validation. Pull request commands
 cannot name a different repository, source branch, or base branch. This check
 does not make the worktree itself a sandbox; the local GitHub CLI still uses
-the computer user's existing `gh` login.
+the computer user's existing `gh` login. Normal shell authorization checks the
+working directory and reported paths, not command effects. Publication checks
+are callbacks rather than atomic execution: filesystem, Git configuration and
+runtime state can change after approval. Provider sandbox and network behavior
+differs; this exception is not a universal publication or secret-containment guarantee.
 
 HappyMachines only accepts verified GitHub repositories. A separate Git
 worktree keeps changes away from your checkout. Repository sessions also ask
