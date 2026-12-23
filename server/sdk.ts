@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { MAX_TEAM_DELEGATION_TASKS, type Adapter, type AgentDelegationProposalInput, type AgentPermissionDecision, type AgentPermissionRequest, type AgentRuntimeEvent, type AgentTaskAutomatedReview, type LiveSession } from "./types.js";
-import { repositoryTool, repositoryRequestTool, repositorySandboxPaths, repositorySandboxWritableRoots, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
+import { repositoryTool, repositoryRequestTool, repositorySandboxPaths, validateRepository, validateResearchWorktree, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import { WebSearch } from "./web-search.js";
 import { COPILOT_PROFILE, sessionModel, type ModelProfile } from "./providers.js";
 import { ClaudeCodeSession, claudeSandboxSettings, draftClaudeMeetingPlan, draftClaudeTaskReview } from "./claude.js";
@@ -417,7 +417,9 @@ export class SdkAdapter implements Adapter {
       if (!profile.connectionId) throw new Error("Reconnect the ChatGPT account before drafting a team plan.");
       const token = await this.chatGPTAccessToken?.(profile.connectionId);
       if (!token) throw new Error("Reconnect the ChatGPT account before drafting a team plan.");
+      if (!this.credentialDirectory) throw new Error("The provider credential directory is required for Codex planning.");
       const response = await CodexAppServerSession.samplePlan({ model: profile.model, token,
+        credentialDirectory: this.credentialDirectory,
         getToken: async () => {
           const next = await this.chatGPTAccessToken?.(profile.connectionId!);
           if (!next) throw new Error("Reconnect the ChatGPT account before drafting a team plan.");
@@ -468,7 +470,9 @@ export class SdkAdapter implements Adapter {
       if (!profile.connectionId) throw new Error("Reconnect the ChatGPT account before reviewing this task.");
       const token = await this.chatGPTAccessToken?.(profile.connectionId);
       if (!token) throw new Error("Reconnect the ChatGPT account before reviewing this task.");
+      if (!this.credentialDirectory) throw new Error("The provider credential directory is required for Codex review.");
       const response = await CodexAppServerSession.sampleReview({ model: profile.model, token,
+        credentialDirectory: this.credentialDirectory,
         getToken: async () => {
           const next = await this.chatGPTAccessToken?.(profile.connectionId!);
           if (!next) throw new Error("Reconnect the ChatGPT account before reviewing this task.");
@@ -543,15 +547,16 @@ export class SdkAdapter implements Adapter {
     if (profile.engine === "chatgpt-plan") {
       const token = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
       if (!token) throw new Error("Connect ChatGPT with plan usage enabled before selecting this engine.");
+      if (!this.credentialDirectory) throw new Error("The provider credential directory is required for Codex sessions.");
       const cwd = repository?.worktree?.path ?? repository?.path ?? workspace;
       return CodexAppServerSession.start({ cwd, model: profile.model, token,
+        credentialDirectory: this.credentialDirectory, repository,
         getToken: async () => {
           const next = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
           if (!next) throw new Error("Reconnect the ChatGPT account before continuing this session.");
           return next;
         }, ...(sessionId ? { sessionId } : {}), permission,
         access: repository?.scope === "edit" && repository.worktree ? "edit" : "read",
-        sandboxWritableRoots: await repositorySandboxWritableRoots(repository),
         tools: restrictToolsDuringMeeting(this.customTools(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork), isMeetingTurn),
         developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex", repository,
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
@@ -598,14 +603,15 @@ export class SdkAdapter implements Adapter {
     if (profile.engine === "chatgpt-plan") {
       const token = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
       if (!token) throw new Error("Connect ChatGPT with plan usage enabled before selecting this engine.");
+      if (!this.credentialDirectory) throw new Error("The provider credential directory is required for Codex sessions.");
       const cwd = repository?.worktree?.path ?? repository?.path ?? workspace;
       return CodexAppServerSession.start({ cwd, model: profile.model, token,
+        credentialDirectory: this.credentialDirectory, repository,
         getToken: async () => {
           const next = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
           if (!next) throw new Error("Reconnect the ChatGPT account before continuing this session.");
           return next;
         }, sessionId: id, permission, access: repository?.scope === "edit" && repository.worktree ? "edit" : "read",
-        sandboxWritableRoots: await repositorySandboxWritableRoots(repository),
         tools: restrictToolsDuringMeeting(this.customTools(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork), isMeetingTurn),
         developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex", repository,
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
