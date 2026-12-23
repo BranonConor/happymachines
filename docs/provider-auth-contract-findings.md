@@ -237,6 +237,24 @@ make claims about system-managed policy.
 
 #### Implemented exact-version control and isolated evidence (2026-12-23)
 
+An isolated follow-up exercised the production adapter against the official
+macOS arm64 0.138.0 executable with network access denied. Both read and edit
+threads started and passed the adapter's profile checks with synthetic paths
+containing spaces, quotes, backslashes, controls, and Unicode. A literal DEL
+in a path caused the original JSON-based TOML serialization to fail; it is now
+escaped as `\u007f`. Invalid Unicode strings are rejected rather than serialized
+as invalid TOML. The earlier report that whitespace was required was traced to
+a separate standalone probe missing the outer closing brace; the balanced
+unspaced production override also worked for ordinary paths.
+
+`tests/codex-native-profile.test.ts` is an opt-in native regression: set
+`HAPPYMACHINES_TEST_CODEX_PATH` to an independently verified, trusted 0.138.0
+binary and run it with synthetic HOME and TMPDIR in a network-restricted
+environment. Default tests do not depend on a locally installed executable.
+The native test checks startup and profile verification, not model turns or
+final command enforcement. Existing managed-policy, configuration race, and
+platform limitations below still apply.
+
 The adapter accepts only the exact `--version` output `codex-cli 0.138.0`;
 there is no minimum-version assumption and no legacy sandbox fallback. It
 defines a read profile extending `:read-only` (with write access only to
