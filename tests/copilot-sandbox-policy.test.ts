@@ -16,7 +16,7 @@ test("Copilot policy follows scratch and repository lifecycle, and rejects unsaf
   const configs: SandboxConfig[] = [];
   const directories: string[] = [];
   const createdDirectories: string[] = [];
-  let version = "1.0.112", supported = true, deniedPaths = true, updateAccepted = true, sends = 0, failDirectory = false;
+  let version = "1.0.112", supported = true, deniedPaths = true, network = true, updateAccepted = true, sends = 0, failDirectory = false;
   let onAuth: (() => Promise<void>) | undefined;
   let updateGate: Promise<void> | undefined;
   let updateStarted: (() => void) | undefined;
@@ -41,7 +41,7 @@ test("Copilot policy follows scratch and repository lifecycle, and rejects unsaf
     getAuthStatus: async () => { await onAuth?.(); return { isAuthenticated: true }; },
     rpc: { sandbox: { getHostSupport: async () => ({ supported, capabilities: [
       { name: "shell", supported: true }, { name: "denied_paths", supported: deniedPaths },
-      { name: "network", supported: true }
+      { name: "network", supported: network }
     ] }) } },
     createSession: async ({ sandboxConfig, workingDirectory }: { sandboxConfig: SandboxConfig; workingDirectory: string }) => {
       configs.push(sandboxConfig); createdDirectories.push(workingDirectory); return session;
@@ -118,6 +118,9 @@ test("Copilot policy follows scratch and repository lifecycle, and rejects unsaf
     supported = false;
     await assert.rejects(created.send("fixture"), /backend unavailable/);
     supported = true;
+    network = false;
+    await assert.rejects(adapter.create(scratch, permission), /capability network unavailable/);
+    network = true;
     deniedPaths = false;
     await assert.rejects(adapter.resume("fixture", scratch, permission), /denied_paths/);
     deniedPaths = true;
