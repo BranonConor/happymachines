@@ -258,6 +258,9 @@ export class SdkAdapter implements Adapter {
     if (!this.credentialDirectory) throw new Error("The provider credential directory is required for Claude sessions.");
     return claudeSandboxSettings(cwd, this.credentialDirectory, repository);
   }
+  protected startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]): Promise<LiveSession> {
+    return ClaudeCodeSession.start(options);
+  }
   private tools(teamProposalAvailable: boolean): ToolSet {
     const tools = new ToolSet().addBuiltIn(BuiltInTools.Isolated).addBuiltIn(["bash", "view", "rg", "glob", "apply_patch"]);
     tools.addCustom("research_attached_repository").addCustom("request_repository_access");
@@ -556,9 +559,10 @@ export class SdkAdapter implements Adapter {
     if (profile.engine === "claude-code") {
       const token = profile.connectionId ? this.claudeToken?.(profile.connectionId) : undefined;
       if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
-      return ClaudeCodeSession.start({ cwd: repository?.worktree?.path ?? repository?.path ?? workspace, model: profile.model, token,
+      const context = await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository);
+      return this.startClaudeSession({ cwd: context.cwd, model: profile.model, token, repository,
         ...(sessionId ? { sessionId } : {}), permission, isMeetingTurn,
-        sandbox: await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository),
+        sandbox: context.sandbox,
         sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),
         mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),
         guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code", repository,
@@ -609,9 +613,10 @@ export class SdkAdapter implements Adapter {
     if (profile.engine === "claude-code") {
       const token = profile.connectionId ? this.claudeToken?.(profile.connectionId) : undefined;
       if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
-      return ClaudeCodeSession.start({ cwd: repository?.worktree?.path ?? repository?.path ?? workspace, model: profile.model, token,
+      const context = await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository);
+      return this.startClaudeSession({ cwd: context.cwd, model: profile.model, token, repository,
         sessionId: id, permission, isMeetingTurn,
-        sandbox: await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository),
+        sandbox: context.sandbox,
         sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),
         mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),
         guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code", repository,

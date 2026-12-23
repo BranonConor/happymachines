@@ -323,11 +323,17 @@ scratch sessions. Configuration tests use synthetic files and real temporary
 Git worktrees; they do not execute the vendor sandbox. The separately callable
 `@anthropic-ai/sandbox-runtime` package is not installed with this SDK, whose
 platform CLI is bundled, so an offline vendor enforcement probe was not
-available here. No authenticated Claude turn was attempted. The SDK describes
+available here. The bundled Claude Code 2.1.295 `--help` lists no standalone
+sandbox execution/test subcommand; `doctor` checks installation health, not
+configured-path enforcement. We did not run a provider session to obtain a
+tool call. No authenticated Claude turn was attempted. The SDK describes
 `allowRead` as taking precedence over `denyRead`; `settingSources: []` excludes
 user/project/local settings but not managed policy, so effective policy and
 platform behavior require separate verification. Overlapping working directories
-or writable roots are rejected rather than relying on precedence. This does not
+or writable roots are rejected rather than relying on precedence. Launches use
+canonical cwd paths; directory changes resolve aliases, and each send rechecks
+the current path and settings. Existing initial workspace identity checks remain
+in place. This does not
 protect direct native tools, MCP servers, host processes, other providers,
 older credential copies or a malicious same-user process; the SDK runtime itself
 still receives its token.

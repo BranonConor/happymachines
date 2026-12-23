@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKMessage, SDKUserMessage, query } from "@anthropic-ai/claude-agent-sdk";
@@ -12,6 +12,8 @@ import { createHappyMachinesMcpServer } from "../server/claude-tools.js";
 import { WebSearch } from "../server/web-search.js";
 import type { RepositoryGrant } from "../server/repository.js";
 import type { AgentPermissionRequest } from "../server/types.js";
+import { SdkAdapter } from "../server/sdk.js";
+import { validateProfile } from "../server/providers.js";
 
 test("Claude MCP tools accept ordered manager plans longer than three tasks", async () => {
   const proposal = { rationale: "Split research from implementation.", tasks: [
@@ -48,6 +50,53 @@ test("Claude MCP tools accept ordered manager plans longer than three tasks", as
   }
 });
 
+test("SdkAdapter routes Claude create and resume through scratch sandbox settings", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-adapter-")));
+  const credentials = join(root, "credentials");
+  const secret = join(credentials, "connections.json");
+  const seen: { cwd: string; resume?: string; sandbox: unknown; token: string }[] = [];
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage>; options: Record<string, any> }) => {
+    seen.push({ cwd: args.options.cwd, resume: args.options.resume, sandbox: args.options.sandbox,
+      token: args.options.env.CLAUDE_CODE_OAUTH_TOKEN });
+    return {
+      initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+      async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+        yield { type: "system", subtype: "init", session_id: "fixture-session" } as SDKMessage;
+        for await (const _message of args.prompt) { /* Wait for the session input to close. */ }
+      }
+    };
+  }) as unknown as typeof query;
+  class FixtureAdapter extends SdkAdapter {
+    protected override startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]) {
+      return ClaudeCodeSession.start(options, factory);
+    }
+  }
+  try {
+    await mkdir(credentials);
+    await writeFile(secret, "synthetic");
+    const adapter = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-token", undefined, undefined, credentials);
+    const scratch = await adapter.prepareWorkspace(root, "fixture");
+    assert.equal(scratch, await realpath(scratch));
+    const profile = validateProfile({ id: "fixture", kind: "anthropic", model: "fixture",
+      engine: "claude-code", connectionId: "fixture-account" });
+    const permission = async () => ({ kind: "approve" as const });
+    const created = await adapter.create(scratch, permission, undefined, undefined, undefined, undefined, profile);
+    await created.send("synthetic message");
+    await created.disconnect();
+    const resumed = await adapter.resume("saved-session", scratch, permission, undefined, undefined, undefined, profile);
+    await resumed.disconnect();
+    assert.equal(seen.length, 2);
+    assert.equal(seen[0].cwd, scratch);
+    assert.equal(seen[1].resume, "saved-session");
+    assert.equal(seen[0].token, "synthetic-token");
+    for (const launch of seen) assert.deepEqual(launch.sandbox, (await claudeSandboxSettings(scratch, credentials)).sandbox);
+    assert.equal(await readFile(secret, "utf8"), "synthetic");
+    const missing = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-token");
+    await assert.rejects(missing.create(scratch, permission, undefined, undefined, undefined, undefined, profile), /credential directory is required/);
+    assert.equal(seen.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("Claude relaunch retains computed credential policy across directory changes and rejects invalid changes before interrupt", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-lifecycle-")));
   const scratch = join(root, "scratch");
@@ -82,24 +131,38 @@ test("Claude relaunch retains computed credential policy across directory change
     }) as unknown as typeof query;
     const policy = (cwd: string, repository?: RepositoryGrant) => claudeSandboxSettings(cwd, credentials, repository);
     const session = await ClaudeCodeSession.start({ cwd: scratch, model: "fixture", token: "synthetic",
-      permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: await policy(scratch), sandboxForDirectory: policy }, factory);
+      permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: (await policy(scratch)).sandbox, sandboxForDirectory: policy }, factory);
     try {
       await session.setWorkingDirectory(next);
       assert.equal(launches.length, 2);
       assert.equal(launches[1].cwd, next);
-      assert.deepEqual(launches[1].sandbox, await policy(next));
+      assert.deepEqual(launches[1].sandbox, (await policy(next)).sandbox);
       await session.setWorkingDirectory(worktree, "edit", grant);
-      assert.deepEqual(launches[2].sandbox, await policy(worktree, grant));
+      assert.deepEqual(launches[2].sandbox, (await policy(worktree, grant)).sandbox);
       await session.setWorkingDirectory(scratch);
-      assert.deepEqual(launches[3].sandbox, await policy(scratch));
+      assert.deepEqual(launches[3].sandbox, (await policy(scratch)).sandbox);
       await assert.rejects(session.setWorkingDirectory(root), /overlaps/);
       assert.equal(launches.length, 4);
       assert.equal(launches[3].interrupts, 0);
       failNextLaunch = true;
       await assert.rejects(session.setWorkingDirectory(next), /Synthetic launch failure/);
-      await session.setWorkingDirectory(next);
+      await assert.rejects(session.send("must not queue"), /not running/);
+      const alias = join(root, "next-alias");
+      await symlink(next, alias);
+      await session.setWorkingDirectory(alias);
       assert.equal(launches.length, 6);
-      assert.deepEqual(launches[5].sandbox, await policy(next));
+      assert.equal(launches[5].cwd, next);
+      assert.deepEqual(launches[5].sandbox, (await policy(next)).sandbox);
+      await session.setWorkingDirectory(alias);
+      assert.equal(launches.length, 6);
+      await rename(next, join(root, "moved-next"));
+      await symlink(join(root, "moved-next"), next);
+      await assert.rejects(session.send("must not queue"), /context changed/);
+      await rm(next);
+      await rename(join(root, "moved-next"), next);
+      await rename(credentials, join(root, "moved-credentials"));
+      await symlink(join(root, "moved-credentials"), credentials);
+      await assert.rejects(session.send("must not queue"), /symlink/);
     } finally { await session.disconnect(); }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -140,7 +203,7 @@ test("Claude runtime streams replies, gates tools through room permission, and r
   }) as unknown as typeof query;
   const session = await ClaudeCodeSession.start({ cwd: "/workspace", model: "claude-sonnet", token: "oauth-token",
     sandbox: { enabled: true, filesystem: { denyRead: ["/private-fixture"] } },
-    sandboxForDirectory: async () => ({ enabled: true, filesystem: { denyRead: ["/private-fixture"] } }),
+    sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true, filesystem: { denyRead: ["/private-fixture"] } } }),
     permission: async (request, invocation) => { requests.push(request); invocations.push(invocation); return { kind: "approve" }; } }, factory);
   assert.equal(optionsSeen[0].env.CLAUDE_CODE_OAUTH_TOKEN, "oauth-token");
   assert.equal(optionsSeen[0].env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
@@ -175,6 +238,44 @@ test("Claude runtime streams replies, gates tools through room permission, and r
   await session.disconnect();
 });
 
+test("Claude initialization failure closes its query and never returns a session", async () => {
+  let closed = 0;
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => ({
+    initializationResult: async () => { throw new Error("Synthetic initialization failure"); },
+    close: () => { closed++; },
+    interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      for await (const _message of args.prompt) { /* Wait for cleanup to close the input. */ }
+    }
+  })) as unknown as typeof query;
+  await assert.rejects(ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", token: "synthetic",
+    permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }) }, factory), /Synthetic initialization failure/);
+  assert.equal(closed, 1);
+});
+
+test("Claude rejects a send if the session closes while its sandbox context is checked", async () => {
+  let release!: () => void;
+  let started!: () => void;
+  const checking = new Promise<void>(resolve => { started = resolve; });
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => ({
+    initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "fixture-session" } as SDKMessage;
+      for await (const _message of args.prompt) { /* Wait for cleanup to close the input. */ }
+    }
+  })) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", token: "synthetic",
+    permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => { started(); await wait; return { cwd, sandbox: { enabled: true } }; } }, factory);
+  const sending = session.send("not queued");
+  await checking;
+  await session.disconnect();
+  release();
+  await assert.rejects(sending, /session changed/);
+});
+
 test("Claude runtime denies tools during a meeting without requesting user approval", async () => {
   let queryOptions: Record<string, any> | undefined;
   const factory = ((args: { prompt: AsyncIterable<SDKUserMessage>; options: Record<string, any> }) => {
@@ -189,7 +290,7 @@ test("Claude runtime denies tools during a meeting without requesting user appro
   }) as unknown as typeof query;
   let approvals = 0;
   const session = await ClaudeCodeSession.start({ cwd: "/workspace", model: "claude-sonnet", token: "oauth-token",
-    sandbox: { enabled: true }, sandboxForDirectory: async () => ({ enabled: true }),
+    sandbox: { enabled: true }, sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }),
     isMeetingTurn: () => true, permission: async () => { approvals++; return { kind: "approve" }; } }, factory);
   assert.deepEqual(await queryOptions!.canUseTool("Bash", { command: "pwd" }, { toolUseID: "tool-2" }), {
     behavior: "deny", message: "Meeting handoffs cannot use tools."
@@ -213,14 +314,14 @@ test("Claude sandbox config retains credential denies for scratch, repository an
         "commit", "-q", "--allow-empty", "-m", "fixture");
       git("-C", repo, "worktree", "add", "-qb", "fixture-branch", worktree);
       const scratchSettings = await claudeSandboxSettings(scratch, credentialDirectory);
-      assert.deepEqual(scratchSettings.filesystem, { denyRead: [credentialDirectory], denyWrite: [credentialDirectory] });
-      assert.equal(scratchSettings.failIfUnavailable, true);
-      assert.equal(scratchSettings.allowUnsandboxedCommands, false);
+      assert.deepEqual(scratchSettings.sandbox.filesystem, { denyRead: [credentialDirectory], denyWrite: [credentialDirectory] });
+      assert.equal(scratchSettings.sandbox.failIfUnavailable, true);
+      assert.equal(scratchSettings.sandbox.allowUnsandboxedCommands, false);
       const read = await claudeSandboxSettings(repo, credentialDirectory, { path: repo, name: "fixture" });
-      assert.deepEqual(read.filesystem, { denyRead: [credentialDirectory], denyWrite: [repo, credentialDirectory] });
+      assert.deepEqual(read.sandbox.filesystem, { denyRead: [credentialDirectory], denyWrite: [repo, credentialDirectory] });
       const edit = await claudeSandboxSettings(worktree, credentialDirectory,
         { path: repo, name: "fixture", scope: "edit", worktree: { path: worktree, branch: "fixture-branch" } });
-      assert.deepEqual(edit.filesystem, { denyRead: [credentialDirectory], denyWrite: [repo, credentialDirectory],
+      assert.deepEqual(edit.sandbox.filesystem, { denyRead: [credentialDirectory], denyWrite: [repo, credentialDirectory],
         allowWrite: [worktree, await realpath(join(repo, ".git"))] });
       const sibling = `${credentialDirectory}-other`;
       await mkdir(sibling);
