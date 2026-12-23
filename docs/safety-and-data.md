@@ -10,7 +10,10 @@ as a hosted multi-user service. Repository access has two clear choices:
 **Read access** allows bounded research of a verified repository; **Edit
 access** allows reading and changing code in the agent's managed branch. Once
 Edit is granted, routine supported work tools are approved automatically in
-that branch. There is no separate worktree-approval or autonomy switch.
+that branch, including ordinary validated shell requests when no browser is
+connected. Managed approval requirements and sandbox-bypass requests are not
+automatically approved by that path; objective shell actions still require a
+decision. There is no separate worktree-approval or autonomy switch.
 
 Publishing is limited to the active agent's verified Edit worktree. HappyMachines
 checks that the branch and GitHub remote still match the grant before it
