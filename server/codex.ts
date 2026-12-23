@@ -6,7 +6,7 @@ import { access, chmod, lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/prom
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { constants } from "node:fs";
 import { tmpdir } from "node:os";
-import { promisify } from "node:util";
+import { promisify, toUSVString } from "node:util";
 import type { Tool } from "@github/copilot-sdk";
 import type { AgentPermissionDecision, AgentPermissionInvocation, AgentPermissionRequest, AgentRuntimeEvent, LiveSession } from "./types.js";
 import { repositorySandboxWritableRoots, type RepositoryGrant } from "./repository.js";
@@ -100,7 +100,8 @@ async function ensureCanonicalDirectory(path: string, label: string): Promise<st
 }
 
 function tomlString(value: string): string {
-  return JSON.stringify(value);
+  if (toUSVString(value) !== value) throw new Error("Cannot encode an invalid Unicode string in the Codex permission profile.");
+  return JSON.stringify(value).replace(/\u007f/g, "\\u007f");
 }
 
 function permissionProfileConfig(access: "read" | "edit", codexHome: string, credentialDirectory: string,
