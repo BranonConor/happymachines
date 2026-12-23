@@ -9642,6 +9642,9 @@ ${delegationTeam}
     if (!agent || agent.assignmentId !== assignmentId || epoch !== this.permissionEpochs.get(agentId)) {
       return Promise.resolve({ kind: "reject", feedback: "This agent assignment is no longer active." });
     }
+    if (invocation?.sessionId !== agent.sessionId) {
+      return { kind: "reject", feedback: "This tool request belongs to a stale or unknown session." };
+    }
     if (this.stopping.has(agentId) || this.stopped.has(agentId)) {
       return Promise.resolve({ kind: "reject", feedback: "This agent turn was stopped." });
     }
@@ -9669,27 +9672,40 @@ ${delegationTeam}
       });
       return false;
     } : undefined;
+    if (objectivePermissionActive && !objectivePermissionActive()) {
+      return { kind: "reject", feedback: "This objective no longer authorizes tool execution." };
+    }
+    if (request.managedApprovalRequired === true || invocation?.managedSettingsEnabled === true) {
+      return { kind: "reject", feedback: "This action requires managed approval, which autonomous tool authorization cannot provide." };
+    }
     if (activeTask?.repositoryAccess === "read" && (request.kind === "write" || request.kind === "shell")) {
       return { kind: "reject", feedback: "This task uses Read access. Use repository research to inspect files." };
     }
-    const editRepositoryGrant = activeTask?.repositoryAccess === "read" ? undefined : agent.repository;
+    const repository = activeTask?.repositoryAccess === "read" ? undefined : agent.repository;
+    const editRepositoryGrant = repository && { ...repository, worktree: repository.worktree && { ...repository.worktree } };
     const editGrant = editRepositoryGrant?.scope === "edit" && editRepositoryGrant.worktree &&
       editRepositoryGrant.configuredProject && this.canWrite(agent, editRepositoryGrant.configuredProject);
     const editApprovalAvailable = () => request.requestSandboxBypass !== true &&
       request.managedApprovalRequired !== true && invocation?.managedSettingsEnabled !== true;
-    const activeEditSession = !(this.objectiveFor(activeTask) && request.kind === "shell") &&
-      editGrant && invocation?.sessionId === agent.sessionId &&
+    const activeEditSession = editGrant && invocation?.sessionId === agent.sessionId &&
       !agent.archived && !this.lifecycle.has(agentId) && !agent.review && !agent.accessRequest && editApprovalAvailable() &&
       ["thinking", "working", "permission"].includes(agent.phase) &&
       await this.isAuthorizedEditOperation(agent, request);
     if (objectivePermissionActive && !objectivePermissionActive()) {
       return { kind: "reject", feedback: "This objective no longer authorizes tool execution." };
     }
+    if (agent.assignmentId !== assignmentId || epoch !== this.permissionEpochs.get(agentId) ||
+      invocation.sessionId !== agent.sessionId || this.activeTask(agentId) !== activeTask ||
+      agent.archived || this.lifecycle.has(agentId) || this.stopping.has(agentId) ||
+      this.stopped.has(agentId) || this.meetingTurns.has(agentId)) {
+      return { kind: "reject", feedback: "This tool request is no longer authorized by the active session." };
+    }
     // Edit checks may await repository/worktree validation. Re-check every
     // session and grant invariant after that await so a concurrent revoke,
     // reassignment, or workspace switch cannot approve with stale authority.
-    if (activeEditSession && epoch === this.permissionEpochs.get(agentId) &&
+    if (activeEditSession && agent.assignmentId === assignmentId && epoch === this.permissionEpochs.get(agentId) &&
       this.activeTask(agentId) === activeTask && invocation?.sessionId === agent.sessionId && !agent.archived && !this.lifecycle.has(agentId) &&
+      !this.stopping.has(agentId) && !this.stopped.has(agentId) && !this.meetingTurns.has(agentId) &&
       !agent.review && !agent.accessRequest && editApprovalAvailable() &&
       ["thinking", "working", "permission"].includes(agent.phase) &&
       agent.repository?.scope === "edit" && !!agent.repository.worktree &&
@@ -9717,12 +9733,10 @@ ${delegationTeam}
       agent.repository.configuredProject && this.canWrite(agent, agent.repository.configuredProject)) {
       return { kind: "approve" };
     }
-    if (!agent.repository?.worktree && request.kind === "shell" && editGrant) {
-      return { kind: "reject", feedback: "Edit access is being prepared for this repository. Retry the command in the assigned code workspace." };
+    if (request.requestSandboxBypass === true) {
+      return { kind: "reject", feedback: "This sandbox bypass is not authorized by the current grant or validated publishing policy." };
     }
-    if (!("managedApprovalRequired" in request && request.managedApprovalRequired === true) &&
-      invocation?.managedSettingsEnabled !== true &&
-      request.kind === "custom-tool" && request.toolName === "research_attached_repository") {
+    if (request.kind === "custom-tool" && request.toolName === "research_attached_repository") {
       const name = typeof request.args === "object" && request.args !== null &&
         "repository" in request.args && typeof request.args.repository === "string" ? request.args.repository : "";
       const valid = typeof request.args === "object" && request.args !== null &&
@@ -9733,30 +9747,11 @@ ${delegationTeam}
       return Promise.resolve(this.canRead(agent, name) ?
         { kind: "approve" } : { kind: "reject", feedback: "No active repository research grant." });
     }
-    if (!(("managedApprovalRequired" in request) && request.managedApprovalRequired === true) && invocation?.managedSettingsEnabled !== true &&
-      request.kind === "custom-tool" && request.toolName === "request_repository_access") {
+    if (request.kind === "custom-tool" && request.toolName === "request_repository_access") {
       return Promise.resolve(agent && !agent.archived && !this.lifecycle.has(agentId) ? { kind: "approve" } :
         { kind: "reject", feedback: "Agent unavailable." });
     }
-    if (!this.listeners.size || !agent || agent.archived || this.lifecycle.has(agentId) || agent.review) {
-      return Promise.resolve({ kind: "unavailable" });
-    }
-    const id = randomUUID();
-    const review: Review = {
-      id,
-      kind: request.kind,
-      tool: "toolName" in request ? String(request.toolName) : request.kind,
-      detail: JSON.stringify(request, null, 2)
-    };
-    agent.review = review;
-    agent.phase = "permission";
-    agent.activity = "Waiting for your decision";
-    agent.updatedAt = Date.now();
-    void this.publish().catch(error => console.error("Cannot save permission request:", error));
-    return new Promise(resolve => {
-      const timer = setTimeout(() => this.decide(agentId, id, false, true), EXPIRE_MS);
-      this.pending.set(id, { agentId, resolve, timer, authorize: objectivePermissionActive });
-    });
+    return { kind: "reject", feedback: "This tool operation is outside the active standing grant or is not supported for automatic authorization." };
   }
 
   private async isAuthorizedEditOperation(agent: Agent, request: AgentPermissionRequest): Promise<boolean> {

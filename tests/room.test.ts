@@ -208,6 +208,9 @@ async function createReady(room: RoomController, deskIndex: number, setupComplet
 }
 const event = (type: string, data: Record<string, unknown> = {}): AgentRuntimeEvent => ({ type, data } as unknown as AgentRuntimeEvent);
 const request: AgentPermissionRequest = { kind: "shell", toolCallId: "call-1", fullCommandText: "rm -rf important" };
+const outsideGrant = { kind: "reject", feedback: "This tool operation is outside the active standing grant or is not supported for automatic authorization." };
+const managedApproval = { kind: "reject", feedback: "This action requires managed approval, which autonomous tool authorization cannot provide." };
+const bypassDenied = { kind: "reject", feedback: "This sandbox bypass is not authorized by the current grant or validated publishing policy." };
 
 test("fresh rooms require explicit provider entry across restart", async () => {
   const store = new MemoryStore();
@@ -6164,30 +6167,22 @@ test("team restart keeps interrupted teammates stopped and resumes only the sele
   }
 });
 
-test("per-agent permission is one-time, rejects cross-agent decisions and denies when the browser leaves", async () => {
+test("ungranted tool requests are denied without creating a review, with or without a browser", async () => {
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
   const a = await createReady(room, 0);
   const b = await createReady(room, 1);
   const permissionA = adapter.permissions.get(a.sessionId)!;
   const permissionB = adapter.permissions.get(b.sessionId)!;
-  assert.deepEqual(await permissionA(request), { kind: "unavailable" });
+  assert.deepEqual(await permissionA(request), outsideGrant);
   const unsubscribe = room.subscribe(() => {});
-  const decisionA = permissionA(request);
-  const decisionB = permissionB(request);
-  const idA = a.review?.id;
-  const idB = b.review?.id;
-  assert.ok(idA && idB);
-  assert.match(a.review?.detail ?? "", /rm -rf important/);
-  assert.throws(() => room.decide(b.id, idA, true), /another agent/);
-  assert.equal(a.review?.id, idA);
-  assert.equal(b.review?.id, idB);
-  room.decide(a.id, idA, true);
-  assert.deepEqual(await decisionA, { kind: "approve" });
-  assert.throws(() => room.decide(a.id, idA, true), /stale/);
+  assert.deepEqual(await permissionA(request), outsideGrant);
+  assert.deepEqual(await permissionB(request), outsideGrant);
+  assert.equal(a.review, undefined);
+  assert.equal(b.review, undefined);
+  assert.throws(() => room.decide(a.id, "unknown", true), /stale/);
   unsubscribe();
-  assert.deepEqual(await decisionB, { kind: "unavailable" });
-  assert.equal(b.phase, "interrupted");
+  assert.deepEqual(await permissionB(request), outsideGrant);
   await room.close();
 });
 
@@ -6422,7 +6417,7 @@ test("SDK deletion failure retains the record and exposes an error for retry", a
   await room.close();
 });
 
-test("an active turn and pending permission block archive and permanent send home", async () => {
+test("an active turn blocks archive and permanent send home after a denied tool request", async () => {
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
   const agent = await createReady(room, 0);
@@ -6430,12 +6425,10 @@ test("an active turn and pending permission block archive and permanent send hom
   await assert.rejects(room.archive(agent.id), /Wait for the turn/);
   await assert.rejects(room.sendHome(agent.id), /Wait for the turn/);
   const unsubscribe = room.subscribe(() => {});
-  const pending = adapter.permissions.get(agent.sessionId)!(request);
-  assert.ok(agent.review);
+  assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(request), outsideGrant);
+  assert.equal(agent.review, undefined);
   await assert.rejects(room.archive(agent.id), /Wait for the turn/);
   await assert.rejects(room.sendHome(agent.id), /Wait for the turn/);
-  room.decide(agent.id, agent.review!.id, false);
-  await pending;
   adapter.sessions.get(agent.sessionId)!.emit(event("session.idle"));
   await room.archive(agent.id);
   assert.equal(agent.archived, true);
@@ -6962,7 +6955,7 @@ test("unverified local paths cannot grant research, while persona projects survi
   }
 });
 
-test("STOP aborts only the active SDK turn, rejects pending permission and reports failure", async () => {
+test("STOP aborts only the active SDK turn and reports failure", async () => {
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
   const a = await createReady(room, 0);
@@ -6970,10 +6963,9 @@ test("STOP aborts only the active SDK turn, rejects pending permission and repor
   await room.send(a.id, "Research");
   await assert.rejects(room.setRepository(a.id, null), /Wait for the turn/);
   const unsubscribe = room.subscribe(() => {});
-  const decision = adapter.permissions.get(a.sessionId)!(request);
-  assert.ok(a.review);
+  assert.deepEqual(await adapter.permissions.get(a.sessionId)!(request), outsideGrant);
+  assert.equal(a.review, undefined);
   await room.stop(a.id);
-  assert.deepEqual(await decision, { kind: "reject", feedback: "Turn stopped by user." });
   assert.equal(adapter.sessions.get(a.sessionId)?.aborts, 1);
   assert.equal(a.phase, "idle");
   assert.equal(a.activity, "Turn stopped by user · ready to chat");
@@ -7066,16 +7058,16 @@ test("verified research policy authorizes only selected read-only SDK tool, neve
     await room.setPersonaProject(agent.id, "Fixture/fixture", "read");
     assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(attachedRequest), { kind: "approve" });
     assert.deepEqual(await adapter.permissions.get(agent.sessionId)!({ ...attachedRequest, managedApprovalRequired: true }),
-      { kind: "unavailable" }, "managed human approval must never be bypassed");
+      managedApproval, "managed human approval must never be bypassed");
     assert.deepEqual(await adapter.permissions.get(agent.sessionId)!({ kind: "custom-tool", toolCallId: "invalid-read",
       toolName: "research_attached_repository", toolDescription: "Bounded research",
       args: { repository: "Fixture/fixture", action: "read", path: "README.md", bypass: true } } as AgentPermissionRequest),
       { kind: "reject", feedback: "Invalid bounded repository research request." });
     const noBrowserShell = await adapter.permissions.get(agent.sessionId)!(request);
-    assert.deepEqual(noBrowserShell, { kind: "unavailable" });
+    assert.deepEqual(noBrowserShell, outsideGrant);
     const noBrowserWrite = await adapter.permissions.get(agent.sessionId)!({ kind: "custom-tool", toolCallId: "write-1",
       toolName: "other_tool", toolDescription: "Writes files", args: {} } as AgentPermissionRequest);
-    assert.deepEqual(noBrowserWrite, { kind: "unavailable" });
+    assert.deepEqual(noBrowserWrite, outsideGrant);
     await room.setPersonaProject(agent.id, "Fixture/fixture", "remove");
     assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(attachedRequest), { kind: "reject", feedback: "No active repository research grant." });
     await room.close();
@@ -7166,10 +7158,8 @@ test("two agents: request denial, task expiry, session persistence and permissio
     assert.equal(JSON.parse(await room.requestAccess(first.id, readIntent)).status, "approved");
     assert.equal(source.clones, 1, "fresh cache is reused for the second approval");
     assert.equal(room.state.agents[0].repository?.scope, "session");
-    const shell = adapter.permissions.get(first.sessionId)!(request);
-    assert.equal(first.review?.kind, "shell", "shell requires an individual review even after the read grant");
-    room.decide(first.id, first.review!.id, false);
-    assert.deepEqual(await shell, { kind: "reject", feedback: "User denied this action." });
+    assert.deepEqual(await adapter.permissions.get(first.sessionId)!(request), outsideGrant);
+    assert.equal(first.review, undefined, "a read grant cannot authorize shell or create a review");
     unsubscribe();
     await room.close();
     const recovered = await openReturningRoom(adapter, store, "/dedicated", join(fixture, "worktrees"), source);
@@ -7484,17 +7474,19 @@ test("already authorized workspace setup survives when the last browser disconne
     const decide = adapter.permissions.get(agent.sessionId)!;
     const write = { kind: "write", toolCallId: "inside", fileName: join(worktree.path, "README.md") } as AgentPermissionRequest;
     assert.deepEqual(await decide(write), { kind: "approve" });
-    assert.deepEqual(await decide({ ...write, fileName: join(root, "README.md") }), { kind: "unavailable" });
-    assert.deepEqual(await decide({ ...write, managedApprovalRequired: true }), { kind: "unavailable" });
+    assert.deepEqual(await decide({ ...write, fileName: join(root, "README.md") }), outsideGrant);
+    assert.deepEqual(await decide({ ...write, managedApprovalRequired: true }), managedApproval);
     const shell = { kind: "shell", toolCallId: "unattended-shell", fullCommandText: "npm test",
       path: worktree.path } as AgentPermissionRequest;
     assert.deepEqual(await decide(shell), { kind: "approve" });
-    assert.deepEqual(await decide({ ...shell, path: root }), { kind: "unavailable" });
-    assert.deepEqual(await decide({ ...shell, possiblePaths: [join(root, "README.md")] }), { kind: "unavailable" });
-    assert.deepEqual(await decide(shell, { sessionId: "stale-session" }), { kind: "unavailable" });
-    assert.deepEqual(await decide({ ...shell, managedApprovalRequired: true }), { kind: "unavailable" });
-    assert.deepEqual(await decide(shell, { sessionId: agent.sessionId, managedSettingsEnabled: true }), { kind: "unavailable" });
-    assert.deepEqual(await decide({ ...shell, requestSandboxBypass: true, requestSandboxPermissive: true }), { kind: "unavailable" });
+    assert.deepEqual(await decide({ ...shell, path: root }), outsideGrant);
+    assert.deepEqual(await decide({ ...shell, possiblePaths: [join(root, "README.md")] }), outsideGrant);
+    assert.deepEqual(await decide(shell, { sessionId: "stale-session" }),
+      { kind: "reject", feedback: "This tool request belongs to a stale or unknown session." });
+    assert.deepEqual(await decide({ ...shell, managedApprovalRequired: true }), managedApproval);
+    assert.deepEqual(await decide(shell, { sessionId: agent.sessionId, managedSettingsEnabled: true }), managedApproval);
+    assert.deepEqual(await decide({ ...shell, requestSandboxBypass: true, requestSandboxPermissive: true }), bypassDenied);
+    assert.equal(agent.review, undefined);
     session.emit(event("assistant.message", { content: "Workspace is ready." }));
     session.emit(event("session.idle"));
     assert.equal(room.state.tasks?.at(-1)?.status, "completed");
@@ -7556,7 +7548,7 @@ test("clone failure stays inline, leaves the prior agent grant untouched and all
   await room.close();
 });
 
-test("edit approval creates a unique worktree, persists location, and never auto-approves shell", async () => {
+test("edit approval creates a unique worktree, persists location, and denies unsupported shell", async () => {
   const fixture = await realpath(await mkdtemp(join(tmpdir(), "agentcorp-edit-")));
   const repo = join(fixture, "repo");
   const trees = join(fixture, "worktrees");
@@ -7587,10 +7579,8 @@ test("edit approval creates a unique worktree, persists location, and never auto
     await assert.rejects(validateResearchWorktree({ ...grant, remote: { ...grant.remote!, ref: savedBranch } }), /default branch/);
     assert.equal(execFileSync("git", ["-C", repo, "status", "--porcelain"], { encoding: "utf8" }), "");
     assert.equal(await readFile(join(repo, "README.md"), "utf8"), "Original checkout\n");
-    const pending = adapter.permissions.get(agent.sessionId)!(request);
-    assert.equal(agent.review?.kind, "shell");
-    room.decide(agent.id, agent.review!.id, false);
-    assert.deepEqual(await pending, { kind: "reject", feedback: "User denied this action." });
+    assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(request), outsideGrant);
+    assert.equal(agent.review, undefined);
     adapter.sessions.get(agent.sessionId)!.emit(event("session.idle"));
     await room.archive(agent.id);
     await room.close();
@@ -7613,10 +7603,11 @@ test("Edit access auto-approves only supported worktree operations", async () =>
   const fixture = await realpath(await mkdtemp(join(tmpdir(), "agentcorp-configured-")));
   const repo = join(fixture, "repo");
   try {
-    execFileSync("git", ["init", "-q", repo]);
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
     await writeFile(join(repo, "README.md"), "Tracked\n");
     execFileSync("git", ["-C", repo, "add", "README.md"]);
     execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"]);
+    execFileSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/Fixture/fixture.git"]);
     const store = new MemoryStore();
     const adapter = new MockAdapter();
     const source = new FixtureSource(repo);
@@ -7643,28 +7634,40 @@ test("Edit access auto-approves only supported worktree operations", async () =>
     start(insideCall, "bash");
     assert.deepEqual(await permission({ kind: "shell", toolCallId: insideCall, fullCommandText: "npm run build",
       path: taskWorktree.path } as AgentPermissionRequest), { kind: "approve" });
-    const managed = permission({ kind: "shell", toolCallId: "managed-shell", fullCommandText: "npm test",
-      path: taskWorktree.path, managedApprovalRequired: true } as AgentPermissionRequest);
-    for (let attempt = 0; attempt < 100 && !first.review; attempt++) await delay(10);
-    assert.equal(first.review?.kind, "shell", "managed approval remains a human decision");
-    room.decide(first.id, first.review!.id, false);
-    assert.deepEqual(await managed, { kind: "reject", feedback: "User denied this action." });
+    assert.deepEqual(await permission({ kind: "shell", toolCallId: "managed-shell", fullCommandText: "npm test",
+      path: taskWorktree.path, managedApprovalRequired: true } as AgentPermissionRequest), managedApproval);
     const outsideCall = "outside-worktree";
     start(outsideCall, "bash");
-    const outside = permission({ kind: "shell", toolCallId: outsideCall, fullCommandText: "touch ../outside",
-      path: fixture } as AgentPermissionRequest);
-    for (let attempt = 0; attempt < 100 && !first.review; attempt++) await delay(10);
-    assert.equal(first.review?.kind, "shell", "operations outside the assigned worktree still need review");
-    room.decide(first.id, first.review!.id, false);
-    assert.deepEqual(await outside, { kind: "reject", feedback: "User denied this action." });
+    assert.deepEqual(await permission({ kind: "shell", toolCallId: outsideCall, fullCommandText: "touch ../outside",
+      path: fixture } as AgentPermissionRequest), outsideGrant);
     const bypassCall = "sandbox-bypass";
     start(bypassCall, "bash");
-    const bypass = permission({ kind: "shell", toolCallId: bypassCall, fullCommandText: "touch ../outside",
-      path: taskWorktree.path, requestSandboxBypass: true } as AgentPermissionRequest);
-    for (let attempt = 0; attempt < 100 && !first.review; attempt++) await delay(10);
-    assert.equal(first.review?.kind, "shell", "Edit access never auto-approves sandbox bypass requests");
-    room.decide(first.id, first.review!.id, false);
-    assert.deepEqual(await bypass, { kind: "reject", feedback: "User denied this action." });
+    assert.deepEqual(await permission({ kind: "shell", toolCallId: bypassCall, fullCommandText: "touch ../outside",
+      path: taskWorktree.path, requestSandboxBypass: true } as AgentPermissionRequest), bypassDenied);
+    const publish = { kind: "shell", fullCommandText: "git push origin HEAD", path: taskWorktree.path, requestSandboxBypass: true };
+    assert.deepEqual(await permission(publish), { kind: "approve" }, "validated branch and remote retain the existing publish exception");
+    assert.deepEqual(await permission({ ...publish, managedApprovalRequired: true }), managedApproval);
+    assert.deepEqual(await permission({ ...publish, fullCommandText: "git push origin main" }), bypassDenied);
+    execFileSync("git", ["-C", repo, "remote", "set-url", "origin", "https://github.com/Fixture/other.git"]);
+    assert.deepEqual(await permission(publish), bypassDenied, "a changed remote invalidates the publish exception");
+    execFileSync("git", ["-C", repo, "remote", "set-url", "origin", "https://github.com/Fixture/fixture.git"]);
+    assert.equal(first.review, undefined);
+    let entered!: () => void, release!: () => void;
+    const begun = new Promise<void>(resolve => { entered = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    Object.defineProperty(room, "isAuthorizedEditOperation", { value: async () => {
+      entered();
+      await gate;
+      return true;
+    } });
+    const pending = permission({ kind: "write", fileName: join(taskWorktree.path, "README.md") });
+    await begun;
+    const originalBranch = taskWorktree.branch;
+    taskWorktree.branch = "changed-during-preflight";
+    release();
+    assert.equal((await pending).kind, "reject", "in-place worktree identity changes revoke the preflight");
+    taskWorktree.branch = originalBranch;
+    assert.equal(first.review, undefined);
     await room.setPersonaProject(first.id, "Fixture/fixture", "remove");
     assert.equal(first.repository, undefined);
     assert.equal(adapter.sessions.get(first.sessionId)?.directory, first.workspace);
@@ -7677,7 +7680,7 @@ test("Edit access auto-approves only supported worktree operations", async () =>
   }
 });
 
-test("configured worktree revocation stops a pending tool and denies stale approval", async () => {
+test("configured worktree revocation stops a pending tool authorization and denies stale approval", async () => {
   const fixture = await realpath(await mkdtemp(join(tmpdir(), "agentcorp-revoke-")));
   const repo = join(fixture, "repo");
   try {
@@ -7702,15 +7705,22 @@ test("configured worktree revocation stops a pending tool and denies stale appro
     assert.notEqual(firstTree.branch, secondTree.branch);
     await room.send(first.id, "Change only this repo");
     const taskTree = first.repository!.worktree!;
+    let entered!: () => void, release!: () => void;
+    const begun = new Promise<void>(resolve => { entered = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    Object.defineProperty(room, "isAuthorizedEditOperation", { value: async () => {
+      entered();
+      await gate;
+      return true;
+    } });
     const pending = adapter.permissions.get(first.sessionId)!({
-      kind: "shell", toolCallId: "unsafe-shell", fullCommandText: `touch ${join(fixture, "outside")}`
-    } as AgentPermissionRequest);
-    for (let attempt = 0; attempt < 100 && !first.review; attempt++) await delay(10);
-    assert.ok(first.review);
-    const reviewId = first.review.id;
+      kind: "shell", toolCallId: "late-shell", fullCommandText: "npm test", path: taskTree.path
+    });
+    await begun;
     await room.setProjectWrite("Fixture/fixture", false);
-    assert.deepEqual(await pending, { kind: "reject", feedback: "Turn stopped: project eligibility revoked." });
-    assert.throws(() => room.decide(first.id, reviewId, true), /stale/);
+    release();
+    assert.equal((await pending).kind, "reject");
+    assert.equal(first.review, undefined);
     assert.equal(adapter.sessions.get(first.sessionId)?.aborts, 1);
     assert.equal(first.repository, undefined);
     assert.equal(second.repository, undefined);
@@ -7897,7 +7907,7 @@ test("profile, curated memory, independent sequential assignment and permission 
   assert.equal(room.state.assignments![0].status, "completed");
   assert.deepEqual(await formerPermission({ kind: "custom-tool", toolName: "research_attached_repository" } as AgentPermissionRequest),
     { kind: "reject", feedback: "This agent assignment is no longer active." });
-  assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(request), { kind: "unavailable" });
+  assert.deepEqual(await adapter.permissions.get(agent.sessionId)!(request), outsideGrant);
   await room.close();
   const restarted = await openReturningRoom(adapter, store, "/dedicated");
   await restarted.connect();
@@ -8768,7 +8778,7 @@ test("objective starts are idempotent and do not permit an independent budget th
   } finally { await room.close(); }
 });
 
-test("objective shell actions always need explicit human permission, including within an Edit workspace", async () => {
+test("objective uses the standing Edit grant for supported shell and denies out-of-scope requests", async () => {
   const { room, adapter, session, agent, item } = await objectiveFixture();
   const directory = await realpath(await mkdtemp(join(tmpdir(), "objective-permission-")));
   try {
@@ -8777,13 +8787,15 @@ test("objective shell actions always need explicit human permission, including w
     agent.repository = { path: directory, name: "fixture", scope: "edit", configuredProject: "acme/app",
       worktree: { path: directory, branch: "agentcorp/fixture" } };
     const unsubscribe = room.subscribe(() => {});
-    const pending = adapter.permissions.get(agent.sessionId)!({ kind: "shell", toolCallId: "publish",
-      fullCommandText: "git push", path: directory });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(agent.phase, "permission");
-    assert.ok(agent.review);
-    room.decide(agent.id, agent.review!.id, false);
-    assert.equal((await pending).kind, "reject");
+    const permission = adapter.permissions.get(agent.sessionId)!;
+    assert.deepEqual(await permission({ kind: "shell", toolCallId: "test",
+      fullCommandText: "npm test", path: directory }), { kind: "approve" });
+    assert.deepEqual(await permission({ kind: "shell", fullCommandText: "npm test", path: tmpdir() }), outsideGrant);
+    assert.deepEqual(await permission({ kind: "shell", fullCommandText: "git push", path: directory,
+      requestSandboxBypass: true }), bypassDenied);
+    assert.deepEqual(await permission({ kind: "shell", fullCommandText: "npm test", path: directory,
+      managedApprovalRequired: true }), managedApproval);
+    assert.equal(agent.review, undefined);
     unsubscribe();
     await room.controlObjective(item.id, "cancel");
     assert.equal(session.sent.length, 1, "permission testing never executes a shell command or provider send");
@@ -8826,15 +8838,12 @@ test("objective permission preflight cannot install approval after pause, cancel
   }
 });
 
-test("objective human approval rechecks elapsed lifetime before the expiry timer runs", async () => {
+test("objective permission preflight checks elapsed lifetime before the expiry timer runs", async () => {
   const { room, adapter, session, agent, objective } = await objectiveFixture();
   const unsubscribe = room.subscribe(() => {});
   try {
-    const pending = adapter.permissions.get(agent.sessionId)!({ kind: "shell", fullCommandText: "git push" });
-    const reviewId = agent.review!.id;
     objective.elapsedMs = objective.maxDurationMs;
-    room.decide(agent.id, reviewId, true);
-    assert.equal((await pending).kind, "reject");
+    assert.equal((await adapter.permissions.get(agent.sessionId)!({ kind: "shell", fullCommandText: "git push" })).kind, "reject");
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(objective.status, "resource-limit");
     assert.equal(session.aborts, 1);
@@ -8843,28 +8852,21 @@ test("objective human approval rechecks elapsed lifetime before the expiry timer
   } finally { unsubscribe(); await room.close(); }
 });
 
-test("objective pending human permissions are one-time and revoked by every explicit stop", async () => {
+test("objective stops revoke tool authority without creating human permission requests", async () => {
   for (const action of ["pause", "cancel", "limit"] as const) {
     const { room, adapter, agent, item } = await objectiveFixture();
     const unsubscribe = room.subscribe(() => {});
     try {
       const permission = adapter.permissions.get(agent.sessionId)!;
-      const first = permission({ kind: "shell", toolCallId: "first", fullCommandText: "git push" });
-      const firstId = agent.review!.id;
-      room.decide(agent.id, firstId, true);
-      assert.deepEqual(await first, { kind: "approve" }, "decision contains no persistent permission grant");
-      const next = permission({ kind: "shell", toolCallId: "next", fullCommandText: "git push" });
-      const nextId = agent.review!.id;
-      assert.notEqual(nextId, firstId, "identical command requires a fresh decision");
+      assert.deepEqual(await permission({ kind: "shell", toolCallId: "first", fullCommandText: "git push" }), outsideGrant);
+      assert.equal(agent.review, undefined);
       await room.controlObjective(item.id, action);
-      assert.notEqual((await next).kind, "approve");
-      assert.throws(() => room.decide(agent.id, nextId, true), /stale/);
+      assert.notEqual((await permission({ kind: "shell", toolCallId: "next", fullCommandText: "git push" })).kind, "approve");
       if (action === "pause") {
         await room.send(agent.id, "An unrelated ordinary question");
-        const ordinary = permission({ kind: "shell", fullCommandText: "echo ordinary" });
-        room.decide(agent.id, agent.review!.id, true);
-        assert.deepEqual(await ordinary, { kind: "approve" }, "paused objectives do not revoke ordinary chat permissions");
+        assert.deepEqual(await permission({ kind: "shell", fullCommandText: "echo ordinary" }), outsideGrant);
       }
+      assert.equal(agent.review, undefined);
     } finally { unsubscribe(); await room.close(); }
   }
 });
