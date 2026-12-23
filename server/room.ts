@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { execFile } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { AGENT_TASK_EVENT_TYPES, CURRENT_ROOM_SCHEMA_VERSION, MAX_AGENTS, MAX_TEAM_DELEGATION_TASKS, type Adapter, type Agent, type AgentPersona, type AgentTask, type AgentTaskCheckProfile, type AgentTaskCheckpoint, type AgentTaskEvent, type AgentTaskEventType, type AgentTaskReviewVersion, type AgentWorkItem, type AgentDelegationProposalInput, type AgentDelegationTask, type AgentPermissionDecision, type AgentPermissionRequest, type NewAgentProfile, type QueuedPrompt,
   type AgentRuntimeEvent, type AgentTraceStep, type AgentTaskReview, type Assignment, type LiveSession, type Meeting,
   type MeetingIntegrationWorktree, type Message, type Review, type Room, type RepositoryRequest } from "./types.js";
@@ -9675,14 +9676,33 @@ ${delegationTeam}
     if (objectivePermissionActive && !objectivePermissionActive()) {
       return { kind: "reject", feedback: "This objective no longer authorizes tool execution." };
     }
-    if (request.managedApprovalRequired === true || invocation?.managedSettingsEnabled === true) {
+    const managedApprovalRequired = () => request.managedApprovalRequired === true || invocation?.managedSettingsEnabled === true;
+    if (managedApprovalRequired()) {
       return { kind: "reject", feedback: "This action requires managed approval, which autonomous tool authorization cannot provide." };
     }
     if (activeTask?.repositoryAccess === "read" && (request.kind === "write" || request.kind === "shell")) {
       return { kind: "reject", feedback: "This task uses Read access. Use repository research to inspect files." };
     }
     const repository = activeTask?.repositoryAccess === "read" ? undefined : agent.repository;
-    const editRepositoryGrant = repository && { ...repository, worktree: repository.worktree && { ...repository.worktree } };
+    const editRepositoryGrant = repository && structuredClone(repository);
+    const publishTask = activeTask && {
+      id: activeTask.id, agentId: activeTask.agentId, assignmentId: activeTask.assignmentId,
+      repository: activeTask.repository, branch: activeTask.branch, repositoryAccess: activeTask.repositoryAccess,
+      workItemId: activeTask.workItemId, runGroupId: activeTask.runGroupId
+    };
+    const publishTaskMatches = () => !!activeTask && !!publishTask && activeTask.status === "running" &&
+      activeTask.id === publishTask.id && activeTask.agentId === agentId && activeTask.assignmentId === assignmentId &&
+      activeTask.agentId === publishTask.agentId && activeTask.assignmentId === publishTask.assignmentId &&
+      activeTask.repository === publishTask.repository && activeTask.branch === publishTask.branch &&
+      activeTask.repositoryAccess === publishTask.repositoryAccess && activeTask.workItemId === publishTask.workItemId &&
+      activeTask.runGroupId === publishTask.runGroupId && this.objectiveFor(activeTask) === activeObjective &&
+      !!publishTask.repository && !!publishTask.branch && publishTask.repositoryAccess !== "read" &&
+      publishTask.repository.toLowerCase() === editRepositoryGrant?.configuredProject?.toLowerCase() &&
+      publishTask.repository.toLowerCase() === editRepositoryGrant?.remote?.fullName.toLowerCase() &&
+      publishTask.branch === editRepositoryGrant?.worktree?.branch &&
+      !!this.state.worktrees?.some(tree => tree.agentId === agentId &&
+        tree.repository.toLowerCase() === publishTask.repository!.toLowerCase() &&
+        tree.path === editRepositoryGrant.worktree!.path && tree.branch === publishTask.branch);
     const editGrant = editRepositoryGrant?.scope === "edit" && editRepositoryGrant.worktree &&
       editRepositoryGrant.configuredProject && this.canWrite(agent, editRepositoryGrant.configuredProject);
     const editApprovalAvailable = () => request.requestSandboxBypass !== true &&
@@ -9715,21 +9735,21 @@ ${delegationTeam}
       !!agent.repository.configuredProject && this.canWrite(agent, agent.repository.configuredProject)) {
       return { kind: "approve" };
     }
-    const publishAllowed = !this.objectiveFor(activeTask) && editGrant && request.requestSandboxBypass === true &&
+    const publishAllowed = publishTaskMatches() && editGrant && request.requestSandboxBypass === true &&
       invocation?.sessionId === agent.sessionId && !agent.archived && !this.lifecycle.has(agentId) && !agent.review &&
-      !agent.accessRequest && this.listeners.size && ["thinking", "working", "permission"].includes(agent.phase) &&
-      await this.isAuthorizedPublishOperation(agent, request);
+      !agent.accessRequest && ["thinking", "working", "permission"].includes(agent.phase) &&
+      await this.isAuthorizedPublishOperation(agentId, editRepositoryGrant, request);
     if (objectivePermissionActive && !objectivePermissionActive()) {
       return { kind: "reject", feedback: "This objective no longer authorizes tool execution." };
     }
-    if (publishAllowed && agent.assignmentId === assignmentId && invocation?.sessionId === agent.sessionId &&
+    if (publishAllowed && this.state.agents.find(item => item.id === agentId) === agent &&
+      agent.assignmentId === assignmentId && invocation?.sessionId === agent.sessionId &&
+      request.requestSandboxBypass === true && !managedApprovalRequired() &&
       this.activeTask(agentId) === activeTask && epoch === this.permissionEpochs.get(agentId) && !this.stopping.has(agentId) && !this.stopped.has(agentId) &&
       !this.meetingTurns.has(agentId) && !agent.archived && !this.lifecycle.has(agentId) && !agent.review &&
-      !agent.accessRequest && this.listeners.size && ["thinking", "working", "permission"].includes(agent.phase) &&
-      agent.repository?.scope === "edit" && !!agent.repository.worktree && !!editRepositoryGrant?.worktree &&
-      agent.repository.worktree.path === editRepositoryGrant.worktree.path &&
-      agent.repository.worktree.branch === editRepositoryGrant.worktree.branch &&
-      agent.repository.configuredProject?.toLowerCase() === editRepositoryGrant.configuredProject?.toLowerCase() &&
+      !agent.accessRequest && ["thinking", "working", "permission"].includes(agent.phase) &&
+      publishTaskMatches() && isDeepStrictEqual(agent.repository, editRepositoryGrant) &&
+      agent.repository?.scope === "edit" && !!agent.repository.worktree &&
       agent.repository.configuredProject && this.canWrite(agent, agent.repository.configuredProject)) {
       return { kind: "approve" };
     }
@@ -9778,8 +9798,7 @@ ${delegationTeam}
     return false;
   }
 
-  private async isAuthorizedPublishOperation(agent: Agent, request: AgentPermissionRequest): Promise<boolean> {
-    const grant = agent.repository;
+  private async isAuthorizedPublishOperation(agentId: string, grant: RepositoryGrant, request: AgentPermissionRequest): Promise<boolean> {
     if (request.kind !== "shell" || !grant?.worktree || typeof request.fullCommandText !== "string") return false;
     const workingDirectory = typeof request.path === "string" ? request.path :
       typeof request.resolvedWorkingDirectory === "string" ? request.resolvedWorkingDirectory : "";
@@ -9791,10 +9810,10 @@ ${delegationTeam}
     }
     try {
       const expectedBranch = grant.worktree.branch;
-      const ownershipGrant = { ...grant, worktree: { ...grant.worktree } };
-      await validateOwnedResearchWorktree(this.worktreeRoot, agent.id, ownershipGrant);
+      const ownershipGrant = structuredClone(grant);
+      await validateOwnedResearchWorktree(this.worktreeRoot, agentId, ownershipGrant);
       if (ownershipGrant.worktree?.branch !== expectedBranch) return false;
-      const identity = await validatePublishWorktree({ ...grant, worktree: { ...grant.worktree } });
+      const identity = await validatePublishWorktree(structuredClone(grant));
       return isPublishCommand(request.fullCommandText, identity.branch, identity.defaultBranch);
     } catch { return false; }
   }

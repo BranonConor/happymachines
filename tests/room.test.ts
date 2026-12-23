@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RoomController } from "../server/room.js";
@@ -7676,6 +7676,159 @@ test("Edit access auto-approves only supported worktree operations", async () =>
     await room.close();
     unsubscribe();
   } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
+test("unattended publication is bound to the running task, grant and objective", async () => {
+  const fixture = await realpath(await mkdtemp(join(tmpdir(), "agentcorp-publish-")));
+  const repo = join(fixture, "repo");
+  let room: RoomController | undefined;
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    await writeFile(join(repo, "README.md"), "Tracked\n");
+    execFileSync("git", ["-C", repo, "add", "README.md"]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"]);
+    execFileSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/Fixture/fixture.git"]);
+    const adapter = new MockAdapter();
+    room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated", join(fixture, "trees"), new FixtureSource(repo));
+    const agent = await createReady(room, 0);
+    await room.addProject((await room.lookupProject("fixture"))[0], false, true);
+    await room.send(agent.id, "Edit README.md in Fixture/fixture");
+    const permission = adapter.permissions.get(agent.sessionId)!;
+    const task = room.state.tasks!.at(-1)!;
+    const grant = agent.repository!;
+    const tree = grant.worktree!;
+    const publish = { kind: "shell", fullCommandText: "git push origin HEAD", path: tree.path, requestSandboxBypass: true };
+    const pr = { ...publish, fullCommandText: "gh pr create --fill --base main" };
+    assert.deepEqual(await permission(publish), { kind: "approve" });
+    assert.deepEqual(await permission(pr), { kind: "approve" });
+    const unsubscribe = room.subscribe(() => {});
+    assert.deepEqual(await permission(publish), { kind: "approve" });
+    unsubscribe();
+    for (const command of ["git push origin main", "git push other HEAD", "git push origin HEAD; echo x",
+      "gh pr create --fill --base other", "gh pr create --fill --repo other/repo", "echo hello"]) {
+      assert.deepEqual(await permission({ ...publish, fullCommandText: command }), bypassDenied, command);
+    }
+    assert.deepEqual(await permission({ ...publish, path: repo }), bypassDenied);
+    assert.deepEqual(await permission({ ...publish, possiblePaths: [repo] }), bypassDenied);
+    const linked = join(tree.path, "linked");
+    await symlink(repo, linked);
+    assert.deepEqual(await permission({ ...publish, path: linked }), bypassDenied);
+    assert.deepEqual(await permission({ ...publish, managedApprovalRequired: true }), managedApproval);
+    assert.deepEqual(await permission(publish, { sessionId: agent.sessionId, managedSettingsEnabled: true }), managedApproval);
+    execFileSync("git", ["-C", tree.path, "checkout", "-qb", "wrong-branch"]);
+    assert.deepEqual(await permission(publish), bypassDenied);
+    execFileSync("git", ["-C", tree.path, "checkout", "-q", tree.branch]);
+    execFileSync("git", ["-C", repo, "remote", "set-url", "--push", "origin", "https://github.com/Fixture/other.git"]);
+    assert.deepEqual(await permission(publish), bypassDenied);
+    execFileSync("git", ["-C", repo, "remote", "set-url", "--push", "origin", "https://github.com/Fixture/fixture.git"]);
+    execFileSync("git", ["-C", repo, "remote", "set-url", "--add", "--push", "origin", "https://github.com/Fixture/other.git"]);
+    assert.deepEqual(await permission(publish), bypassDenied);
+    execFileSync("git", ["-C", repo, "config", "--unset-all", "remote.origin.pushurl"]);
+    execFileSync("git", ["-C", repo, "remote", "set-url", "origin", "https://github.com/Fixture/other.git"]);
+    assert.deepEqual(await permission(publish), bypassDenied);
+    execFileSync("git", ["-C", repo, "remote", "set-url", "origin", "https://github.com/Fixture/fixture.git"]);
+
+    const original = Reflect.get(room, "isAuthorizedPublishOperation").bind(room);
+    const unownedGrant = structuredClone(grant);
+    unownedGrant.worktree!.path = repo;
+    assert.equal(await original(agent.id, unownedGrant, { ...publish, path: repo }), false);
+    for (const mutation of ["remote", "ref", "path", "branch", "task", "task-branch", "task-repository", "replacement", "assignment",
+      "registry", "session", "epoch", "write", "stop", "meeting", "lifecycle"] as const) {
+      let entered!: () => void, release!: () => void;
+      const begun = new Promise<void>(resolve => { entered = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      Object.defineProperty(room, "isAuthorizedPublishOperation", { configurable: true, value: async (...args: unknown[]) => {
+        const valid = await original(...args);
+        entered();
+        await gate;
+        return valid;
+      } });
+      const pending = permission(publish);
+      await begun;
+      const saved = structuredClone(grant);
+      const savedTask = structuredClone(task);
+      const savedRegistry = structuredClone(room.state.worktrees!);
+      const sessionId = agent.sessionId;
+      const epochs = Reflect.get(room, "permissionEpochs") as Map<string, string>;
+      const epoch = epochs.get(agent.id)!;
+      const project = room.state.projects![0];
+      const sharedWrite = project.sharedWrite;
+      const savedAssignment = agent.assignmentId;
+      const tasks = room.state.tasks!;
+      const stop = Reflect.get(room, "stopping") as Set<string>;
+      const meeting = Reflect.get(room, "meetingTurns") as Map<string, unknown>;
+      const lifecycle = Reflect.get(room, "lifecycle") as Set<string>;
+      if (mutation === "remote") grant.remote!.fullName = "Fixture/other";
+      if (mutation === "ref") grant.remote!.ref = "other";
+      if (mutation === "path") grant.path = fixture;
+      if (mutation === "branch") grant.worktree!.branch = "changed";
+      if (mutation === "task") task.status = "completed";
+      if (mutation === "task-branch") task.branch = "other";
+      if (mutation === "task-repository") task.repository = "Fixture/other";
+      if (mutation === "replacement") tasks.push({ ...task, id: "replacement" });
+      if (mutation === "assignment") agent.assignmentId = "replacement";
+      if (mutation === "registry") room.state.worktrees = [];
+      if (mutation === "session") agent.sessionId = "replacement";
+      if (mutation === "epoch") epochs.set(agent.id, "replacement");
+      if (mutation === "write") project.sharedWrite = false;
+      if (mutation === "stop") stop.add(agent.id);
+      if (mutation === "meeting") meeting.set(agent.id, {});
+      if (mutation === "lifecycle") lifecycle.add(agent.id);
+      release();
+      assert.equal((await pending).kind, "reject", mutation);
+      Object.assign(grant, saved);
+      Object.assign(task, savedTask);
+      if (mutation === "replacement") tasks.pop();
+      room.state.worktrees = savedRegistry;
+      agent.sessionId = sessionId;
+      epochs.set(agent.id, epoch);
+      project.sharedWrite = sharedWrite;
+      agent.assignmentId = savedAssignment;
+      stop.delete(agent.id);
+      meeting.delete(agent.id);
+      lifecycle.delete(agent.id);
+    }
+    Object.defineProperty(room, "isAuthorizedPublishOperation", { configurable: true, value: original });
+    assert.equal(agent.review, undefined);
+    adapter.sessions.get(agent.sessionId)!.emit(event("session.idle"));
+    assert.deepEqual(await permission(publish), bypassDenied, "a completed task cannot authorize publication");
+    await room.send(agent.id, "/goal Edit README.md in Fixture/fixture");
+    const objectiveTask = room.state.tasks!.at(-1)!;
+    assert.ok(objectiveTask.workItemId);
+    const objectivePublish = { ...publish, path: agent.repository!.worktree!.path };
+    assert.deepEqual(await permission(objectivePublish), { kind: "approve" });
+    assert.deepEqual(await permission({ ...objectivePublish, fullCommandText: "gh pr create --fill --base main" }), { kind: "approve" });
+    const objectiveViewer = room.subscribe(() => {});
+    assert.deepEqual(await permission(objectivePublish), { kind: "approve" });
+    objectiveViewer();
+    const item = room.state.workItems!.find(item => item.id === objectiveTask.workItemId)!;
+    const objective = item.objective!;
+    for (const status of ["paused", "cancelled", "resource-limit", "replacement", "elapsed"] as const) {
+      let entered!: () => void, release!: () => void;
+      const begun = new Promise<void>(resolve => { entered = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      Object.defineProperty(room, "isAuthorizedPublishOperation", { configurable: true, value: async (...args: unknown[]) => {
+        const valid = await original(...args);
+        entered();
+        await gate;
+        return valid;
+      } });
+      const pending = permission(objectivePublish);
+      await begun;
+      if (status === "replacement") item.objective = structuredClone(objective);
+      else if (status === "elapsed") objective.elapsedMs = objective.maxDurationMs;
+      else objective.status = status;
+      release();
+      assert.equal((await pending).kind, "reject", status);
+      item.objective = objective;
+      if (status !== "elapsed") objective.status = "running";
+      else await (Reflect.get(room, "objectiveStops") as Map<string, Promise<void>>).get(item.id);
+    }
+    assert.equal(agent.review, undefined);
+  } finally {
+    await room?.close();
     await rm(fixture, { recursive: true, force: true });
   }
 });
