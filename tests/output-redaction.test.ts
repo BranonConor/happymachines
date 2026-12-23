@@ -31,6 +31,9 @@ test("delta-only completion masks stored and configured-env prefixes without cut
   assert.equal(redactor.finish("aaa"), "[redacted]");
   assert.equal(redactor.finish("aaa-long"), "[redacted]");
   assert.equal(redactor.finish("complete safe answer."), "complete safe answer.");
+  const overlap = new CredentialOutputRedactor();
+  overlap.register(["abcdef", "bc"]);
+  assert.equal(overlap.finish("abc"), INCOMPLETE_CREDENTIAL);
   assert.equal(redactor.redact("not-a-secret"), "not-a-secret");
   assert.equal(safeProviderError(new Error("environment-canary/env-access"), env, ["CUSTOM_MODEL"]),
     "[redacted]/[redacted]");
@@ -79,7 +82,7 @@ test("typical registry protects an 8 Ki-character answer without changing safe t
   t.diagnostic(`Synthetic 12-literal / 8 Ki-character idle finish: median ${durations[25]!.toFixed(3)} ms, p95 ${durations[47]!.toFixed(3)} ms (50 samples; not a latency guarantee).`);
 });
 
-test("near-capacity registry handles a maximum-size answer with many interleaved matches", { timeout: 10_000 }, t => {
+test("near-capacity scans fail closed before monopolizing the event loop", async t => {
   const redactor = new CredentialOutputRedactor();
   const long = Array.from({ length: 64 }, (_, index) =>
     `large-${String(index).padStart(3, "0")}-` + "z".repeat(63 * 1024 - 10));
@@ -88,11 +91,73 @@ test("near-capacity registry handles a maximum-size answer with many interleaved
   const cycle = short.map(value => `safe ${value}; `).join("");
   const answer = cycle.repeat(Math.ceil(1024 * 1024 / cycle.length)).slice(0, 1024 * 1024 - 6) + "small-";
   const started = performance.now();
-  const safe = redactor.finish(answer);
-  t.diagnostic(`Synthetic 4,096-literal / near-4 Mi-character registry / 1 Mi-character idle finish: ${(performance.now() - started).toFixed(1)} ms, synchronous main-thread scan.`);
-  assert.ok(safe.startsWith("safe [redacted]; safe [redacted];"));
-  assert.ok(safe.endsWith(INCOMPLETE_CREDENTIAL));
-  assert.doesNotMatch(safe, /small-\d{4}/);
+  const responsive = new Promise<number>(resolve => setImmediate(() => resolve(performance.now() - started)));
+  assert.equal(redactor.finish(answer), OUTPUT_REDACTION_UNAVAILABLE);
+  const elapsed = await responsive;
+  t.diagnostic(`Near-capacity scan: event-loop callback after ${elapsed.toFixed(1)} ms.`);
+  assert.ok(elapsed < 500, "work ceiling must release the shared loop, not run the old multi-second scan");
+  assert.equal(redactor.unavailable, true);
+});
+
+test("repetitive overlapping literals and arbitrary display lengths exhaust work safely", async t => {
+  for (const finish of [false, true]) {
+    const redactor = new CredentialOutputRedactor();
+    redactor.register(Array.from({ length: 4096 }, (_, index) =>
+      "a".repeat(index % 1000 + 1) + String(index)));
+    const started = performance.now();
+    const responsive = new Promise<number>(resolve => setImmediate(() => resolve(performance.now() - started)));
+    const answer = "a".repeat(128 * 1024);
+    assert.equal(finish ? redactor.finish(answer) : redactor.redact(answer), OUTPUT_REDACTION_UNAVAILABLE);
+    const elapsed = await responsive;
+    t.diagnostic(`Repetitive overlap ${finish ? "finish" : "redact"}: event-loop callback after ${elapsed.toFixed(1)} ms.`);
+    assert.ok(elapsed < 500);
+  }
+  const large = new CredentialOutputRedactor();
+  large.register(["synthetic"]);
+  assert.equal(large.redact("x".repeat(8 * 1024 * 1024)), OUTPUT_REDACTION_UNAVAILABLE);
+  assert.equal(large.finish("small safe retry"), OUTPUT_REDACTION_UNAVAILABLE);
+  const registration = new CredentialOutputRedactor();
+  assert.throws(() => registration.register(Array(100_000).fill("same")), { message: OUTPUT_REDACTION_UNAVAILABLE });
+  const overlap = new CredentialOutputRedactor();
+  overlap.register(["a", "aa", "aaa", "aaaa", "aaaaa"]);
+  const started = performance.now();
+  const responsive = new Promise<number>(resolve => setImmediate(() => resolve(performance.now() - started)));
+  assert.equal(overlap.redact("a".repeat(128 * 1024)), OUTPUT_REDACTION_UNAVAILABLE);
+  const elapsed = await responsive;
+  t.diagnostic(`Repeated full-match/heap work: event-loop callback after ${elapsed.toFixed(1)} ms.`);
+  assert.ok(elapsed < 500);
+});
+
+test("bounded matcher preserves earliest longest literal replacement across overlapping inputs", () => {
+  let seed = 41;
+  const next = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed; };
+  for (let sample = 0; sample < 200; sample++) {
+    const word = (length: number) => Array.from({ length }, () => "abc"[next() % 3]).join("");
+    const literals = Array.from({ length: 8 }, () => word(next() % 8 + 1));
+    const text = word(120);
+    let expected = "";
+    for (let index = 0; index < text.length;) {
+      const literal = literals.filter(value => text.startsWith(value, index)).sort((a, b) => b.length - a.length)[0];
+      expected += literal ? "[redacted]" : text[index];
+      index += literal?.length ?? 1;
+    }
+    const redactor = new CredentialOutputRedactor();
+    redactor.register(literals);
+    assert.equal(redactor.redact(text), expected);
+  }
+});
+
+test("registration admits the combined memory limits and bounds duplicate candidate work", async t => {
+  const literals = Array.from({ length: 4096 }, (_, index) =>
+    String(index).padStart(4, "0") + "z".repeat(1020));
+  const redactor = new CredentialOutputRedactor();
+  const started = performance.now();
+  const responsive = new Promise<number>(resolve => setImmediate(() => resolve(performance.now() - started)));
+  redactor.register(literals);
+  assert.equal(redactor.redact(""), "");
+  const elapsed = await responsive;
   assert.equal(redactor.unavailable, false);
-  assert.equal(redactor.redact(long[63]!), "[redacted]");
+  t.diagnostic(`Combined 4,096-literal / exact-4 Mi-character registration: event-loop callback after ${elapsed.toFixed(1)} ms.`);
+  assert.ok(elapsed < 500);
+  assert.throws(() => redactor.register(Array(100_000).fill("same")), { message: OUTPUT_REDACTION_UNAVAILABLE });
 });

@@ -62,9 +62,19 @@ overflow fails the turn and requests abort. Registration is atomic, with a
 4,096-literal / 64 Ki-code-unit-per-literal / 4 Mi-code-unit-total limit and
 no silent eviction. Capacity failure latches protection unavailable, rejects
 new candidates and fails further protected output until restart. The matcher
-uses literal searches, a bounded candidate heap and longest-first ties, not
-credential-sized regexes; completion-prefix matching uses a linear prefix
-table per literal. See [the precise covered fields and exclusions](safety-and-data.md#bounded-application-output-credential-redaction).
+uses explicitly metered prefix-table literal searches, a bounded candidate heap
+and longest-first ties, not credential-sized regexes or unmetered `indexOf`.
+Completion-prefix matching shares each literal's prefix table. Per-call scan
+work is capped at 1 Mi units, reserving three times source length and marker
+growth for copying, plus table allocation, comparisons/fallbacks and heap work
+(including rejected overlaps). Candidate registration has a separate 16 Mi-unit
+pre-hash budget that still accepts the combined memory
+limits. Work exhaustion latches the same fixed unavailable failure: no raw
+fallback or partial success. Event ingress fails the affected task before
+publishing, blocks its objective, and performs protected terminal cleanup once;
+abort-induced idle/error callbacks cannot re-abort, complete or reconnect it.
+Matching is still synchronous, not a hard real-time deadline or worker boundary.
+See [the precise covered fields, work bounds and exclusions](safety-and-data.md#bounded-application-output-credential-redaction).
 This does not establish OS/runtime isolation, universal HTTP/log sanitation,
 historical cleanup or network containment.
 

@@ -1368,20 +1368,38 @@ test("protected output bounds fail explicitly, preserve terminal control, and pe
     assert.equal(agent.messages.at(-1)?.content, INTERRUPTED_OUTPUT);
     session.emit(event("assistant.message", { content: "Late text must not replace the error." }));
     assert.ok(!JSON.stringify(room.state).includes("Late text"));
+    session.emit(event("session.idle"));
+    session.emit(event("session.idle"));
+    assert.equal(session.aborts, 1);
+    assert.equal(agent.phase, "error");
+    assert.equal(room.state.tasks!.at(-1)?.status, "failed");
     await room.send(agent.id, "Start a new safe turn.");
     session.emit(event("assistant.message", { content: "Fresh safe answer." }));
     session.emit(event("session.idle"));
     assert.equal(agent.messages.at(-1)?.content, "Fresh safe answer.");
 
     await room.send(agent.id, "Now the credential registry is unavailable.");
+    const failedTask = room.state.tasks!.at(-1)!;
+    const other = await createReady(room, 1);
+    await room.send(other.id, "Keep another turn active for stop control.");
     assert.throws(() => redactor.register(["x".repeat(64 * 1024 + 1)]));
     session.emit(event("assistant.message_delta", { deltaContent: "must-not-escape" }));
     assert.equal(agent.phase, "error");
     assert.equal(room.state.error, OUTPUT_REDACTION_UNAVAILABLE);
-    assert.equal(room.state.tasks!.at(-1)?.status, "failed");
-    assert.equal(room.state.tasks!.at(-1)?.error, OUTPUT_REDACTION_UNAVAILABLE);
+    assert.equal(failedTask.status, "failed");
+    assert.equal(failedTask.error, OUTPUT_REDACTION_UNAVAILABLE);
     assert.ok(!JSON.stringify(room.state).includes("must-not-escape"));
+    const aborts = session.aborts;
+    session.emit(event("session.idle"));
+    session.emit(event("session.idle"));
+    assert.equal(session.aborts, aborts, "terminal callbacks must not request another abort");
+    assert.equal(agent.phase, "error");
+    assert.equal(failedTask.status, "failed");
     await assert.rejects(room.send(agent.id, "Try another turn."), { message: OUTPUT_REDACTION_UNAVAILABLE });
+    await assert.rejects(room.stop(agent.id), /No active turn to stop/);
+    await room.stop(other.id);
+    assert.equal(adapter.sessions.get(other.sessionId)!.aborts, 1);
+    await room.close();
   } finally { await room.close(); }
 });
 
@@ -1424,6 +1442,74 @@ test("provider display strings and nested summary inputs are sanitized before fo
   } finally { await room.close(); }
 });
 
+test("scan-work failures block objectives once, retain terminal failure and keep disconnect usable", async () => {
+  for (const surface of ["final", "idle", "plan", "tool", "arguments", "error", "buffer", "registry"] as const) {
+    const adapter = new MockAdapter();
+    const store = new MemoryStore();
+    const redactor = new CredentialOutputRedactor();
+    redactor.register(["scan-credential-canary"]);
+    const room = await openProtectedRoom(adapter, store, redactor);
+    try {
+      await room.addModelProfile({ id: "fixture-claude", kind: "anthropic", engine: "claude-code",
+        model: "fixture", connectionId: "fixture-account" });
+      await room.chooseDefaultModelProfile("fixture-claude");
+      const agent = await createReady(room, 0);
+      await room.send(agent.id, "/goal Exercise output failure without continuing.");
+      const session = adapter.sessions.get(agent.sessionId)!;
+      const task = room.state.tasks!.at(-1)!;
+      const objective = room.state.workItems!.at(-1)!.objective!;
+      const source = ("scan-credential-canary" + "x".repeat(ASSISTANT_BUFFER_LIMIT)).slice(0, ASSISTANT_BUFFER_LIMIT);
+      session.emit(event("assistant.message_delta", { deltaContent: "Unfinished private draft" }));
+      if (surface === "buffer") session.emit(event("assistant.message_delta", { deltaContent: source }));
+      if (surface === "registry") {
+        assert.throws(() => redactor.register(["x".repeat(64 * 1024 + 1)]));
+        session.emit(event("session.idle"));
+      }
+      if (surface === "final") session.emit(event("assistant.message", { content: source }));
+      if (surface === "idle") {
+        session.emit(event("assistant.message_delta", { deltaContent: source.slice(50) }));
+        session.emit(event("session.idle"));
+      }
+      if (surface === "plan") session.emit(event("assistant.plan_updated", {
+        steps: [{ id: "step", title: source, status: "running" }],
+      }));
+      if (surface === "tool") session.emit(event("tool.execution_start", { toolCallId: "scan", toolName: source }));
+      if (surface === "arguments") session.emit(event("tool.execution_start", {
+        toolCallId: "scan", toolName: "read_file", arguments: JSON.stringify({ path: source }),
+      }));
+      if (surface === "error") session.emit(event("session.error", { message: source }));
+      assert.equal(redactor.unavailable, surface !== "buffer", surface);
+      assert.equal(task.status, "failed", surface);
+      assert.equal(task.error, surface === "buffer" ? ASSISTANT_BUFFER_EXCEEDED : OUTPUT_REDACTION_UNAVAILABLE, surface);
+      assert.equal(objective.status, "blocked", surface);
+      assert.equal(agent.phase, "error", surface);
+      await new Promise(resolve => setImmediate(resolve));
+      const aborts = session.aborts;
+      assert.equal(aborts, surface === "error" ? 0 : 1, surface);
+      const revision = room.state.revision;
+      for (let repeat = 0; repeat < 3; repeat++) {
+        session.emit(event("session.idle"));
+        session.emit(event("session.error", { message: "late callback" }));
+      }
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(session.aborts, aborts, surface);
+      assert.equal(room.state.revision, revision, "late terminal callbacks must not publish/reconnect");
+      assert.equal(session.sendCalls, 1, surface);
+      assert.equal(agent.providerReconnect, undefined, surface);
+      assert.equal(task.status, "failed", surface);
+      assert.equal(objective.status, "blocked", surface);
+      assert.equal(agent.phase, "error", surface);
+      assert.ok(!JSON.stringify(room.state).includes("scan-credential-canary"));
+      assert.ok(!JSON.stringify(store.saved).includes("scan-credential-canary"));
+      if (surface !== "buffer") await assert.rejects(room.send(agent.id, "Try again."), { message: OUTPUT_REDACTION_UNAVAILABLE });
+      await room.disconnectProviderAccount("claude-code", "fixture-account");
+      assert.ok(session.disconnects > 0);
+      assert.equal(task.status, "failed");
+      assert.equal(objective.status, "blocked");
+    } finally { await room.close(); }
+  }
+});
+
 test("tool-free meeting suggestions redact provider task and criteria text while preserving dependency IDs", async () => {
   const redactor = new CredentialOutputRedactor();
   redactor.register(["planning-secret-canary"]);
@@ -1447,7 +1533,9 @@ test("tool-free meeting suggestions redact provider task and criteria text while
       { agentId: a.id, task: "Inspect [redacted]", criteria: ["Protect [redacted]"], dependsOn: [] },
       { agentId: b.id, task: "Review safe results", criteria: ["Keep criteria unchanged"], dependsOn: [a.id] },
     ]);
-    assert.throws(() => redactor.register(["x".repeat(64 * 1024 + 1)]));
+    adapter.suggestions[0]!.task = "x".repeat(ASSISTANT_BUFFER_LIMIT);
+    await assert.rejects(room.draftMeetingPlan(meeting.id), { message: OUTPUT_REDACTION_UNAVAILABLE });
+    assert.equal(redactor.unavailable, true, "oversized provider suggestions must reject, not return a notice as a task");
     await assert.rejects(room.draftMeetingPlan(meeting.id), { message: OUTPUT_REDACTION_UNAVAILABLE });
   } finally { await room.close(); }
 });
@@ -1456,8 +1544,9 @@ test("tool-free advisory review redacts every display field before room persiste
   const root = await realpath(await mkdtemp(join(tmpdir(), "redaction-review-")));
   const token = "review-credential-canary";
   class ReviewAdapter extends MockAdapter {
+    oversized = false;
     async reviewTaskDiff(): Promise<NonNullable<AgentTask["automatedReview"]>> {
-      return { outcome: "needs-attention", summary: `Review ${token}`,
+      return { outcome: "needs-attention", summary: this.oversized ? "x".repeat(ASSISTANT_BUFFER_LIMIT) : `Review ${token}`,
         criteria: [{ status: "needs-work", note: `Criterion ${token}` }],
         findings: [{ severity: "warning", title: `Title ${token}`, detail: `Detail ${token}`, path: `src/${token}.ts`, line: 1 }],
         codeFingerprint: "ignored", criteriaFingerprint: "ignored", reviewer: "fixture", reviewedAt: 0 };
@@ -1491,6 +1580,10 @@ test("tool-free advisory review redacts every display field before room persiste
     assert.equal(task.automatedReview?.criteria[0]?.note, "Criterion [redacted]");
     assert.deepEqual(task.automatedReview?.findings[0], { severity: "warning", title: "Title [redacted]",
       detail: "Detail [redacted]", path: "src/[redacted].ts", line: 1 });
+    const savedReview = structuredClone(task.automatedReview);
+    adapter.oversized = true;
+    await assert.rejects(room.reviewTaskDiff(task.id), { message: OUTPUT_REDACTION_UNAVAILABLE });
+    assert.deepEqual(task.automatedReview, savedReview, "work failure must not save a successful-looking advisory review");
     await room.close();
     assert.ok(!JSON.stringify(store.saved).includes(token));
   } finally {

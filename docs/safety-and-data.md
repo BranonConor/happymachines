@@ -139,14 +139,34 @@ remain available. Do not retry sign-in repeatedly after that notice. Review
 the configured/stored credential volume before restarting; oversized stored
 registries prevent startup.
 
-Matching runs synchronously on the server's main thread. Large answers and
-near-capacity registries can block every agent and HTTP request for seconds;
-these memory limits are not response-time guarantees. The boundary processes
-new display fields, not whole room snapshots, and idle completion performs one
-literal replacement pass after checking the ambiguous suffix. It does not yield
-to other requests or impose a scan deadline. The synthetic matcher tests report
-typical-size and near-capacity timings; these are measurements, not service-level
-guarantees.
+Matching still runs synchronously on the server's shared main thread, but each
+`redact`/`finish` call has a separate **1,048,576-unit scan-work ceiling**.
+It reserves three units per source code unit for slicing/assembly/suffix
+removal, then charges prefix-table allocation/construction, comparison/fallback
+loops, candidate-heap operations (including rejected overlaps) and three units
+per replacement-marker code unit for expansion/copying.
+Explicitly metered prefix-table searches replace repeated native `indexOf`
+scans. Registration checks candidate lengths/count work before hashing strings,
+with a 16,777,216-unit ceiling (1,024 per candidate plus three times its string length);
+this still admits all 4,096 literals and all 4,194,304 registered code units
+together. Oversized display strings fail before scanning. Tool-input JSON is
+length-checked before parsing, and file-change summaries inspect only their
+first eight change rows.
+
+Work exhaustion discards the attempted result, latches protection unavailable,
+and shows the fixed restart/reduce-volume notice instead of source text or a
+successful completion. The affected task fails and any running objective is
+blocked; late terminal callbacks neither complete it nor request another abort
+or automatic reconnect. Stop/disconnect/shutdown remain available. No literals
+are evicted and the credential memory limits are unchanged. A valid large
+registry/answer can therefore fail explicitly even below its memory bounds.
+
+These are deterministic algorithmic work bounds, **not wall-clock guarantees**
+or a claim that memory limits bound CPU. The scanner does not yield or use a
+worker. The boundary processes new display fields, not whole room snapshots.
+Synthetic tests measure typical-size operation and event-loop callbacks after
+near-capacity, repetitive/overlapping and maximum-registration cases; those
+measurements are not service-level guarantees.
 
 This is **application-output defense in depth**, not DLP or credential
 isolation. Matching is exact and case-sensitive. Unknown, historical,

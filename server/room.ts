@@ -897,6 +897,10 @@ function summarizeToolInput(toolName: string, value: unknown, redact: (text: str
   if (value && typeof value === "object" && !Array.isArray(value)) {
     input = value as Record<string, unknown>;
   } else if (typeof value === "string") {
+    if (value.length > ASSISTANT_BUFFER_LIMIT) {
+      redact(value);
+      return undefined;
+    }
     // Providers don't all serialize tool arguments the same way. Accept a
     // JSON-encoded object, and accept a plain string only for shell tools;
     // the shell summarizer below reduces it to a safe command label.
@@ -933,7 +937,7 @@ function summarizeToolInput(toolName: string, value: unknown, redact: (text: str
   // identity itself is enough context for the trace, so don't persist them.
   if (["applypatch", "edit", "write", "filechange"].includes(tool)) {
     const changes = Array.isArray(input.changes) ? input.changes : [];
-    const paths = changes.flatMap(change => {
+    const paths = changes.slice(0, 8).flatMap(change => {
       if (!change || typeof change !== "object") return [];
       const path = (change as Record<string, unknown>).path;
       return typeof path === "string" ? [redact(path).split(/[\\/]/).filter(Boolean).at(-1) ?? "file"] : [];
@@ -2453,9 +2457,10 @@ export class RoomController {
   }
 
   private failAssistantOutput(agent: Agent, taskId: string | undefined, reason: string): void {
+    if (this.assistantOutputBlocked.has(agent.id)) return;
     this.finishAssistantBuffer(agent, true);
     this.assistantOutputBlocked.add(agent.id);
-    this.event(agent.id, { type: "session.error", data: { message: reason }, ...(taskId ? { taskId } : {}) });
+    this.event(agent.id, { type: "session.error", data: { message: reason }, ...(taskId ? { taskId } : {}) }, true);
     void this.sessions.get(agent.id)?.abort().catch(error => {
       this.report(new Error(`Could not stop the failed protected output turn: ${this.redact(error)}`), agent);
     });
@@ -5333,9 +5338,10 @@ export class RoomController {
       draft.criteria.some(item => item.status === "needs-work") || draft.findings.some(item => item.severity === "blocking")
         ? "needs-attention" : draft.outcome === "ready" && draft.criteria.some(item => item.status === "unclear")
           ? "inconclusive" : draft.outcome;
-    reviewTarget.automatedReview = { outcome,
-      summary: this.redact(reviewDiffTruncated
-        ? `${draft.summary} The visible diff was incomplete, so this is only a partial review.` : draft.summary).slice(0, 1000),
+    const summary = this.redact(reviewDiffTruncated
+      ? `${draft.summary} The visible diff was incomplete, so this is only a partial review.` : draft.summary).slice(0, 1000);
+    this.requireOutputProtection();
+    reviewTarget.automatedReview = { outcome, summary,
       criteria, findings, codeFingerprint: before.contentFingerprint, criteriaFingerprint, verificationSequence,
       reviewer: before.files.length === 0 ? "HappyMachines · no changed files" :
         `${profile.id} · ${profile.engine ?? profile.kind} · ${profile.model}`.slice(0, 120), reviewedAt: Date.now() };
@@ -6475,12 +6481,14 @@ export class RoomController {
     });
     const context = contextFor(meeting);
     const safeContext = this.redact(context);
+    this.requireOutputProtection();
     if (safeContext.length > 16_000) throw new Error("This team conversation is too long to plan safely. Shorten its shared notes and outcome, then try again.");
     const suggested = await this.adapter.draftMeetingPlan(planningProfile, safeContext);
     this.requireOutputProtection();
     const plan = suggested.map(item => ({
       ...item, task: this.redact(item.task), criteria: item.criteria.map(value => this.redact(value)),
     }));
+    this.requireOutputProtection();
     const latestMeeting = this.meeting(id);
     if (!(latestMeeting.status === "open" || latestMeeting.status === "interrupted") ||
       contextFor(latestMeeting) !== context) {
@@ -9373,7 +9381,7 @@ ${delegationTeam}
     }
   }
 
-  private event(agentId: string, event: AgentRuntimeEvent): void {
+  private event(agentId: string, event: AgentRuntimeEvent, protectedFailure = false): void {
     const agent = this.agent(agentId);
     if (agent.archived) return;
     // One persistent session can host many attempts. Require exact run identity
@@ -9389,8 +9397,9 @@ ${delegationTeam}
     // task.cancelled (and could briefly mark a meeting owner complete).
     if (this.stopping.has(agentId) || this.stopped.has(agentId)) return;
     if (this.shuttingDown) return;
-    if (this.assistantOutputBlocked.has(agentId) &&
-      event.type !== "session.idle" && event.type !== "session.error") return;
+    // The protected failure already performed terminal cleanup. In particular,
+    // abort-induced idle/error callbacks must not complete or restart the turn.
+    if (this.assistantOutputBlocked.has(agentId) && !protectedFailure) return;
     this.redact("");
     if (this.outputRedactor.unavailable && event.type !== "session.error") {
       this.failAssistantOutput(agent, event.taskId, OUTPUT_REDACTION_UNAVAILABLE);
@@ -9608,6 +9617,10 @@ ${delegationTeam}
         // transcript looking as if generation is still in progress.
         {
           this.finishAssistantBuffer(agent);
+          if (this.outputRedactor.unavailable) {
+            this.failAssistantOutput(agent, event.taskId, OUTPUT_REDACTION_UNAVAILABLE);
+            return;
+          }
           const pendingMessage = [...agent.messages].reverse().find(message => message.role === "assistant" && message.pending);
           if (pendingMessage) pendingMessage.pending = false;
         }
@@ -9676,6 +9689,11 @@ ${delegationTeam}
       default:
         return;
     }
+    if (this.outputRedactor.unavailable && event.type !== "session.error") {
+      this.failAssistantOutput(agent, event.taskId, OUTPUT_REDACTION_UNAVAILABLE);
+      return;
+    }
+    if (this.outputRedactor.unavailable) this.assistantOutputBlocked.add(agentId);
     const activeTask = this.activeTask(agentId);
     if (activeTask) activeTask.updatedAt = Date.now();
     agent.updatedAt = Date.now();
@@ -9688,7 +9706,7 @@ ${delegationTeam}
       event.type === "session.idle" || event.type === "session.error";
     void this.publish().then(async () => {
       if (refreshDiff && !(nextRound?.repository && nextRound.branch)) this.scheduleTaskDiffRefresh(refreshTask, event.type !== "tool.execution_progress");
-      if (event.type === "session.error") this.scheduleTransientReconnect(agent, agent.activity);
+      if (event.type === "session.error" && !this.assistantOutputBlocked.has(agentId)) this.scheduleTransientReconnect(agent, agent.activity);
       if (event.type === "session.error") return this.dispatchReadyMeetingFollowUps();
       if (!becameIdle) return undefined;
       if (nextRound?.repository && nextRound.branch && this.objectiveFor(nextRound)?.status === "running") {
