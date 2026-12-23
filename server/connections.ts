@@ -55,6 +55,8 @@ export class ConnectionStore {
   constructor(private readonly file: string, private readonly syncDirectory = syncCredentialDirectory,
     private readonly beforeRename: () => Promise<void> = async () => {}) {}
 
+  get credentialDirectory(): string { return dirname(this.file); }
+
   async init(): Promise<void> {
     if (!this.initialized) this.initialized = (async () => {
       let needsInitialWrite = true;
