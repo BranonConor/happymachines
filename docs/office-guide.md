@@ -145,13 +145,14 @@ without overwriting saved progress. Persistence errors revoke continuation, surf
 and require restarting and inspecting durable state before more work can be
 sent through that agent.
 
-A goal does not authorize consequential external actions. Objective shell
-operations require a one-time human permission decision even with Edit access;
-local supported file operations retain their existing repository checks.
-Pause, cancellation, and lifetime expiry revoke pending decisions and in-flight
-permission checks; a late approval cannot authorize a stopped objective.
-Publishing still needs explicit human authorization. An objective's budget
-covers one agent only: if team work is necessary, pause and create a separate
+An objective uses the existing Edit grant for supported worktree file and shell
+operations without a per-call review. Unsupported or out-of-scope requests are
+denied; managed approval cannot be supplied by this automatic policy. Pause,
+cancellation, and lifetime expiry revoke in-flight permission checks. The
+separately validated publishing exception excludes objectives and requires a
+connected viewer; unattended publishing is not supported. The worktree check
+is not a shell sandbox and does not by itself constrain command effects.
+An objective's budget covers one agent only: if team work is necessary, pause and create a separate
 authorized team request rather than escaping the objective budget through
 delegation.
 

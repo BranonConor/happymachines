@@ -93,8 +93,9 @@ The existing Claude Code implementation accepts a separate setup token and store
 token in an owner-only, **plaintext** local connection file. It does not establish
 that HappyMachines is approved to offer Claude subscription login. HappyMachines
 passes it to the Agent SDK as `CLAUDE_CODE_OAUTH_TOKEN`; it never reads private CLI credential files.
-Tool approval callbacks are translated to the room's permission review. Claude
-also receives HappyMachines' in-process repository research and access-request
+Tool approval callbacks are evaluated against the room's standing grants;
+unsupported or out-of-scope requests are denied, and managed approval is not
+bypassed. Claude also receives HappyMachines' in-process repository research and access-request
 tools, plus web search when it is configured. Repository research is read-only
 and limited to a matching grant; access requests record a request for the user
 and never grant access themselves. Meeting turns cannot call these tools. When a
