@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -41,12 +41,24 @@ test("isolated server rejects another state/port and releases ownership on SIGTE
     const port = await unusedPort();
     const secondPort = await unusedPort();
     const preload = fileURLToPath(new URL("./fixtures/deny-provider-fetch.mjs", import.meta.url));
-    const launch = (workspace: string, state: string, selectedPort: number) => spawn(process.execPath, [
+    const launch = (workspace: string, state: string, selectedPort: number, migrate = false) => spawn(process.execPath, [
       "--import", "tsx", "--import", preload, join(root, "server/main.ts"),
-      "--workspace", join(root, workspace), "--state", join(root, state), "--port", String(selectedPort)
+      "--workspace", join(root, workspace), "--state", join(root, state), "--port", String(selectedPort),
+      ...(migrate ? ["--migrate-provider-store"] : [])
     ], { cwd: root, env: { ...process.env, HOME: root, TMPDIR: join(root, "tmp"),
       HAPPYMACHINES_CODEX_HOME: join(root, "codex") }, stdio: ["ignore", "pipe", "pipe"] });
-    owner = launch("workspace-a", "state-a.json", port);
+    await mkdir(join(root, ".local"));
+    const legacy = join(root, ".local/connections.json");
+    const initial = JSON.stringify({ hostId: "fake-host", credentials: [] }, null, 2);
+    await writeFile(legacy, initial);
+    const noMigration = launch("workspace-a", "state-a.json", port);
+    let migrationError = "";
+    noMigration.stderr!.on("data", chunk => { migrationError += String(chunk); });
+    const [withoutFlag] = await once(noMigration, "exit");
+    assert.equal(withoutFlag, 1);
+    assert.match(migrationError, /explicit migration/);
+    assert.equal(await readFile(legacy, "utf8"), initial);
+    owner = launch("workspace-a", "state-a.json", port, true);
     let ownerErrors = "";
     owner.stderr!.on("data", chunk => { ownerErrors += String(chunk); });
     const lines = createInterface({ input: owner.stdout! });
@@ -55,8 +67,10 @@ test("isolated server rejects another state/port and releases ownership on SIGTE
       if (line.includes("HappyMachines SDK office:")) { ready = true; break; }
     }
     assert.ok(ready, ownerErrors);
-    const file = join(root, ".local/connections.json");
+    const file = join(root, ".local/provider-credentials/connections.json");
     const original = await readFile(file, "utf8");
+    assert.equal(original, initial);
+    await assert.rejects(lstat(legacy), { code: "ENOENT" });
     const loser = launch("workspace-b", "state-b.json", secondPort);
     let errors = "";
     loser.stderr!.on("data", chunk => { errors += String(chunk); });

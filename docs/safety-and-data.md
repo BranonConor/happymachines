@@ -57,7 +57,7 @@ Copilot and API-key profiles use the Copilot SDK runtime. ChatGPT plan profiles
 send prompts to the Responses API through Codex app-server; Claude Code profiles
 use Anthropic's Agent SDK. BYOM sends prompts, context, and tool content to the
 endpoint **you** configure. OAuth/setup tokens are stored as **unencrypted
-plaintext** in `.local/connections.json`, with owner-only Unix file permissions.
+plaintext** in `.local/provider-credentials/connections.json`, with owner-only Unix file permissions.
 Those permissions do not protect against processes running as the same user,
 administrators, or backups. The app requires explicit plaintext-storage consent
 before a new ChatGPT sign-in or Claude token save. Existing accounts are not
@@ -99,26 +99,56 @@ The current room-state schema is **version 37**. Stable work items preserve a us
 from observed workspace, tool, verification, or diff events. The conversation
 shows that checkpoint so an interrupted task can be retried with its last known
 progress in view. Provider accounts live separately from room state
-in `.local/connections.json`; include it only in encrypted local backups and do
+in `.local/provider-credentials/connections.json`; include it only in encrypted local backups and do
 not commit it. Only one server may use the installation's credential store at a
 time, even when servers use different workspaces, `--state` files, or ports.
-The store is the `connections.json` in the `.local` directory beside the
-running server's installation, with its parent directory resolved to its
-real path. Credential-file symbolic links and hard links are not supported.
-An exclusive `.local/connections.json.owner` marker is held until the server
-process exits, including while provider work is still in flight. A second
-server fails before loading the credential file or contacting a provider.
-This is a cooperative protocol for updated HappyMachines servers on a local
-filesystem; stop older versions before starting an updated one. It does not
-coordinate separate copies of the credential file containing the same tokens.
+The store lives in the `provider-credentials` directory beside the running
+installation, under the canonical `.local` directory. The credential file and
+private directory must not be symbolic links; the credential file must not
+have hard links. The directory is a storage boundary for future isolation
+work, **not an OS sandbox**: the server and provider runtimes remain trusted,
+and same-user processes and existing tool surfaces may still read it.
+Old copies, backups and previously created temporary files outside this
+directory are not protected by its location.
 
-An unclean exit can leave that marker behind; it is **not** automatically
-reclaimed based on a PID or age. To recover, first stop and verify that every
-HappyMachines server using this installation's credential store has exited,
-then remove only `.local/connections.json.owner` and restart. Never remove,
-rename, or replace a marker while an owner may still be running; doing so
-defeats the coordination. The marker is not a security boundary against other
-processes running as the same user. A crash or local write failure after a
+### Credential-store migration and recovery
+
+On an existing installation, stop every HappyMachines server, make an encrypted
+offline backup of `.local/connections.json`, then start once with
+`npm run start -- --migrate-provider-store` (include your usual startup flags).
+Without that flag startup refuses to move an existing store. The move preserves
+the file bytes and existing consent; no account is signed in, refreshed or
+disconnected by migration. If both old and new stores exist, if a legacy
+`connections.json.*.tmp` exists, or if an old owner marker cannot be verified,
+startup refuses to choose. Stop all servers, inspect and reconcile the files
+offline, and retain any needed backup encrypted. Other legacy backups are not
+discovered or moved automatically.
+
+Updated servers hold `.local/provider-credentials.owner` and
+`.local/provider-credentials/connections.json.owner` until process exit.
+They also retain `.local/connections.json.owner` **permanently** as a guard
+against older servers creating a divergent legacy store. A second updated
+server fails before loading credentials; older versions that respect the
+legacy ownership protocol fail on the guard. Versions predating that protocol
+must never be run against the same installation. This coordination does not
+cover separate copies of the credential file or hostile same-user processes.
+
+After an unclean exit, first stop and verify that **all** servers have exited.
+Only then remove stale active markers `.local/provider-credentials.owner` and
+`.local/provider-credentials/connections.json.owner`, if present, and restart.
+Do not remove the legacy guard during ordinary recovery. If migration stopped
+before the rename, retry with the migration flag; if the private store exists
+and the legacy store does not, restart normally. If both or neither exist,
+stop and reconcile or restore an encrypted backup offline: startup will not
+create an empty replacement. An incomplete or older legacy owner marker also
+requires offline inspection; never delete an active owner's marker.
+
+To roll back to an older ownership-aware release, stop all servers, preserve an
+encrypted copy of the current private store, and move that store back to
+`.local/connections.json` only if no legacy file is present. Then remove the
+permanent legacy guard **as the final offline step**, and start the older
+release. Do not retain two active stores or later restore an outdated token
+copy after refresh or disconnect. A crash or local write failure after a
 provider rotates a token can leave the saved token unusable; reconnecting may
 be necessary, and recovery is not guaranteed.
 

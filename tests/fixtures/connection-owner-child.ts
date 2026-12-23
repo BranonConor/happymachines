@@ -1,9 +1,11 @@
 import { ChatGPTSignIn } from "../../server/connections.js";
-import { openOwnedConnectionStore } from "../../server/connection-ownership.js";
+import { openOwnedConnectionStore, openPrivateConnectionStore } from "../../server/connection-ownership.js";
 
 const file = process.argv[2];
 try {
-  const store = await openOwnedConnectionStore(file);
+  const store = process.argv[3] === "private" || process.argv[3] === "migrate"
+    ? await openPrivateConnectionStore(file, process.argv[3] === "migrate")
+    : await openOwnedConnectionStore(file);
   if (process.argv[3] === "fail-after-open") throw new Error("injected startup failure");
   let delayed = false;
   const signin = new ChatGPTSignIn(store, "fixture", async () => {
