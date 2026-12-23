@@ -4,7 +4,10 @@
 
 **Milestone 41 source revision:** [`dd95066`](https://github.com/BranonConor/happymachines/commit/dd95066a4f2b441aeb8c410b273bee3a32d84b12)
 
-**Disposition:** Milestone 41 bounded provider-neutral onboarding and continuity acceptance **passes for synthetic local evidence only**. It is not a live-provider acceptance or a live-beta readiness claim. Copilot OAuth device sign-in is implemented but has no operator client ID configured. Regardless of OAuth configuration, account-backed Copilot model/runtime use is now hard-gated because the pinned runtime's token-to-tool-child boundary remains unverified. Provider policy, protocol, and isolation prerequisites also remain unresolved.
+**Milestones 42–46 handoff baseline:** `b71da8967187b45cd926a3b32cd26cab3c8e8ae6`,
+tree `aed6a36821389a1af37cfb1d134c90dd9aa2982b`.
+
+**Disposition:** Milestone 41 bounded provider-neutral onboarding and continuity acceptance **passes for synthetic local evidence only**. It is not a live-provider acceptance or a live-beta readiness claim. Copilot OAuth device sign-in is implemented; the prior review reported no operator client ID configured, and this handoff did not inspect the environment. Regardless of OAuth configuration, account-backed Copilot model/runtime use is now hard-gated because the pinned runtime's token-to-tool-child boundary remains unverified. Provider policy, protocol, and isolation prerequisites also remain unresolved.
 
 This is a point-in-time handoff, not a general release certification. Keep
 automated, scripted/mock, and live-provider evidence separate. A test pass does
@@ -19,9 +22,9 @@ is approved for this product.
 ## Approved follow-on milestones
 
 These are pending acceptance; the storage foundation alone does not satisfy
-autonomy, provider isolation, or live readiness. Milestones 39–41 remain
-blocked for live acceptance until their actual prerequisites and journeys are
-observed.
+autonomy, provider isolation, or live readiness. Completed historical
+milestones 39–41 are not reopened; their bounded acceptance is not evidence
+that separate live prerequisites and journeys have been satisfied.
 
 | Milestone | Status and acceptance criteria |
 | --- | --- |
@@ -31,9 +34,87 @@ observed.
 | 45 — Copilot account experience | **Pending:** use one operator-owned OAuth configuration and end-user device consent; verify account-bound model selection and task lifecycle, refresh, disconnect, cancellation and recovery. Account-backed runtime use stays disabled until its isolation prerequisite is met. |
 | 46 — acceptance and handoff | **Pending:** record observed synthetic and separately authorized live-provider journeys, sandbox/canary and failure evidence, limits, and safe preview behavior; update the handoff without treating mocks as live or OS-isolation proof. |
 
+### Current source and evidence boundary
+
+The handoff baseline incorporates #145 (Copilot account runtime gate,
+`feb00d58`), #146 (private credential store, `9f0b446`), #147 (ordinary
+shell boundary, `6882b18`), #149 (standing grants, `d33e8e5`), #148 (Claude
+sandbox configuration, `12985aba`), #150 (scoped publication, `e11938cb`),
+and #151 (bounded output redaction, `b71da896`). These merge revisions are
+source evidence, not a new test run or deployment certification.
+
+The desired interaction is an upfront repository and capability grant, not
+repeated prompts for every supported tool call. Reuse official provider
+controls where they can meet the requested boundary; fail closed or explicitly
+report unsupported behavior where they cannot. The HappyMachines host and
+official runtimes are trusted credential-bearing components. A worktree,
+standing grant, or clean child environment is not a general shell sandbox.
+Feature-routing and policy-configuration tests establish what the app requests
+and permits; only separately observed native enforcement can establish a
+specific supported OS/runtime boundary, and only a live journey establishes
+actual provider/account behavior.
+
+#151's protected display boundary, process-only literal registry, buffering,
+fail-closed capacity/work limits, and precise exclusions are documented in
+[safety and data](safety-and-data.md#bounded-application-output-credential-redaction).
+It is exact case-sensitive matching, not DLP, native isolation, protection of
+historical or transformed secrets, all logs/API responses, or shell/MCP/network
+access. Do not extrapolate its application-output coverage to other surfaces.
+
+The shared preview on port 4174 was preserved at the previously reported #143
+state; no safe interruption or release was authorized. It was not probed,
+restarted, or upgraded for this handoff. Do not present it as a deployment of
+the current baseline.
+
+### Remaining acceptance evidence
+
+| Route or boundary | Supported/configured today | Evidence still needed |
+| --- | --- | --- |
+| Copilot connected account | Product operator registers one GitHub OAuth App and configures its client ID once; each end user consents through device flow. SDK session token-provider dispatch was observed once with a synthetic invalid token, not a model turn. Account-backed runtime use is hard-gated; the ambient path remains separate. | For each supported runtime/platform, establish token isolation from shell, MCP and extension children through supported controls and/or appropriate observed boundary evidence, not a universal source-proof requirement. Keep the gate until satisfied. Then separately authorize and observe account-bound catalog/selection, task, rotation, disconnect/reconnect, cancellation and recovery. No claim is made for ambient credentials. |
+| ChatGPT / Codex | Account-bound plan routing and scripted app-server tests exist. The unpinned executable is discovered from the configured path, `PATH`, or the macOS ChatGPT app; current requests use legacy sandbox settings, not permission profiles. | Identify and pin/verify the actual runtime and platform; establish compatible protocol and effective managed/config policy, and demonstrate credential-store read/write denial and permitted workspace access for each claimed native tool, shell, MCP and subprocess boundary. Verify network limits separately. Profile identity alone is not final-rule proof. Then separately authorize live account/model, refresh, resume, disconnect and bounded task journeys. See the [version-specific source review](provider-auth-contract-findings.md#versioned-codex-permission-profile-source-evidence). |
+| Claude | SDK worker create/resume/relaunch requests command-sandbox credential directory read/write denies, including scratch sessions; synthetic configuration tests are not sandbox execution. | Confirm Anthropic's applicable third-party subscription approval or use an actually implemented, supported route. Verify effective managed policy, `allowRead` precedence, supported platform sandbox behavior and credential denial for the claimed command paths; evaluate direct native tools, MCP and subprocesses independently. Then separately authorize a live journey. |
+| Cross-provider / grants / publication | Private-store migration and ownership, standing worktree grants, and scoped unattended publication have source and synthetic coverage. #151 protects only its documented output surfaces. | Verify intended grant/revocation, unsupported operations, publication eligibility and denial, no-viewer execution, failure/recovery, and credential boundaries end to end under the claimed runtime/platform. Normal shell effects and network access require their own enforceable controls. Demonstrate any required time, turn and spend ceilings; a policy callback alone is not atomic execution or isolation proof. |
+
+### Safe validation sequence and authorization
+
+1. **Offline synthetic configuration:** With dedicated temporary workspaces,
+   synthetic credentials/canaries and isolated homes/configuration, exercise
+   each configuration and routing path, including failure, managed-policy
+   overrides, create/resume/relaunch, grants and revocation. A possible Codex
+   next step is a core config-loader test with an isolated synthetic home and
+   injected requirements, followed only if warranted by a carefully isolated
+   app-server test. Neither is performed here. A thread start may load
+   system/project/managed config, instructions and persistence even without a
+   turn: isolate or explicitly account for each input rather than assuming it
+   is hermetic.
+2. **Native boundary:** Obtain explicit authorization to execute the identified
+   official runtime, the exact version and supported OS/platform, an isolated
+   execution environment with no real HOME, ambient auth, real store or
+   external network, and a dedicated temporary credential directory and
+   workspace with fake canaries. Test allowed workspace operations and denied
+   reads/writes across every claimed native, command, MCP and child-process
+   path, including relevant managed policy and failure cases. Record exact
+   effective controls, versions, outcomes and unsupported or inconclusive
+   cases without exposing canary values. Do not equate synthetic config tests
+   or selected profile names with this result.
+3. **Live acceptance:** Separately obtain explicit approval for provider
+   authentication, the specific supported product/account route, model,
+   disposable owner-controlled repository and any external creation/upload,
+   allowed network and provider use, spend/time/turn caps, and operator setup.
+   Demonstrate the applicable isolation and enforcement first. Use isolated
+   state and a dedicated workspace, never real HOME or ambient credentials;
+   authorize publication separately if that journey is in scope. Record each
+   journey as pass, fail, inconclusive, blocked or not run. Authentication,
+   catalog lookup, and a model turn are distinct observations.
+
+These are staged prerequisites, not a blanket prohibition on all safe offline
+work. This handoff authorizes no provider-native execution, real-store or environment
+inspection, provider authentication, network probe, live request, or shared
+preview operation. No such action was performed.
+
 ## Milestone 41 bounded acceptance
 
-The source revision is the current `main` merge commit for PR #141. At the start
+The source revision was the `main` merge commit for PR #141 at that time. At the start
 of this acceptance, local `HEAD` and `origin/main` both resolved to
 `dd95066a4f2b441aeb8c410b273bee3a32d84b12`; its parents are
 `495e720b9b33347f9e05abae4287e2fb8bae45c2` and
@@ -47,7 +128,10 @@ npm test -- tests/provider-entry.test.ts tests/connections.test.ts tests/connect
 These are local fixtures, temporary credential files, fake account/model
 responses, and scripted runtimes. They make no real provider requests. The
 matrix records the test evidence by provider and journey; absence of a test
-result is not treated as a pass.
+result is not treated as a pass. These assertions are historical at `dd95066`:
+later #147/#149 changed ordinary and objective shell policy, and the later
+synthetic token-provider dispatch observation supersedes the earlier lack of
+dispatch evidence. Neither change establishes native enforcement.
 
 | Provider | Onboarding and account lifecycle | Returning, model, and assignment continuity | Runtime, tools, and result |
 | --- | --- | --- | --- |
