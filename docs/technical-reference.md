@@ -108,7 +108,7 @@ send secrets in prompts or search queries.
 ## Local data and recovery
 
 The default room state is `.local/state.json`; provider credentials are stored
-separately in `.local/connections.json` beside the server installation. Only
+separately in `.local/provider-credentials/connections.json` beside the server installation. Only
 one server may own that credential store at a time, regardless of `--state`,
 workspace or port; see [credential ownership and recovery](safety-and-data.md#state-backups-and-recovery).
 Scratch files use the selected

@@ -261,7 +261,7 @@ describe those two routes as the same implementation.
 
 ## Storage, consent, and account boundaries
 
-`server/connections.ts` atomically writes `.local/connections.json` with
+`server/connections.ts` atomically writes the credential file with
 owner-only directory/file modes on Unix. It is **plaintext JSON, not
 encrypted**, and permissions do not protect against the same OS user,
 privileged processes, backups, or every filesystem/platform. The Connected accounts UI discloses plaintext storage and requires affirmative

@@ -16,7 +16,7 @@ import { GitHubRepositories } from "./github-repositories.js";
 import { safeProviderError } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
 import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE, CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
-import { openOwnedConnectionStore } from "./connection-ownership.js";
+import { openPrivateConnectionStore } from "./connection-ownership.js";
 import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction } from "./connection-actions.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
@@ -51,8 +51,8 @@ const value = (flag: string): string | undefined => {
   const at = args.indexOf(flag);
   return at < 0 ? undefined : args[at + 1];
 };
-if (args.some(arg => arg.startsWith("--") && !["--workspace", "--port", "--state", "--max-team-tasks", "--max-task-history", "--manual-provider-startup"].includes(arg))) {
-  throw new Error("Use npm run dev, or pass --workspace ./sandbox [--port 4174] [--state .local/state.json] [--max-team-tasks 3] [--max-task-history 500] [--manual-provider-startup].");
+if (args.some(arg => arg.startsWith("--") && !["--workspace", "--port", "--state", "--max-team-tasks", "--max-task-history", "--manual-provider-startup", "--migrate-provider-store"].includes(arg))) {
+  throw new Error("Use npm run dev, or pass --workspace ./sandbox [--port 4174] [--state .local/state.json] [--max-team-tasks 3] [--max-task-history 500] [--manual-provider-startup] [--migrate-provider-store].");
 }
 // A clean, app-owned default lets the common `npm run dev` workflow work
 // without making the repository itself the agent's writable workspace.
@@ -78,7 +78,7 @@ if (!Number.isInteger(maxTaskHistory) || maxTaskHistory < 50 || maxTaskHistory >
 }
 process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
-const connectionStore = await openOwnedConnectionStore(resolve(root, "../.local/connections.json"));
+const connectionStore = await openPrivateConnectionStore(resolve(root, "../.local"), args.includes("--migrate-provider-store"));
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
 const copilotSignIn = new CopilotSignIn(connectionStore, {
   clientId: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID,

@@ -16,6 +16,21 @@ For later provider-policy and plaintext-storage findings, see the dated
 historical prerequisite table below is not evidence that a subscription route
 is approved for this product.
 
+## Approved follow-on milestones
+
+These are pending acceptance; the storage foundation alone does not satisfy
+autonomy, provider isolation, or live readiness. Milestones 39–41 remain
+blocked for live acceptance until their actual prerequisites and journeys are
+observed.
+
+| Milestone | Status and acceptance criteria |
+| --- | --- |
+| 42 — supported controls and foundation | **Partial:** establish a dedicated credential-store directory with explicit, recoverable legacy migration and cooperative ownership; inventory and use supported runtime controls without claiming sandbox enforcement from configuration tests. |
+| 43 — autonomous grants | **Pending:** approve repository and tool capabilities up front; exercise supported actions without per-tool prompts within those grants, and deny out-of-scope actions without silently broadening access, including publishing and scratch contexts. |
+| 44 — cross-provider secret protections | **Pending:** enforce and test credential isolation and output redaction across Claude, Codex and Copilot tool, native, MCP, subprocess, and relevant network surfaces; document OS/runtime limitations and fail clearly where protection is unavailable. Trust the server and official provider runtimes as credential-bearing components. |
+| 45 — Copilot account experience | **Pending:** use one operator-owned OAuth configuration and end-user device consent; verify account-bound model selection and task lifecycle, refresh, disconnect, cancellation and recovery. Account-backed runtime use stays disabled until its isolation prerequisite is met. |
+| 46 — acceptance and handoff | **Pending:** record observed synthetic and separately authorized live-provider journeys, sandbox/canary and failure evidence, limits, and safe preview behavior; update the handoff without treating mocks as live or OS-isolation proof. |
+
 ## Milestone 41 bounded acceptance
 
 The source revision is the current `main` merge commit for PR #141. At the start
