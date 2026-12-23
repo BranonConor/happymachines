@@ -10,14 +10,18 @@ as a hosted multi-user service. Repository access has two clear choices:
 **Read access** allows bounded research of a verified repository; **Edit
 access** allows reading and changing code in the agent's managed branch. Once
 Edit is granted, routine supported work tools are approved automatically in
-that branch, including ordinary validated shell requests when no browser is
-connected. Managed approval requirements and sandbox-bypass requests are not
-automatically approved by that path; objective shell actions still require a
-decision. There is no separate worktree-approval or autonomy switch.
+that branch, including validated shell requests for ordinary and objective
+turns when no browser is connected. Requests outside the standing grant or
+unsupported by the policy are denied rather than prompting per call. Managed
+approval requirements are reported as unsupported, not bypassed. Generic
+sandbox-bypass requests are denied; the separate publishing exception below
+is narrower. There is no separate worktree-approval or autonomy switch.
 
 Publishing is limited to the active agent's verified Edit worktree. HappyMachines
 checks that the branch and GitHub remote still match the grant before it
-automatically approves a push or pull request command. Pull request commands
+automatically approves a push or pull request command on an ordinary turn
+while a viewer is connected. Objectives and unattended publishing are not
+covered by this exception. Pull request commands
 cannot name a different repository, source branch, or base branch. This check
 does not make the worktree itself a sandbox; the local GitHub CLI still uses
 the computer user's existing `gh` login.
@@ -35,7 +39,7 @@ These boundaries differ by provider and are not a complete machine-wide
 isolation guarantee. Copilot's sandbox also grants access to developer
 toolchains and caches needed to run local build tools. The providers may use
 different sandbox backends and expose different tools; actions outside the
-assigned repository workflow can still be blocked or require a decision. Give
+assigned repository workflow can still be blocked. Give
 Edit access only to repositories and agents you trust, and don't paste secrets
 into chat.
 

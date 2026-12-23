@@ -23,8 +23,13 @@ test("Claude MCP tools accept ordered manager plans longer than three tasks", as
     { brief: "Write a release summary", repositoryAccess: "read" as const, dependsOn: [3] },
   ] };
   const received: unknown[] = [];
+  let searchCalls = 0;
+  const search = new WebSearch({ provider: "brave", key: "fixture" }, async () => {
+    searchCalls++;
+    return Response.json({ web: { results: [] } });
+  }, () => 10_000);
   let meeting = false;
-  const server = createHappyMachinesMcpServer({ search: new WebSearch({}), isMeetingTurn: () => meeting,
+  const server = createHappyMachinesMcpServer({ search, isMeetingTurn: () => meeting,
     proposeTeamWork: async value => { received.push(value); return "Saved and queued two follow-up tasks."; } });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "happymachines-test", version: "1.0.0" });
@@ -40,10 +45,18 @@ test("Claude MCP tools accept ordered manager plans longer than three tasks", as
     assert.equal(result.isError, undefined);
     assert.deepEqual(received, [proposal]);
     assert.deepEqual(result.content, [{ type: "text", text: "Saved and queued two follow-up tasks." }]);
+    const searchResult = await client.callTool({ name: "search_web", arguments: { query: "release notes" } });
+    assert.equal(searchResult.isError, undefined);
+    assert.equal(searchCalls, 1);
+    const deniedResearch = await client.callTool({ name: "research_attached_repository",
+      arguments: { repository: "Fixture/fixture", action: "read", path: "README.md" } });
+    assert.equal(deniedResearch.isError, true, "registered research still checks repository grants");
     meeting = true;
     const denied = await client.callTool({ name: "propose_team_work", arguments: proposal });
     assert.equal(denied.isError, true);
     assert.equal(received.length, 1, "Meeting turns cannot trigger ordinary team delegation.");
+    assert.equal((await client.callTool({ name: "search_web", arguments: { query: "second" } })).isError, true);
+    assert.equal(searchCalls, 1);
   } finally {
     await client.close();
     await server.instance.close();
@@ -204,7 +217,11 @@ test("Claude runtime streams replies, gates tools through room permission, and r
   const session = await ClaudeCodeSession.start({ cwd: "/workspace", model: "claude-sonnet", token: "oauth-token",
     sandbox: { enabled: true, filesystem: { denyRead: ["/private-fixture"] } },
     sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true, filesystem: { denyRead: ["/private-fixture"] } } }),
-    permission: async (request, invocation) => { requests.push(request); invocations.push(invocation); return { kind: "approve" }; } }, factory);
+    permission: async (request, invocation) => {
+      requests.push(request);
+      invocations.push(invocation);
+      return request.kind === "shell" ? { kind: "approve" } : { kind: "reject", feedback: "Outside standing grant." };
+    } }, factory);
   assert.equal(optionsSeen[0].env.CLAUDE_CODE_OAUTH_TOKEN, "oauth-token");
   assert.equal(optionsSeen[0].env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
   assert.deepEqual(optionsSeen[0].settingSources, []);
@@ -221,6 +238,13 @@ test("Claude runtime streams replies, gates tools through room permission, and r
   assert.deepEqual(requests[0], { kind: "shell", fullCommandText: "pwd", path: "/workspace",
     toolCallId: "tool-1", toolName: "Bash", args: { command: "pwd" } });
   assert.deepEqual(invocations[0], { sessionId: "claude-session" });
+  for (const name of ["research_attached_repository", "request_repository_access", "propose_team_work", "search_web"]) {
+    assert.deepEqual(await optionsSeen[0].canUseTool(`mcp__happymachines__${name}`, {}, { toolUseID: `mcp-${name}` }),
+      { behavior: "allow" });
+  }
+  assert.equal(requests.length, 1, "registered MCP tools dispatch to their own handlers, not room permission");
+  assert.deepEqual(await optionsSeen[0].canUseTool("UnknownTool", {}, { toolUseID: "unknown" }),
+    { behavior: "deny", message: "Outside standing grant." });
   assert.ok(events.some(event => event.type === "tool.execution_start" && event.data.toolCallId === "tool-1"));
   assert.ok(events.some(event => event.type === "assistant.message" && event.data.content === "Claude reply"));
   const usage = await session.getUsage();

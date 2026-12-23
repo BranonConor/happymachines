@@ -130,8 +130,8 @@ test("unsigned SDK session streams an OpenAI-compatible local model response", {
 });
 
 class UnsignedOfficeAdapter extends SdkAdapter {
-  constructor(private readonly fixtureWorkspace: string) {
-    super(fixtureWorkspace, new WebSearch({}));
+  constructor(private readonly fixtureWorkspace: string, search = new WebSearch({})) {
+    super(fixtureWorkspace, search);
   }
 
   protected override createCopilotClient(): CopilotClient {
@@ -175,11 +175,13 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
     let failStatus = false;
     let authenticated = true;
     let createdSession: Awaited<ReturnType<CopilotClient["createSession"]>> | undefined;
+    let configuredTools: Tool[] = [];
     class AuthStatusAdapter extends UnsignedOfficeAdapter {
       protected override createCopilotClient(): CopilotClient {
         const client = super.createCopilotClient();
         const createSession = client.createSession.bind(client);
         client.createSession = async config => {
+          configuredTools = config.tools ?? [];
           createdSession = await createSession(config);
           return createdSession;
         };
@@ -196,10 +198,17 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
         return client;
       }
     }
-    const adapter = new AuthStatusAdapter(workspace);
+    const adapter = new AuthStatusAdapter(workspace, new WebSearch({ provider: "brave", key: "fixture" },
+      async () => Response.json({ web: { results: [] } }), () => 10_000));
     const permission = async () => ({ kind: "approve" as const });
     try {
-      const created = await adapter.create(workspace, permission);
+      const created = await adapter.create(workspace, permission, undefined, undefined, undefined, undefined,
+        undefined, undefined, "", async () => "Queued.");
+      const toolByName = (name: string) => configuredTools.find(tool => tool.name === name);
+      assert.equal(toolByName("propose_team_work")?.skipPermission, true);
+      assert.equal(toolByName("search_web")?.skipPermission, true);
+      assert.notEqual(toolByName("research_attached_repository")?.skipPermission, true);
+      assert.notEqual(toolByName("request_repository_access")?.skipPermission, true);
       const id = created.sessionId;
       const resumed = await adapter.resume(id, workspace, permission);
       assert.equal(resumed.sessionId, id);

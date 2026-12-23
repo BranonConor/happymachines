@@ -145,13 +145,14 @@ without overwriting saved progress. Persistence errors revoke continuation, surf
 and require restarting and inspecting durable state before more work can be
 sent through that agent.
 
-A goal does not authorize consequential external actions. Objective shell
-operations require a one-time human permission decision even with Edit access;
-local supported file operations retain their existing repository checks.
-Pause, cancellation, and lifetime expiry revoke pending decisions and in-flight
-permission checks; a late approval cannot authorize a stopped objective.
-Publishing still needs explicit human authorization. An objective's budget
-covers one agent only: if team work is necessary, pause and create a separate
+An objective uses the existing Edit grant for supported worktree file and shell
+operations without a per-call review. Unsupported or out-of-scope requests are
+denied; managed approval cannot be supplied by this automatic policy. Pause,
+cancellation, and lifetime expiry revoke in-flight permission checks. The
+separately validated publishing exception excludes objectives and requires a
+connected viewer; unattended publishing is not supported. The worktree check
+is not a shell sandbox and does not by itself constrain command effects.
+An objective's budget covers one agent only: if team work is necessary, pause and create a separate
 authorized team request rather than escaping the objective budget through
 delegation.
 
@@ -173,8 +174,9 @@ on its own; busy teammates, missing access, and task dependencies stay visible
 as waiting reasons in **Team update**. Queued automatic repository work also
 waits if the manager loses the Read or Edit access needed for that handoff;
 restoring access lets the existing handoff continue. Open a teammate's row to
-follow their work, review the exact code, and request changes. Publishing code
-still needs your explicit action.
+follow their work, review the exact code, and request changes. Publishing a
+combined team branch still needs your explicit action; separately, an ordinary
+Edit task may publish through the validated exception described above.
 
 ## Read a project, then maybe edit it
 
@@ -188,7 +190,8 @@ ambiguous.
 allows the agent to read and change code. HappyMachines creates and manages a
 separate task branch and worktree when code work starts, and routine supported
 tools run without individual approval prompts. The code view shows the branch
-and its changes. You remain responsible for reviewing and publishing the work.
+and its changes. You remain responsible for reviewing the work; an ordinary
+Edit task may publish through the validated exception described above.
 A worktree separates changes from your checkout; it is **not an operating
 system sandbox**, and an approved shell command may access files or services
 available to your computer account. Removing Edit access prevents new work from
