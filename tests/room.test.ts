@@ -7486,6 +7486,15 @@ test("already authorized workspace setup survives when the last browser disconne
     assert.deepEqual(await decide(write), { kind: "approve" });
     assert.deepEqual(await decide({ ...write, fileName: join(root, "README.md") }), { kind: "unavailable" });
     assert.deepEqual(await decide({ ...write, managedApprovalRequired: true }), { kind: "unavailable" });
+    const shell = { kind: "shell", toolCallId: "unattended-shell", fullCommandText: "npm test",
+      path: worktree.path } as AgentPermissionRequest;
+    assert.deepEqual(await decide(shell), { kind: "approve" });
+    assert.deepEqual(await decide({ ...shell, path: root }), { kind: "unavailable" });
+    assert.deepEqual(await decide({ ...shell, possiblePaths: [join(root, "README.md")] }), { kind: "unavailable" });
+    assert.deepEqual(await decide(shell, { sessionId: "stale-session" }), { kind: "unavailable" });
+    assert.deepEqual(await decide({ ...shell, managedApprovalRequired: true }), { kind: "unavailable" });
+    assert.deepEqual(await decide(shell, { sessionId: agent.sessionId, managedSettingsEnabled: true }), { kind: "unavailable" });
+    assert.deepEqual(await decide({ ...shell, requestSandboxBypass: true, requestSandboxPermissive: true }), { kind: "unavailable" });
     session.emit(event("assistant.message", { content: "Workspace is ready." }));
     session.emit(event("session.idle"));
     assert.equal(room.state.tasks?.at(-1)?.status, "completed");
@@ -7634,6 +7643,12 @@ test("Edit access auto-approves only supported worktree operations", async () =>
     start(insideCall, "bash");
     assert.deepEqual(await permission({ kind: "shell", toolCallId: insideCall, fullCommandText: "npm run build",
       path: taskWorktree.path } as AgentPermissionRequest), { kind: "approve" });
+    const managed = permission({ kind: "shell", toolCallId: "managed-shell", fullCommandText: "npm test",
+      path: taskWorktree.path, managedApprovalRequired: true } as AgentPermissionRequest);
+    for (let attempt = 0; attempt < 100 && !first.review; attempt++) await delay(10);
+    assert.equal(first.review?.kind, "shell", "managed approval remains a human decision");
+    room.decide(first.id, first.review!.id, false);
+    assert.deepEqual(await managed, { kind: "reject", feedback: "User denied this action." });
     const outsideCall = "outside-worktree";
     start(outsideCall, "bash");
     const outside = permission({ kind: "shell", toolCallId: outsideCall, fullCommandText: "touch ../outside",

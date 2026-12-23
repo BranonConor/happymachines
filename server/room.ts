@@ -9675,8 +9675,7 @@ ${delegationTeam}
     const editRepositoryGrant = activeTask?.repositoryAccess === "read" ? undefined : agent.repository;
     const editGrant = editRepositoryGrant?.scope === "edit" && editRepositoryGrant.worktree &&
       editRepositoryGrant.configuredProject && this.canWrite(agent, editRepositoryGrant.configuredProject);
-    const editApprovalAvailable = () => this.listeners.size > 0 ||
-      (request.kind === "read" || request.kind === "write") && request.requestSandboxBypass !== true &&
+    const editApprovalAvailable = () => request.requestSandboxBypass !== true &&
       request.managedApprovalRequired !== true && invocation?.managedSettingsEnabled !== true;
     const activeEditSession = !(this.objectiveFor(activeTask) && request.kind === "shell") &&
       editGrant && invocation?.sessionId === agent.sessionId &&
@@ -9762,7 +9761,7 @@ ${delegationTeam}
 
   private async isAuthorizedEditOperation(agent: Agent, request: AgentPermissionRequest): Promise<boolean> {
     const root = agent.repository?.worktree?.path;
-    if (!root || request.requestSandboxBypass === true && request.requestSandboxPermissive !== true) return false;
+    if (!root || request.requestSandboxBypass === true) return false;
     if (request.kind === "read" && typeof request.path === "string" && isAbsolute(request.path)) {
       return isInsideWorktree(request.path, root);
     }
