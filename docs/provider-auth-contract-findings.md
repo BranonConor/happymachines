@@ -1,6 +1,6 @@
 # Provider authentication and runtime contract findings
 
-**Snapshot:** 2026-12-22, originally based on repository revision
+**Snapshot:** 2026-12-23, originally based on repository revision
 `bf020612ff926e5af4a67081bab6bbaf09409cf1`. Provider documentation can
 change. This is a source and implementation review, not a signed-in
 acceptance test. No provider login, real-account status probe, user consent,
@@ -25,19 +25,20 @@ metadata](https://unpkg.com/@github/copilot-sdk@1.0.34/package.json),
 [experimental RPC declarations](https://unpkg.com/@github/copilot-sdk@1.0.34/dist/generated/rpc.d.ts),
 [Claude package metadata](https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.295/package.json)
 and [Claude types](https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.295/sdk.d.ts)
-were inspected as public package source; local `node_modules` was absent.
-The repository does not pin the external Codex executable: `server/codex.ts`
-resolves it from `HAPPYMACHINES_CODEX_PATH`, `PATH`, or the macOS ChatGPT
-application's bundled binary. Its actual installed version and compatibility
-were not checked. The public [app-server
-documentation](https://developers.openai.com/codex/app-server/) is not a
-version-specific proof for that executable.
+were inspected as public package source. The repository does not bundle or
+manifest-pin the external Codex executable: `server/codex.ts` still resolves
+it from `HAPPYMACHINES_CODEX_PATH`, `PATH`, or the macOS ChatGPT application's
+bundled binary, but now rejects anything except exact `codex-cli 0.138.0`.
+Only the separate official macOS arm64 release artifact described below was
+version- and sandbox-tested; no ambient installed executable was inspected.
+The public [app-server documentation](https://developers.openai.com/codex/app-server/)
+is not a version-specific proof for other executables.
 
 The milestone 42–46 source handoff below is anchored to HappyMachines merge
-`b71da8967187b45cd926a3b32cd26cab3c8e8ae6` (tree
-`aed6a36821389a1af37cfb1d134c90dd9aa2982b`). It incorporates the separately
-provided Codex source review; no Codex CLI version, config loader, native
-enforcement, provider, or network probe was executed for this handoff.
+`549b3f9d4f763c720532728458d73c864e88eda8` (tree
+`d14c565c02a8a51c2c8e3a6b335b1ea23a38c3e7`). It incorporates the
+version-specific Codex source review and the new isolated CLI/app-server
+observations below. No provider account, network, or model turn was used.
 
 ## Supported routes and current integration
 
@@ -196,7 +197,7 @@ The separately supplied source review identifies official release
 `rust-v0.138.0`, commit `c18e9f478bc940ef1ef8e1c426364c0fe3d86b73`,
 released 2026-06-08, with an unsigned annotated tag. The observations below
 apply to this **one version**, not a minimum-version guarantee or the
-unidentified executable discovered by HappyMachines:
+other executables discovered by HappyMachines:
 
 - The experimental `thread/start` and `thread/resume` request `permissions`
   field requires `experimentalApi` and cannot coexist with the request
@@ -221,13 +222,114 @@ unidentified executable discovered by HappyMachines:
 
 The current [official permissions documentation](https://developers.openai.com/codex/permissions/)
 describes this feature as Beta, including read/write deny precedence and
-platform constraints; profile permissions and legacy configuration defaults
-are not composed. HappyMachines currently sends legacy thread `sandbox`
-settings and configures `sandbox_workspace_write.writable_roots`; it has no
-permission-profile implementation. No recommendation to switch is an
-acceptance result. Even `thread/start` without a turn loads user, system,
-project and managed configuration, instructions, and persistence; it is not
-assumed hermetic.
+platform constraints; a selected profile is not composed with the legacy
+`sandbox_mode` fallback. In v0.138.0 an explicit `thread/start` or
+`thread/resume` permissions ID activates that profile over persisted legacy
+fallback settings. The adapter does not send the incompatible request-level
+`sandbox` field. Instead, it pins its supported profile and empty legacy
+writable roots with higher-precedence per-process session flags, while
+retaining managed requirements. The narrow implementation and test evidence
+below do not change the Beta status or establish provider-wide acceptance. Even
+`thread/start` without a turn loads system, project and managed configuration,
+instructions, and persistence; the native probe used an isolated temporary
+home, project, instruction file, and state directory, but did not change or
+make claims about system-managed policy.
+
+#### Implemented exact-version control and isolated evidence (2026-12-23)
+
+The adapter accepts only the exact `--version` output `codex-cli 0.138.0`;
+there is no minimum-version assumption and no legacy sandbox fallback. It
+defines a read profile extending `:read-only` (with write access only to
+Codex's per-session scratch directory) and an edit profile extending
+`:workspace`. Both explicitly deny the canonical provider credential
+directory and app Codex runtime home; edit sessions additionally grant write
+access only to the validated Git common directory returned by
+`repositorySandboxWritableRoots`. Scratch is outside the runtime home, passed
+as `TMPDIR`, and removed at disconnect. On each launch the adapter sets
+`default_permissions` to the chosen profile, requests that ID explicitly
+through `thread/start` or `thread/resume`, enables `experimentalApi`, and
+checks the returned selected-profile ID and base, plus the app-server
+`sandbox` compatibility projection, on start and every resume/restart. That
+projection must report exactly the expected explicit writable roots, disabled
+network access, and the expected temp exclusions. It is an effective-policy
+fact, not an attestation of the final operating-system rules. Before and after
+each thread operation, `config/read` must return the effective config and all
+loaded layers. The adapter verifies its profile definition and session-flag
+overrides, requires `sandbox_workspace_write.writable_roots = []`, and rejects
+relevant legacy-managed configuration that could outrank those flags. Lower
+precedence user/project legacy settings may remain in their source layers;
+they are overridden by the pinned session flags and are not, by themselves,
+rejected. Missing, conflicting, or unreadable configuration facts close the
+app-server. These checks do not assume that profile identity alone proves
+effective filesystem rules.
+The child receives an allowlisted environment with `HOME` and `CODEX_HOME`
+set to the app runtime home, not ambient `HOME`; the command profile denies
+access to that runtime home. A returned profile ID is selection/provenance
+evidence, not proof of final compiled rules. The exact v0.138.0
+[`config/read` protocol](https://github.com/openai/codex/blob/rust-v0.138.0/codex-rs/app-server-protocol/src/protocol/v2/config.rs)
+supports `includeLayers` and `cwd`, and returns both effective `config` and
+per-source `layers`.
+
+The official OpenAI GitHub release asset
+`codex-aarch64-apple-darwin.tar.gz` for `rust-v0.138.0` was downloaded only
+to a private temporary directory on macOS arm64. Its SHA-256
+`cc39c15cf2f8ba6d64e4389a600200c554deaa74f39eba49e4dbcb2f753f4a45`
+matched the digest published by the official GitHub release API. The release
+tag is reported as unsigned in the source review above; the digest match
+checks the downloaded artifact against the publisher's listed digest, not a
+cryptographic signature.
+
+With synthetic `HOME`, `CODEX_HOME`, workspace, scratch directory, credential
+canary, and an allowlisted environment (no account credential or logged-in
+runtime), the binary reported `codex-cli 0.138.0`. Isolated native
+`codex sandbox` probes exercised read and write attempts against synthetic
+workspace, per-process `TMPDIR`, a sibling outside `TMPDIR`, `/private/tmp`,
+an external worktree path, the credential canary, and a Codex-home canary.
+The same matched matrix ran with clean config, persisted
+`sandbox_mode = "workspace-write"` plus extra writable roots, and that
+persisted config with the empty-root session override. Tested write outcomes
+were the same in all three configurations:
+
+| Profile | Workspace | `TMPDIR` | Sibling outside `TMPDIR` | `/private/tmp` | External path | Credential and Codex-home canaries |
+| --- | --- | --- | --- | --- | --- | --- |
+| Edit (`:workspace`) | Allow | Allow | Deny | Allow | Deny | Deny |
+| Read (`:read-only` + `:tmpdir`) | Deny | Allow | Deny | Deny | Deny | Deny |
+
+These are only the paths tested. In particular, `:workspace` allows the
+process temporary directory and broad `/private/tmp` writes. Both profiles
+allowed reads of the tested workspace, temporary, `/private/tmp`, and external
+canaries; the read profile is read-only for writes, not a general read
+restriction. Both profiles denied reads and writes to the synthetic canonical
+credential directory and Codex runtime-home canaries. The earlier apparent
+legacy-root bypass was confounded by temporary-path allowances: a matched clean
+profile allowed the same temporary target. The matched matrix does not show
+legacy roots widening the named profile.
+
+An exact-binary app-server probe using synthetic HOME/CODEX_HOME, config,
+workspace, scratch and credentials started no-turn threads with clean and
+persisted legacy config. The response reported the requested profile ID/base;
+its `sandbox` projection reported no explicit roots for Edit (without a Git
+root) and only the synthetic scratch path for Read, with networking disabled.
+The lower-precedence persisted legacy root remained visible in config layers
+but did not appear in the projection. No model request, account credential, or
+provider network call was used. This confirms the observed config and
+compatibility projection and separately exercised the native command sandbox;
+it does not join that projection atomically to the app-server's later command
+execution.
+
+These are narrow macOS arm64 results. They do **not** establish final compiled
+app-server command enforcement for a model turn, direct native tools, MCP,
+subprocesses, network, managed-policy outcomes, another OS/architecture, or
+live account behavior. The pre/post `config/read` requests and each
+`thread/start`/`thread/resume` independently load configuration, so those
+observations are not an atomic snapshot. Session flags outrank project/user
+settings in the reviewed v0.138.0 source; relevant legacy-managed layers are
+rejected when observed, but a transient higher-precedence managed-policy
+change is not atomically bound to thread creation. The source review shows
+managed filesystem constraints apply after profile selection; their outcome
+on this host was not independently measured. The adapter permits macOS and
+Linux arm64/x64; only macOS arm64 was exercised, and Windows/other targets fail
+closed. Focused mock coverage is `npm test -- tests/codex-runtime.test.ts`.
 
 In source, `ChatGPTSignIn` keeps an in-memory pending attempt, validates the
 returning identity before replacing the selected record, gates plan use on
@@ -430,10 +532,10 @@ continuity without live credentials.
 This closes the feasible local routing-continuity gap, not provider validation
 or a live-provider parity claim. This does not reopen the completed historical
 39–41 milestones; their bounded synthetic evidence is distinct from later live
-acceptance. Remaining external limits are the unpinned
-Codex executable/protocol compatibility, Anthropic's unresolved third-party
-subscription approval and supported route, and Copilot's unvalidated account
-authentication lifecycle. A separate live-provider acceptance requires
+acceptance. Remaining external limits are the unbundled Codex executable and
+the unverified app-server model-turn/tool boundaries, Anthropic's unresolved
+third-party subscription approval and supported route, and Copilot's
+unvalidated account authentication lifecycle. A separate live-provider acceptance requires
 operator OAuth App configuration, live Copilot acceptance, and enforceable
 isolation/limits; this does not reopen the completed synthetic handoff.
 Milestone 36's live beta remains blocked as described in
@@ -443,4 +545,4 @@ Existing `tests/connections.test.ts` uses fake tokens, mocked fetch/identity
 verification, and temporary files to exercise selected local behavior;
 `tests/codex-runtime.test.ts` and `tests/claude-runtime.test.ts` exercise
 scripted adapter behavior. Those are not provider authentication or a
-live-provider journey. No tests were run for this documentation review.
+live-provider journey. No separate documentation test was run.
