@@ -213,8 +213,12 @@ or writable Git/worktree root that overlaps it is rejected. This is a
 configuration, not a verified full isolation boundary: the host, Claude runtime,
 direct provider tools, MCP tools, other providers and same-user processes remain
 trusted and may still access it. Managed settings may affect sandbox behavior,
-including `allowRead` exceptions. The vendor sandbox itself and an authenticated
-Claude turn have not been independently verified by this change.
+including `allowRead` exceptions. Claude's command sandbox does not itself
+confine native file tools or arbitrary local stdio MCP servers; do not treat
+its filesystem deny settings as authorization for those routes. A bounded,
+synthetic tool-boundary canary is described in the
+[provider architecture](provider-and-runtime-architecture.md#claude-code--agent-sdk);
+it is not evidence of full isolation or an authenticated Claude turn.
 Old copies, backups and previously created temporary files outside this
 directory are not protected by its location.
 

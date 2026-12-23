@@ -26,6 +26,7 @@
     "typecheck": "bash scripts/with-node.sh typecheck",
     "test": "bash scripts/with-node.sh test",
     "test:unit": "bash scripts/with-node.sh test-unit",
+    "test:claude-canary": "bash scripts/with-node.sh test-claude-canary",
     "dev": "bash scripts/with-node.sh dev",
     "start": "bash scripts/with-node.sh start",
     "node:check": "bash scripts/with-node.sh check-node",
