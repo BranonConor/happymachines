@@ -174,8 +174,9 @@ on its own; busy teammates, missing access, and task dependencies stay visible
 as waiting reasons in **Team update**. Queued automatic repository work also
 waits if the manager loses the Read or Edit access needed for that handoff;
 restoring access lets the existing handoff continue. Open a teammate's row to
-follow their work, review the exact code, and request changes. Publishing code
-still needs your explicit action.
+follow their work, review the exact code, and request changes. Publishing a
+combined team branch still needs your explicit action; separately, an ordinary
+Edit task may publish through the validated exception described above.
 
 ## Read a project, then maybe edit it
 
@@ -189,7 +190,8 @@ ambiguous.
 allows the agent to read and change code. HappyMachines creates and manages a
 separate task branch and worktree when code work starts, and routine supported
 tools run without individual approval prompts. The code view shows the branch
-and its changes. You remain responsible for reviewing and publishing the work.
+and its changes. You remain responsible for reviewing the work; an ordinary
+Edit task may publish through the validated exception described above.
 A worktree separates changes from your checkout; it is **not an operating
 system sandbox**, and an approved shell command may access files or services
 available to your computer account. Removing Edit access prevents new work from

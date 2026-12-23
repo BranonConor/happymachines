@@ -250,6 +250,7 @@ test("Codex app-server routes autonomous team delegation through the room tool",
     { brief: "Implement the client", repositoryAccess: "edit" },
   ] };
   const received: unknown[] = [];
+  let permissionCalls = 0;
   await writeFile(binary, `#!/usr/bin/env node
 import readline from "node:readline";
 import { writeFileSync } from "node:fs";
@@ -288,7 +289,10 @@ for await (const line of rl) {
   try {
     const profile = validateProfile({ id: "team-test", kind: "openai", model: "gpt-5.4",
       engine: "chatgpt-plan", connectionId: "test-account" });
-    const activeSession = await adapter.create(root, async () => ({ kind: "reject", feedback: "No approval expected." }),
+    const activeSession = await adapter.create(root, async () => {
+      permissionCalls++;
+      return { kind: "reject", feedback: "No approval expected." };
+    },
       undefined, undefined, undefined, undefined, profile, undefined, "", async proposalValue => {
         received.push(proposalValue);
         return "Saved and queued two follow-up tasks.";
@@ -305,6 +309,7 @@ for await (const line of rl) {
     await idle;
     assert.equal(received.length, 1);
     assert.deepEqual(received[0], proposal);
+    assert.equal(permissionCalls, 0, "registered dynamic team tools use their own handler");
     const threadStart = JSON.parse(await readFile(join(root, "thread-start.json"), "utf8")) as {
       dynamicTools?: { name: string }[]; developerInstructions?: string;
     };
