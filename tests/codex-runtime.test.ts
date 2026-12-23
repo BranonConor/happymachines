@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -7,6 +7,42 @@ import { CodexAppServerSession } from "../server/codex.js";
 import { validateProfile } from "../server/providers.js";
 import { SdkAdapter } from "../server/sdk.js";
 import type { LiveSession } from "../server/types.js";
+
+const mockCodexConfigReadHelper = `
+const makeConfigRead = () => {
+  const overrides = process.argv.flatMap((argument, index) => argument === "-c" ? [process.argv[index + 1]] : []);
+  const profileOverride = overrides.find(value => value.startsWith("permissions."));
+  const profileId = profileOverride?.match(/^permissions\\.([a-z0-9-]+)=/)?.[1];
+  const base = profileOverride?.match(/extends=("(?:\\\\.|[^"])*")/)?.[1];
+  if (!profileOverride || !profileId || !base) throw new Error("Missing synthetic profile override.");
+  const filesystem = Object.fromEntries([...profileOverride.matchAll(/("(?:\\\\.|[^"\\\\])*")="(deny|write)"/g)]
+    .map(([, path, access]) => [JSON.parse(path), access]));
+  const profile = { description: null, extends: JSON.parse(base), workspace_roots: null,
+    filesystem: { glob_scan_max_depth: null, ...filesystem }, network: null };
+  const workspaceWrite = { writable_roots: [], network_access: false,
+    exclude_tmpdir_env_var: false, exclude_slash_tmp: false };
+  const configLayer = { default_permissions: profileId, permissions: { [profileId]: profile },
+    sandbox_workspace_write: workspaceWrite };
+  const userLayer = { sandbox_mode: "workspace-write",
+    sandbox_workspace_write: { writable_roots: ["/synthetic/legacy-root"] } };
+  return { config: { ...configLayer }, origins: {},
+    layers: [{ name: { type: "sessionFlags" }, version: "mock", config: configLayer },
+      { name: { type: "user", file: "/synthetic/codex-home/config.toml", profile: null }, version: "mock", config: userLayer }] };
+};
+const makePermissionProfileFacts = () => {
+  const { config } = makeConfigRead();
+  const profileId = config.default_permissions;
+  const profile = config.permissions[profileId];
+  const writableRoots = Object.entries(profile.filesystem)
+    .filter(([, access]) => access === "write")
+    .map(([path]) => path === ":tmpdir" ? process.env.TMPDIR : path);
+  return {
+    activePermissionProfile: { id: profileId, extends: profile.extends },
+    sandbox: { type: "workspaceWrite", writableRoots, networkAccess: false,
+      excludeTmpdirEnvVar: false, excludeSlashTmp: profile.extends === ":read-only" },
+  };
+};
+`;
 
 test("Codex associates notifications with the acknowledged turn across completion, cancellation, and restart", { timeout: 20_000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-codex-turns-")));
@@ -21,14 +57,15 @@ import readline from "node:readline";
 import { appendFileSync } from "node:fs";
 if (process.argv.includes("--version")) { console.log("codex-cli 0.138.0"); process.exit(0); }
 const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+${mockCodexConfigReadHelper}
 const notify = (method, params) => send({ jsonrpc: "2.0", method, params });
 let turn = 0;
 for await (const line of readline.createInterface({ input: process.stdin })) {
   const message = JSON.parse(line);
   if (message.method === "initialize") send({ id: message.id, result: {} });
-  else if (message.method === "config/read") send({ id: message.id, result: { config: {}, origins: {}, layers: [] } });
+  else if (message.method === "config/read") send({ id: message.id, result: makeConfigRead() });
   else if (message.method === "thread/start" || message.method === "thread/resume")
-    send({ id: message.id, result: { thread: { id: "thread-test" }, activePermissionProfile: { id: "happymachines-read" } } });
+    send({ id: message.id, result: { thread: { id: "thread-test" }, ...makePermissionProfileFacts() } });
   else if (message.method === "turn/start") {
     turn++;
     const id = "turn-" + turn;
@@ -174,15 +211,16 @@ writeFileSync(join(process.cwd(), "user-home-path"), process.env.HOME || "");
 writeFileSync(join(process.cwd(), "tmpdir-path"), process.env.TMPDIR || "");
 const rl = readline.createInterface({ input: process.stdin });
 const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+${mockCodexConfigReadHelper}
 let turn = 0;
 for await (const line of rl) {
   const message = JSON.parse(line);
   if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: {} });
-  else if (message.method === "config/read") send({ jsonrpc: "2.0", id: message.id, result: { config: {}, origins: {}, layers: [] } });
+  else if (message.method === "config/read") send({ jsonrpc: "2.0", id: message.id, result: makeConfigRead() });
   else if (message.method === "thread/start" || message.method === "thread/resume") {
     if (message.method === "thread/start") writeFileSync(join(process.cwd(), "thread-start.json"), JSON.stringify(message.params));
     else writeFileSync(join(process.cwd(), "thread-resume.json"), JSON.stringify(message.params));
-    send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "thread-test" }, activePermissionProfile: { id: "happymachines-read" } } });
+    send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "thread-test" }, ...makePermissionProfileFacts() } });
   } else if (message.method === "turn/start") {
     turn++;
     send({ jsonrpc: "2.0", id: message.id, result: { turn: { id: "turn-" + turn } } });
@@ -224,7 +262,8 @@ for await (const line of rl) {
     assert.ok(profileOverride);
     assert.ok(profileOverride.includes(JSON.stringify(codexHome)));
     assert.ok(profileOverride.includes(JSON.stringify(credentialDirectory)));
-    assert.ok(!args.some(argument => argument.startsWith("sandbox_workspace_write.")));
+    assert.ok(args.includes("sandbox_workspace_write.writable_roots=[]"));
+    assert.ok(args.includes("sandbox_workspace_write.network_access=false"));
     const threadStart = JSON.parse(await readFile(threadParamsFile, "utf8")) as Record<string, unknown>;
     assert.equal(threadStart.permissions, "happymachines-read");
     assert.ok(!("sandbox" in threadStart));
@@ -279,6 +318,137 @@ for await (const line of rl) {
   }
 });
 
+test("Codex keeps the active working directory after a rejected switch and rejects retries", { timeout: 20_000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-codex-switch-reject-")));
+  const workspace = join(root, "workspace");
+  const credentialDirectory = join(root, "provider-credentials");
+  const codexHome = join(root, "codex-home");
+  const binary = join(root, "mock-codex.mjs");
+  const observedCwdFile = join(root, "turn-cwd.txt");
+  const original = process.env.HAPPYMACHINES_CODEX_PATH;
+  await Promise.all([mkdir(workspace), mkdir(credentialDirectory), mkdir(codexHome)]);
+  await writeFile(binary, `#!/usr/bin/env node
+import readline from "node:readline";
+import { writeFileSync } from "node:fs";
+if (process.argv.includes("--version")) { console.log("codex-cli 0.138.0"); process.exit(0); }
+const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+${mockCodexConfigReadHelper}
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: {} });
+  else if (message.method === "config/read") send({ jsonrpc: "2.0", id: message.id, result: makeConfigRead() });
+  else if (message.method === "thread/start" || message.method === "thread/resume")
+    send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "switch-thread" }, ...makePermissionProfileFacts() } });
+  else if (message.method === "turn/start") {
+    writeFileSync(${JSON.stringify(observedCwdFile)}, process.cwd());
+    send({ jsonrpc: "2.0", id: message.id, result: { turn: { id: "synthetic-turn" } } });
+  }
+}
+`);
+  await chmod(binary, 0o700);
+  process.env.HAPPYMACHINES_CODEX_PATH = binary;
+  let session: CodexAppServerSession | undefined;
+  try {
+    session = await CodexAppServerSession.start({ cwd: workspace, codexHome, credentialDirectory, model: "test",
+      token: "synthetic-token", getToken: async () => "synthetic-token",
+      permission: async () => ({ kind: "reject", feedback: "Not permitted" }) });
+    await assert.rejects(session.setWorkingDirectory(credentialDirectory), /overlaps protected runtime data|overlaps protected/);
+    await assert.rejects(session.setWorkingDirectory(credentialDirectory), /overlaps protected runtime data|overlaps protected/,
+      "retrying the same rejected destination must validate again instead of returning early");
+    await session.send("synthetic send after rejected switch");
+    assert.equal(await readFile(observedCwdFile, "utf8"), workspace,
+      "the still-live app-server must remain attached to its original working directory");
+  } finally {
+    await session?.disconnect();
+    if (original === undefined) delete process.env.HAPPYMACHINES_CODEX_PATH;
+    else process.env.HAPPYMACHINES_CODEX_PATH = original;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Codex validates runtime-home aliases and protected overlaps before chmod", async () => {
+  const scenarios: { name: string; makeHome: (root: string, credentialDirectory: string) => Promise<string> }[] = [
+    { name: "symlink to credential directory", makeHome: async (root, credentialDirectory) => {
+      const alias = join(root, "codex-home-alias");
+      await symlink(credentialDirectory, alias, "dir");
+      return alias;
+    } },
+    { name: "credential directory itself", makeHome: async (_root, credentialDirectory) => credentialDirectory },
+  ];
+
+  for (const scenario of scenarios) {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-codex-home-alias-")));
+    const workspace = join(root, "workspace");
+    const credentialDirectory = join(root, "provider-credentials");
+    await Promise.all([mkdir(workspace), mkdir(credentialDirectory)]);
+    await chmod(credentialDirectory, 0o755);
+    const codexHome = await scenario.makeHome(root, credentialDirectory);
+    try {
+      await assert.rejects(CodexAppServerSession.start({ cwd: workspace, codexHome, credentialDirectory, model: "test",
+        token: "synthetic-token", getToken: async () => "synthetic-token",
+        permission: async () => ({ kind: "reject", feedback: "Not permitted" }) }));
+      assert.equal((await stat(credentialDirectory)).mode & 0o777, 0o755,
+        "invalid runtime-home aliases must not change protected-directory permissions");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("Codex revalidates effective profile configuration after thread creation", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-codex-config-race-")));
+  const workspace = join(root, "workspace");
+  const codexHome = join(root, "codex-home");
+  const credentialDirectory = join(root, "provider-credentials");
+  const binary = join(root, "mock-codex.mjs");
+  const threadStartFile = join(root, "thread-start.json");
+  const turnStartFile = join(root, "turn-start.json");
+  const configReadCountFile = join(root, "config-read-count.txt");
+  const original = process.env.HAPPYMACHINES_CODEX_PATH;
+  await Promise.all([mkdir(workspace), mkdir(codexHome), mkdir(credentialDirectory)]);
+  await writeFile(binary, `#!/usr/bin/env node
+import readline from "node:readline";
+import { readFileSync, writeFileSync } from "node:fs";
+if (process.argv.includes("--version")) { console.log("codex-cli 0.138.0"); process.exit(0); }
+const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+${mockCodexConfigReadHelper}
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: {} });
+  else if (message.method === "config/read") {
+    let count = 0;
+    try { count = Number(readFileSync(${JSON.stringify(configReadCountFile)}, "utf8")); } catch {}
+    count++;
+    writeFileSync(${JSON.stringify(configReadCountFile)}, String(count));
+    const result = makeConfigRead();
+    if (count > 1) result.config.sandbox_workspace_write.writable_roots = ["/synthetic/legacy-root"];
+    send({ jsonrpc: "2.0", id: message.id, result });
+  } else if (message.method === "thread/start") {
+    writeFileSync(${JSON.stringify(threadStartFile)}, JSON.stringify(message.params));
+    send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "race-thread" }, ...makePermissionProfileFacts() } });
+  } else if (message.method === "turn/start") {
+    writeFileSync(${JSON.stringify(turnStartFile)}, JSON.stringify(message.params));
+    send({ jsonrpc: "2.0", id: message.id, result: { turn: { id: "unexpected-turn" } } });
+  }
+}
+`);
+  await chmod(binary, 0o700);
+  process.env.HAPPYMACHINES_CODEX_PATH = binary;
+  try {
+    await assert.rejects(CodexAppServerSession.start({ cwd: workspace, codexHome, credentialDirectory, model: "test",
+      token: "synthetic-token", getToken: async () => "synthetic-token",
+      permission: async () => ({ kind: "reject", feedback: "Not permitted" }) }), /pinned permission-profile configuration/);
+    assert.equal(await readFile(configReadCountFile, "utf8"), "2");
+    await readFile(threadStartFile, "utf8");
+    await assert.rejects(readFile(turnStartFile), { code: "ENOENT" },
+      "the session must close before a turn can execute when post-start config verification fails");
+  } finally {
+    if (original === undefined) delete process.env.HAPPYMACHINES_CODEX_PATH;
+    else process.env.HAPPYMACHINES_CODEX_PATH = original;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Codex app-server routes autonomous team delegation through the room tool", { timeout: 20_000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-codex-team-")));
   const workspace = join(root, "workspace");
@@ -301,13 +471,14 @@ import { join } from "node:path";
 if (process.argv.includes("--version")) { console.log("codex-cli 0.138.0"); process.exit(0); }
 const rl = readline.createInterface({ input: process.stdin });
 const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+${mockCodexConfigReadHelper}
 for await (const line of rl) {
   const message = JSON.parse(line);
   if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: {} });
-  else if (message.method === "config/read") send({ jsonrpc: "2.0", id: message.id, result: { config: {}, origins: {}, layers: [] } });
+  else if (message.method === "config/read") send({ jsonrpc: "2.0", id: message.id, result: makeConfigRead() });
   else if (message.method === "thread/start") {
     writeFileSync(join(process.cwd(), "thread-start.json"), JSON.stringify(message.params));
-    send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "team-thread" }, activePermissionProfile: { id: "happymachines-read" } } });
+    send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "team-thread" }, ...makePermissionProfileFacts() } });
   }
   else if (message.method === "turn/start") {
     send({ jsonrpc: "2.0", id: message.id, result: { turn: { id: "team-turn" } } });
@@ -375,15 +546,13 @@ for await (const line of rl) {
   }
 });
 
-test("Codex refuses profile threads when loaded config has legacy sandbox settings or missing layers", async () => {
-  const cases: { name: string; configRead: Record<string, unknown>; error: RegExp }[] = [
-    { name: "effective legacy mode", configRead: { config: { sandbox_mode: "workspace-write" }, origins: {}, layers: [] },
-      error: /legacy sandbox configuration/ },
-    { name: "layered legacy writable roots", configRead: { config: {}, origins: {},
-      layers: [{ name: { type: "user" }, config: { sandbox_workspace_write: { writable_roots: ["/synthetic/legacy-root"] } } }] },
-    error: /legacy sandbox configuration/ },
-    { name: "unavailable layer list", configRead: { config: {}, origins: {} },
-      error: /all loaded configuration layers/ },
+test("Codex rejects conflicting effective config and incomplete configuration layers", async () => {
+  const cases: { name: string; mutate: string; error: RegExp }[] = [
+    { name: "effective legacy roots", mutate: "effective-roots", error: /pinned permission-profile configuration/ },
+    { name: "overridden profile definition", mutate: "profile", error: /different filesystem rules/ },
+    { name: "legacy managed profile override", mutate: "managed", error: /legacy managed config can override/ },
+    { name: "unreadable null layer", mutate: "null-layer", error: /unreadable configuration layer/ },
+    { name: "unavailable layer list", mutate: "missing-layers", error: /all loaded configuration layers/ },
   ];
 
   for (const scenario of cases) {
@@ -401,12 +570,25 @@ import readline from "node:readline";
 import { writeFileSync } from "node:fs";
 if (process.argv.includes("--version")) { console.log("codex-cli 0.138.0"); process.exit(0); }
 const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+${mockCodexConfigReadHelper}
 for await (const line of readline.createInterface({ input: process.stdin })) {
   const message = JSON.parse(line);
   if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: {} });
   else if (message.method === "config/read") {
     writeFileSync(${JSON.stringify(configReadFile)}, JSON.stringify(message.params));
-    send({ jsonrpc: "2.0", id: message.id, result: ${JSON.stringify(scenario.configRead)} });
+    const result = makeConfigRead();
+    if (${JSON.stringify(scenario.mutate)} === "effective-roots")
+      result.config.sandbox_workspace_write.writable_roots = ["/synthetic/legacy-root"];
+    else if (${JSON.stringify(scenario.mutate)} === "profile")
+      result.config.permissions["happymachines-read"].filesystem["/unexpected"] = "write";
+    else if (${JSON.stringify(scenario.mutate)} === "managed")
+      result.layers.push({ name: { type: "legacyManagedConfigTomlFromFile", file: "/synthetic/managed_config.toml" },
+        version: "mock", config: { permissions: { "happymachines-read": { extends: ":danger-full-access" } } } });
+    else if (${JSON.stringify(scenario.mutate)} === "null-layer")
+      result.layers[1].config = null;
+    else if (${JSON.stringify(scenario.mutate)} === "missing-layers")
+      delete result.layers;
+    send({ jsonrpc: "2.0", id: message.id, result });
   } else if (message.method === "thread/start") {
     writeFileSync(${JSON.stringify(threadStartFile)}, JSON.stringify(message.params));
     send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "unexpected-thread" }, activePermissionProfile: { id: "happymachines-read" } } });
@@ -460,6 +642,20 @@ writeFileSync(${JSON.stringify(started)}, "started");
   }
 });
 
+test("Codex permission profiles gate targets without a verified native backend", () => {
+  for (const [platform, architecture] of [
+    ["darwin", "arm64"], ["darwin", "x64"], ["linux", "arm64"], ["linux", "x64"],
+  ] as const) {
+    assert.doesNotThrow(() => CodexAppServerSession.assertPermissionProfilePlatform(platform, architecture));
+  }
+  for (const [platform, architecture] of [
+    ["win32", "x64"], ["win32", "arm64"], ["freebsd", "x64"], ["linux", "arm"],
+  ] as const) {
+    assert.throws(() => CodexAppServerSession.assertPermissionProfilePlatform(platform, architecture),
+      /not enabled.*no legacy sandbox fallback/);
+  }
+});
+
 test("Codex fails closed when the app-server selects another permission profile", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-codex-profile-")));
   const binary = join(root, "mock-codex.mjs");
@@ -474,10 +670,11 @@ import readline from "node:readline";
 import { writeFileSync } from "node:fs";
 if (process.argv.includes("--version")) { console.log("codex-cli 0.138.0"); process.exit(0); }
 const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+${mockCodexConfigReadHelper}
 for await (const line of readline.createInterface({ input: process.stdin })) {
   const message = JSON.parse(line);
   if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: {} });
-  else if (message.method === "config/read") send({ jsonrpc: "2.0", id: message.id, result: { config: {}, origins: {}, layers: [] } });
+  else if (message.method === "config/read") send({ jsonrpc: "2.0", id: message.id, result: makeConfigRead() });
   else if (message.method === "thread/start") {
     writeFileSync(${JSON.stringify(paramsFile)}, JSON.stringify(message.params));
     send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "mismatched-thread" }, activePermissionProfile: { id: ":workspace" } } });
@@ -491,6 +688,50 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
       token: "synthetic-token", getToken: async () => "synthetic-token",
       permission: async () => ({ kind: "reject", feedback: "Not permitted" }) }),
     /did not select the required HappyMachines permission profile.*no legacy sandbox fallback/i);
+    const params = JSON.parse(await readFile(paramsFile, "utf8")) as Record<string, unknown>;
+    assert.equal(params.permissions, "happymachines-read");
+    assert.ok(!("sandbox" in params));
+  } finally {
+    if (original === undefined) delete process.env.HAPPYMACHINES_CODEX_PATH;
+    else process.env.HAPPYMACHINES_CODEX_PATH = original;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Codex fails closed when the no-turn sandbox projection includes unapproved writable paths", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-codex-sandbox-projection-")));
+  const binary = join(root, "mock-codex.mjs");
+  const workspace = join(root, "workspace");
+  const codexHome = join(root, "codex-home");
+  const credentialDirectory = join(root, "provider-credentials");
+  const paramsFile = join(root, "thread-start.json");
+  const original = process.env.HAPPYMACHINES_CODEX_PATH;
+  await Promise.all([mkdir(workspace), mkdir(credentialDirectory), mkdir(codexHome)]);
+  await writeFile(binary, `#!/usr/bin/env node
+import readline from "node:readline";
+import { writeFileSync } from "node:fs";
+if (process.argv.includes("--version")) { console.log("codex-cli 0.138.0"); process.exit(0); }
+const send = message => process.stdout.write(JSON.stringify(message) + "\\n");
+${mockCodexConfigReadHelper}
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: {} });
+  else if (message.method === "config/read") send({ jsonrpc: "2.0", id: message.id, result: makeConfigRead() });
+  else if (message.method === "thread/start") {
+    writeFileSync(${JSON.stringify(paramsFile)}, JSON.stringify(message.params));
+    const facts = makePermissionProfileFacts();
+    facts.sandbox.writableRoots.push("/synthetic/unapproved-root");
+    send({ jsonrpc: "2.0", id: message.id, result: { thread: { id: "unexpected-thread" }, ...facts } });
+  }
+}
+`);
+  await chmod(binary, 0o700);
+  process.env.HAPPYMACHINES_CODEX_PATH = binary;
+  try {
+    await assert.rejects(CodexAppServerSession.start({ cwd: workspace, codexHome, credentialDirectory, model: "test",
+      token: "synthetic-token", getToken: async () => "synthetic-token",
+      permission: async () => ({ kind: "reject", feedback: "Not permitted" }) }),
+    /unexpected effective sandbox projection/);
     const params = JSON.parse(await readFile(paramsFile, "utf8")) as Record<string, unknown>;
     assert.equal(params.permissions, "happymachines-read");
     assert.ok(!("sandbox" in params));

@@ -222,15 +222,14 @@ other executables discovered by HappyMachines:
 
 The current [official permissions documentation](https://developers.openai.com/codex/permissions/)
 describes this feature as Beta, including read/write deny precedence and
-platform constraints; profile permissions and legacy configuration defaults
-are not composed. HappyMachines now checks exact `codex-cli 0.138.0` before
-launch and no longer sends the incompatible legacy request `sandbox` or
-`sandbox_workspace_write.writable_roots`. Before each profile thread start or
-resume, it requests `config/read` with `includeLayers: true` and the selected
-working directory, then refuses to start if effective config or any returned
-layer contains `sandbox_mode` or `sandbox_workspace_write`, or if the layer
-list cannot be verified. The narrow implementation and test evidence below do
-not change the Beta status or establish provider-wide acceptance. Even
+platform constraints; a selected profile is not composed with the legacy
+`sandbox_mode` fallback. In v0.138.0 an explicit `thread/start` or
+`thread/resume` permissions ID activates that profile over persisted legacy
+fallback settings. The adapter does not send the incompatible request-level
+`sandbox` field. Instead, it pins its supported profile and empty legacy
+writable roots with higher-precedence per-process session flags, while
+retaining managed requirements. The narrow implementation and test evidence
+below do not change the Beta status or establish provider-wide acceptance. Even
 `thread/start` without a turn loads system, project and managed configuration,
 instructions, and persistence; the native probe used an isolated temporary
 home, project, instruction file, and state directory, but did not change or
@@ -249,14 +248,20 @@ access only to the validated Git common directory returned by
 as `TMPDIR`, and removed at disconnect. On each launch the adapter sets
 `default_permissions` to the chosen profile, requests that ID explicitly
 through `thread/start` or `thread/resume`, enables `experimentalApi`, and
-checks the returned `activePermissionProfile.id` on start and every
-resume/restart. Before either thread operation, `config/read` must return the
-effective config and all loaded layers; any non-null legacy `sandbox_mode` or
-`sandbox_workspace_write` entry in effective config or a layer, and any
-unreadable/missing layer list, closes the app-server before a thread can start.
-This rejects persisted workspace-write roots rather than assuming a profile
-identity overrides them. Missing or different profile identity also closes
-the session.
+checks the returned selected-profile ID and base, plus the app-server
+`sandbox` compatibility projection, on start and every resume/restart. That
+projection must report exactly the expected explicit writable roots, disabled
+network access, and the expected temp exclusions. It is an effective-policy
+fact, not an attestation of the final operating-system rules. Before and after
+each thread operation, `config/read` must return the effective config and all
+loaded layers. The adapter verifies its profile definition and session-flag
+overrides, requires `sandbox_workspace_write.writable_roots = []`, and rejects
+relevant legacy-managed configuration that could outrank those flags. Lower
+precedence user/project legacy settings may remain in their source layers;
+they are overridden by the pinned session flags and are not, by themselves,
+rejected. Missing, conflicting, or unreadable configuration facts close the
+app-server. These checks do not assume that profile identity alone proves
+effective filesystem rules.
 The child receives an allowlisted environment with `HOME` and `CODEX_HOME`
 set to the app runtime home, not ambient `HOME`; the command profile denies
 access to that runtime home. A returned profile ID is selection/provenance
@@ -276,42 +281,55 @@ cryptographic signature.
 
 With synthetic `HOME`, `CODEX_HOME`, workspace, scratch directory, credential
 canary, and an allowlisted environment (no account credential or logged-in
-runtime), the binary reported `codex-cli 0.138.0`. Native `codex sandbox`
-commands with no persisted legacy sandbox config observed:
+runtime), the binary reported `codex-cli 0.138.0`. Isolated native
+`codex sandbox` probes exercised read and write attempts against synthetic
+workspace, per-process `TMPDIR`, a sibling outside `TMPDIR`, `/private/tmp`,
+an external worktree path, the credential canary, and a Codex-home canary.
+The same matched matrix ran with clean config, persisted
+`sandbox_mode = "workspace-write"` plus extra writable roots, and that
+persisted config with the empty-root session override. Tested write outcomes
+were the same in all three configurations:
 
-- The edit profile denied both reading and writing the synthetic credential
-  canary and runtime-home config, while allowing writes in the task workspace,
-  isolated scratch directory, and exact synthetic Git common directory.
-- The read profile denied workspace writes and credential reads, while
-  denying credential and runtime-home reads, while allowing writes in the
-  isolated scratch directory.
-- With a synthetic persisted `sandbox_mode = "workspace-write"` and a
-  disposable writable root, the direct CLI read-profile probe denied writes
-  to that legacy root, workspace writes, and credential reads.
-- An exact-binary app-server run through the production adapter, using only
-  synthetic HOME/CODEX_HOME, config, workspace, credential directory, and a
-  fake token, started a no-turn thread with clean config. The adapter's
-  selected-profile check passed; no model request or real account was used.
-- In the same production-adapter probe, a synthetic persisted
-  `sandbox_mode = "workspace-write"` plus `sandbox_workspace_write.writable_roots`
-  was visible in the native `config/read` effective config and user layer.
-  The adapter rejected it before `thread/start`; no turn was sent. A separate
-  synthetic protocol read observed session-flags, user, and system layer
-  metadata, with the synthetic legacy fields only in the user layer.
+| Profile | Workspace | `TMPDIR` | Sibling outside `TMPDIR` | `/private/tmp` | External path | Credential and Codex-home canaries |
+| --- | --- | --- | --- | --- | --- | --- |
+| Edit (`:workspace`) | Allow | Allow | Deny | Allow | Deny | Deny |
+| Read (`:read-only` + `:tmpdir`) | Deny | Allow | Deny | Deny | Deny | Deny |
 
-Under the persisted legacy fallback, a separate direct CLI **edit-profile**
-probe allowed writes to the configured legacy writable root. The CLI
-The new config preflight prevents this known legacy configuration from reaching
-an app-server thread; it does not prove effective command rules for a clean
-app-server thread. These are narrow macOS arm64 results for the native command
-sandbox and no-turn profile selection. They do **not** attest final compiled
-rules from `activePermissionProfile`, establish managed-policy outcomes, or
-prove app-server model-turn shell execution, direct native tools, MCP,
-subprocess, network, another OS/architecture, or live account behavior. The
-versioned source review establishes that managed filesystem constraints are
-applied after selection; their effective outcome on this host was not
-independently measured. Focused mock coverage is
-`npm test -- tests/codex-runtime.test.ts`.
+These are only the paths tested. In particular, `:workspace` allows the
+process temporary directory and broad `/private/tmp` writes. Both profiles
+allowed reads of the tested workspace, temporary, `/private/tmp`, and external
+canaries; the read profile is read-only for writes, not a general read
+restriction. Both profiles denied reads and writes to the synthetic canonical
+credential directory and Codex runtime-home canaries. The earlier apparent
+legacy-root bypass was confounded by temporary-path allowances: a matched clean
+profile allowed the same temporary target. The matched matrix does not show
+legacy roots widening the named profile.
+
+An exact-binary app-server probe using synthetic HOME/CODEX_HOME, config,
+workspace, scratch and credentials started no-turn threads with clean and
+persisted legacy config. The response reported the requested profile ID/base;
+its `sandbox` projection reported no explicit roots for Edit (without a Git
+root) and only the synthetic scratch path for Read, with networking disabled.
+The lower-precedence persisted legacy root remained visible in config layers
+but did not appear in the projection. No model request, account credential, or
+provider network call was used. This confirms the observed config and
+compatibility projection and separately exercised the native command sandbox;
+it does not join that projection atomically to the app-server's later command
+execution.
+
+These are narrow macOS arm64 results. They do **not** establish final compiled
+app-server command enforcement for a model turn, direct native tools, MCP,
+subprocesses, network, managed-policy outcomes, another OS/architecture, or
+live account behavior. The pre/post `config/read` requests and each
+`thread/start`/`thread/resume` independently load configuration, so those
+observations are not an atomic snapshot. Session flags outrank project/user
+settings in the reviewed v0.138.0 source; relevant legacy-managed layers are
+rejected when observed, but a transient higher-precedence managed-policy
+change is not atomically bound to thread creation. The source review shows
+managed filesystem constraints apply after profile selection; their outcome
+on this host was not independently measured. The adapter permits macOS and
+Linux arm64/x64; only macOS arm64 was exercised, and Windows/other targets fail
+closed. Focused mock coverage is `npm test -- tests/codex-runtime.test.ts`.
 
 In source, `ChatGPTSignIn` keeps an in-memory pending attempt, validates the
 returning identity before replacing the selected record, gates plan use on

@@ -3,7 +3,7 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { access, chmod, lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
-import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { constants } from "node:fs";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
@@ -18,6 +18,9 @@ const execFileAsync = promisify(execFile);
 const SUPPORTED_CODEX_VERSION = "codex-cli 0.138.0";
 const CODEX_PERMISSION_PROFILE_READ = "happymachines-read";
 const CODEX_PERMISSION_PROFILE_EDIT = "happymachines-edit";
+const SUPPORTED_CODEX_PERMISSION_PROFILE_TARGETS = new Set([
+  "darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64",
+]);
 
 function changedFiles(item: Json): { path: string; kind: string }[] {
   if (!Array.isArray(item.changes)) return [];
@@ -68,21 +71,57 @@ async function canonicalDirectory(path: string, label: string, requireCanonical 
   return actual;
 }
 
+function hasErrorCode(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
+}
+
+async function ensureCanonicalDirectory(path: string, label: string): Promise<string> {
+  const resolved = resolve(path);
+  const missing: string[] = [];
+  let current = resolved;
+  while (true) {
+    try {
+      await canonicalDirectory(current, label, true);
+      break;
+    } catch (error) {
+      if (!hasErrorCode(error, "ENOENT")) throw error;
+      const parent = dirname(current);
+      if (parent === current) throw error;
+      missing.unshift(current);
+      current = parent;
+    }
+  }
+  for (const directory of missing) {
+    try { await mkdir(directory, { mode: 0o700 }); }
+    catch (error) { if (!hasErrorCode(error, "EEXIST")) throw error; }
+    await canonicalDirectory(directory, label, true);
+  }
+  return canonicalDirectory(resolved, label, true);
+}
+
 function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
 function permissionProfileConfig(access: "read" | "edit", codexHome: string, credentialDirectory: string,
-  sandboxWritableRoots: string[]): { id: string; override: string } {
+  sandboxWritableRoots: string[]): {
+    id: string;
+    base: string;
+    filesystem: Record<string, "deny" | "write">;
+    override: string;
+  } {
   const id = access === "edit" ? CODEX_PERMISSION_PROFILE_EDIT : CODEX_PERMISSION_PROFILE_READ;
   const base = access === "edit" ? ":workspace" : ":read-only";
-  const filesystem = [
-    `${tomlString(codexHome)}="deny"`,
-    `${tomlString(credentialDirectory)}="deny"`,
-    ...(access === "read" ? ['":tmpdir"="write"'] : []),
-    ...sandboxWritableRoots.map(path => `${tomlString(path)}="write"`),
-  ];
-  return { id, override: `permissions.${id}={extends=${tomlString(base)},filesystem={${filesystem.join(",")}}}` };
+  const filesystem: Record<string, "deny" | "write"> = {
+    [codexHome]: "deny",
+    [credentialDirectory]: "deny",
+    ...(access === "read" ? { ":tmpdir": "write" as const } : {}),
+    ...Object.fromEntries(sandboxWritableRoots.map(path => [path, "write" as const])),
+  };
+  const entries = Object.entries(filesystem).map(([path, permission]) =>
+    `${tomlString(path)}=${tomlString(permission)}`);
+  return { id, base, filesystem,
+    override: `permissions.${id}={extends=${tomlString(base)},filesystem={${entries.join(",")}}}` };
 }
 
 async function codexExecutable(): Promise<string> {
@@ -177,12 +216,11 @@ export class CodexAppServerSession implements LiveSession {
     sessionId?: string; permission: Permission; developerInstructions?: string; access?: "read" | "edit";
     codexHome?: string; credentialDirectory: string; tools?: Tool[];
     repository?: RepositoryGrant }): Promise<CodexAppServerSession> {
+    CodexAppServerSession.assertPermissionProfilePlatform();
     const codexHome = resolve(options.codexHome || process.env.HAPPYMACHINES_CODEX_HOME || join(process.cwd(), ".local", "codex"));
-    await mkdir(codexHome, { recursive: true, mode: 0o700 });
-    await chmod(codexHome, 0o700);
     const [workingDirectory, canonicalHome, credentialDirectory] = await Promise.all([
       canonicalDirectory(options.cwd, "Codex working directory"),
-      canonicalDirectory(codexHome, "Codex runtime home"),
+      ensureCanonicalDirectory(codexHome, "Codex runtime home"),
       canonicalDirectory(options.credentialDirectory, "Provider credential directory", true),
     ]);
     if (pathsOverlap(canonicalHome, credentialDirectory) || pathsOverlap(workingDirectory, credentialDirectory)) {
@@ -208,6 +246,7 @@ export class CodexAppServerSession implements LiveSession {
       await rm(scratchDirectory, { recursive: true, force: true });
       throw new Error("The Codex scratch directory overlaps protected runtime data; refusing to start.");
     }
+    await chmod(canonicalHome, 0o700);
     const client = new CodexAppServerSession(options.permission, workingDirectory, canonicalHome,
       scratchDirectory, credentialDirectory,
       options.token, async () => {
@@ -223,6 +262,7 @@ export class CodexAppServerSession implements LiveSession {
           approvalPolicy: "on-request", permissions: client.permissionProfile().id, developerInstructions: client.accessInstructions(),
           ...(client.dynamicToolSpecs().length ? { dynamicTools: client.dynamicToolSpecs() } : {}) });
       client.verifySelectedPermissionProfile(result);
+      await client.verifyEffectivePermissionProfileConfig();
       const thread = (result as { thread?: { id?: string } }).thread;
       if (!thread?.id) throw new Error("Codex app-server did not return a thread ID.");
       client.sessionId = thread.id;
@@ -332,21 +372,41 @@ export class CodexAppServerSession implements LiveSession {
       .filter(Boolean).join("\n\n");
   }
 
-  private permissionProfile(): { id: string; override: string } {
+  private permissionProfile(): ReturnType<typeof permissionProfileConfig> {
     return permissionProfileConfig(this.access, this.codexHome, this.credentialDirectory, this.sandboxWritableRoots);
   }
 
   private verifySelectedPermissionProfile(result: unknown): void {
-    const active = result && typeof result === "object"
-      ? (result as { activePermissionProfile?: { id?: unknown } }).activePermissionProfile
+    const response = result && typeof result === "object" && !Array.isArray(result)
+      ? result as Json
       : undefined;
-    const expected = this.permissionProfile().id;
-    if (!active || active.id !== expected) {
-      throw new Error(`Codex did not select the required HappyMachines permission profile "${expected}". Check the supported Codex version and managed profile requirements; no legacy sandbox fallback is available.`);
+    const active = response?.activePermissionProfile;
+    const expected = this.permissionProfile();
+    if (!active || typeof active !== "object" || Array.isArray(active) ||
+      (active as Json).id !== expected.id || (active as Json).extends !== expected.base) {
+      throw new Error(`Codex did not select the required HappyMachines permission profile "${expected.id}". Check the supported Codex version and managed profile requirements; no legacy sandbox fallback is available.`);
+    }
+    const sandbox = response?.sandbox;
+    const expectedRoots = this.access === "read"
+      ? [this.scratchDirectory, ...this.sandboxWritableRoots]
+      : this.sandboxWritableRoots;
+    if (!sandbox || typeof sandbox !== "object" || Array.isArray(sandbox)) {
+      throw new Error("Codex did not return the effective sandbox projection for the selected permission profile; refusing to start.");
+    }
+    const policy = sandbox as Json;
+    const writableRoots = policy.writableRoots;
+    const actualRoots = Array.isArray(writableRoots) && writableRoots.every(root => typeof root === "string")
+      ? [...writableRoots as string[]].sort()
+      : undefined;
+    if (policy.type !== "workspaceWrite" || !actualRoots ||
+      JSON.stringify(actualRoots) !== JSON.stringify([...expectedRoots].sort()) ||
+      policy.networkAccess !== false || policy.excludeTmpdirEnvVar !== false ||
+      policy.excludeSlashTmp !== (this.access === "read")) {
+      throw new Error("Codex returned an unexpected effective sandbox projection for the selected permission profile; refusing to start.");
     }
   }
 
-  private async verifyNoLegacySandboxConfig(): Promise<void> {
+  private async verifyEffectivePermissionProfileConfig(): Promise<void> {
     const result = await this.request("config/read", { includeLayers: true, cwd: this.cwd });
     if (!result || typeof result !== "object" || Array.isArray(result)) {
       throw new Error("Codex did not return configuration needed to verify the permission profile; refusing to start.");
@@ -358,25 +418,67 @@ export class CodexAppServerSession implements LiveSession {
       throw new Error("Codex did not return all loaded configuration layers; refusing to start a permission-profile thread.");
     }
 
-    const hasLegacySandboxConfig = (value: unknown): boolean => {
-      if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-      const config = value as Json;
-      return (Object.hasOwn(config, "sandbox_mode") && config.sandbox_mode !== null) ||
-        (Object.hasOwn(config, "sandbox_workspace_write") && config.sandbox_workspace_write !== null);
-    };
+    const config = response.config as Json;
+    const expected = this.permissionProfile();
+    const workspaceWrite = config.sandbox_workspace_write;
+    if (config.default_permissions !== expected.id ||
+      !workspaceWrite || typeof workspaceWrite !== "object" || Array.isArray(workspaceWrite) ||
+      !Array.isArray((workspaceWrite as Json).writable_roots) ||
+      ((workspaceWrite as Json).writable_roots as unknown[]).length !== 0 ||
+      (workspaceWrite as Json).network_access !== false ||
+      (workspaceWrite as Json).exclude_tmpdir_env_var !== false ||
+      (workspaceWrite as Json).exclude_slash_tmp !== false) {
+      throw new Error("Codex did not apply the pinned permission-profile configuration; refusing to start.");
+    }
 
-    const configs = [response.config];
+    const permissions = config.permissions;
+    const profile = permissions && typeof permissions === "object" && !Array.isArray(permissions)
+      ? (permissions as Json)[expected.id]
+      : undefined;
+    if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
+      throw new Error("Codex did not load the pinned permission-profile definition; refusing to start.");
+    }
+    const definition = profile as Json;
+    const filesystem = definition.filesystem;
+    if (definition.extends !== expected.base || definition.workspace_roots != null ||
+      definition.network != null || !filesystem || typeof filesystem !== "object" || Array.isArray(filesystem)) {
+      throw new Error("Codex loaded a conflicting permission-profile definition; refusing to start.");
+    }
+    const actualFilesystem = Object.fromEntries(Object.entries(filesystem as Json)
+      .filter(([key, value]) => key !== "glob_scan_max_depth" && value !== null));
+    if (JSON.stringify(Object.entries(actualFilesystem).sort()) !==
+      JSON.stringify(Object.entries(expected.filesystem).sort())) {
+      throw new Error("Codex loaded different filesystem rules for the selected permission profile; refusing to start.");
+    }
+
+    let sessionFlagsSeen = false;
     for (const layer of response.layers) {
       if (!layer || typeof layer !== "object" || Array.isArray(layer) ||
-        !("config" in layer) || (layer.config !== null &&
-          (typeof layer.config !== "object" || Array.isArray(layer.config)))) {
+        !("name" in layer) || !layer.name || typeof layer.name !== "object" ||
+        !("type" in layer.name) || typeof layer.name.type !== "string" ||
+        !("config" in layer) || !layer.config || typeof layer.config !== "object" || Array.isArray(layer.config)) {
         throw new Error("Codex returned an unreadable configuration layer; refusing to start a permission-profile thread.");
       }
-      configs.push(layer.config);
+      const source = layer.name.type;
+      const layerConfig = layer.config as Json;
+      if (source === "sessionFlags") {
+        sessionFlagsSeen = true;
+        if (layerConfig.default_permissions !== expected.id ||
+          !layerConfig.permissions || typeof layerConfig.permissions !== "object" ||
+          !Object.hasOwn(layerConfig.permissions, expected.id) ||
+          !layerConfig.sandbox_workspace_write ||
+          typeof layerConfig.sandbox_workspace_write !== "object" ||
+          !Array.isArray((layerConfig.sandbox_workspace_write as Json).writable_roots) ||
+          ((layerConfig.sandbox_workspace_write as Json).writable_roots as unknown[]).length !== 0) {
+          throw new Error("Codex session overrides did not pin the permission profile and writable roots; refusing to start.");
+        }
+      }
+      if (source.startsWith("legacyManagedConfigToml") &&
+        ["sandbox_mode", "sandbox_workspace_write", "permissions"].some(key => Object.hasOwn(layerConfig, key))) {
+        throw new Error("Codex legacy managed config can override the pinned permission profile; refusing to start.");
+      }
     }
-    if (configs.some(hasLegacySandboxConfig)) {
-      throw new Error("Codex loaded legacy sandbox configuration; remove sandbox_mode and sandbox_workspace_write from all loaded configuration layers before starting a permission-profile thread.");
-    }
+    if (!sessionFlagsSeen) throw new Error("Codex did not report its session configuration layer; refusing to start.");
   }
 
   private threadOptions(threadId: string): Json {
@@ -390,6 +492,7 @@ export class CodexAppServerSession implements LiveSession {
   }
 
   static async checkAvailable(): Promise<void> {
+    CodexAppServerSession.assertPermissionProfilePlatform();
     const privateHome = await mkdtemp(join(tmpdir(), "happymachines-codex-version-"));
     try {
       await chmod(privateHome, 0o700);
@@ -398,6 +501,13 @@ export class CodexAppServerSession implements LiveSession {
       const binary = await codexExecutable();
       await verifyCodexVersion(binary, privateHome, privateScratch);
     } finally { await rm(privateHome, { recursive: true, force: true }); }
+  }
+
+  static assertPermissionProfilePlatform(platform = process.platform, architecture = process.arch): void {
+    const target = `${platform}-${architecture}`;
+    if (!SUPPORTED_CODEX_PERMISSION_PROFILE_TARGETS.has(target)) {
+      throw new Error(`Codex permission profiles are not enabled for ${target}; no legacy sandbox fallback is available.`);
+    }
   }
 
   private async launch(): Promise<void> {
@@ -414,6 +524,10 @@ export class CodexAppServerSession implements LiveSession {
       "-c", "model_providers.openai_chatgpt_plan.requires_openai_auth=false",
       "-c", "model_providers.openai_chatgpt_plan.supports_websockets=false",
       "-c", `default_permissions=${tomlString(profile.id)}`,
+      "-c", "sandbox_workspace_write.writable_roots=[]",
+      "-c", "sandbox_workspace_write.network_access=false",
+      "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=false",
+      "-c", "sandbox_workspace_write.exclude_slash_tmp=false",
       "-c", "shell_environment_policy.ignore_default_excludes=false",
       "-c", profile.override];
     this.child = spawn(binary, args, { cwd: this.cwd,
@@ -435,7 +549,7 @@ export class CodexAppServerSession implements LiveSession {
     await this.request("initialize", { clientInfo: { name: "happymachines", title: "HappyMachines", version: "0.1.0" },
       capabilities: { experimentalApi: true, requestAttestation: false } });
     this.notify("initialized", {});
-    await this.verifyNoLegacySandboxConfig();
+    await this.verifyEffectivePermissionProfileConfig();
   }
 
   private receive(message: Json): void {
@@ -633,7 +747,7 @@ export class CodexAppServerSession implements LiveSession {
   }
 
   async send(prompt: string, taskId?: string): Promise<void> {
-    if (!this.sessionId) throw new Error("Codex thread is not initialized.");
+    if (this.stopped || !this.sessionId) throw new Error("Codex thread is not initialized or has been disconnected.");
     if (this.currentTurnId || this.startingTurn) throw new Error("Codex already has an active turn.");
     const starting = this.startTurn(prompt, taskId);
     this.startingTurn = starting;
@@ -676,18 +790,23 @@ export class CodexAppServerSession implements LiveSession {
     });
   }
   async setWorkingDirectory(path: string, access: "read" | "edit" = "read", repository?: RepositoryGrant): Promise<void> {
+    if (this.stopped) throw new Error("Cannot change the working directory of a disconnected Codex session.");
     const sandboxWritableRoots = access === "edit" ? await repositorySandboxWritableRoots(repository) : [];
     const rootsChanged = sandboxWritableRoots.length !== this.sandboxWritableRoots.length ||
       sandboxWritableRoots.some((root, index) => root !== this.sandboxWritableRoots[index]);
     if (path === this.cwd && access === this.access && !rootsChanged) return;
     if (this.currentTurnId || this.startingTurn) throw new Error("Codex can switch repositories after its active turn has finished.");
-    this.cwd = await canonicalDirectory(path, "Codex working directory");
-    if (pathsOverlap(this.cwd, this.credentialDirectory) ||
-      sandboxWritableRoots.some(root => pathsOverlap(root, this.credentialDirectory) || pathsOverlap(root, this.codexHome))) {
+    const workingDirectory = await canonicalDirectory(path, "Codex working directory");
+    const canonicalWritableRoots = await Promise.all(sandboxWritableRoots.map(root =>
+      canonicalDirectory(root, "Git common directory", true)));
+    if (pathsOverlap(workingDirectory, this.credentialDirectory) ||
+      canonicalWritableRoots.some(root => pathsOverlap(root, this.credentialDirectory) ||
+        pathsOverlap(root, this.codexHome))) {
       throw new Error("The Codex working directory or a writable Git common directory overlaps protected runtime data; refusing to restart.");
     }
+    this.cwd = workingDirectory;
     this.access = access;
-    this.sandboxWritableRoots = access === "edit" ? [...sandboxWritableRoots] : [];
+    this.sandboxWritableRoots = access === "edit" ? canonicalWritableRoots : [];
     await this.restart();
   }
   async getUsage(): Promise<{ tokens: number; calls: number; filesChanged: number; startedAt: string }> {
@@ -697,6 +816,7 @@ export class CodexAppServerSession implements LiveSession {
   async disconnect(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    this.sessionId = "";
     this.failPending(new Error("Codex app-server disconnected."));
     const child = this.child;
     if (child && child.exitCode === null && child.signalCode === null) {
@@ -730,6 +850,7 @@ export class CodexAppServerSession implements LiveSession {
       await this.launch();
       const result = await this.request("thread/resume", this.threadOptions(this.sessionId));
       this.verifySelectedPermissionProfile(result);
+      await this.verifyEffectivePermissionProfileConfig();
     } catch (error) {
       await this.disconnect();
       throw error;
