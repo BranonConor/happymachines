@@ -27,7 +27,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
       let oldRequested!: () => void;
       const oldStarted = new Promise<void>(resolve => { oldRequested = resolve; });
       page.on("pageerror", error => errors.push(error.message));
-      await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
+      await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} }; window.open = () => null;
         let n = 0; if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-" + String(++n).padStart(12, "0");`);
       await context.route("http://office.test/**", async route => {
         const url = new URL(route.request().url());
@@ -86,10 +86,8 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
           `Only local connection metadata may load before provider selection: ${requests.join(", ")}`);
         assert.equal(await page.locator("canvas").count(), 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isDisabled(), true);
+        assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isEnabled(), true);
         assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).isDisabled(), true);
-        assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).getAttribute("aria-describedby"), "copilot-entry-reason");
-        assert.equal(await page.locator("#copilot-entry-reason").textContent(), "Not available");
         assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).getAttribute("aria-describedby"), "claude-entry-reason");
         assert.equal(await page.locator("#claude-entry-reason").textContent(), "Not available");
         assert.equal(await page.getByText("Set up GitHub sign-in", { exact: true }).count(), 0);
@@ -255,7 +253,6 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         assert.equal(modelRequests, 0);
         assert.deepEqual(entries, []);
         await page.getByText("Use a connected account").click();
-        await page.getByLabel("Account", { exact: true }).selectOption("verified");
         await page.evaluate(() => {
           const buttons = Array.from(document.querySelectorAll("button"));
           const start = buttons.find(button => button.textContent === "Continue with ChatGPT")!;
