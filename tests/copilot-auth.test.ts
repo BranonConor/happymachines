@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ConnectionStore, type CopilotCredential } from "../server/connections.js";
-import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE, CopilotSignIn, copilotRuntimeEnvironment } from "../server/copilot-auth.js";
+import { CopilotSignIn, copilotRuntimeEnvironment } from "../server/copilot-auth.js";
 
 const access = "fake-access-token-for-offline-tests";
 const refresh = "fake-refresh-token-for-offline-tests";
@@ -520,7 +520,7 @@ test("Copilot refresh is shared by sign-in instances using the same store", asyn
   });
 });
 
-test("Copilot model selection fails before refresh, catalog access, or profile commit", async () => {
+test("Copilot model selection rejects disconnected accounts before catalog access or profile commit", async () => {
   await withStore(async store => {
     let fetches = 0;
     let catalogCalls = 0;
@@ -529,12 +529,10 @@ test("Copilot model selection fails before refresh, catalog access, or profile c
       fetches++;
       throw new Error("Unexpected provider request.");
     });
-    await store.saveCopilot(savedCredential(1_000_000), true);
     await assert.rejects(signIn.selectModel("copilot-account", "copilot-model", async () => {
       catalogCalls++;
       return [{ id: "copilot-model" }];
-    }, async () => { commits++; }), error =>
-      error instanceof Error && error.message === COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
+    }, async () => { commits++; }), /disconnected/);
     assert.equal(fetches, 0);
     assert.equal(catalogCalls, 0);
     assert.equal(commits, 0);

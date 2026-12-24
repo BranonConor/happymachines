@@ -15,7 +15,7 @@ import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { providerCredentialLiterals } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
-import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE, CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
+import { CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
 import { openPrivateConnectionStore } from "./connection-ownership.js";
 import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction, CONNECTION_STORAGE_POLICY } from "./connection-actions.js";
@@ -574,8 +574,7 @@ const server = createServer(async (request, response) => {
         return json(response, 200, CONNECTION_STORAGE_POLICY);
       }
       if (url.pathname === "/api/connections/copilot/status" && request.method === "GET") {
-        return json(response, 200, { configured: copilotSignIn.configured(),
-          accountRuntimeMessage: COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE });
+        return json(response, 200, { configured: copilotSignIn.configured() });
       }
       if (request.method === "POST" && ["/api/connections/chatgpt/start", "/api/connections/chatgpt/cancel", "/api/connections/storage-consent",
         "/api/connections/copilot/start", "/api/connections/copilot/poll", "/api/connections/copilot/cancel",

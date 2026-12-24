@@ -74,9 +74,14 @@ The Copilot path deny is a native runtime policy, not proof of isolation from
 the trusted host, the runtime itself, in-process HappyMachines tools, or every
 provider-native tool and extension. Filesystem paths and backend availability
 can change after checks. It does not mask environment credentials or establish
-isolation of tokens passed over session RPC. The separate connected Copilot
-account runtime remains disabled pending that evidence. Existing outbound
-network policy for sandboxed repository sessions is unchanged.
+isolation of tokens passed over session RPC. Connected Copilot account execution
+uses the ordinary local harness trust model: the server, provider runtime, and
+same-user processes and tools are trusted with local access. Do not treat
+these controls as protection against hostile code running as the same user.
+Account tokens are stored in owner-only local plaintext JSON; account-specific
+runtime homes and an allowlisted environment reduce accidental sharing, but
+do not prove token isolation from shell, MCP, or extension subprocesses.
+Existing outbound network policy for sandboxed repository sessions is unchanged.
 
 The opt-in macOS synthetic canary `tests/copilot-sandbox-native.test.ts`
 exercises the adapter's scratch filesystem policy with SDK `1.0.34`, bundled
@@ -152,9 +157,9 @@ OpenCode's [tool permissions](https://opencode.ai/docs/permissions/) are action
 rules, not evidence that arbitrary same-user shell commands, MCP servers, or
 extensions cannot access its credential database. Owner-only modes distinguish
 OS users, not processes under one user. Trusting such processes is a product
-choice, not a security isolation guarantee. HappyMachines keeps its separate
-Copilot account-runtime gate until the bundled runtime's credential boundary is
-verified or a deliberate risk decision changes that policy.
+choice, not a security isolation guarantee. HappyMachines accepts that local
+trust model for connected Copilot account execution; the bundled runtime's
+credential boundary remains unverified.
 
 Disconnecting Claude Code clears the setup token from the local vault. Revoke
 that token separately in Claude account Settings → Claude Code; this app does

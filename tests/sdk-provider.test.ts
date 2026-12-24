@@ -162,7 +162,7 @@ test("unsigned Copilot agent setup fails with a sign-in instruction instead of a
       assert.equal(room.state.connected, false);
       assert.equal(room.state.agents.length, 1);
       await assert.rejects(adapter.resume("unsigned-session", workspace, async () => ({ kind: "approve" })),
-        /Copilot CLI is not signed in/);
+        /Contact your server administrator to restore this session's authentication/);
     } finally {
       await room.close();
       await rm(workspace, { recursive: true, force: true });
@@ -223,18 +223,18 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
       assert.equal(statusCalls, 4);
       failStatus = false;
       authenticated = false;
-      await assert.rejects(adapter.create(workspace, permission), error => {
+      const assertAmbientFailure = (error: unknown) => {
         assert.ok(error instanceof Error);
         assert.match(error.message, /not signed in/);
-        assert.match(error.message, /COPILOT_GITHUB_TOKEN/);
-        assert.match(error.message, /restart HappyMachines, then retry/);
-        assert.match(error.message, /Retry does not sign in/);
-        assert.doesNotMatch(error.message, /copilot login|Sign in there/);
+        assert.match(error.message, /Contact your server administrator to restore this session's authentication/);
+        assert.doesNotMatch(error.message, /Reconnect the account|COPILOT_GITHUB_TOKEN/);
         return true;
-      });
+      };
+      await assert.rejects(adapter.create(workspace, permission), assertAmbientFailure);
+      await assert.rejects(adapter.resume(id, workspace, permission), assertAmbientFailure);
       authenticated = true;
       const retried = await adapter.create(workspace, permission);
-      assert.equal(statusCalls, 6, "retry checks current auth status instead of caching failure");
+      assert.equal(statusCalls, 7, "retry checks current auth status instead of caching failure");
       await retried.disconnect();
     } finally {
       await adapter.stop();

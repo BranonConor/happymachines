@@ -43,8 +43,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         }
         if (path === "/api/connections/copilot/status") {
           requests.push(path);
-          return route.fulfill({ json: { configured: false,
-            accountRuntimeMessage: "Copilot account runtime is disabled pending token-isolation verification." } });
+          return route.fulfill({ json: { configured: false } });
         }
         if (path === "/api/connections/chatgpt/models") {
           const id = url.searchParams.get("id");

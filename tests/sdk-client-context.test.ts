@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { CopilotClient, type CopilotSession, type ResumeSessionConfig, type SessionConfig } from "@github/copilot-sdk";
 import { SdkAdapter, type CopilotClientRouting } from "../server/sdk.js";
-import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE } from "../server/copilot-auth.js";
 import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
 import { WebSearch } from "../server/web-search.js";
+import { RoomController } from "../server/room.js";
+import { FileStore } from "../server/storage.js";
 
 type EventHandler = (event: { type: string; data: { content?: string; message?: string } }) => void;
 
@@ -18,6 +19,7 @@ class FixtureClient extends CopilotClient {
   startGate?: Promise<void>;
   startError?: Error;
   stopError?: Error;
+  accountModels = [{ id: "fixture-model", name: "Fixture model" }];
 
   constructor(readonly context: string) {
     super({ mode: "empty", baseDirectory: "/fixture", useLoggedInUser: false });
@@ -40,7 +42,10 @@ class FixtureClient extends CopilotClient {
     return { version: "1.0.112", protocolVersion: 1 };
   }
   override get rpc(): CopilotClient["rpc"] {
-    return { sandbox: { getHostSupport: async () => ({ supported: true, capabilities: [
+    return { models: { list: async ({ gitHubToken }: { gitHubToken: string }) => {
+      this.calls.push(`account-models:${gitHubToken}`);
+      return { models: this.accountModels };
+    } }, sandbox: { getHostSupport: async () => ({ supported: true, capabilities: [
       { name: "shell", supported: true }, { name: "denied_paths", supported: true }, { name: "network", supported: true }
     ] }) } } as unknown as CopilotClient["rpc"];
   }
@@ -139,6 +144,43 @@ test("SDK operations retain the immutable client context selected for each profi
   assert.equal(clients.get(b.id)!.calls.filter(call => call === "stop").length, 1);
 });
 
+test("account probe, create and resume reject an empty or stale model catalog", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-account-catalog-")));
+  const workspace = join(root, "workspace"), credentials = join(root, "credentials");
+  await Promise.all([mkdir(workspace), mkdir(credentials)]);
+  const client = new FixtureClient("copilot-account:account-a");
+  const routing: CopilotClientRouting = {
+    contextForProfile: () => ({ id: client.context }),
+    createClient: () => client,
+    tokenForProfile: async () => "fake-account-a",
+    tokenProviderForProfile: () => async () => ({ kind: "token", accessToken: "fake-account-a", expiresIn: 28_800 })
+  };
+  const adapter = new SdkAdapter(workspace, new WebSearch({}), undefined, undefined, routing, credentials);
+  const selected: ModelProfile = { id: "account", kind: "copilot", engine: "github-copilot",
+    connectionId: "account-a", model: "fixture-model" };
+  const store = new FileStore(join(root, "state.json"));
+  await store.write({ workspace, agents: [], connected: false, error: null, revision: 1 });
+  const room = await RoomController.open(adapter, store, workspace, join(root, "worktrees"));
+  try {
+    await room.addModelProfile(selected);
+    await room.chooseDefaultModelProfile(selected.id);
+    for (const models of [[], [{ id: "different-model", name: "Different" }]]) {
+      client.accountModels = models;
+      await assert.rejects(adapter.probe(selected), /model is no longer available/);
+      await assert.rejects(room.connect(true), /model is no longer available/);
+      assert.equal(room.state.connected, false);
+      await assert.rejects(adapter.create(workspace, permission, undefined, undefined, undefined, undefined, selected), /model is no longer available/);
+      await assert.rejects(adapter.resume("session", workspace, permission, undefined, undefined, undefined, selected), /model is no longer available/);
+    }
+    assert.equal(client.sessionConfigs.length, 0);
+    client.accountModels = [{ id: "fixture-model", name: "Fixture model" }];
+    await adapter.probe(selected);
+  } finally {
+    await room.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("default routing preserves one ambient client across existing profiles", async () => {
   const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-client-ambient-")));
   const client = new FixtureClient("ambient");
@@ -158,50 +200,53 @@ test("default routing preserves one ambient client across existing profiles", as
   }
 });
 
-test("GitHub Copilot account runtime operations fail closed until token isolation is verified", async () => {
-  const workspace = await realpath(await mkdtemp(join(tmpdir(), "happymachines-account-context-")));
+test("GitHub Copilot account operations route models and sessions to the selected account", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-account-context-")));
+  const workspace = join(root, "workspace"), credentials = join(root, "credentials");
+  await Promise.all([mkdir(workspace), mkdir(credentials)]);
   const clients = new Map<string, FixtureClient>();
-  let contextLookups = 0;
-  let clientCreations = 0;
-  let tokenRequests = 0;
   const accountProfile: ModelProfile = {
     id: "profile-account-a", kind: "copilot", engine: "github-copilot", connectionId: "account-a", model: "fixture-model"
   };
   const routing: CopilotClientRouting = {
-    contextForProfile: selected => { contextLookups++; return { id: `copilot-account:${selected.connectionId}` }; },
+    contextForProfile: selected => ({ id: `copilot-account:${selected.connectionId}` }),
     createClient: context => {
-      clientCreations++;
       const client = new FixtureClient(context.id);
       clients.set(context.id, client);
       return client;
     },
-    tokenProviderForProfile: () => async () => {
-      tokenRequests++;
-      return { kind: "token", accessToken: "fake-account-token", expiresIn: 28_800 };
-    },
-    tokenForProfile: async () => {
-      tokenRequests++;
-      return "fake-account-token";
-    }
+    tokenProviderForProfile: selected => async () => ({ kind: "token", accessToken: `fake-${selected.connectionId}`, expiresIn: 28_800 }),
+    tokenForProfile: async selected => `fake-${selected.connectionId}`
   };
-  const adapter = new SdkAdapter(workspace, new WebSearch({}), undefined, undefined, routing);
-  const rejectsAsDisabled = (operation: Promise<unknown>) => assert.rejects(operation, error =>
-    error instanceof Error && error.message === COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
+  const adapter = new SdkAdapter(workspace, new WebSearch({}), undefined, undefined, routing, credentials);
   try {
-    await rejectsAsDisabled(adapter.probe(accountProfile));
-    await rejectsAsDisabled(adapter.listModels(accountProfile));
-    await rejectsAsDisabled(adapter.create(workspace, permission, undefined, undefined, undefined, undefined, accountProfile));
-    await rejectsAsDisabled(adapter.resume("existing-session", workspace, permission, undefined, undefined, undefined, accountProfile));
-    await rejectsAsDisabled(adapter.draftMeetingPlan(accountProfile, "harmless fixture"));
-    await rejectsAsDisabled(adapter.reviewTaskDiff(accountProfile, "harmless fixture"));
-    await rejectsAsDisabled(adapter.deleteSession("existing-session", accountProfile));
-    assert.equal(contextLookups, 0);
-    assert.equal(clientCreations, 0);
-    assert.equal(tokenRequests, 0);
-    assert.equal(clients.size, 0);
+    const other = { ...accountProfile, id: "profile-b", connectionId: "account-b" };
+    assert.deepEqual(await adapter.listModels(accountProfile), [{ id: "fixture-model", name: "Fixture model" }]);
+    await adapter.probe(other);
+    const session = await adapter.create(workspace, permission, undefined, undefined, undefined, undefined, accountProfile);
+    const resumed = await adapter.resume("existing-session", workspace, permission, undefined, undefined, undefined, other);
+    const events: string[] = [];
+    session.onEvent(event => events.push(event.type));
+    await session.send("plan");
+    assert.ok(events.includes("assistant.message"));
+    assert.ok(events.includes("session.idle"));
+    await adapter.draftMeetingPlan(accountProfile, "plan");
+    await adapter.reviewTaskDiff(other, "review");
+    await adapter.deleteSession("existing-session", other);
+    for (const [id, client] of clients) {
+      const account = id.slice("copilot-account:".length);
+      assert.ok(client.calls.includes(`account-models:fake-${account}`));
+      for (const config of client.sessionConfigs) {
+        assert.ok(config?.gitHubTokenProvider);
+        assert.deepEqual(await config.gitHubTokenProvider({ host: "github.com", reason: "initial" }),
+          { kind: "token", accessToken: `fake-${account}`, expiresIn: 28_800 });
+      }
+    }
+    await session.disconnect();
+    await resumed.disconnect();
   } finally {
     await adapter.stop();
-    await rm(workspace, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 });
 
@@ -270,7 +315,7 @@ test("concurrent operations share one startup and invalid contexts do not fall b
     await assert.rejects(adapter.probe(profile("invalid")), /Invalid Copilot runtime context/);
     await assert.rejects(adapter.deleteSession("legacy-id", {
       id: "copilot-missing", kind: "copilot", engine: "github-copilot", model: "fixture-model"
-    }), /account runtimes are disabled/i);
+    }), /must name a connected local account/i);
     release();
     await Promise.all([first, second]);
     assert.equal(created, 1);

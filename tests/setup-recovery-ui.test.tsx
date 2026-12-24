@@ -102,25 +102,19 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
             const rect = element.getBoundingClientRect();
             return rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
           }), `Error fits ${viewport.width}x${viewport.height}`);
-          assert.match(await banner.innerText(), /Retry checks the connection; it does not sign you in/);
-          assert.match(await alert.innerText(), /Retry checks the connection; it does not sign you in/);
+          assert.match(await banner.innerText(), /Contact your server administrator/);
+          assert.match(await alert.innerText(), /Contact your server administrator/);
           assert.equal(agent.sessionConnection, "failed");
           await screenshot("retry-error");
-          const help = page.getByRole("dialog", { name: "Connect Copilot to this server" });
-          await alert.getByRole("button", { name: "Copilot setup help" }).click();
+          const help = page.getByRole("dialog", { name: "Copilot connection" });
+          await alert.getByRole("button", { name: "Copilot connection help" }).click();
           await help.waitFor();
           await page.keyboard.press("Escape");
           await help.waitFor({ state: "hidden" });
           await page.getByRole("button", { name: "Dismiss error" }).click();
-          await page.getByRole("button", { name: "Copilot setup help" }).click();
+          await page.getByRole("button", { name: "Copilot connection help" }).click();
           await help.waitFor();
-          assert.match(await help.innerText(), /COPILOT_GITHUB_TOKEN/);
-          assert.match(await help.innerText(), /keychain/i);
-          assert.match(await help.innerText(), /Copilot Requests/);
-          assert.match(await help.innerText(), /Classic tokens are not supported/);
-          assert.match(await help.innerText(), /restart HappyMachines/i);
-          assert.ok((await help.getByRole("link", { name: "GitHub's one-time device flow" }).getAttribute("href"))
-            ?.startsWith("https://docs.github.com/"));
+          assert.match(await help.innerText(), /Contact your server administrator/);
           assert.equal(await help.locator("input").count(), 0, "No credential entry in the browser");
           assert.ok(await help.evaluate(element => {
             const rect = element.getBoundingClientRect();
@@ -129,12 +123,12 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
           await screenshot("help");
           await page.keyboard.press("Escape");
           await help.waitFor({ state: "hidden" });
-          assert.equal(await page.getByRole("button", { name: "Copilot setup help" }).evaluate(
+          assert.equal(await page.getByRole("button", { name: "Copilot connection help" }).evaluate(
             element => element === document.activeElement), true);
           recover = true;
           await retry.click();
           await page.locator(".conversation-setup-failure").waitFor({ state: "hidden" });
-          assert.equal(await page.getByRole("button", { name: "Copilot setup help" }).count(), 0);
+          assert.equal(await page.getByRole("button", { name: "Copilot connection help" }).count(), 0);
           assert.deepEqual(posts, ["/api/retry", "/api/retry"]);
           assert.deepEqual(errors, []);
         } finally {

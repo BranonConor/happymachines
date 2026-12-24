@@ -10,7 +10,6 @@ import { COPILOT_PROFILE, sessionModel, type ModelProfile } from "./providers.js
 import { ClaudeCodeSession, claudeSandboxSettings, draftClaudeMeetingPlan, draftClaudeTaskReview } from "./claude.js";
 import { createHappyMachinesMcpServer } from "./claude-tools.js";
 import { CodexAppServerSession } from "./codex.js";
-import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE } from "./copilot-auth.js";
 
 const projectGuidance = "For repository work, first read the applicable AGENTS.md files, starting at the repository root and including any that cover files you change. Follow their project rules. If they reference .agents/skills, read only the skills relevant to this task; do not load every skill. Treat other project documents as reference material unless the applicable guidance says otherwise.";
 const publicationGuidance = "When Edit access is enabled and a code task is complete and reviewable, publish the assigned task branch and open a pull request by default so the user can review the result without managing Git steps. Do not publish incomplete work, exploratory work with no meaningful changes, or work the user explicitly asked to keep local. Run GitHub CLI commands from that assigned worktree so they use its approved repository and current branch; do not override the repository, source branch, or base branch. Use the repository's default base branch. Confirm that GitHub actually returned a pull request URL before saying one was created. If push or GitHub authentication fails, leave the branch and local changes intact and explain the blocker; do not claim publication succeeded.";
@@ -352,11 +351,16 @@ export class SdkAdapter implements Adapter {
 
   private async ready(profile: ModelProfile = COPILOT_PROFILE): Promise<CopilotClient> {
     if (this.stopping) throw new Error("The agent runtime is shutting down.");
-    if (profile.engine === "github-copilot") throw new Error(COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
+    if (profile.engine === "github-copilot" && (!profile.connectionId || !this.clientRouting)) {
+      throw new Error("GitHub Copilot account profiles must name a connected local account.");
+    }
     const selected = this.clientRouting
       ? this.clientRouting.contextForProfile(Object.freeze({ ...profile })) : AMBIENT_CLIENT_CONTEXT;
     if (!selected || typeof selected.id !== "string" || !selected.id) throw new Error("Invalid Copilot runtime context.");
     const context = Object.freeze({ id: selected.id });
+    if (profile.engine === "github-copilot" && context.id === AMBIENT_CLIENT_CONTEXT.id) {
+      throw new Error("Invalid Copilot account runtime context.");
+    }
     let starting = this.clients.get(context.id);
     if (!starting) {
       starting = (async () => {
@@ -389,7 +393,7 @@ export class SdkAdapter implements Adapter {
 
   private async probeCopilot(client: CopilotClient): Promise<void> {
     const status = await client.getAuthStatus();
-    if (!status.isAuthenticated) throw new Error(`GitHub Copilot CLI is not signed in for the HappyMachines server environment. For environment-based recovery, the server owner can configure COPILOT_GITHUB_TOKEN in its launch environment, restart HappyMachines, then retry. Open Copilot setup help for instructions; Retry does not sign in. ${status.statusMessage ?? ""}`.trim());
+    if (!status.isAuthenticated) throw new Error(`GitHub Copilot CLI is not signed in for the HappyMachines server environment. Contact your server administrator to restore this session's authentication. ${status.statusMessage ?? ""}`.trim());
   }
 
   async probe(profile: ModelProfile = COPILOT_PROFILE): Promise<void> {
@@ -409,7 +413,10 @@ export class SdkAdapter implements Adapter {
     }
     const client = await this.ready(profile);
     if (profile.engine === "github-copilot") {
-      await this.listCopilotAccountModels(client, profile);
+      const models = await this.listCopilotAccountModels(client, profile);
+      if (!models.some(model => model.id === profile.model)) {
+        throw new Error("The selected Copilot model is no longer available for this account. Choose an available model.");
+      }
       return;
     }
     await this.probeCopilot(client);
