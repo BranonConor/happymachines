@@ -31,6 +31,8 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
   autoStart?: boolean;
 }) {
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [statusError, setStatusError] = useState("");
+  const [statusAttempt, setStatusAttempt] = useState(0);
   const [browserId, setBrowserId] = useState("");
   const [attempt, setAttempt] = useState<DeviceAttempt | null>(null);
   const [attemptId, setAttemptId] = useState("");
@@ -120,17 +122,6 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
     } catch (reason) {
       setError(`Browser storage is unavailable or invalid; GitHub sign-in is disabled. ${reason instanceof Error ? reason.message : ""}`);
     }
-    void request(fetcher, "/api/connections/copilot/status").then(async response => {
-      const result = await response.json() as { configured?: boolean; error?: string };
-      if (!response.ok || typeof result.configured !== "boolean") {
-        throw new Error(result.error ?? "Could not check GitHub Copilot sign-in setup.");
-      }
-      if (mounted.current) {
-        setConfigured(result.configured);
-      }
-    }).catch(reason => {
-      if (mounted.current) setError(signInError(reason instanceof Error ? reason.message : undefined, "Could not check GitHub sign-in. Try again or contact your server administrator."));
-    });
     const onPageHide = () => { void cancelRef.current(true); };
     window.addEventListener("pagehide", onPageHide);
     return () => {
@@ -139,6 +130,20 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
       void cancelRef.current(true);
     };
   }, [fetcher]);
+
+  useEffect(() => {
+    let active = true;
+    void request(fetcher, "/api/connections/copilot/status").then(async response => {
+      const result = await response.json() as { configured?: boolean; error?: string };
+      if (!response.ok || typeof result.configured !== "boolean") {
+        throw new Error(result.error ?? "Could not check GitHub Copilot sign-in setup.");
+      }
+      if (active) setConfigured(result.configured);
+    }).catch(reason => {
+      if (active) setStatusError(signInError(reason instanceof Error ? reason.message : undefined, "Could not check GitHub sign-in. Try again or contact your server administrator."));
+    });
+    return () => { active = false; };
+  }, [fetcher, statusAttempt]);
 
   useEffect(() => {
     if (!attempt || !browserId) return;
@@ -232,7 +237,7 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
       {entry && <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-setup-reason">Continue with GitHub</AppButton>}
     </> : <>
       {!entry && <p>Sign in with a one-time GitHub code. This reads your account identity and keeps the connection active; repository access is separate.</p>}
-      {entry && configured === null && <p role="status">Checking GitHub sign-in setup…</p>}
+      {entry && configured === null && !statusError && <p role="status">Checking GitHub sign-in setup…</p>}
       {attempt && <div className="copilot-device-code">
         <strong>{attempt.userCode}</strong>
         <a href={attempt.verificationUri} target="_blank" rel="noopener noreferrer">Open GitHub to enter the code</a>
@@ -248,6 +253,14 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
           onClick={() => void start()}>Continue with GitHub</AppButton>
       </>}
     </>}
+    {statusError && <div>
+      <p role="alert">{statusError}</p>
+      <AppButton type="button" variant="outline" onClick={() => {
+        setStatusError("");
+        setConfigured(null);
+        setStatusAttempt(value => value + 1);
+      }}>Retry GitHub sign-in check</AppButton>
+    </div>}
     {(message || error) && <p role={error ? "alert" : "status"}>{error || message}</p>}
   </section>;
 }

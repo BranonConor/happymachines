@@ -24,6 +24,8 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     let cancelRequests = 0;
     let catalogRequests = 0;
     let statusFailure = false;
+    let statusGate: Promise<void> | undefined;
+    let statusRequested: (() => void) | undefined;
     let statusSequence: boolean[] = [];
     let startFailure = false;
     let legacyStartFailure = false;
@@ -31,6 +33,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     let legacyPollHttpFailure = false;
     let policyFailure = false;
     let startRequests = 0;
+    let allStartRequests = 0;
     await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
       let n = 0; if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-" + String(++n).padStart(12, "0");`);
     await page.route("http://office.test/**", async route => {
@@ -41,9 +44,14 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       if (path === "/api/connections/storage-policy") return policyFailure
         ? route.fulfill({ status: 404 })
         : route.fulfill({ json: { policy: "automatic-local-v1" } });
-      if (path === "/api/connections/copilot/status") return statusFailure
-        ? route.fulfill({ status: 503, json: { error: "Synthetic status failure." } })
-        : route.fulfill({ json: { configured: statusSequence.shift() ?? true } });
+      if (path === "/api/connections/copilot/status") {
+        statusRequested?.();
+        await statusGate;
+        return statusFailure
+          ? route.fulfill({ status: 503, json: { error: "Synthetic status failure." } })
+          : route.fulfill({ json: { configured: statusSequence.shift() ?? true } });
+      }
+      if (path === "/api/connections/copilot/start") allStartRequests++;
       if (path === "/api/connections/copilot/start" && startFailure)
         return route.fulfill({ status: 503, json: { error: "Synthetic start failure." } });
       if (path === "/api/connections/copilot/start" && legacyStartFailure)
@@ -149,11 +157,21 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
     await page.getByRole("alert").getByText("Synthetic status failure.").waitFor();
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
-    await page.getByRole("button", { name: "Back to providers" }).click();
+    assert.equal(await page.getByText("Checking GitHub sign-in setup…").count(), 0);
     statusFailure = false;
     startFailure = true;
-    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    let releaseStatus!: () => void;
+    statusGate = new Promise<void>(resolve => { releaseStatus = resolve; });
+    const statusStarted = new Promise<void>(resolve => { statusRequested = resolve; });
+    const startsBeforeRetry = allStartRequests;
+    await page.getByRole("button", { name: "Retry GitHub sign-in check" }).click({ timeout: 3000 });
+    await statusStarted;
+    await page.getByText("Checking GitHub sign-in setup…").waitFor();
+    assert.equal(await page.getByText("Synthetic status failure.").count(), 0);
+    releaseStatus();
+    statusGate = undefined;
     await page.getByRole("alert").getByText("Synthetic start failure.").waitFor();
+    assert.equal(allStartRequests, startsBeforeRetry + 1, "retry starts exactly one sign-in after the status check succeeds");
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
     statusFailure = true;
     await page.reload();
