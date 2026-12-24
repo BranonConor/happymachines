@@ -4028,7 +4028,7 @@ function LiveOffice() {
       <div className="provider-entry-workspace">
       <fieldset className="provider-entry-providers"><legend>Provider</legend>
         {([
-          ["chatgpt", "ChatGPT", "chatgpt-plan", chatgptSignInReady ? "Available" : "Sign-in unavailable"],
+          ["chatgpt", "ChatGPT", "chatgpt-plan", "Account and model"],
           ["copilot", "GitHub Copilot", "copilot", "Entry unavailable"],
           ["claude", "Claude Code", "claude-code", "Entry unavailable"]
         ] as const).map(([id, label, mark, availability]) => <label key={id}>

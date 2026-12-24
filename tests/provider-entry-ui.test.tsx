@@ -29,7 +29,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
       page.on("pageerror", error => errors.push(error.message));
       await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
         let n = 0; if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-" + String(++n).padStart(12, "0");`);
-      await page.route("http://office.test/**", async route => {
+      await context.route("http://office.test/**", async route => {
         const url = new URL(route.request().url());
         const path = url.pathname;
         if (path === "/api/state") return route.fulfill({ json: { revision: 1, workspace: "/fixture", connected: false,
@@ -69,6 +69,8 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
       try {
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
         await page.getByRole("heading", { name: "Choose how your office works" }).waitFor();
+        await page.locator("label").filter({ has: page.getByRole("radio", { name: "ChatGPT" }) })
+          .getByText("Account and model").waitFor();
         if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-initial.png`) });
         assert.ok(requests.every(path => path === "/api/connections"),
           `Only local connection metadata may load before provider selection: ${requests.join(", ")}`);
@@ -149,6 +151,17 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         await page.getByRole("button", { name: "Enter office" }).click();
         await page.getByRole("heading", { name: "Choose how your office works" }).waitFor({ state: "hidden" });
         assert.equal(entryAttempts, 2);
+        const unavailable = await context.newPage();
+        await unavailable.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
+          Object.defineProperty(window, "sessionStorage", { get() { throw new Error("Synthetic storage failure"); } });`);
+        await unavailable.goto("http://office.test/", { waitUntil: "domcontentloaded" });
+        await unavailable.locator("label").filter({ has: unavailable.getByRole("radio", { name: "ChatGPT" }) })
+          .getByText("Account and model").waitFor();
+        await unavailable.getByRole("alert").getByText(/ChatGPT sign-in is unavailable: Synthetic storage failure/).waitFor();
+        await unavailable.getByRole("radio", { name: "ChatGPT" }).check();
+        await unavailable.getByRole("checkbox", { name: /plaintext storage for this ChatGPT/ }).check();
+        assert.equal(await unavailable.getByRole("button", { name: "Continue with ChatGPT" }).isDisabled(), true);
+        await unavailable.close();
       } finally {
         releaseOld();
         await context.close();
