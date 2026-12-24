@@ -18,11 +18,17 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   align-items: start;
 }
 .provider-entry-intro { max-width: 380px; }
-.provider-entry-brand { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; }
-.provider-entry-brand img { width: 34px; height: 34px; padding: 5px; background: white; border-radius: 10px; }
-.provider-entry-intro h1 { margin: clamp(44px, 8vw, 100px) 0 16px; font-size: clamp(2.15rem, 4vw, 3.5rem); line-height: 1.08; letter-spacing: -.045em; font-weight: 650; }
+.provider-entry-brand img { display: block; width: min(250px, 100%); height: auto; }
+.provider-entry-brand .provider-entry-wordmark-dark { display: none; }
+[data-office-theme="dark"] .provider-entry-brand .provider-entry-wordmark-light { display: none; }
+[data-office-theme="dark"] .provider-entry-brand .provider-entry-wordmark-dark { display: block; }
+.provider-entry-intro h1, .provider-entry-heading h2 {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  text-transform: uppercase;
+  letter-spacing: .025em;
+}
+.provider-entry-intro h1 { margin: clamp(44px, 8vw, 100px) 0 16px; font-size: clamp(1.9rem, 3.25vw, 2.8rem); line-height: 1.15; font-weight: 700; }
 .provider-entry-intro > p { max-width: 32ch; margin: 0; color: var(--muted-foreground); font-size: 1.0625rem; line-height: 1.55; }
-.provider-entry-intro .provider-entry-note { margin-top: 32px; padding-left: 14px; border-left: 2px solid var(--hm-anchor-line); font-size: .875rem; }
 .provider-entry-workspace { min-width: 0; padding: clamp(20px, 3.5vw, 36px); border: 1px solid var(--border); border-radius: 20px; background: var(--card); box-shadow: 0 14px 40px color-mix(in srgb, var(--foreground) 6%, transparent); }
 .provider-entry-providers {
   display: grid;
@@ -46,16 +52,11 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
 .provider-entry-providers label:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 3px; }
 .provider-entry-providers input { accent-color: var(--foreground); }
 .provider-entry-choice { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; font-size: .875rem; }
-.provider-entry-choice small { color: var(--muted-foreground); font-size: .75rem; text-align: right; }
 .provider-entry-form { display: grid; justify-items: start; gap: 16px; padding-top: 24px; border-top: 1px solid var(--border); font-size: .875rem; line-height: 1.5; }
 .provider-entry-form p { margin: 0; }
-.provider-entry-heading h2 { margin: 0 0 4px; font-size: 1.25rem; font-weight: 650; }
+.provider-entry-heading h2 { margin: 0 0 4px; font-size: 1.125rem; font-weight: 700; }
 .provider-entry-heading p { color: var(--muted-foreground); }
-.provider-entry-form .provider-entry-risk, .provider-entry-form .provider-entry-notice {
-  width: 100%; padding: 14px 16px; border-radius: 10px; background: var(--muted);
-}
-.provider-entry-form .provider-entry-risk strong { display: block; margin-bottom: 4px; }
-.provider-entry-form .provider-entry-notice { border-left: 3px solid var(--hm-anchor-muted); border-radius: 0 10px 10px 0; }
+.provider-entry-form .provider-entry-risk { max-width: 62ch; }
 .provider-entry-details { max-width: 100%; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .provider-entry-details summary { color: var(--foreground); cursor: pointer; font-weight: 600; }
 .provider-entry-details p { margin-top: 8px; }
@@ -72,11 +73,13 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   border-radius: var(--radius);
 }
 .provider-entry :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+@media (min-width: 721px) and (min-height: 560px) {
+  .provider-entry-intro { position: sticky; top: 24px; }
+}
 @media (max-width: 720px) {
   .provider-entry { padding: 24px 16px 40px; }
   .provider-entry-content { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .provider-entry-intro h1 { margin-top: 32px; }
-  .provider-entry-intro .provider-entry-note { margin-top: 16px; }
 }
 .copilot-device-signin { display: grid; justify-items: start; gap: 12px; min-width: 0; }
 .copilot-device-code {

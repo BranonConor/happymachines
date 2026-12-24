@@ -4020,52 +4020,40 @@ function LiveOffice() {
   if (sdkRoom.providerEntry === "required") return <main className="provider-entry">
     <section className="provider-entry-content" aria-labelledby="provider-entry-title">
       <header className="provider-entry-intro">
-        <div className="provider-entry-brand"><img src="/brand/happymachines-face-light.svg" alt="" /> HappyMachines</div>
+        <div className="provider-entry-brand" role="img" aria-label="HappyMachines">
+          <img className="provider-entry-wordmark-light" src="/brand/happymachines-horizontal-light.svg" alt="" />
+          <img className="provider-entry-wordmark-dark" src="/brand/happymachines-horizontal-dark.svg" alt="" />
+        </div>
         <h1 id="provider-entry-title">Choose how your office works</h1>
         <p>Connect a provider to bring your team to work.</p>
-        <p className="provider-entry-note">Repository access and tool approvals are always separate decisions.</p>
       </header>
       <div className="provider-entry-workspace">
       <fieldset className="provider-entry-providers"><legend>Provider</legend>
         {([
-          ["chatgpt", "ChatGPT", "chatgpt-plan", "Account and model"],
-          ["copilot", "GitHub Copilot", "copilot", "Entry unavailable"],
-          ["claude", "Claude Code", "claude-code", "Entry unavailable"]
-        ] as const).map(([id, label, mark, availability]) => <label key={id}>
+          ["chatgpt", "ChatGPT", "chatgpt-plan"],
+          ["copilot", "GitHub Copilot", "copilot"],
+          ["claude", "Claude Agent", "claude-code"]
+        ] as const).map(([id, label, mark]) => <label key={id}>
           <input type="radio" name="entry-provider" value={id} aria-label={label} checked={entryProvider === id}
             onChange={() => { setEntryProvider(id); setModelDraft(newProviderDraft(id === "chatgpt" ? "chatgpt-plan" :
               id === "claude" ? "claude-code" : "github-copilot")); }} />
-          <ProviderMark provider={mark} /><span className="provider-entry-choice"><strong>{label}</strong><small>{availability}</small></span>
+          <ProviderMark provider={mark} /><span className="provider-entry-choice"><strong>{label}</strong></span>
         </label>)}
       </fieldset>
       {entryProvider === "copilot" && <div className="provider-entry-form">
-        <div className="provider-entry-heading"><h2>GitHub Copilot</h2><p>Connect an account, or choose another provider to enter.</p></div>
-        <p className="provider-entry-notice" role="status"><strong>Office entry unavailable.</strong> Copilot account execution is disabled until runtime token isolation is verified. Connecting an account does not enable it.</p>
-        <p className="provider-entry-risk"><strong>Before you connect</strong> Credentials are stored unencrypted in a local plaintext file. Other processes running as your user, administrators, and backups can access them despite owner-only permissions.</p>
+        <div className="provider-entry-heading"><h2>GitHub Copilot</h2><p>Connect an account with GitHub.</p></div>
         <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entrySubmitting} />
-        <label>GitHub account
-          <select aria-label="GitHub account" value={modelDraft.connectionId} onChange={event =>
-            setModelDraft(draft => ({ ...draft, connectionId: event.target.value, model: "" }))}>
-            <option value="">Choose an account</option>
-            {providerConnections.filter(item => item.provider === "copilot" && !item.disconnected).map(item =>
-              <option value={item.id} key={item.id}>{item.name || item.label}</option>)}
-          </select>
-        </label>
-        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={entrySubmitting || providerBusy || missingAccount ||
-          !copilotModelAvailable || !modelDraft.model}
-          onClick={() => {
-            setEntrySubmitting(true);
-            void act("provider-entry", { provider: "copilot", accountId: modelDraft.connectionId, model: modelDraft.model })
-              .finally(() => setEntrySubmitting(false));
-          }}>{entrySubmitting ? "Entering…" : "Enter office"}</AppButton>
+        <p id="copilot-entry-reason" role="status">Office entry is unavailable until Copilot token isolation is verified. Connecting an account does not enable it.</p>
+        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-entry-reason">Enter office</AppButton>
       </div>}
       {entryProvider === "claude" && <div className="provider-entry-form">
-        <div className="provider-entry-heading"><h2>Claude Code</h2><p>Office entry is not available with Claude Code.</p></div>
-        <p className="provider-entry-notice">Third-party Claude subscription use may require Anthropic approval. Choose ChatGPT to enter your office.</p>
+        <div className="provider-entry-heading"><h2>Claude Agent</h2></div>
+        <p id="claude-entry-reason">Claude subscription connection and office entry are not available during setup. Third-party subscription use may require Anthropic approval.</p>
+        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="claude-entry-reason">Continue with Claude Agent</AppButton>
       </div>}
       {entryProvider === "chatgpt" && <div className="provider-entry-form">
         <div className="provider-entry-heading"><h2>Connect ChatGPT</h2><p>Sign in, then choose an account and model.</p></div>
-        <p className="provider-entry-risk"><strong>Before you connect</strong> Credentials are stored unencrypted in a local plaintext file. Other processes running as your user, administrators, and backups can access them despite owner-only permissions.</p>
+        <p className="provider-entry-risk">Access and refresh tokens are stored unencrypted in a local plaintext file. Other processes running as your user, administrators, and backups can access them.</p>
         <label><input type="checkbox" checked={chatgptStorageConsent}
           onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
         <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent}

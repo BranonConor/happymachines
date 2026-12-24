@@ -68,7 +68,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     });
     await page.goto("http://office.test/");
     await page.getByRole("radio", { name: "GitHub Copilot" }).check();
-    await page.getByText(/Copilot account execution is disabled/).waitFor();
+    await page.getByText(/Office entry is unavailable until Copilot token isolation is verified/).waitFor();
     await page.getByText(/unencrypted in a local plaintext file/).waitFor();
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
     await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
@@ -105,7 +105,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await inFlight;
-    await page.getByRole("radio", { name: "Claude Code" }).check();
+    await page.getByRole("radio", { name: "Claude Agent" }).check();
     await page.getByRole("radio", { name: "GitHub Copilot" }).check();
     await page.getByText(/sign-in outcome is unknown because the server no longer has this attempt/i).waitFor();
     assert.ok(cancelRequests >= 3);
@@ -125,12 +125,12 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     assert.ok(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")));
     await page.getByRole("button", { name: "Acknowledge unknown outcome" }).click();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
-    await page.getByRole("radio", { name: "Claude Code" }).check();
+    await page.getByRole("radio", { name: "Claude Agent" }).check();
     statusFailure = true;
     await page.getByRole("radio", { name: "GitHub Copilot" }).check();
     await page.getByRole("alert").getByText("Synthetic status failure.").waitFor();
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
-    await page.getByRole("radio", { name: "Claude Code" }).check();
+    await page.getByRole("radio", { name: "Claude Agent" }).check();
     statusFailure = false;
     startFailure = true;
     await page.getByRole("radio", { name: "GitHub Copilot" }).check();

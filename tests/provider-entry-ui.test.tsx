@@ -69,8 +69,8 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
       try {
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
         await page.getByRole("heading", { name: "Choose how your office works" }).waitFor();
-        await page.locator("label").filter({ has: page.getByRole("radio", { name: "ChatGPT" }) })
-          .getByText("Account and model").waitFor();
+        await page.getByRole("img", { name: "HappyMachines" }).waitFor();
+        assert.equal(await page.locator(".provider-entry-choice small").count(), 0);
         if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-initial.png`) });
         assert.ok(requests.every(path => path === "/api/connections"),
           `Only local connection metadata may load before provider selection: ${requests.join(", ")}`);
@@ -81,15 +81,35 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         await page.keyboard.press("Space");
         await page.getByRole("region", { name: "GitHub Copilot account sign-in" }).waitFor();
         await page.getByText(/GitHub Copilot sign-in is not configured for this server/).waitFor();
-        await page.getByText(/Copilot account execution is disabled/).waitFor();
-        await page.getByText("Why is Copilot unavailable?").click();
+        await page.getByText(/Office entry is unavailable until Copilot token isolation is verified/).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
+        assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).getAttribute("aria-describedby"), "copilot-setup-reason");
+        assert.equal(await page.getByRole("button", { name: "Enter office" }).getAttribute("aria-describedby"), "copilot-entry-reason");
+        await page.getByText("Why is office entry unavailable?").click();
         await page.getByText(/Copilot account runtime is disabled pending token-isolation verification/).waitFor();
-        await page.getByText(/unencrypted in a local plaintext file/).waitFor();
-        await page.getByText(/other processes running as your user, administrators, and backups/i).waitFor();
+        if (width === 1280) {
+          await page.setViewportSize({ width, height: 600 });
+          await page.getByText("Server owner setup", { exact: true }).click();
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const intro = page.locator(".provider-entry-intro");
+          const before = await intro.boundingBox();
+          await page.mouse.wheel(0, 500);
+          await page.waitForFunction(() => window.scrollY > 50);
+          const after = await intro.boundingBox();
+          assert.ok(before && after && after.y >= 23 && after.y < before.y, "desktop intro should remain sticky while the document scrolls");
+          assert.equal(await intro.evaluate(element => getComputedStyle(element).position), "sticky");
+          await page.setViewportSize({ width, height: 400 });
+          assert.equal(await intro.evaluate(element => getComputedStyle(element).position), "static");
+          await page.setViewportSize({ width, height: 900 });
+        }
         if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-copilot.png`) });
-        await page.getByRole("radio", { name: "Claude Code" }).check();
+        await page.getByRole("radio", { name: "Claude Agent" }).check();
         await page.getByText(/may require Anthropic approval/).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Continue with Claude Agent" }).isDisabled(), true);
+        assert.equal(await page.getByRole("button", { name: "Continue with Claude Agent" }).getAttribute("aria-describedby"), "claude-entry-reason");
         await page.getByRole("radio", { name: "ChatGPT" }).check();
+        await page.getByText(/access and refresh tokens are stored unencrypted in a local plaintext file/i).waitFor();
+        await page.getByText(/other processes running as your user, administrators, and backups/i).waitFor();
         const consent = page.getByRole("checkbox", { name: /plaintext storage for this ChatGPT/ });
         const connect = page.getByRole("button", { name: "Continue with ChatGPT" });
         assert.equal(await connect.isDisabled(), true);
@@ -155,8 +175,8 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         await unavailable.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
           Object.defineProperty(window, "sessionStorage", { get() { throw new Error("Synthetic storage failure"); } });`);
         await unavailable.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-        await unavailable.locator("label").filter({ has: unavailable.getByRole("radio", { name: "ChatGPT" }) })
-          .getByText("Account and model").waitFor();
+        await unavailable.getByRole("radio", { name: "ChatGPT" }).waitFor();
+        assert.equal(await unavailable.locator(".provider-entry-choice small").count(), 0);
         await unavailable.getByRole("alert").getByText(/ChatGPT sign-in is unavailable: Synthetic storage failure/).waitFor();
         await unavailable.getByRole("radio", { name: "ChatGPT" }).check();
         await unavailable.getByRole("checkbox", { name: /plaintext storage for this ChatGPT/ }).check();
