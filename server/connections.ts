@@ -33,7 +33,7 @@ export type PublicConnection = { id: string; provider: "chatgpt" | "claude" | "c
 type AttemptStatus = "pending" | "exchanging" | "cancelled" | "completed" | "failed";
 type PendingAuthorization = { id: string; owner: string; state: string; nonce: string; verifier: string; redirectUri: string;
   clientId?: string; connectionId?: string; createdAt: number; storageConsent: typeof STORAGE_CONSENT;
-  status: AttemptStatus; error?: string; disconnectEpochs: Map<string, number> };
+  status: AttemptStatus; error?: string; completedConnectionId?: string; disconnectEpochs: Map<string, number> };
 type VerifyIdToken = (token: string, clientId: string, nonce: string) => Promise<JWTPayload>;
 type RevokeTiming = { now: () => number; delay: (ms: number) => Promise<void>; random: () => number;
   requestTimeoutMs?: number; refreshWaitTimeoutMs?: number };
@@ -419,12 +419,13 @@ export class ChatGPTSignIn {
     });
   }
 
-  async cancel(owner: string, id: string): Promise<{ status: "cancelled" | "completed" | "failed" | "unknown"; error?: string }> {
+  async cancel(owner: string, id: string): Promise<{ status: "cancelled" | "completed" | "failed" | "unknown"; error?: string; connectionId?: string }> {
     return this.store.serialize(() => {
       const attempt = this.attempts.get(id);
       if (!attempt) return { status: "unknown" as const };
       if (attempt.owner !== owner) throw new Error("Sign-in attempt not found for this client.");
-      if (attempt.status === "completed") return { status: "completed" as const, ...(attempt.error ? { error: attempt.error } : {}) };
+      if (attempt.status === "completed") return { status: "completed" as const, ...(attempt.error ? { error: attempt.error } : {}),
+        ...(attempt.completedConnectionId ? { connectionId: attempt.completedConnectionId } : {}) };
       if (attempt.status === "failed") return { status: "failed" as const, error: attempt.error };
       attempt.status = "cancelled";
       this.pending.delete(attempt.state);
@@ -475,7 +476,7 @@ export class ChatGPTSignIn {
             throw new Error("The selected ChatGPT account changed during sign-in. Its existing credentials were kept.");
           }
         }
-      }, () => { attempt.status = "completed"; }, error => {
+      }, () => { attempt.completedConnectionId = id; attempt.status = "completed"; }, error => {
         if (attempt.status === "exchanging" || attempt.status === "completed") {
           if (attempt.status === "exchanging") attempt.status = "failed";
           attempt.error = error instanceof Error ? error.message : String(error);

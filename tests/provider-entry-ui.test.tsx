@@ -66,48 +66,31 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
           ".svg": "image/svg+xml" } as Record<string, string>)[extname(file)] ?? "application/octet-stream";
         return route.fulfill({ contentType, body: await readFile(file) });
       });
+
       try {
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-        await page.getByRole("heading", { name: "Choose how your office works" }).waitFor();
-        await page.getByRole("img", { name: "HappyMachines" }).waitFor();
+        await page.getByRole("heading", { name: "Choose your machines." }).waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await page.locator(".provider-entry-intro h1").evaluate(element => getComputedStyle(element).fontFamily.startsWith('"Martian Mono"')), true);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        assert.equal(await page.locator(".provider-entry-face-star").evaluate(element => getComputedStyle(element).animationName), "none");
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        if (width === 1280) {
+          await page.evaluate(() => { document.documentElement.dataset.officeTheme = "dark"; });
+          if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, "entry-1280-dark.png") });
+          await page.evaluate(() => { document.documentElement.dataset.officeTheme = "light"; });
+        }
         assert.equal(await page.locator(".provider-entry-choice small").count(), 0);
         if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-initial.png`) });
-        assert.ok(requests.every(path => path === "/api/connections"),
+        assert.ok(requests.every(path => path === "/api/connections" || path === "/api/connections/copilot/status"),
           `Only local connection metadata may load before provider selection: ${requests.join(", ")}`);
         assert.equal(await page.locator("canvas").count(), 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        const copilot = page.getByRole("radio", { name: "GitHub Copilot" });
-        await copilot.focus();
-        await page.keyboard.press("Space");
-        await page.getByRole("region", { name: "GitHub Copilot account sign-in" }).waitFor();
-        await page.getByText(/GitHub Copilot sign-in is not configured for this server/).waitFor();
-        await page.getByText(/Office entry is unavailable until Copilot token isolation is verified/).waitFor();
-        assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
-        assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).getAttribute("aria-describedby"), "copilot-setup-reason");
-        assert.equal(await page.getByRole("button", { name: "Enter office" }).getAttribute("aria-describedby"), "copilot-entry-reason");
-        await page.getByText("Why is office entry unavailable?").click();
-        await page.getByText(/Copilot account runtime is disabled pending token-isolation verification/).waitFor();
-        if (width === 1280) {
-          await page.setViewportSize({ width, height: 600 });
-          await page.getByText("Server owner setup", { exact: true }).click();
-          await page.evaluate(() => window.scrollTo(0, 0));
-          const intro = page.locator(".provider-entry-intro");
-          const before = await intro.boundingBox();
-          await page.mouse.wheel(0, 500);
-          await page.waitForFunction(() => window.scrollY > 50);
-          const after = await intro.boundingBox();
-          assert.ok(before && after && after.y >= 23 && after.y < before.y, "desktop intro should remain sticky while the document scrolls");
-          assert.equal(await intro.evaluate(element => getComputedStyle(element).position), "sticky");
-          await page.setViewportSize({ width, height: 400 });
-          assert.equal(await intro.evaluate(element => getComputedStyle(element).position), "static");
-          await page.setViewportSize({ width, height: 900 });
-        }
-        if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-copilot.png`) });
-        await page.getByRole("radio", { name: "Claude Agent" }).check();
-        await page.getByText(/may require Anthropic approval/).waitFor();
-        assert.equal(await page.getByRole("button", { name: "Continue with Claude Agent" }).isDisabled(), true);
-        assert.equal(await page.getByRole("button", { name: "Continue with Claude Agent" }).getAttribute("aria-describedby"), "claude-entry-reason");
-        await page.getByRole("radio", { name: "ChatGPT" }).check();
+        assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isDisabled(), true);
+        assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).isDisabled(), true);
+        const chatgpt = page.getByRole("button", { name: "Sign in with ChatGPT" });
+        await chatgpt.focus();
+        await page.keyboard.press("Enter");
         await page.getByText(/access and refresh tokens are stored unencrypted in a local plaintext file/i).waitFor();
         await page.getByText(/other processes running as your user, administrators, and backups/i).waitFor();
         const consent = page.getByRole("checkbox", { name: /plaintext storage for this ChatGPT/ });
@@ -138,47 +121,49 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
           await cdp.send("Input.synthesizeScrollGesture", { x: 160, y: 300, yDistance: -450, gestureSourceType: "touch" });
           await page.waitForFunction(() => window.scrollY > 0);
           await cdp.detach();
-          await page.getByLabel("Account", { exact: true }).focus();
+          await page.waitForTimeout(500);
+          await page.getByRole("button", { name: "Back to providers" }).focus();
+          await consent.focus();
           assert.ok(await page.evaluate(() => window.scrollY > 0), "keyboard focus must scroll the page to the entry action");
-          const account = await page.getByLabel("Account", { exact: true }).boundingBox();
+          const account = await consent.boundingBox();
           assert.ok(account && account.y >= 0 && account.y + account.height <= 420, "focused account control must be visible");
         }
-        await page.getByRole("button", { name: "Load connected accounts" }).click();
+        await page.getByText("Use a connected account").click();
         await page.getByLabel("Account", { exact: true }).selectOption("a");
+        await page.getByRole("button", { name: "Use account" }).click();
         await oldStarted;
+        await page.getByRole("button", { name: "Back to providers" }).click();
+        await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+        await page.getByText("Use a connected account").click();
         await page.getByLabel("Account", { exact: true }).selectOption("b");
-        await page.getByRole("option", { name: "Model b" }).waitFor({ state: "attached" });
+        await page.getByRole("button", { name: "Use account" }).click();
+        await page.getByRole("alert").getByText("Account changed. Review it and retry.").waitFor();
         releaseOld();
-        await page.getByLabel("Model", { exact: true }).selectOption("model-b");
         if (process.env.HM_ENTRY_SCREENSHOTS) {
-          await page.getByRole("button", { name: "Enter office" }).scrollIntoViewIfNeeded();
+          await page.getByRole("button", { name: "Retry", exact: true }).scrollIntoViewIfNeeded();
           await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-bottom.png`) });
         }
         if (width === 1280) {
           await page.evaluate(() => { document.body.style.zoom = "2"; });
-          await page.getByRole("button", { name: "Enter office" }).focus();
-          const box = await page.getByRole("button", { name: "Enter office" }).boundingBox();
+          await page.getByRole("button", { name: "Retry", exact: true }).focus();
+          const box = await page.getByRole("button", { name: "Retry", exact: true }).boundingBox();
           assert.ok(box && box.y >= 0 && box.y + box.height <= 900, "zoomed entry action must be visible");
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
           await page.evaluate(() => { document.body.style.zoom = ""; });
         }
-        await page.getByRole("button", { name: "Enter office" }).click();
-        await page.getByRole("alert").getByText("Account changed. Review it and retry.").waitFor();
-        assert.equal(await page.getByRole("option", { name: "Model a" }).count(), 0);
         assert.ok(requests.includes(JSON.stringify({ provider: "chatgpt", accountId: "b", model: "model-b" })));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(errors, []);
-        await page.getByRole("button", { name: "Enter office" }).click();
-        await page.getByRole("heading", { name: "Choose how your office works" }).waitFor({ state: "hidden" });
+        await page.getByRole("button", { name: "Retry", exact: true }).click();
+        await page.getByRole("heading", { name: "Choose your machines." }).waitFor({ state: "hidden" });
         assert.equal(entryAttempts, 2);
         const unavailable = await context.newPage();
         await unavailable.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
           Object.defineProperty(window, "sessionStorage", { get() { throw new Error("Synthetic storage failure"); } });`);
         await unavailable.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-        await unavailable.getByRole("radio", { name: "ChatGPT" }).waitFor();
+        await unavailable.getByRole("button", { name: "Sign in with ChatGPT" }).click();
         assert.equal(await unavailable.locator(".provider-entry-choice small").count(), 0);
         await unavailable.getByRole("alert").getByText(/ChatGPT sign-in is unavailable: Synthetic storage failure/).waitFor();
-        await unavailable.getByRole("radio", { name: "ChatGPT" }).check();
         await unavailable.getByRole("checkbox", { name: /plaintext storage for this ChatGPT/ }).check();
         assert.equal(await unavailable.getByRole("button", { name: "Continue with ChatGPT" }).isDisabled(), true);
         await unavailable.close();
@@ -191,4 +176,79 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
     await browser.close();
     await rm(output, { recursive: true, force: true });
   }
+});
+
+test("verified ChatGPT completion resolves the account and catalog before entry", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+}, async () => {
+  const output = await mkdtemp(join(tmpdir(), "happymachines-entry-journey-"));
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  try {
+    await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+    for (const scenario of ["single", "multiple", "empty", "catalog-error", "ineligible"] as const) {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      let modelRequests = 0;
+      const entries: unknown[] = [];
+      await page.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
+        if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
+        window.open = () => { const p = {closed: false, location: {set href(value) { setTimeout(() => { p.closed = true; }, 50); }}, close() {this.closed = true}}; return p; };`);
+      await context.route("http://office.test/**", async route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === "/api/state") return route.fulfill({ json: { revision: 1, workspace: "/fixture", connected: false,
+          error: null, agents: [], providerEntry: "required", modelProfiles: [] } });
+        if (path === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Fixture" } });
+        if (path === "/api/connections") return route.fulfill({ json: [{ id: "verified", provider: "chatgpt", label: "Existing account",
+          connectedAt: 1, planUsage: scenario !== "ineligible", storageConsentRequired: false }] });
+        if (path === "/api/connections/chatgpt/start") return route.fulfill({ json: { attemptId: "attempt", authorizeUrl: "https://example.test/authorize" } });
+        if (path === "/api/connections/chatgpt/cancel") return route.fulfill({ json: { status: "completed", connectionId: "verified" } });
+        if (path === "/api/connections/chatgpt/models") {
+          modelRequests++;
+          if (scenario === "catalog-error" && modelRequests === 1) return route.fulfill({ status: 503, json: { error: "Synthetic catalog unavailable" } });
+          const models = scenario === "empty" && modelRequests === 1 ? [] :
+            scenario === "multiple" ? [{ id: "one", name: "One" }, { id: "two", name: "Two" }] : [{ id: "one", name: "One" }];
+          return route.fulfill({ json: models });
+        }
+        if (path === "/api/provider-entry") {
+          entries.push(route.request().postDataJSON());
+          return route.fulfill({ json: { revision: 2, workspace: "/fixture", connected: false, error: null, agents: [],
+            providerEntry: "complete", modelProfiles: [] } });
+        }
+        if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
+        const file = join(output, path === "/" ? "index.html" : path);
+        if (!resolve(file).startsWith(resolve(output) + "/")) return route.abort();
+        return route.fulfill({ contentType: ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+          ".svg": "image/svg+xml", ".ttf": "font/ttf" } as Record<string, string>)[extname(file)] ?? "application/octet-stream", body: await readFile(file) });
+      });
+      try {
+        await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
+        await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+        assert.equal(modelRequests, 0);
+        assert.deepEqual(entries, []);
+        await page.getByRole("checkbox", { name: /plaintext storage for this ChatGPT/ }).check();
+        await page.getByRole("button", { name: "Continue with ChatGPT" }).click();
+        if (scenario === "multiple") {
+          await page.getByLabel("Model", { exact: true }).waitFor();
+          assert.deepEqual(entries, []);
+          await page.getByLabel("Model", { exact: true }).selectOption("two");
+          await page.getByRole("button", { name: "Enter office" }).click();
+        } else if (scenario === "empty") {
+          await page.getByText(/No models are available/).waitFor();
+          assert.deepEqual(entries, []);
+          await page.getByRole("button", { name: "Retry", exact: true }).click();
+        } else if (scenario === "catalog-error") {
+          await page.getByText("Synthetic catalog unavailable").waitFor();
+          assert.deepEqual(entries, []);
+          await page.getByRole("button", { name: "Retry", exact: true }).click();
+        } else if (scenario === "ineligible") {
+          await page.getByText(/not eligible for plan usage/).waitFor();
+          assert.equal(modelRequests, 0);
+          assert.deepEqual(entries, []);
+          continue;
+        }
+        await page.getByRole("heading", { name: "Choose your machines." }).waitFor({ state: "hidden" });
+        assert.deepEqual(entries, [{ provider: "chatgpt", accountId: "verified", model: scenario === "multiple" ? "two" : "one" }]);
+      } finally { await context.close(); }
+    }
+  } finally { await browser.close(); await rm(output, { recursive: true, force: true }); }
 });

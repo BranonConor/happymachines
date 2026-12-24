@@ -67,8 +67,8 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       return route.fulfill({ contentType, body: await readFile(file) });
     });
     await page.goto("http://office.test/");
-    await page.getByRole("radio", { name: "GitHub Copilot" }).check();
-    await page.getByText(/Office entry is unavailable until Copilot token isolation is verified/).waitFor();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByText(/Copilot account execution is unavailable until token isolation is verified/).waitFor();
     await page.getByText(/unencrypted in a local plaintext file/).waitFor();
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
     await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
@@ -87,7 +87,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     assert.equal(polls, 5);
     assert.equal(catalogRequests, 0);
     assert.equal(await page.getByRole("button", { name: "Retry model list" }).count(), 0);
-    assert.equal(await page.getByRole("button", { name: "Enter office" }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Enter office" }).count(), 0);
 
     phase = "cancel-race";
     let inFlight = new Promise<void>(resolve => { pollEntered = resolve; });
@@ -105,8 +105,8 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await inFlight;
-    await page.getByRole("radio", { name: "Claude Agent" }).check();
-    await page.getByRole("radio", { name: "GitHub Copilot" }).check();
+    await page.getByRole("button", { name: "Back to providers" }).click();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
     await page.getByText(/sign-in outcome is unknown because the server no longer has this attempt/i).waitFor();
     assert.ok(cancelRequests >= 3);
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).count(), 0);
@@ -120,24 +120,35 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
 
     await page.evaluate(() => sessionStorage.setItem("happymachines.copilot.attempt", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
     await page.reload();
-    await page.getByRole("radio", { name: "GitHub Copilot" }).check();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
     await page.getByText(/sign-in outcome is unknown because the server no longer has this attempt/i).waitFor();
     assert.ok(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")));
     await page.getByRole("button", { name: "Acknowledge unknown outcome" }).click();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
-    await page.getByRole("radio", { name: "Claude Agent" }).check();
+    await page.getByRole("button", { name: "Back to providers" }).click();
     statusFailure = true;
-    await page.getByRole("radio", { name: "GitHub Copilot" }).check();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
     await page.getByRole("alert").getByText("Synthetic status failure.").waitFor();
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
-    await page.getByRole("radio", { name: "Claude Agent" }).check();
+    await page.getByRole("button", { name: "Back to providers" }).click();
     statusFailure = false;
     startFailure = true;
-    await page.getByRole("radio", { name: "GitHub Copilot" }).check();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
     await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await page.getByRole("alert").getByText("Synthetic start failure.").waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
+    statusFailure = true;
+    await page.reload();
+    await page.getByRole("alert").getByText("Could not check GitHub sign-in setup.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isDisabled(), true);
+    statusFailure = false;
+    await page.getByRole("button", { name: "Retry GitHub sign-in setup check" }).click();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).waitFor({ state: "visible" });
+    await page.waitForFunction(() => {
+      const button = document.querySelector<HTMLButtonElement>('[aria-label="Sign in with GitHub Copilot"]');
+      return button && !button.disabled;
+    });
   } finally {
     await browser.close();
     await rm(output, { recursive: true, force: true });

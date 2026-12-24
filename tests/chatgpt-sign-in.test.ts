@@ -82,6 +82,33 @@ test("popup closure reports an already completed sign-in and refreshes accounts"
   session.dispose();
 });
 
+test("only a clean popup completion reports its verified account for automatic entry", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let outcome: { status: string; connectionId: string; error?: string } = { status: "completed", connectionId: "verified" };
+  const completed: string[] = [];
+  const request: typeof fetch = async input => input === "/api/connections/chatgpt/start"
+    ? json({ attemptId: "attempt", authorizeUrl: "https://example.test/authorize" }) : json(outcome);
+  const session = new ChatGPTSignInSession("browser", request, () => {}, async () => {}, Date.now, 120_000,
+    { save() {}, clear() {} }, id => completed.push(id));
+  const first = popup();
+  await session.start(first, true);
+  first.close();
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(completed, ["verified"]);
+  await session.recover("attempt");
+  await session.start(popup(), true);
+  await session.cancel();
+  outcome = { status: "completed", connectionId: "verified", error: "Durability unconfirmed" };
+  const last = popup();
+  await session.start(last, true);
+  last.close();
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(completed, ["verified"]);
+  session.dispose();
+});
+
 test("a remount reconciles a saved attempt before another sign-in", async () => {
   let saved: string | null = null;
   const storage = { save(id: string) { saved = id; }, clear() { saved = null; } };

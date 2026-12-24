@@ -223,8 +223,8 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
     {runtimeMessage && !entry && <p role="status">{runtimeMessage}</p>}
     {configured === false && !attemptId ? <>
       <p id={entry ? "copilot-setup-reason" : undefined}>GitHub Copilot sign-in is not configured for this server.</p>
-      {entry && <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-setup-reason">Continue with GitHub</AppButton>}
       {entry ? <details className="provider-entry-details"><summary>Server owner setup</summary>{serverSetup}</details> : serverSetup}
+      {entry && <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-setup-reason">Continue with GitHub</AppButton>}
     </> : <>
       {!entry && <p>Sign in with a one-time GitHub code. This reads your account identity and keeps the connection active; repository access is separate.</p>}
       {!entry && <p>HappyMachines stores the account’s access and refresh tokens as plaintext on this computer.</p>}
@@ -250,9 +250,6 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
           onClick={() => void start()}>Continue with GitHub</AppButton>
       </>}
     </>}
-    {entry && runtimeMessage && <details className="provider-entry-details">
-      <summary>Why is office entry unavailable?</summary><p>{runtimeMessage}</p>
-    </details>}
     {(message || error) && <p role={error ? "alert" : "status"}>{error || message}</p>}
   </section>;
 }

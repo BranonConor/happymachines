@@ -220,8 +220,11 @@ test("cancellation in the rename window waits and reports the committed outcome"
     assert.equal(settled, false);
     release();
     await callback;
-    assert.equal((await cancellation).status, "completed");
-    assert.equal((await signin.cancel("browser", attempt.attemptId)).status, "completed");
+    const outcome = await cancellation;
+    assert.equal(outcome.status, "completed");
+    assert.equal(outcome.connectionId, store.list()[0].id);
+    assert.equal((await signin.cancel("browser", attempt.attemptId)).connectionId, outcome.connectionId);
+    await assert.rejects(signin.cancel("other-browser", attempt.attemptId), /not found/);
     assert.equal(store.list().length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
