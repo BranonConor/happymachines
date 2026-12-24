@@ -4184,12 +4184,16 @@ function LiveOffice() {
           <AppButton type="button" disabled={entryWorking || entrySubmitting}
             onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, "copilot")}>Retry</AppButton></div>}
         {entryModels.length > 1 && <><label>Choose a model
-          <select aria-label="Model" value={entryModel} onChange={event => setEntryModel(event.target.value)}>
+          <select aria-label="Model" value={entryModel} disabled={entrySubmitting || entryWorking}
+            onChange={event => { entryEpoch.current++; copilotEntryIntent.current = null; setEntryModel(event.target.value); }}>
             <option value="">Choose a model</option>
             {entryModels.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
           </select>
         </label><AppButton type="button" disabled={!entryModel || entrySubmitting || entryWorking}
-          onClick={() => void submitEntry(entryAccountId, entryModel, entryEpoch.current, "copilot")}>Enter office</AppButton></>}
+          onClick={() => {
+            copilotEntryIntent.current = null;
+            void submitEntry(entryAccountId, entryModel, ++entryEpoch.current, "copilot");
+          }}>Enter office</AppButton></>}
       </div>}
       {entryProvider === "chatgpt" && <div className="provider-entry-form">
         <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {

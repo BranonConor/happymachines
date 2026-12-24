@@ -265,7 +265,7 @@ test("Copilot entry preserves account intent and reports uncertain or unavailabl
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
-    for (const scenario of ["overlap", "overlap-loading", "durability", "cancel", "recovery", "empty", "error"] as const) {
+    for (const scenario of ["overlap", "overlap-loading", "reverse-model", "reverse-submit", "durability", "cancel", "recovery", "empty", "error"] as const) {
       const context = await browser.newContext({ viewport: { width: 320, height: 600 }, hasTouch: true });
       const page = await context.newPage();
       const entries: unknown[] = [];
@@ -314,6 +314,7 @@ test("Copilot entry preserves account intent and reports uncertain or unavailabl
         }
         if (path === "/api/provider-entry") {
           entries.push(route.request().postDataJSON());
+          if (scenario === "reverse-submit") return route.fulfill({ status: 503, json: { error: "Synthetic entry failure." } });
           return route.fulfill({ json: { revision: 2, workspace: "/fixture", connected: false,
             error: null, agents: [], providerEntry: "complete", modelProfiles: [] } });
         }
@@ -340,6 +341,31 @@ test("Copilot entry preserves account intent and reports uncertain or unavailabl
           await page.getByRole("alert").getByText(scenario === "empty" ? /No models are available/ : /Catalog unavailable/).waitFor();
           assert.deepEqual(entries, []);
           assert.deepEqual(catalogs, ["b"]);
+        } else if (scenario === "reverse-model" || scenario === "reverse-submit") {
+          await page.getByText("Use a connected account").click();
+          await page.getByLabel("Account", { exact: true }).selectOption("b");
+          await page.getByRole("button", { name: "Use account" }).click();
+          await page.getByLabel("Model", { exact: true }).waitFor();
+          if (scenario === "reverse-submit") await page.getByLabel("Model", { exact: true }).selectOption("b2");
+          await page.getByRole("button", { name: "Continue with GitHub" }).click();
+          await pollStarted;
+          if (scenario === "reverse-model") await page.getByLabel("Model", { exact: true }).selectOption("b2");
+          else {
+            await page.getByRole("button", { name: "Enter office" }).click();
+            await page.getByRole("alert").getByText(/Could not enter the office/).waitFor();
+          }
+          release();
+          await page.getByText("GitHub account connected.", { exact: true }).waitFor();
+          await page.waitForTimeout(250);
+          assert.deepEqual(catalogs, ["b"]);
+          assert.deepEqual(entries, scenario === "reverse-submit"
+            ? [{ provider: "copilot", accountId: "b", model: "b2" }] : []);
+          assert.equal(await page.getByLabel("Model", { exact: true }).inputValue(), "b2");
+          if (scenario === "reverse-model") {
+            await page.getByRole("button", { name: "Enter office" }).click();
+            await page.getByRole("heading", { name: "Choose your machines." }).waitFor({ state: "hidden" });
+            assert.deepEqual(entries, [{ provider: "copilot", accountId: "b", model: "b2" }]);
+          }
         } else {
           await page.getByRole("button", { name: "Continue with GitHub" }).click();
           await pollStarted;
