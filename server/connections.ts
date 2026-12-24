@@ -20,7 +20,8 @@ type ChatGPTCredential = {
   storageConsent?: typeof STORAGE_CONSENT;
 };
 type ChatGPTRegistration = { id: string; clientId: string; subject: string; email?: string; name?: string };
-type ClaudeCredential = { id: string; provider: "claude"; token: string; label: string; updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
+type ClaudeCredential = { id: string; provider: "claude"; token: string; label: string; updatedAt: number;
+  auth?: "api-key"; storageConsent?: typeof STORAGE_CONSENT };
 export type CopilotCredential = { id: string; provider: "copilot"; clientId: string; subject: string; login: string;
   name?: string; accessToken: string; refreshToken: string; expiresAt: number; refreshExpiresAt: number;
   updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
@@ -145,7 +146,7 @@ export class ConnectionStore {
         connectedAt: 0, planUsage: false, storageConsentRequired: false, disconnected: true,
         ...(item.email ? { email: item.email } : {}), ...(item.name ? { name: item.name } : {})
       })), ...(this.data.claudeCredentials ?? []).map(item => ({
-      id: item.id, provider: item.provider, label: item.label, connectedAt: item.updatedAt, planUsage: true,
+      id: item.id, provider: item.provider, label: item.label, connectedAt: item.updatedAt, planUsage: !item.auth,
       storageConsentRequired: false
     })), ...(this.data.copilotCredentials ?? []).map(item => ({
       id: item.id, provider: item.provider, label: item.name ?? item.login, connectedAt: item.updatedAt,
@@ -242,6 +243,16 @@ export class ConnectionStore {
         ...(existing?.storageConsent ? { storageConsent: existing.storageConsent } : {}) };
       return { snapshot: { ...current, claudeCredentials: [...(current.claudeCredentials ?? []).filter(item => item.id !== id), record] },
         result: { id, provider: record.provider, label, connectedAt: record.updatedAt, planUsage: true, storageConsentRequired: false } };
+    });
+  }
+  async saveClaudeApiKey(token: string, label: string, expectedEpoch: number): Promise<PublicConnection> {
+    this.registerCredentialTokens({ token });
+    const id = createHash("sha256").update(token).digest("hex").slice(0, 24);
+    return this.mutate(current => {
+      if (this.disconnecting.has(id) || this.epoch(id) !== expectedEpoch) throw new Error("This Claude account changed while connecting. Try again.");
+      const record = { id, provider: "claude" as const, token, label, auth: "api-key" as const, updatedAt: Date.now() };
+      return { snapshot: { ...current, claudeCredentials: [...(current.claudeCredentials ?? []).filter(item => item.id !== id), record] },
+        result: { id, provider: "claude" as const, label, connectedAt: record.updatedAt, planUsage: false, storageConsentRequired: false } };
     });
   }
   async allowStorage(id: string, provider: "chatgpt" | "claude" | "copilot", storageConsent: unknown): Promise<void> {

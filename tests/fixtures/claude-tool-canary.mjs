@@ -112,18 +112,20 @@ try {
   assert.ok(address && typeof address !== "string");
   const context = await claudeSandboxSettings(tree, credentials, grant);
   const queryFactory = args => {
-    const { CLAUDE_CODE_OAUTH_TOKEN: _discardSyntheticOAuth, ...environment } = args.options.env;
+    const environment = args.options.env;
+    assert.equal(environment.ANTHROPIC_API_KEY, "synthetic-only-api-key");
+    assert.equal(environment.CLAUDE_CODE_OAUTH_TOKEN, undefined);
     const prompt = async function* () {
       yield { type: "user", message: { role: "user", content: "Synthetic initialization, no tools." }, parent_tool_use_id: null };
       yield* args.prompt;
     };
     queryHandle = query({ ...args, prompt: prompt(), options: { ...args.options, stderr: text => process.stderr.write(text), env: { ...environment,
-      ANTHROPIC_API_KEY: "synthetic-only-api-key", ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`,
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } } });
     return queryHandle;
   };
   session = await limit(ClaudeCodeSession.start({
-    cwd: context.cwd, model: "claude-sonnet-5", token: "synthetic-not-an-oauth-token", sandbox: context.sandbox, repository: grant,
+    cwd: context.cwd, model: "claude-sonnet-5", token: "synthetic-only-api-key", apiKey: true, sandbox: context.sandbox, repository: grant,
     sandboxForDirectory: (cwd, repoGrant) => claudeSandboxSettings(cwd, credentials, repoGrant),
     permission: async (request, invocation) => {
       const decision = await room.permission(agent.id, request, agent.assignmentId, invocation, "fixture-epoch");

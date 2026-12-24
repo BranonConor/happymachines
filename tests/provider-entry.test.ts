@@ -65,12 +65,11 @@ test("saved subscription profiles validate the live account binding and ChatGPT 
     await assert.rejects(saveModelProfile(room, store, signin, { id: "chatgpt-missing", kind: "openai",
       model: "supported-model", engine: "chatgpt-plan", connectionId: "missing-account" }), /account|plan usage/i);
     await assert.rejects(saveModelProfile(room, store, signin, { id: "claude-missing", kind: "anthropic",
-      model: "claude-sonnet-4-5", engine: "claude-code", connectionId: "missing-account" }), /disconnected/);
+      model: "claude-sonnet-4-5", engine: "claude-code", connectionId: "missing-account" }), /API key/);
 
-    await saveModelProfile(room, store, signin, { id: "claude-connected", kind: "anthropic",
-      model: "claude-sonnet-4-5", engine: "claude-code", connectionId: claudeAccount.id });
-    assert.equal(profiles.length, 2);
-    assert.equal(profiles[1].connectionId, claudeAccount.id);
+    await assert.rejects(saveModelProfile(room, store, signin, { id: "claude-connected", kind: "anthropic",
+      model: "claude-sonnet-4-5", engine: "claude-code", connectionId: claudeAccount.id }), /API key/);
+    assert.equal(profiles.length, 1);
 
     let release!: () => void;
     let entered!: () => void;
@@ -88,7 +87,7 @@ test("saved subscription profiles validate the live account binding and ChatGPT 
     await store.remove("chatgpt-account");
     release();
     await assert.rejects(pending, /account changed/);
-    assert.equal(profiles.length, 2, "a concurrent account change must not persist a profile");
+    assert.equal(profiles.length, 1, "a concurrent account change must not persist a profile");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

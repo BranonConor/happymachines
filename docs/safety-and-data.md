@@ -122,14 +122,14 @@ the project process running against deleted settings.
 Copilot and API-key profiles use the Copilot SDK runtime. ChatGPT plan profiles
 send prompts to the Responses API through Codex app-server; Claude Code profiles
 use Anthropic's Agent SDK. BYOM sends prompts, context, and tool content to the
-endpoint **you** configure. OAuth/setup tokens are stored as **unencrypted
+endpoint **you** configure. OAuth tokens and connected Anthropic API keys are stored as **unencrypted
 plaintext** in `.local/provider-credentials/connections.json`, with owner-only Unix file permissions.
 Those permissions do not protect against processes running as the same user,
 administrators, or backups. The `automatic-local-v1` policy stores and refreshes
 credentials locally without an additional storage-consent step. Existing records
 are used as stored; historical consent fields are preserved, not inferred.
-Tokens are not included in room state or connection-list responses;
-the Claude setup token is submitted through the local settings form. See
+Credentials are not included in room state or connection-list responses;
+the Anthropic API key is submitted through the local connection form. See
 [provider authentication findings](provider-auth-contract-findings.md) for
 provider policy and lifecycle limitations. ChatGPT disconnect attempts remote
 refresh-token revocation before clearing local credentials. Optional Brave web search sends **each query** to
@@ -161,9 +161,10 @@ choice, not a security isolation guarantee. HappyMachines accepts that local
 trust model for connected Copilot account execution; the bundled runtime's
 credential boundary remains unverified.
 
-Disconnecting Claude Code clears the setup token from the local vault. Revoke
-that token separately in Claude account Settings → Claude Code; this app does
-not have a remote revocation endpoint for Claude setup tokens.
+Disconnecting a Claude account clears its credential from the local vault.
+Revoke an API key separately in Anthropic Console if it is no longer needed.
+Legacy setup tokens remain stored until disconnected, but are no longer used for
+new execution; revoke them separately in Claude account settings.
 
 Meetings only forward excerpts you explicitly supply for each turn; prior
 replies and complete transcripts are not automatically forwarded. However,

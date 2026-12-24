@@ -67,10 +67,11 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
   const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-adapter-")));
   const credentials = join(root, "credentials");
   const secret = join(credentials, "connections.json");
-  const seen: { cwd: string; resume?: string; sandbox: unknown; token: string }[] = [];
+  const seen: { cwd: string; resume?: string; sandbox: unknown; token: string; apiKey?: string; scrub?: string }[] = [];
   const factory = ((args: { prompt: AsyncIterable<SDKUserMessage>; options: Record<string, any> }) => {
     seen.push({ cwd: args.options.cwd, resume: args.options.resume, sandbox: args.options.sandbox,
-      token: args.options.env.CLAUDE_CODE_OAUTH_TOKEN });
+      token: args.options.env.CLAUDE_CODE_OAUTH_TOKEN, apiKey: args.options.env.ANTHROPIC_API_KEY,
+      scrub: args.options.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB });
     return {
       initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
       async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
@@ -104,9 +105,15 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
     assert.equal(seen[0].token, "synthetic-token");
     for (const launch of seen) assert.deepEqual(launch.sandbox, (await claudeSandboxSettings(scratch, credentials)).sandbox);
     assert.equal(await readFile(secret, "utf8"), "synthetic");
+    const apiAdapter = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-api-key", undefined, undefined, credentials, () => true);
+    const apiSession = await apiAdapter.create(scratch, permission, undefined, undefined, undefined, undefined, profile);
+    await apiSession.disconnect();
+    assert.equal(seen[2].apiKey, "synthetic-api-key");
+    assert.equal(seen[2].token, undefined);
+    assert.equal(seen[2].scrub, "1");
     const missing = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-token");
     await assert.rejects(missing.create(scratch, permission, undefined, undefined, undefined, undefined, profile), /credential directory is required/);
-    assert.equal(seen.length, 2);
+    assert.equal(seen.length, 3);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

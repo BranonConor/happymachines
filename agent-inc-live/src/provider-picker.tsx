@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 export type Provider = ModelProfile["kind"] | NonNullable<ModelProfile["engine"]>;
 const providers = {
   "chatgpt-plan": ["ChatGPT", "Codex · Plan", "openai"],
-  "claude-code": ["Claude Code", "Subscription", "claude-color"],
+  "claude-code": ["Claude Agent", "Anthropic API key", "claude-color"],
   copilot: ["GitHub Copilot", "Account", "githubcopilot"],
   "github-copilot": ["GitHub Copilot", "Signed-in account", "githubcopilot"],
   ollama: ["Ollama", "Local", "ollama"],

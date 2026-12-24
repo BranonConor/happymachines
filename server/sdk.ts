@@ -276,7 +276,8 @@ export class SdkAdapter implements Adapter {
   }), private readonly claudeToken?: (connectionId: string) => string | undefined,
     private readonly chatGPTAccessToken?: (connectionId: string) => Promise<string | undefined>,
     private readonly clientRouting?: CopilotClientRouting,
-    private readonly credentialDirectory?: string) {}
+    private readonly credentialDirectory?: string,
+    private readonly claudeApiKey?: (connectionId: string) => boolean) {}
 
   private claudeSandbox(cwd: string, repository?: RepositoryGrant) {
     if (!this.credentialDirectory) throw new Error("The provider credential directory is required for Claude sessions.");
@@ -399,7 +400,7 @@ export class SdkAdapter implements Adapter {
   async probe(profile: ModelProfile = COPILOT_PROFILE): Promise<void> {
     sessionModel(profile);
     if (profile.engine === "claude-code") {
-      if (!profile.connectionId || !this.claudeToken?.(profile.connectionId)) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
+      if (!profile.connectionId || !this.claudeToken?.(profile.connectionId)) throw new Error("Connect an Anthropic API key and choose a new Claude Agent profile. Legacy subscription profiles cannot run.");
       return;
     }
     if (profile.engine === "chatgpt-plan") {
@@ -452,7 +453,7 @@ export class SdkAdapter implements Adapter {
       if (!profile.connectionId) throw new Error("Reconnect the Claude Code account before drafting a team plan.");
       const token = this.claudeToken?.(profile.connectionId);
       if (!token) throw new Error("Reconnect the Claude Code account before drafting a team plan.");
-      return draftClaudeMeetingPlan(this.workspace, profile.model, token, context);
+      return draftClaudeMeetingPlan(this.workspace, profile.model, token, context, this.claudeApiKey?.(profile.connectionId));
     }
     if (profile.engine === "chatgpt-plan") {
       if (!profile.connectionId) throw new Error("Reconnect the ChatGPT account before drafting a team plan.");
@@ -504,7 +505,7 @@ export class SdkAdapter implements Adapter {
       if (!profile.connectionId) throw new Error("Reconnect the Claude Code account before reviewing this task.");
       const token = this.claudeToken?.(profile.connectionId);
       if (!token) throw new Error("Reconnect the Claude Code account before reviewing this task.");
-      const response = await draftClaudeTaskReview(this.workspace, profile.model, token, prompt);
+      const response = await draftClaudeTaskReview(this.workspace, profile.model, token, prompt, this.claudeApiKey?.(profile.connectionId));
       return parseAutomatedReview(response);
     }
     if (profile.engine === "chatgpt-plan") {
@@ -604,9 +605,9 @@ export class SdkAdapter implements Adapter {
     }
     if (profile.engine === "claude-code") {
       const token = profile.connectionId ? this.claudeToken?.(profile.connectionId) : undefined;
-      if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
+      if (!token) throw new Error("Connect an Anthropic API key and choose a new Claude Agent profile. Legacy subscription profiles cannot run.");
       const context = await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository);
-      return this.startClaudeSession({ cwd: context.cwd, model: profile.model, token, repository,
+      return this.startClaudeSession({ cwd: context.cwd, model: profile.model, token, apiKey: !!profile.connectionId && this.claudeApiKey?.(profile.connectionId), repository,
         ...(sessionId ? { sessionId } : {}), permission, isMeetingTurn,
         sandbox: context.sandbox,
         sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),
@@ -660,9 +661,9 @@ export class SdkAdapter implements Adapter {
     }
     if (profile.engine === "claude-code") {
       const token = profile.connectionId ? this.claudeToken?.(profile.connectionId) : undefined;
-      if (!token) throw new Error("Connect a Claude Code account in Settings before selecting this engine.");
+      if (!token) throw new Error("Connect an Anthropic API key and choose a new Claude Agent profile. Legacy subscription profiles cannot run.");
       const context = await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository);
-      return this.startClaudeSession({ cwd: context.cwd, model: profile.model, token, repository,
+      return this.startClaudeSession({ cwd: context.cwd, model: profile.model, token, apiKey: !!profile.connectionId && this.claudeApiKey?.(profile.connectionId), repository,
         sessionId: id, permission, isMeetingTurn,
         sandbox: context.sandbox,
         sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),

@@ -1,11 +1,12 @@
 import type { ChatGPTSignIn, ConnectionStore } from "./connections.js";
 import type { CopilotSignIn } from "./copilot-auth.js";
+import type { ClaudeApiAccounts } from "./claude-api.js";
 import { RETIRED_CHATGPT_PLAN_MODELS, validateProfile, type ModelProfile } from "./providers.js";
 import type { RoomController } from "./room.js";
 
 const allowedEntryPosts = new Set(["/api/provider-entry", "/api/connections/chatgpt/start",
   "/api/connections/chatgpt/cancel", "/api/connections/copilot/start", "/api/connections/copilot/poll",
-  "/api/connections/copilot/cancel", "/api/connections/storage-consent", "/api/connections/disconnect"]);
+  "/api/connections/copilot/cancel", "/api/connections/claude/api-key", "/api/connections/storage-consent", "/api/connections/disconnect"]);
 
 export function blocksProviderEntryRequest(locked: boolean, method: string | undefined, path: string): boolean {
   return locked && (method === "POST" && !allowedEntryPosts.has(path) || path === "/api/copilot-models");
@@ -37,10 +38,22 @@ export async function selectCopilotProviderEntry(room: Pick<RoomController, "ass
     () => room.completeProviderEntryProfile(profile));
 }
 
+export async function selectClaudeProviderEntry(room: Pick<RoomController, "assertProviderEntryRequired" | "completeProviderEntryProfile">,
+  accounts: Pick<ClaudeApiAccounts, "select">, body: Record<string, unknown>): Promise<void> {
+  room.assertProviderEntryRequired();
+  if (body.provider !== "claude" || typeof body.accountId !== "string" || typeof body.model !== "string") {
+    throw new Error("Choose a supported provider, connected account and model.");
+  }
+  const profile = validateProfile({ id: "claude-api", kind: "anthropic", engine: "claude-code",
+    connectionId: body.accountId, model: body.model });
+  await accounts.select(body.accountId, body.model, () => room.completeProviderEntryProfile(profile));
+}
+
 export async function saveModelProfile(room: Pick<RoomController, "addModelProfile">,
   store: Pick<ConnectionStore, "getClaude" | "getCopilot" | "isDisconnecting" | "serialize">,
   signin: Pick<ChatGPTSignIn, "selectModel">, input: unknown, copilotSignIn?: Pick<CopilotSignIn, "selectModel">,
-  copilotModels?: (profile: ModelProfile) => Promise<{ id: string; name: string }[]>): Promise<void> {
+  copilotModels?: (profile: ModelProfile) => Promise<{ id: string; name: string }[]>,
+  claudeAccounts?: Pick<ClaudeApiAccounts, "select">): Promise<void> {
   const profile = validateProfile(input);
   if (profile.engine === "chatgpt-plan") {
     if (RETIRED_CHATGPT_PLAN_MODELS.has(profile.model)) throw new Error("This model is no longer available.");
@@ -52,13 +65,12 @@ export async function saveModelProfile(room: Pick<RoomController, "addModelProfi
   if (profile.engine === "claude-code") {
     const { connectionId } = profile;
     if (!connectionId) throw new Error("Subscription-backed profiles must name a connected local account.");
-    await store.serialize(async () => {
-      if (store.isDisconnecting(connectionId) || !store.getClaude(connectionId)) {
-        throw new Error("Selected Claude Code account is disconnected.");
-      }
-      await room.addModelProfile(profile);
-    });
-    return;
+    if (store.getClaude(connectionId)?.auth === "api-key") {
+      if (!claudeAccounts) throw new Error("Claude API model validation is unavailable.");
+      await claudeAccounts.select(connectionId, profile.model, () => room.addModelProfile(profile));
+      return;
+    }
+    throw new Error("Connect an Anthropic API key; Claude subscription profiles cannot be created.");
   }
   if (profile.engine === "github-copilot") {
     const connectionId = profile.connectionId;

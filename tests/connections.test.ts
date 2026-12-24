@@ -353,7 +353,8 @@ test("connection API uses automatic local storage and does not claim failed save
     await assert.rejects(invoke("/api/connections/copilot/poll", { browserId: "test-browser", attemptId: "bad" }), /sign-in attempt/i);
     assert.equal(await readFile(file, "utf8"), before);
     assert.deepEqual(store.list(), []);
-    const result = await invoke("/api/connections/claude/connect", claude) as { id: string };
+    await assert.rejects(invoke("/api/connections/claude/connect", claude), /subscription sign-in is unavailable/);
+    const result = await store.saveClaude(claude.token);
     assert.equal(store.list()[0].storageConsentRequired, false);
     assert.equal(store.getClaude(result.id)?.storageConsent, undefined);
     const stored = JSON.parse(await readFile(file, "utf8")) as { claudeCredentials: { token: string; storageConsent?: string }[] };
