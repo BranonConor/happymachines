@@ -2,7 +2,7 @@ import { contractorsFor, ContractorList } from "./contractors";
 import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
-import { CopilotSignIn } from "./copilot-sign-in";
+import { CopilotServerSetup, CopilotSignIn } from "./copilot-sign-in";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
@@ -705,7 +705,7 @@ function LiveOffice() {
   const [assignmentSubmitting, setAssignmentSubmitting] = useState(false);
   const [providerConnections, setProviderConnections] = useState<ProviderConnection[]>([]);
   const [entryProvider, setEntryProvider] = useState<"chatgpt" | "copilot" | "claude" | "">("");
-  const [entryCopilotConfigured, setEntryCopilotConfigured] = useState(false);
+  const [entryCopilotConfigured, setEntryCopilotConfigured] = useState<boolean | null>(null);
   const [entryCopilotStatusError, setEntryCopilotStatusError] = useState("");
   const [entryCopilotStatusAttempt, setEntryCopilotStatusAttempt] = useState(0);
   const [entrySubmitting, setEntrySubmitting] = useState(false);
@@ -990,7 +990,7 @@ function LiveOffice() {
         }
       }).catch(error => {
         if (!controller.signal.aborted) {
-          setEntryCopilotConfigured(false);
+          setEntryCopilotConfigured(null);
           setEntryCopilotStatusError(error instanceof Error ? error.message : String(error));
         }
       });
@@ -4124,13 +4124,21 @@ function LiveOffice() {
           ["copilot", "GitHub Copilot", "copilot"],
           ["claude", "Claude Agent", "claude-code"]
         ] as const).map(([id, label, mark]) => <div className="provider-entry-row" key={id}>
-          <ProviderMark provider={mark} /><strong>{label}</strong>
+          <ProviderMark provider={mark} /><div className="provider-entry-row-label"><strong>{label}</strong>
+            {id === "claude" && <small id="claude-entry-reason">Not available</small>}
+            {id === "copilot" && entryCopilotConfigured === false && <small id="copilot-entry-reason">Setup required</small>}
+            {id === "copilot" && entryCopilotConfigured === null && <small id="copilot-entry-reason">{entryCopilotStatusError ? "Setup check failed" : "Checking setup"}</small>}
+          </div>
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
-            disabled={id === "claude" || (id === "copilot" && !entryCopilotConfigured)}
+            aria-describedby={id === "claude" ? "claude-entry-reason" : id === "copilot" && entryCopilotConfigured !== true ? "copilot-entry-reason" : undefined}
+            disabled={id === "claude" || (id === "copilot" && entryCopilotConfigured !== true)}
             onClick={() => { setEntryProvider(id); setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : "chatgpt-plan")); }}>
             Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
         </div>)}
       </div>}
+      {!entryProvider && entryCopilotConfigured === false && <details className="provider-entry-setup">
+        <summary>Set up GitHub sign-in</summary><CopilotServerSetup />
+      </details>}
       {!entryProvider && entryCopilotStatusError && <div>
         <p role="alert">{entryCopilotStatusError}</p>
         <AppButton type="button" variant="outline" onClick={() => setEntryCopilotStatusAttempt(attempt => attempt + 1)}>Retry GitHub sign-in setup check</AppButton>
@@ -4138,7 +4146,7 @@ function LiveOffice() {
       {entryProvider === "copilot" && <div className="provider-entry-form">
         <button type="button" className="provider-entry-back" autoFocus onClick={() => setEntryProvider("")}>← Back to providers</button>
         <div className="provider-entry-heading"><h2>Connect GitHub</h2></div>
-        <p>Connecting an account does not enable office entry. Copilot account execution is unavailable until token isolation is verified.</p>
+        <p>Signing in connects your GitHub account. Copilot is not available in the office.</p>
         <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entrySubmitting} />
       </div>}
       {entryProvider === "chatgpt" && <div className="provider-entry-form">

@@ -88,6 +88,13 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isDisabled(), true);
         assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).isDisabled(), true);
+        assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).getAttribute("aria-describedby"), "copilot-entry-reason");
+        assert.equal(await page.locator("#copilot-entry-reason").textContent(), "Setup required");
+        assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).getAttribute("aria-describedby"), "claude-entry-reason");
+        assert.equal(await page.locator("#claude-entry-reason").textContent(), "Not available");
+        await page.getByText("Set up GitHub sign-in", { exact: true }).click();
+        await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID/).waitFor();
+        await page.getByText("Set up GitHub sign-in", { exact: true }).click();
         const chatgpt = page.getByRole("button", { name: "Sign in with ChatGPT" });
         await chatgpt.focus();
         await page.keyboard.press("Enter");

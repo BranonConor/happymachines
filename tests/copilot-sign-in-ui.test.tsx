@@ -68,10 +68,11 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     });
     await page.goto("http://office.test/");
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
-    await page.getByText(/Copilot account execution is unavailable until token isolation is verified/).waitFor();
-    await page.getByText(/unencrypted in a local plaintext file/).waitFor();
+    await page.getByText("Signing in connects your GitHub account. Copilot is not available in the office.").waitFor();
+    await page.getByText(/access and refresh tokens.*saved unencrypted on this computer/).waitFor();
+    await page.getByText(/Other apps running as you and administrators can access them, and they may be included in backups/).waitFor();
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
-    await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
+    await page.getByText(/I agree to save my GitHub sign-in keys/).click();
     if (process.env.HM_ENTRY_SCREENSHOTS) {
       await page.getByRole("button", { name: "Continue with GitHub" }).scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, "entry-copilot-consent.png") });
@@ -82,7 +83,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       await page.getByText("TEST-1234").scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, "entry-copilot-device.png") });
     }
-    await page.getByText(/GitHub account connected\. Copilot account runtime use remains disabled/).waitFor({ timeout: 9_000 });
+    await page.getByText(/GitHub account connected\. Copilot is not available in the office/).waitFor({ timeout: 9_000 });
     await page.getByText(/durability is unconfirmed/).waitFor();
     assert.equal(polls, 5);
     assert.equal(catalogRequests, 0);
@@ -91,18 +92,18 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
 
     phase = "cancel-race";
     let inFlight = new Promise<void>(resolve => { pollEntered = resolve; });
-    await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
+    await page.getByText(/I agree to save my GitHub sign-in keys/).click();
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await inFlight;
     await page.getByRole("button", { name: "Cancel sign-in" }).click();
     await page.getByRole("alert").getByText("Synthetic save failed.").waitFor();
     releasePoll?.();
     await page.waitForTimeout(100);
-    assert.equal(await page.getByText(/GitHub account connected\. Copilot account runtime/).count(), 0);
+    assert.equal(await page.getByText(/GitHub account connected\. Copilot is not available/).count(), 0);
 
     phase = "unmount-race";
     inFlight = new Promise<void>(resolve => { pollEntered = resolve; });
-    await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
+    await page.getByText(/I agree to save my GitHub sign-in keys/).click();
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await inFlight;
     await page.getByRole("button", { name: "Back to providers" }).click();
@@ -115,7 +116,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
     releasePoll?.();
     await page.waitForTimeout(100);
-    assert.equal(await page.getByText(/GitHub account connected\. Copilot account runtime/).count(), 0);
+    assert.equal(await page.getByText(/GitHub account connected\. Copilot is not available/).count(), 0);
     assert.equal(catalogRequests, 0);
 
     await page.evaluate(() => sessionStorage.setItem("happymachines.copilot.attempt", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
@@ -134,7 +135,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     statusFailure = false;
     startFailure = true;
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
-    await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
+    await page.getByText(/I agree to save my GitHub sign-in keys/).click();
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await page.getByRole("alert").getByText("Synthetic start failure.").waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
