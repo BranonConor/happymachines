@@ -4121,7 +4121,7 @@ function LiveOffice() {
           </div>
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
             aria-describedby={id === "claude" ? "claude-entry-reason" : undefined}
-            disabled={id === "claude" || (id === "chatgpt" && providerPolicy === "checking")}
+            disabled={id === "claude" || (id === "chatgpt" && (providerPolicy === "checking" || chatgptSignInView?.cancelling))}
             onClick={() => {
               setEntryProvider(id);
               setEntryAutoCopilot(id === "copilot");
