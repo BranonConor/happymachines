@@ -82,8 +82,8 @@ requires the OAuth App client ID, secret, and access token. Without that
 optional setting, disconnect removes local credentials but reports remote
 revocation as unconfirmed. The user approves the device request on GitHub.
 HappyMachines verifies the returned numeric account ID and login through
-`GET /user`, stores only a secret-free registration snapshot separately from
-the token record, and requires affirmative plaintext-storage consent. Missing
+`GET /user` and stores a secret-free registration snapshot separately from
+the token record. Missing
 client ID configuration is reported as setup, not treated as a successful
 connection.
 
@@ -437,18 +437,17 @@ describe those two routes as the same implementation.
 `server/connections.ts` atomically writes the credential file with
 owner-only directory/file modes on Unix. It is **plaintext JSON, not
 encrypted**, and permissions do not protect against the same OS user,
-privileged processes, backups, or every filesystem/platform. The Connected accounts UI discloses plaintext storage and requires affirmative
-consent before a new ChatGPT sign-in or Claude token save. ChatGPT consent is
-bound to the pending sign-in attempt; the server also enforces consent before
-credential writes. Existing records are not presumed to have consent: their
-owners can explicitly allow storage for each account without reauthorizing.
-An expired ChatGPT credential cannot be refreshed until that account's
-storage consent is recorded. A Claude
+privileged processes, backups, or every filesystem/platform. The
+`automatic-local-v1` policy permits sign-in and refresh without a separate
+storage-consent step. Existing records are retained without inferring
+historical consent. The existing UI may still request confirmation until its
+separate provider-entry update is installed. A Claude
 setup token is entered in the local browser form and sent to the server;
 connection list responses omit it, but it does transit that form/request.
 Loading a valid existing connection file hardens its permissions without
-rewriting its contents or inferring consent. Consent is recorded as nonsecret
-per-account policy metadata and does not authorize provider usage or tools.
+rewriting its contents or inferring consent. Prior consent metadata is
+preserved when updating an existing account; it does not authorize provider
+usage or tools.
 Explicit credential changes are serialized and staged: a failure before the
 atomic rename leaves the prior in-memory and on-disk records intact. If the
 rename succeeds but the directory sync fails, the new record is visible in
@@ -456,12 +455,9 @@ memory and on disk, but the operation reports that durability is unconfirmed.
 This transaction handling does not provide encryption.
 ChatGPT access and refresh tokens are held server-side; an authorization URL
 can include a retained ID-token hint and must not be logged. Neither provider's
-credentials belong in room state, logs, or transcript. An OS-backed credential store is a candidate,
-not an implemented guarantee: validate availability, access, failure, and
-account ownership on each supported platform. If plaintext is unavoidable,
-explain the risk and obtain explicit consent **before** writing credentials;
-decline leaves existing credentials unchanged and stores no new credential. Recovery and backups need equally
-clear protection and deletion semantics.
+credentials belong in room state, logs, or transcript. An OS-backed credential
+store is not an implemented guarantee. Recovery and backups need equally clear
+protection and deletion semantics.
 
 Connection identifies a provider account, not the person authenticated to
 HappyMachines, a repository grant, or an approval to execute tools. Never
@@ -528,11 +524,10 @@ account changes invalidate the selection. If the save cannot be confirmed,
 restart the server to inspect the saved state before trying again.
 
 Entry presents ChatGPT, GitHub Copilot, and Claude Code without a Copilot
-prerequisite. ChatGPT uses the existing sign-in flow and requires affirmative
-plaintext storage consent. Copilot device sign-in is now implemented with
-affirmative storage consent, but still requires operator OAuth App
+prerequisite. ChatGPT uses the existing sign-in flow. Copilot device sign-in
+still requires operator OAuth App
 configuration and has not been live-validated. Third-party Claude subscription
-use may require Anthropic approval. Credential storage consent is not provider
+use may require Anthropic approval. Local credential storage is not provider
 authorization or tool approval.
 
 The locally testable **40** continuity path now validates ChatGPT model profiles
