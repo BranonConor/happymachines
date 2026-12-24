@@ -7,9 +7,6 @@ const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const USER_URL = "https://api.github.com/user";
 const REVOKE_URL = "https://api.github.com/applications";
 const TOKEN_REFRESH_MARGIN_MS = 90 * 60_000;
-export const COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE =
-  "GitHub Copilot account runtimes are disabled because token isolation from shell, MCP, and extension subprocesses has not been verified for the bundled Copilot runtime 1.0.112. You can connect and disconnect a GitHub account, but account models, sessions, planning, and review remain unavailable. The server owner must verify this boundary for the exact runtime or update to a version with a demonstrable control; adding an OAuth client ID does not enable account runtime use.";
-
 export type CopilotOAuthConfiguration = Readonly<{ clientId?: string; clientSecret?: string }>;
 type DeviceAttempt = {
   id: string; owner: string; clientId: string; deviceCode: string; userCode: string;
@@ -413,9 +410,25 @@ export class CopilotSignIn {
     return refreshed.accessToken;
   }
 
-  async selectModel(_id: string, _model: string, _loadModels: () => Promise<{ id: string }[]>,
-    _commit: () => Promise<void>): Promise<void> {
-    throw new Error(COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
+  async selectModel(id: string, model: string, loadModels: () => Promise<{ id: string }[]>,
+    commit: () => Promise<void>): Promise<void> {
+    const token = await this.accessToken(id);
+    const epoch = await this.store.serialize(() => {
+      const credential = this.store.getCopilot(id);
+      if (!credential || this.store.isDisconnecting(id) || credential.accessToken !== token) {
+        throw new Error("The selected Copilot account changed. Review it and try again.");
+      }
+      return this.store.epoch(id);
+    });
+    const models = await loadModels();
+    if (!models.some(item => item.id === model)) throw new Error("The selected model is no longer available for this account.");
+    await this.store.serialize(async () => {
+      const credential = this.store.getCopilot(id);
+      if (!credential || this.store.isDisconnecting(id) || this.store.epoch(id) !== epoch || credential.accessToken !== token) {
+        throw new Error("The selected Copilot account changed while validating the model. Review it and try again.");
+      }
+      await commit();
+    });
   }
 
   async revoke(id: string): Promise<boolean> {

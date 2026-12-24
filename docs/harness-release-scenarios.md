@@ -8,7 +8,7 @@ For the current evidence snapshot, automated-versus-live status, and bounded bet
 
 The bounded synthetic acceptance at source revision `dd95066a4f2b441aeb8c410b273bee3a32d84b12` passed 248 focused tests across `tests/provider-entry.test.ts`, `tests/connections.test.ts`, `tests/connection-ownership.test.ts`, `tests/providers.test.ts`, `tests/codex-runtime.test.ts`, `tests/claude-runtime.test.ts`, and `tests/room.test.ts`. The exact command, provider-by-journey test names, and pass/unsupported/unverified distinctions are recorded in the [Milestone 41 evidence matrix](beta-readiness.md#milestone-41-bounded-acceptance).
 
-This result covers local fixtures and scripted runtimes only. It does not complete scenarios 1, 4, 5, or 6 against a signed-in provider: live account authorization, refresh/disconnect/reconnect, provider session restart, and multi-provider runtime restoration remain **not run**. Copilot interactive sign-in is unavailable/unverified, Claude subscription-route approval remains unresolved, and Codex executable/protocol compatibility is unverified. Do not count automated continuity as live onboarding, provider parity, or isolation evidence.
+This result covers local fixtures and scripted runtimes only. It does not complete scenarios 1, 4, 5, or 6 against a signed-in provider: live account authorization, refresh/disconnect/reconnect, provider session restart, and multi-provider runtime restoration remain **not run**. Copilot interactive sign-in and account execution remain unverified against a live account, Claude subscription-route approval remains unresolved, and Codex executable/protocol compatibility is unverified. Do not count automated continuity as live onboarding, provider parity, or isolation evidence.
 
 ## Record a run
 

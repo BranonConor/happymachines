@@ -42,7 +42,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
         : route.fulfill({ json: { policy: "automatic-local-v1" } });
       if (path === "/api/connections/copilot/status") return statusFailure
         ? route.fulfill({ status: 503, json: { error: "Synthetic status failure." } })
-        : route.fulfill({ json: { configured: statusSequence.shift() ?? true, accountRuntimeMessage: "Copilot unavailable." } });
+        : route.fulfill({ json: { configured: statusSequence.shift() ?? true } });
       if (path === "/api/connections/copilot/start" && startFailure)
         return route.fulfill({ status: 503, json: { error: "Synthetic start failure." } });
       if (path === "/api/connections/copilot/start" && legacyStartFailure)
@@ -82,9 +82,67 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
         ".svg": "image/svg+xml" } as Record<string, string>)[extname(file)] ?? "application/octet-stream";
       return route.fulfill({ contentType, body: await readFile(file) });
     });
+
+    test("Copilot sign-in selects the connected account and model before entering the office", {
+      skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000
+    }, async () => {
+      const output = await mkdtemp(join(tmpdir(), "happymachines-copilot-entry-"));
+      const browser = await chromium.launch({ executablePath: chrome, headless: true });
+      try {
+        await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+        const page = await browser.newPage();
+        let connected = false;
+        const entries: unknown[] = [];
+        await page.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
+          if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";`);
+        await page.route("http://office.test/**", async route => {
+          const url = new URL(route.request().url());
+          const path = url.pathname;
+          if (path === "/api/state") return route.fulfill({ json: { revision: 1, workspace: "/fixture", connected: false,
+            error: null, agents: [], providerEntry: "required", modelProfiles: [] } });
+          if (path === "/api/connections/storage-policy") return route.fulfill({ json: { policy: "automatic-local-v1" } });
+          if (path === "/api/connections/copilot/status") return route.fulfill({ json: { configured: true } });
+          if (path === "/api/connections") return route.fulfill({ json: connected
+            ? [{ id: "fixture-account", provider: "copilot", label: "Fixture", connectedAt: 1 }] : [] });
+          if (path === "/api/connections/copilot/start") return route.fulfill({ json: {
+            attemptId: route.request().postDataJSON().attemptId, userCode: "TEST-1234",
+            verificationUri: "https://github.com/login/device", expiresAt: Date.now() + 60_000, intervalSeconds: 0.01
+          } });
+          if (path === "/api/connections/copilot/poll") {
+            connected = true;
+            return route.fulfill({ json: { status: "completed", connectionId: "fixture-account" } });
+          }
+          if (path === "/api/connections/copilot/models") {
+            assert.equal(url.searchParams.get("id"), "fixture-account");
+            return route.fulfill({ json: [{ id: "model-a", name: "Model A" }, { id: "model-b", name: "Model B" }] });
+          }
+          if (path === "/api/provider-entry") {
+            entries.push(route.request().postDataJSON());
+            return route.fulfill({ json: { revision: 2, workspace: "/fixture", connected: false, error: null,
+              agents: [], providerEntry: "complete", modelProfiles: [] } });
+          }
+          if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
+          const file = join(output, path === "/" ? "index.html" : path);
+          if (!resolve(file).startsWith(resolve(output) + "/")) return route.abort();
+          const contentType = ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+            ".svg": "image/svg+xml" } as Record<string, string>)[extname(file)] ?? "application/octet-stream";
+          return route.fulfill({ contentType, body: await readFile(file) });
+        });
+        await page.goto("http://office.test/");
+        await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+        await page.getByRole("button", { name: "Continue with GitHub" }).click();
+        await page.getByLabel("Model", { exact: true }).selectOption("model-b");
+        await page.getByRole("button", { name: "Enter office" }).click();
+        await page.getByRole("heading", { name: "Choose your machines." }).waitFor({ state: "hidden" });
+        assert.deepEqual(entries, [{ provider: "copilot", accountId: "fixture-account", model: "model-b" }]);
+      } finally {
+        await browser.close();
+        await rm(output, { recursive: true, force: true });
+      }
+    });
     await page.goto("http://office.test/");
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
-    await page.getByText("Signing in connects your GitHub account. Copilot is not available in the office.").waitFor();
+    await page.getByRole("heading", { name: "Connect GitHub" }).waitFor();
     assert.equal(await page.getByRole("checkbox").count(), 0);
     assert.equal(await page.getByText(/plaintext|unencrypted|storage consent/i).count(), 0);
     assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH|read:user|offline_access|server owner/i).count(), 0);
@@ -99,7 +157,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       await page.getByText("TEST-1234").scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, "entry-copilot-device.png") });
     }
-    await page.getByText(/GitHub account connected\. Copilot is not available in the office/).waitFor({ timeout: 9_000 });
+    await page.getByText(/GitHub account connected\./).waitFor({ timeout: 9_000 });
     await page.getByText(/durability is unconfirmed/).waitFor();
     assert.equal(polls, 5);
     assert.equal(catalogRequests, 0);
@@ -114,7 +172,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     await page.getByRole("alert").getByText("Synthetic save failed.").waitFor();
     releasePoll?.();
     await page.waitForTimeout(100);
-    assert.equal(await page.getByText(/GitHub account connected\. Copilot is not available/).count(), 0);
+    assert.equal(await page.getByText(/GitHub account connected\./).count(), 0);
 
     phase = "unmount-race";
     inFlight = new Promise<void>(resolve => { pollEntered = resolve; });
@@ -130,7 +188,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
     releasePoll?.();
     await page.waitForTimeout(100);
-    assert.equal(await page.getByText(/GitHub account connected\. Copilot is not available/).count(), 0);
+    assert.equal(await page.getByText(/GitHub account connected\./).count(), 0);
     assert.equal(catalogRequests, 0);
 
     await page.evaluate(() => sessionStorage.setItem("happymachines.copilot.attempt", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));

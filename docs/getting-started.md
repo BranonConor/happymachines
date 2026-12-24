@@ -145,16 +145,20 @@ the prompt, context, and tool content.
 
 ## Copilot authentication recovery
 
-Open **Copilot setup help** in a failed Copilot conversation or under
-**Subscription-backed accounts**. Both a failed new setup and a restored
-connection expose this help. **Retry setup** / **Retry agent connection** checks
+Use **Copilot connection help** in a failed Copilot conversation to find
+reconnection guidance. **Retry setup** / **Retry agent connection** checks
 again; it does not sign in, modify credentials, or change the saved profile.
 Your persona, workspace, and conversation remain saved after an auth failure.
 
-HappyMachines runs the bundled Copilot SDK in **empty mode**, which disables
+For configured GitHub sign-in, connect an account through the one-time device
+code, then select an available model. The server operator must configure the
+OAuth application described in [provider authentication findings](provider-auth-contract-findings.md).
+The connected account path and existing ambient Copilot profiles are separate.
+
+For an existing ambient profile, HappyMachines runs the bundled Copilot SDK in **empty mode**, which disables
 system keychain access. A normal terminal's `copilot login` may store its
 credential in that keychain, so repeating it is not a reliable recovery path
-for this server. HappyMachines has no Copilot login or token-entry form.
+for this server. HappyMachines does not accept a Copilot token in the UI.
 
 The person running the server must configure a supported credential locally:
 

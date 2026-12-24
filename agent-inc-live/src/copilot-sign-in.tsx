@@ -10,7 +10,7 @@ type Outcome = { status?: "pending" | "completed" | "cancelled" | "failed" | "un
 
 const browserKey = "happymachines.copilot.browser";
 const attemptKey = "happymachines.copilot.attempt";
-const connectedMessage = "GitHub account connected. Copilot is not available in the office.";
+const connectedMessage = "GitHub account connected.";
 const signInError = (message: string | undefined, fallback: string) =>
   message && /device flow is disabled|HAPPYMACHINES_GITHUB_OAUTH|offline_access|OAuth App/i.test(message)
     ? "GitHub sign-in could not be completed. Try again or contact your server administrator."
@@ -214,7 +214,6 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
   };
 
   return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
-    {!entry && <p role="status">Copilot is not available in the office.</p>}
     {configured === false && !attemptId ? <>
       <p id={entry ? "copilot-setup-reason" : undefined}>GitHub sign-in is not available.</p>
       {entry && <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-setup-reason">Continue with GitHub</AppButton>}

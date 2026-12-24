@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGPTSignIn, ConnectionStore } from "../server/connections.js";
-import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE, CopilotSignIn } from "../server/copilot-auth.js";
+import { CopilotSignIn } from "../server/copilot-auth.js";
 import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "../server/provider-entry.js";
 import { validateProfile, type ModelProfile } from "../server/providers.js";
 import type { Room } from "../server/types.js";
@@ -94,7 +94,7 @@ test("saved subscription profiles validate the live account binding and ChatGPT 
   }
 });
 
-test("Copilot account entry and profile save fail before token, catalog, or office side effects", async () => {
+test("Copilot account entry and profile save validate the selected account and catalog", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-copilot-profile-"));
   try {
     const store = new ConnectionStore(join(root, "connections.json"));
@@ -109,7 +109,7 @@ test("Copilot account entry and profile save fail before token, catalog, or offi
     let modelCalls = 0;
     const signIn = new CopilotSignIn(store, { clientId: "oauth-client", clientSecret: "fake-secret" }, async () => {
       networkCalls++;
-      throw new Error("No provider request is allowed before the runtime gate.");
+      throw new Error("Unexpected provider request.");
     });
     const models = async () => {
       modelCalls++;
@@ -121,15 +121,32 @@ test("Copilot account entry and profile save fail before token, catalog, or offi
       async completeProviderEntryProfile(input: unknown) { profiles.push(validateProfile(input)); },
       async addModelProfile(input: unknown) { profiles.push(validateProfile(input)); }
     };
-    await assert.rejects(selectCopilotProviderEntry(room, signIn, models, {
+    await selectCopilotProviderEntry(room, signIn, models, {
       provider: "copilot", accountId: "copilot-account", model: "gpt-6.1-sol"
-    }), error => error instanceof Error && error.message === COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
-    await assert.rejects(saveModelProfile(room, store, new ChatGPTSignIn(store, "fixture"), {
+    });
+    await saveModelProfile(room, store, new ChatGPTSignIn(store, "fixture"), {
       id: "copilot-saved", kind: "copilot", model: "gpt-6.1-sol", engine: "github-copilot",
       connectionId: "copilot-account"
-    }, signIn, models), error => error instanceof Error && error.message === COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE);
+    }, signIn, models);
+    await assert.rejects(selectCopilotProviderEntry(room, signIn, models, {
+      provider: "copilot", accountId: "copilot-account", model: "unavailable"
+    }), /no longer available/);
+    let release!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const pending = selectCopilotProviderEntry(room, signIn, async () => {
+      entered();
+      await waiting;
+      return models();
+    }, { provider: "copilot", accountId: "copilot-account", model: "gpt-6.1-sol" });
+    await started;
+    await store.remove("copilot-account");
+    release();
+    await assert.rejects(pending, /account changed/);
     assert.equal(networkCalls, 0);
-    assert.equal(modelCalls, 0);
-    assert.equal(profiles.length, 0);
+    assert.equal(modelCalls, 4);
+    assert.equal(profiles.length, 2);
+    assert.ok(profiles.every(profile => profile.connectionId === "copilot-account"));
   } finally { await rm(root, { recursive: true, force: true }); }
 });

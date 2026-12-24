@@ -109,23 +109,19 @@ restart the server. Do not send the client secret to users or put it in the
 repository; only configure it server-side if remote grant revocation is
 desired.
 
-The host-side routing implementation is prepared to create immutable,
+The host-side routing implementation creates immutable,
 account-specific SDK clients with separate base directories, `mode: "empty"`,
 `useLoggedInUser: false`, and an explicit allowlisted environment. However,
 that allowlist only prevents ambient credential variables entering the child
 runtime; it does not prove that the runtime will not forward a token obtained
-through session RPC to shell, MCP, or extension subprocesses. Because the
-bundled runtime is opaque and this boundary remains unverified, the current
-change now **fails closed**: `SdkAdapter.ready` rejects every
-`github-copilot` account profile before context lookup, client creation,
-catalog/token retrieval, session create/resume, planning, review, or deletion.
-The status endpoint and sign-in UI disclose that connected accounts can be
-stored and disconnected but cannot be used for Copilot models/sessions yet.
-There is no environment/configuration override. Existing ambient Copilot
-profiles retain their separate default client and behavior.
+through session RPC to shell, MCP, or extension subprocesses. Product accepts
+the ordinary same-user local harness trust model rather than making that
+unverified boundary a prerequisite for account execution. Model selection
+revalidates the connected account and catalog before committing. Existing
+ambient Copilot profiles retain their separate default client and behavior.
 
 Access/refresh tokens remain in the owner-only local plaintext credential
-store and are only persisted after consent. Refresh rotates both tokens
+store under the automatic local storage policy. Refresh rotates both tokens
 atomically and is serialized with disconnect. Disconnect stops affected room
 sessions and the account runtime before attempting GitHub grant revocation and
 removing local tokens; the UI reports an unconfirmed remote revocation rather
@@ -155,15 +151,13 @@ package confirms the SDK/runtime versions and `--auth-token-env` string, but
 the implementation is in a native binary; `copilot-runtime --help` rejects
 the flag, and string inspection is not proof of child environment filtering.
 An attempt to inspect the exact upstream runtime source was blocked by
-organization SAML authorization. Keep account runtime use hard-gated until
-evidence establishes token isolation for the runtime and supported platforms
-in use, or a supported runtime control is adopted and verified. This is not a
-requirement for inaccessible source code or a unique proof standard for
-Copilot: equivalent documented controls and observed boundary evidence may
-establish the claim. Neither a successful OAuth device connection nor a
-catalog response alone would prove this subprocess boundary. The ambient
+organization SAML authorization. Neither a successful OAuth device connection
+nor a catalog response alone proves this subprocess boundary. The ambient
 Copilot route remains separate and is not covered by an account-token
-protection claim.
+protection claim. The supported account path depends on provider entitlement,
+the configured OAuth application, and runtime sandbox support. A successful
+real account catalog and inference have not been verified by the synthetic
+tests; no claim of token isolation or universal configuration security is made.
 
 ### ChatGPT plan through Codex app-server
 

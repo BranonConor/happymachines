@@ -732,7 +732,7 @@ function LiveOffice() {
   const [claudeTokenDraft, setClaudeTokenDraft] = useState("");
   const [claudeLabelDraft, setClaudeLabelDraft] = useState("");
   const [chatgptCatalog, setChatgptCatalog] = useState<{
-    accountId: string; attempt: number; status: "loading" | "error" | "ready";
+    provider: "chatgpt-plan" | "github-copilot"; accountId: string; attempt: number; status: "loading" | "error" | "ready";
     models: { id: string; name: string }[]; error?: string;
   } | null>(null);
   const [chatgptCatalogAttempt, setChatgptCatalogAttempt] = useState(0);
@@ -740,14 +740,15 @@ function LiveOffice() {
   const matchingAccounts = providerConnections.filter(item => !item.disconnected && item.provider ===
     (modelDraft.engine === "chatgpt-plan" ? "chatgpt" : modelDraft.engine === "github-copilot" ? "copilot" : "claude"));
   const missingAccount = !!modelDraft.engine && !matchingAccounts.some(item => item.id === modelDraft.connectionId);
-  const currentChatgptCatalog = chatgptCatalog?.accountId === modelDraft.connectionId &&
+  const currentChatgptCatalog = chatgptCatalog?.provider === modelDraft.engine && chatgptCatalog?.accountId === modelDraft.connectionId &&
     chatgptCatalog.attempt === chatgptCatalogAttempt ? chatgptCatalog : null;
   const chatgptCatalogLoading = modelDraft.engine === "chatgpt-plan" && !missingAccount &&
     (!currentChatgptCatalog || currentChatgptCatalog.status === "loading");
   const chatgptModelAvailable = modelDraft.engine !== "chatgpt-plan" ||
     (currentChatgptCatalog?.status === "ready" &&
       currentChatgptCatalog.models.some(item => item.id === modelDraft.model));
-  const copilotModelAvailable = modelDraft.engine !== "github-copilot";
+  const copilotModelAvailable = modelDraft.engine !== "github-copilot" ||
+    (currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.some(item => item.id === modelDraft.model));
   const [copilotModels, setCopilotModels] = useState<{ id: string; name: string }[] | null>(null);
   const [profileEditingId, setProfileEditingId] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState({
@@ -918,19 +919,19 @@ function LiveOffice() {
     if (!response.ok) throw new Error("Could not load provider connections.");
     setProviderConnections(await response.json() as ProviderConnection[]);
   };
-  const submitEntry = async (accountId: string, model: string, epoch: number) => {
+  const submitEntry = async (accountId: string, model: string, epoch: number, provider: "chatgpt" | "copilot" = "chatgpt") => {
     if (entryEpoch.current !== epoch || entryCommit.current) return;
     entryCommit.current = true;
     setEntrySubmitting(true);
     try {
-      const entered = await act("provider-entry", { provider: "chatgpt", accountId, model });
+      const entered = await act("provider-entry", { provider, accountId, model });
       if (!entered && entryEpoch.current === epoch) setEntryIssue("Could not enter the office. Retry or choose another account.");
     } finally {
       entryCommit.current = false;
       setEntrySubmitting(false);
     }
   };
-  const prepareEntry = async (accountId: string, epoch = ++entryEpoch.current) => {
+  const prepareEntry = async (accountId: string, epoch = ++entryEpoch.current, provider: "chatgpt" | "copilot" = "chatgpt") => {
     if (entryCommit.current || providerPolicy !== "ready") return;
     setEntryAccountId(accountId);
     setEntryModels([]);
@@ -944,18 +945,19 @@ function LiveOffice() {
       const accounts = await accountsResponse.json() as ProviderConnection[];
       if (!active()) return;
       setProviderConnections(accounts);
-      const account = accounts.find(item => item.provider === "chatgpt" && item.id === accountId);
-      if (!account || account.disconnected || !account.planUsage) {
-        throw new Error("This account is not eligible for plan usage. Reconnect it and allow plan usage.");
+      const account = accounts.find(item => item.provider === provider && item.id === accountId);
+      if (!account || account.disconnected || (provider === "chatgpt" && !account.planUsage)) {
+        throw new Error(provider === "chatgpt" ? "This account is not eligible for plan usage. Reconnect it and allow plan usage." :
+          "This account is disconnected. Reconnect it and try again.");
       }
-      const response = await apiFetch(`/api/connections/chatgpt/models?id=${encodeURIComponent(accountId)}`, { cache: "no-store" });
+      const response = await apiFetch(`/api/connections/${provider}/models?id=${encodeURIComponent(accountId)}`, { cache: "no-store" });
       const result = await response.json() as { id: string; name: string }[] | { error?: string };
       if (!response.ok || !Array.isArray(result)) throw new Error(!Array.isArray(result) && result.error || "Could not load models. Retry.");
       if (!active()) return;
-      const models = result.filter(item => !retiredChatGPTPlanModels.has(item.id));
+      const models = provider === "chatgpt" ? result.filter(item => !retiredChatGPTPlanModels.has(item.id)) : result;
       if (!models.length) throw new Error("No models are available for this account. Retry or reconnect.");
       if (models.length === 1) {
-        await submitEntry(accountId, models[0].id, epoch);
+        await submitEntry(accountId, models[0].id, epoch, provider);
       } else {
         setEntryModels(models);
       }
@@ -988,8 +990,10 @@ function LiveOffice() {
     return () => controller.abort();
   }, [providerPolicyAttempt]);
   const onCopilotConnected = async (id?: string) => {
+    const epoch = entryEpoch.current;
     await refreshProviderConnections();
     if (id) setModelDraft(draft => draft.engine === "github-copilot" ? { ...draft, connectionId: id, model: "" } : draft);
+    if (id && entryProvider === "copilot" && epoch === entryEpoch.current) await prepareEntry(id, ++entryEpoch.current, "copilot");
   };
   useEffect(() => {
     if (sdkRoom?.providerEntry !== "required") return;
@@ -1053,27 +1057,28 @@ function LiveOffice() {
       setActionError(error instanceof Error ? error.message : String(error)));
   }, [sdkRoom?.providerEntry]);
   useEffect(() => {
-    if (modelDraft.engine !== "chatgpt-plan" || !modelDraft.connectionId || missingAccount) {
+    if ((modelDraft.engine !== "chatgpt-plan" && modelDraft.engine !== "github-copilot") || !modelDraft.connectionId || missingAccount) {
       return;
     }
     let live = true;
+    const provider = modelDraft.engine;
     const accountId = modelDraft.connectionId;
     const attempt = chatgptCatalogAttempt;
-    setChatgptCatalog({ accountId, attempt, status: "loading", models: [] });
-    void apiFetch(`/api/connections/chatgpt/models?id=${encodeURIComponent(modelDraft.connectionId)}`, { cache: "no-store" })
+    setChatgptCatalog({ provider, accountId, attempt, status: "loading", models: [] });
+    void apiFetch(`/api/connections/${provider === "chatgpt-plan" ? "chatgpt" : "copilot"}/models?id=${encodeURIComponent(accountId)}`, { cache: "no-store" })
       .then(async response => {
         const result = await response.json() as { id: string; name: string }[] | { error?: string };
         if (!response.ok || !Array.isArray(result)) {
           throw new Error("Could not load models for this account. Check its connection above, then retry.");
         }
         if (live) {
-          const models = result.filter(item => !retiredChatGPTPlanModels.has(item.id));
-          setChatgptCatalog({ accountId, attempt, status: "ready", models });
-          setModelDraft(draft => draft.engine === "chatgpt-plan" && draft.connectionId === accountId &&
+          const models = provider === "chatgpt-plan" ? result.filter(item => !retiredChatGPTPlanModels.has(item.id)) : result;
+          setChatgptCatalog({ provider, accountId, attempt, status: "ready", models });
+          setModelDraft(draft => draft.engine === provider && draft.connectionId === accountId &&
             !models.some(item => item.id === draft.model) ? { ...draft, model: "" } : draft);
         }
       }).catch(error => {
-        if (live) setChatgptCatalog({ accountId, attempt, status: "error", models: [],
+        if (live) setChatgptCatalog({ provider, accountId, attempt, status: "error", models: [],
           error: error instanceof Error ? error.message : String(error) });
       });
     return () => { live = false; };
@@ -3890,7 +3895,7 @@ function LiveOffice() {
                   <div className="activity-row-heading"><strong>{item.disconnected ? item.label : item.name || item.label}</strong>
                     <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
                       item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" :
-                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected · Copilot unavailable" : "Claude Code connected"}</Badge></div>
+                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected" : "Claude Code connected"}</Badge></div>
                   <div className="overview-actions">
                     {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
                     {!item.disconnected && <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>}
@@ -3962,11 +3967,8 @@ function LiveOffice() {
                         ...copilotModels.map(item => ({ value: item.id, label: item.name }))]}
                       onValueChange={model => setModelDraft(draft => ({ ...draft, model }))} />}
                   </>}
-                  {modelDraft.engine === "github-copilot" && <p role="status">
-                    GitHub account models and profiles are unavailable until Copilot runtime token isolation is verified.
-                  </p>}
-                  {modelDraft.engine === "chatgpt-plan" && !missingAccount && <>
-                    {chatgptCatalogLoading && <p role="status">Loading models for the selected account…</p>}
+                  {(modelDraft.engine === "chatgpt-plan" || modelDraft.engine === "github-copilot") && !missingAccount && <>
+                    {(!currentChatgptCatalog || currentChatgptCatalog.status === "loading") && <p role="status">Loading models for the selected account…</p>}
                     {currentChatgptCatalog?.status === "error" && <>
                       <p role="alert">{currentChatgptCatalog.error ?? "Could not load models for this account. Check its connection above, then retry."} No profile was saved.</p>
                       <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>
@@ -3976,7 +3978,7 @@ function LiveOffice() {
                     {currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length === 0 &&
                       <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>}
                   </>}
-                  {!missingAccount && (modelDraft.engine === "chatgpt-plan" ?
+                  {!missingAccount && (modelDraft.engine === "chatgpt-plan" || modelDraft.engine === "github-copilot" ?
                     currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length > 0 &&
                     <SelectField label="Model" value={modelDraft.model}
                       onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
@@ -4127,12 +4129,12 @@ function LiveOffice() {
         ] as const).map(([id, label, mark]) => <div className="provider-entry-row" key={id}>
           <ProviderMark provider={mark} /><div className="provider-entry-row-label"><strong>{label}</strong>
             {id === "claude" && <small id="claude-entry-reason">Not available</small>}
-            {id === "copilot" && entryCopilotConfigured === false && <small id="copilot-entry-reason">Not available</small>}
+            {id === "copilot" && entryCopilotConfigured === false && !providerConnections.some(item => item.provider === "copilot" && !item.disconnected) && <small id="copilot-entry-reason">Not available</small>}
             {id === "copilot" && entryCopilotConfigured === null && <small id="copilot-entry-reason">{entryCopilotStatusError ? "Setup check failed" : "Checking setup"}</small>}
           </div>
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
-            aria-describedby={id === "claude" ? "claude-entry-reason" : id === "copilot" && entryCopilotConfigured !== true ? "copilot-entry-reason" : undefined}
-            disabled={id === "claude" || (id === "copilot" && entryCopilotConfigured !== true)}
+            aria-describedby={id === "claude" ? "claude-entry-reason" : id === "copilot" && entryCopilotConfigured !== true && !providerConnections.some(item => item.provider === "copilot" && !item.disconnected) ? "copilot-entry-reason" : undefined}
+            disabled={id === "claude" || (id === "copilot" && entryCopilotConfigured !== true && !providerConnections.some(item => item.provider === "copilot" && !item.disconnected))}
             onClick={() => { setEntryProvider(id); setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : "chatgpt-plan")); }}>
             Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
         </div>)}
@@ -4144,10 +4146,39 @@ function LiveOffice() {
       {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
         <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
       {entryProvider === "copilot" && <div className="provider-entry-form">
-        <button type="button" className="provider-entry-back" autoFocus onClick={() => setEntryProvider("")}>← Back to providers</button>
-        <div className="provider-entry-heading"><h2>Connect GitHub</h2></div>
-        <p>Signing in connects your GitHub account. Copilot is not available in the office.</p>
-        <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entrySubmitting || providerPolicy !== "ready"} />
+        <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {
+          if (entryCommit.current) return;
+          entryEpoch.current++;
+          setEntryWorking(false); setEntryAccountId(""); setEntryModels([]); setEntryIssue("");
+          setEntryProvider("");
+        }}>← Back to providers</button>
+        <div className="provider-entry-heading"><h2>Connect GitHub</h2><p>Sign in to enter your office.</p></div>
+        <details>
+          <summary>Use a connected account</summary>
+          {!providerConnections.some(item => item.provider === "copilot" && !item.disconnected) && <p>No connected GitHub accounts found.</p>}
+          <label>Account
+            <select aria-label="Account" value={entryAccountId} disabled={entryWorking || entrySubmitting || providerBusy}
+              onChange={event => { entryEpoch.current++; setEntryAccountId(event.target.value); setEntryModels([]); setEntryIssue(""); }}>
+              <option value="">Choose an account</option>
+              {providerConnections.filter(item => item.provider === "copilot" && !item.disconnected).map(item =>
+                <option value={item.id} key={item.id}>{item.name || item.label}</option>)}
+            </select>
+          </label>
+          <AppButton type="button" variant="outline" disabled={!entryAccountId || entryWorking || entrySubmitting || providerBusy || providerPolicy !== "ready"}
+            onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, "copilot")}>Use account</AppButton>
+        </details>
+        <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"} />
+        {entryWorking && <p role="status">Preparing your office…</p>}
+        {entryIssue && <div><p role="alert">{entryIssue}</p>
+          <AppButton type="button" disabled={entryWorking || entrySubmitting}
+            onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, "copilot")}>Retry</AppButton></div>}
+        {entryModels.length > 1 && <><label>Choose a model
+          <select aria-label="Model" value={entryModel} onChange={event => setEntryModel(event.target.value)}>
+            <option value="">Choose a model</option>
+            {entryModels.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+          </select>
+        </label><AppButton type="button" disabled={!entryModel || entrySubmitting || entryWorking}
+          onClick={() => void submitEntry(entryAccountId, entryModel, entryEpoch.current, "copilot")}>Enter office</AppButton></>}
       </div>}
       {entryProvider === "chatgpt" && <div className="provider-entry-form">
         <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {
