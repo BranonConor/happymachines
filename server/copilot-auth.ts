@@ -6,7 +6,6 @@ const DEVICE_CODE_URL = "https://github.com/login/device/code";
 const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const USER_URL = "https://api.github.com/user";
 const REVOKE_URL = "https://api.github.com/applications";
-const STORAGE_CONSENT = "Plaintext credential storage consent is required. Review and allow storage for this account in Connected accounts.";
 const TOKEN_REFRESH_MARGIN_MS = 90 * 60_000;
 export const COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE =
   "GitHub Copilot account runtimes are disabled because token isolation from shell, MCP, and extension subprocesses has not been verified for the bundled Copilot runtime 1.0.112. You can connect and disconnect a GitHub account, but account models, sessions, planning, and review remain unavailable. The server owner must verify this boundary for the exact runtime or update to a version with a demonstrable control; adding an OAuth client ID does not enable account runtime use.";
@@ -55,15 +54,26 @@ function safeResponseError(status: number): Error {
   return new Error(`GitHub sign-in request failed (${status}). Start a new sign-in or try again later.`);
 }
 
+type CopilotRefreshState = { refreshing: Map<string, Promise<string>>; rotatedDuringDisconnect: Map<string, CopilotCredential> };
+const copilotRefreshStates = new WeakMap<ConnectionStore, CopilotRefreshState>();
+
 export class CopilotSignIn {
   private readonly attempts = new Map<string, DeviceAttempt>();
   private readonly starting = new Map<string, { owner: string; cancelled: boolean; controller: AbortController }>();
   private readonly unknownCancellations = new Map<string, { owner: string; at: number }>();
-  private readonly refreshing = new Map<string, Promise<string>>();
-  private readonly rotatedDuringDisconnect = new Map<string, CopilotCredential>();
+  private readonly refreshState: CopilotRefreshState;
 
   constructor(private readonly store: ConnectionStore, private readonly configuration: CopilotOAuthConfiguration,
-    private readonly fetcher: typeof fetch = fetch, private readonly timing: TokenTiming = { now: Date.now }) {}
+    private readonly fetcher: typeof fetch = fetch, private readonly timing: TokenTiming = { now: Date.now }) {
+    let state = copilotRefreshStates.get(store);
+    if (!state) {
+      state = { refreshing: new Map(), rotatedDuringDisconnect: new Map() };
+      copilotRefreshStates.set(store, state);
+    }
+    this.refreshState = state;
+  }
+  private get refreshing() { return this.refreshState.refreshing; }
+  private get rotatedDuringDisconnect() { return this.refreshState.rotatedDuringDisconnect; }
 
   configured(): boolean {
     return typeof this.configuration.clientId === "string" && !!this.configuration.clientId.trim() &&
@@ -72,13 +82,12 @@ export class CopilotSignIn {
         typeof this.configuration.clientSecret === "string" && this.configuration.clientSecret.length <= 4096);
   }
 
-  async start(owner: string, storageConsent: boolean, requestedId: string = randomUUID()): Promise<{
+  async start(owner: string, _storageConsent?: boolean, requestedId: string = randomUUID()): Promise<{
     attemptId: string; userCode: string; verificationUri: string; expiresAt: number; intervalSeconds: number;
   }> {
     if (!this.configured()) {
       throw new Error("Copilot sign-in is not configured. The server owner must register a GitHub OAuth App with device flow enabled and set HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID before restarting. Device-flow token refresh does not require a client secret; HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET is optional and enables remote grant revocation on disconnect.");
     }
-    if (storageConsent !== true) throw new Error(STORAGE_CONSENT);
     for (const [id, cancellation] of this.unknownCancellations) {
       if (this.timing.now() - cancellation.at > 30 * 60_000) this.unknownCancellations.delete(id);
     }
@@ -246,7 +255,7 @@ export class CopilotSignIn {
         refreshExpiresAt: this.timing.now() + result.refresh_token_expires_in * 1000,
         updatedAt: this.timing.now()
       };
-      await this.store.saveCopilot(credential, true, () => {
+      await this.store.saveCopilot(credential, undefined, () => {
         if (attempt.status !== "exchanging") throw new Error("Copilot sign-in was cancelled.");
         if (this.timing.now() >= attempt.expiresAt) throw new Error("The device code expired before sign-in completed.");
         if (this.store.epoch(accountId) !== (attempt.disconnectEpochs.get(accountId) ?? 0)) {
@@ -342,7 +351,6 @@ export class CopilotSignIn {
     if (this.store.isDisconnecting(id)) throw new Error("This Copilot account is being disconnected.");
     const credential = this.store.getCopilot(id);
     if (!credential) throw new Error("The Copilot account is disconnected.");
-    if (credential.storageConsent !== "plaintext-v1") throw new Error(STORAGE_CONSENT);
     if (credential.expiresAt - this.timing.now() > TOKEN_REFRESH_MARGIN_MS) {
       if (this.store.isDisconnecting(id)) throw new Error("This Copilot account is being disconnected.");
       return credential.accessToken;

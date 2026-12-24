@@ -18,7 +18,7 @@ import { ChatGPTSignIn } from "./connections.js";
 import { COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE, CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
 import { openPrivateConnectionStore } from "./connection-ownership.js";
 import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "./provider-entry.js";
-import { connectionAction } from "./connection-actions.js";
+import { connectionAction, CONNECTION_STORAGE_POLICY } from "./connection-actions.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
 import type { NewAgentProfile } from "./types.js";
 import { LIVE_OFFICE_ENVIRONMENT, validateEnvironmentAssetReferences, validateEnvironmentDefinition, type WorldEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
@@ -570,6 +570,9 @@ const server = createServer(async (request, response) => {
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
+      if (url.pathname === "/api/connections/storage-policy" && request.method === "GET") {
+        return json(response, 200, CONNECTION_STORAGE_POLICY);
+      }
       if (url.pathname === "/api/connections/copilot/status" && request.method === "GET") {
         return json(response, 200, { configured: copilotSignIn.configured(),
           accountRuntimeMessage: COPILOT_ACCOUNT_RUNTIME_DISABLED_MESSAGE });
