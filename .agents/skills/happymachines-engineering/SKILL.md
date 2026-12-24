@@ -24,11 +24,11 @@ description: Use when changing HappyMachines HUD, chat, code review canvas, prov
 
 ## UI implementation
 
-- Reuse local shadcn primitives and their default variants first. Use `frontend-design` for composition, but keep this product's explicit shadcn-first direction and avoid unrelated visual redesign.
-- Shared drawers use `@base-ui/react/drawer` through `src/components/ui/drawer.tsx`. The app HUD drawers are intentionally non-modal: preserve `modal={false}`, the drawer's inset, and its rounded shell. Put app content inside `DrawerContent`; scope necessary sizing to the popup.
+- Existing shadcn/Base UI source is available to adapt where useful, not a required aesthetic or component choice. Use `frontend-design` for visual work and preserve accessible behavior when restyling or replacing controls.
+- Shared drawers currently use `@base-ui/react/drawer` through `src/components/ui/drawer.tsx`. App HUD panels are intentionally non-modal; preserve that behavior and accessible focus unless the task calls for changing them. Geometry and visual treatment can evolve.
 - Keep agent messages as separate message rows while grouping consecutive same-speaker turns for a single author/avatar label. Keep the composer anchored to the bottom of the panel and the transcript as the flexible scroll region.
 - Keep code review diffs in the code canvas, with branch selection and file navigation attached to that canvas rather than agent settings.
-- Use theme tokens for colors and the established branded monospace only for panel titles. Avoid changing fonts or colors globally.
+- Anchor the identity in the supplied wordmark/face and their cream `#F8F3E5` and charcoal `#25282A`; choose fonts, colors, layout, and accents for the task. Keep themes coherent and maintain contrast, responsive behavior, visible keyboard focus, and reduced motion.
 
 ## Verification
 

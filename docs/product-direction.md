@@ -15,7 +15,7 @@ The user speaks in outcomes. HappyMachines carries the operational burden: choos
 - **Progress is grounded.** The conversation remains human-readable. A compact trace shows real tool activity, safe summaries, and status; it never fabricates hidden reasoning or generic tool claims.
 - **Autonomy stays understandable.** The harness handles ordinary setup and recovery. A manager may freely delegate useful follow-up work to its team within the user's existing access and capacity settings; routine delegation does not wait for user approval. Users see clear status, blockers, and consequential choices instead of a parade of technical prompts.
 - **The scene earns its pixels.** Character animation and small ambient reactions reflect meaningful states—arriving, focused work, interruption, completion—without making the user wait or obscuring controls.
-- **Polish comes from consistency.** Use the installed shadcn components, predictable spacing, stable panel geometry, and restrained motion. Keep the pixel-art office visually distinct from the clean work surfaces inside the computer.
+- **Polish comes from coherence.** Make related work surfaces legible and consistent in interaction while allowing thoughtful visual evolution. Keep the pixel-art office distinct from the work surfaces inside the computer.
 
 ## Office visual direction
 

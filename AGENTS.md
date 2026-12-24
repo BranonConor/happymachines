@@ -5,7 +5,7 @@
 - Consult `docs/repository-map.md` when a task needs cross-module orientation. Regenerate it after significant structural changes.
 
 - `agent-inc-live/src/office.tsx` is the main HUD and panel composition.
-- `agent-inc-live/src/components/ui/` contains the installed shadcn/Base UI source components. Reuse these before adding custom primitives.
+- `agent-inc-live/src/components/ui/` contains shared shadcn/Base UI source components; inspect existing behavior before changing or replacing a control.
 - `agent-inc-live/src/shadcn.css` owns shadcn tokens and component defaults; `design-system.css` and the other `agent-inc-live/*.css` files own app layout. Prefer semantic tokens and small, scoped layout rules over global overrides.
 - `agent-inc/game/` owns the office scene and simulation. Do not change the scene, assets, or simulation while working on HUD and drawer UI unless the request calls for it.
 - For pixel-art assets and scene-art direction, follow `.agents/skills/happymachines-pixel-art/SKILL.md`. Production pixels must come from Pixel Lab or `pxl`; preserve approved assets, stage additions as review candidates, and record provenance. Do not hand-draw production sprites.
@@ -24,20 +24,18 @@
 
 ## UI standards
 
-- Treat HappyMachines as a calm, modern, technical, and quietly luxurious AI work environment. The pixel office makes the product human; work surfaces should feel precise, composed, and trustworthy, like a polished native coding app.
-- Use shadcn and Base UI for accessible behavior and dependable primitives, not as a visual template. Build a distinct system through semantic colors, typography, spacing, surface depth, and clear action priority. Keep light and dark themes equally intentional; use the office's botanical greens as a restrained accent instead of default stark black/white or decorative glass everywhere.
-- Keep visual hierarchy consistent across the HUD, drawers, chat, work canvas, `/design`, and `/workbench`: align panel headers, use clear surface boundaries, keep secondary controls quiet, and give primary actions obvious weight. Avoid turning the office into a generic dashboard.
+- Design polished, coherent AI coding and agent work surfaces with judgment appropriate to the task. The supplied `public/brand/` wordmark and face use charcoal `#25282A` and cream `#F8F3E5`; use that identity as an anchor, not a prescribed interface palette. Choose typography, accents, layout, components, and treatments deliberately for each surface.
+- Existing shadcn/Base UI components are available for their behavior, not a visual mandate; adapt or replace them when appropriate without losing accessibility or functionality. Keep light and dark themes intentional and maintain clear hierarchy across the HUD, chat, work canvas, `/design`, and `/workbench`.
 - Keep the office scene as the primary way to find and follow coworkers; make the chat, work canvas, and drawers feel as finished and dependable as current coding-agent apps.
-- For drawers, use the shared Base UI drawer primitive. Keep app panels non-modal and do not override its inset, positioning, or rounding with edge-to-edge styles unless explicitly requested.
+- Keep app panels non-modal and preserve their interaction and focus behavior unless a task explicitly calls for changing it; drawer geometry and styling may evolve.
 - Keep chat messages and tool traces grounded in events the provider actually emits. Do not invent hidden reasoning; show user-visible progress, tool names, and safe input/output summaries.
-- Preserve keyboard access, accessible names, focus behavior, and responsive sizing when changing controls or panel layout.
+- Preserve keyboard access, accessible names, visible focus, contrast, reduced motion, and responsive sizing when changing controls or panel layout.
 - Keep repository read/edit access explicit. Worktree isolation is not a shell sandbox; do not weaken permission checks or describe it as one.
 
 ## Relevant local skills
 
-- `shadcn`: component lookup, composition, and styling for this repo's `components.json` setup.
 - `vercel-react-best-practices` and `vercel-composition-patterns`: React implementation and component API reviews.
-- `web-design-guidelines` and `frontend-design`: accessibility and layout review; preserve HappyMachines' product-level visual direction while reusing shadcn/Base UI behavior.
+- `web-design-guidelines` and `frontend-design`: accessibility review and visual design, with the brand and product constraints above.
 - `webapp-testing`: Playwright helpers for user-authorized browser checks; do not launch browser verification unless the user asks for it.
 - `systematic-debugging` and `verification-before-completion`: trace UI/state issues to their source and verify claims with fresh evidence.
 - `subagent-driven-development`: use only when the task and the active coding environment permit delegation.
