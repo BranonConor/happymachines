@@ -23,6 +23,13 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     let pollEntered: (() => void) | undefined;
     let cancelRequests = 0;
     let catalogRequests = 0;
+    let statusFailure = false;
+    let statusSequence: boolean[] = [];
+    let startFailure = false;
+    let legacyStartFailure = false;
+    let legacyPollFailure = false;
+    let policyFailure = false;
+    let startRequests = 0;
     await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
       let n = 0; if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-" + String(++n).padStart(12, "0");`);
     await page.route("http://office.test/**", async route => {
@@ -30,12 +37,27 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       if (path === "/api/state") return route.fulfill({ json: { revision: 1, workspace: "/fixture", connected: false,
         error: null, agents: [], providerEntry: "required", modelProfiles: [] } });
       if (path === "/api/connections") return route.fulfill({ json: [] });
-      if (path === "/api/connections/copilot/status") return route.fulfill({ json: { configured: true, accountRuntimeMessage: "Copilot unavailable." } });
-      if (path === "/api/connections/copilot/start") return route.fulfill({ json: {
+      if (path === "/api/connections/storage-policy") return policyFailure
+        ? route.fulfill({ status: 404 })
+        : route.fulfill({ json: { policy: "automatic-local-v1" } });
+      if (path === "/api/connections/copilot/status") return statusFailure
+        ? route.fulfill({ status: 503, json: { error: "Synthetic status failure." } })
+        : route.fulfill({ json: { configured: statusSequence.shift() ?? true, accountRuntimeMessage: "Copilot unavailable." } });
+      if (path === "/api/connections/copilot/start" && startFailure)
+        return route.fulfill({ status: 503, json: { error: "Synthetic start failure." } });
+      if (path === "/api/connections/copilot/start" && legacyStartFailure)
+        return route.fulfill({ status: 422, json: { error: "Device flow is disabled for the configured GitHub OAuth App. Enable it in the app settings and try again." } });
+      if (path === "/api/connections/copilot/start") {
+        startRequests++;
+        assert.equal("storageConsent" in route.request().postDataJSON(), false);
+        return route.fulfill({ json: {
         attemptId: route.request().postDataJSON().attemptId ?? "12345678-1234-1234-1234-123456789012",
         userCode: "TEST-1234", verificationUri: "https://github.com/login/device", expiresAt: Date.now() + 60_000, intervalSeconds: 0.01
-      } });
+        } });
+      }
       if (path === "/api/connections/copilot/poll") {
+        if (legacyPollFailure) return route.fulfill({ json: { status: "failed",
+          error: "GitHub did not return expiring user and refresh tokens. Confirm offline_access is supported for this OAuth App and start a new sign-in." } });
         if (phase !== "pending") {
           pollEntered?.();
           await new Promise<void>(resolve => { releasePoll = resolve; });
@@ -49,7 +71,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       }
       if (path === "/api/connections/copilot/cancel") {
         cancelRequests++;
-        return route.fulfill({ json: phase === "cancel-race"
+        return route.fulfill({ json: startFailure || legacyStartFailure ? { status: "cancelled" } : phase === "cancel-race"
           ? { status: "failed", error: "Synthetic save failed." } : { status: "unknown" } });
       }
       if (path === "/api/connections/copilot/models") { catalogRequests++; return route.fulfill({ status: 500 }); }
@@ -61,34 +83,45 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       return route.fulfill({ contentType, body: await readFile(file) });
     });
     await page.goto("http://office.test/");
-    await page.getByRole("radio", { name: "GitHub Copilot" }).check();
-    await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByText("Signing in connects your GitHub account. Copilot is not available in the office.").waitFor();
+    assert.equal(await page.getByRole("checkbox").count(), 0);
+    assert.equal(await page.getByText(/plaintext|unencrypted|storage consent/i).count(), 0);
+    assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH|read:user|offline_access|server owner/i).count(), 0);
+    await page.waitForFunction(() => !Array.from(document.querySelectorAll("button")).find(item => item.textContent === "Continue with GitHub")?.disabled);
+    if (process.env.HM_ENTRY_SCREENSHOTS) {
+      await page.getByRole("button", { name: "Continue with GitHub" }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, "entry-copilot-consent.png") });
+    }
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
-    await page.getByText(/GitHub account connected\. Copilot account runtime use remains disabled/).waitFor({ timeout: 9_000 });
+    await page.getByText("TEST-1234").waitFor();
+    if (process.env.HM_ENTRY_SCREENSHOTS) {
+      await page.getByText("TEST-1234").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, "entry-copilot-device.png") });
+    }
+    await page.getByText(/GitHub account connected\. Copilot is not available in the office/).waitFor({ timeout: 9_000 });
     await page.getByText(/durability is unconfirmed/).waitFor();
     assert.equal(polls, 5);
     assert.equal(catalogRequests, 0);
     assert.equal(await page.getByRole("button", { name: "Retry model list" }).count(), 0);
-    assert.equal(await page.getByRole("button", { name: "Enter office" }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Enter office" }).count(), 0);
 
     phase = "cancel-race";
     let inFlight = new Promise<void>(resolve => { pollEntered = resolve; });
-    await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await inFlight;
     await page.getByRole("button", { name: "Cancel sign-in" }).click();
     await page.getByRole("alert").getByText("Synthetic save failed.").waitFor();
     releasePoll?.();
     await page.waitForTimeout(100);
-    assert.equal(await page.getByText(/GitHub account connected\. Copilot account runtime/).count(), 0);
+    assert.equal(await page.getByText(/GitHub account connected\. Copilot is not available/).count(), 0);
 
     phase = "unmount-race";
     inFlight = new Promise<void>(resolve => { pollEntered = resolve; });
-    await page.getByText(/I agree to plaintext storage of this GitHub account/).click();
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await inFlight;
-    await page.getByRole("radio", { name: "Claude Code" }).check();
-    await page.getByRole("radio", { name: "GitHub Copilot" }).check();
+    await page.getByRole("button", { name: "Back to providers" }).click();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
     await page.getByText(/sign-in outcome is unknown because the server no longer has this attempt/i).waitFor();
     assert.ok(cancelRequests >= 3);
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).count(), 0);
@@ -97,16 +130,69 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
     releasePoll?.();
     await page.waitForTimeout(100);
-    assert.equal(await page.getByText(/GitHub account connected\. Copilot account runtime/).count(), 0);
+    assert.equal(await page.getByText(/GitHub account connected\. Copilot is not available/).count(), 0);
     assert.equal(catalogRequests, 0);
 
     await page.evaluate(() => sessionStorage.setItem("happymachines.copilot.attempt", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
     await page.reload();
-    await page.getByRole("radio", { name: "GitHub Copilot" }).check();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
     await page.getByText(/sign-in outcome is unknown because the server no longer has this attempt/i).waitFor();
     assert.ok(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")));
     await page.getByRole("button", { name: "Acknowledge unknown outcome" }).click();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
+    await page.getByRole("button", { name: "Back to providers" }).click();
+    statusFailure = true;
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByRole("alert").getByText("Synthetic status failure.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
+    await page.getByRole("button", { name: "Back to providers" }).click();
+    statusFailure = false;
+    startFailure = true;
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await page.getByRole("alert").getByText("Synthetic start failure.").waitFor();
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.copilot.attempt")), null);
+    statusFailure = true;
+    await page.reload();
+    await page.getByRole("alert").getByText("Could not check GitHub sign-in setup.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isDisabled(), true);
+    statusFailure = false;
+    await page.getByRole("button", { name: "Retry GitHub sign-in setup check" }).click();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).waitFor({ state: "visible" });
+    await page.waitForFunction(() => {
+      const button = document.querySelector<HTMLButtonElement>('[aria-label="Sign in with GitHub Copilot"]');
+      return button && !button.disabled;
+    });
+    statusSequence = [true, false];
+    await page.reload();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByText("GitHub sign-in is not available.").waitFor();
+    assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH|read:user|offline_access|server owner/i).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
+    await page.getByRole("button", { name: "Back to providers" }).click();
+    startFailure = false;
+    legacyStartFailure = true;
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await page.getByRole("alert").getByText("GitHub sign-in could not be completed. Try again or contact your server administrator.").waitFor();
+    assert.equal(await page.getByText(/OAuth App|offline_access|device flow is disabled/i).count(), 0);
+    policyFailure = true;
+    await page.reload();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
+    const previousStarts = startRequests;
+    policyFailure = false;
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor({ state: "hidden" });
+    assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isEnabled(), true);
+    assert.equal(startRequests, previousStarts, "Checking or retrying policy must not initiate sign-in");
+    legacyStartFailure = false;
+    legacyPollFailure = true;
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await page.getByText("TEST-1234").waitFor();
+    await page.getByRole("alert").getByText("GitHub sign-in could not be completed. Try again or contact your server administrator.").waitFor();
+    assert.equal(await page.getByText(/OAuth App|offline_access|device flow is disabled/i).count(), 0);
   } finally {
     await browser.close();
     await rm(output, { recursive: true, force: true });

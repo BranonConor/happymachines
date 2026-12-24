@@ -23,19 +23,19 @@ test("timeout cancels the attempt, surfaces uncertain failures, and permits retr
   };
   const session = new ChatGPTSignInSession("browser", request, view => views.push(view), async () => {});
   const first = popup();
-  await session.start(first, true);
+  await session.start(first);
   assert.equal(first.location.href, "https://example.test/authorize");
   t.mock.timers.tick(120_000);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(first.closed, true);
   assert.match(views.at(-1)!.message, /Could not confirm cancellation/);
   assert.equal(views.at(-1)!.busy, true);
-  await assert.rejects(session.start(popup(), true), /Finish cancelling/);
+  await assert.rejects(session.start(popup()), /Finish cancelling/);
   await session.cancel();
   assert.match(views.at(-1)!.message, /cancelled/);
   assert.equal(views.at(-1)!.busy, false);
   const second = popup();
-  await session.start(second, true);
+  await session.start(second);
   await session.cancel();
   assert.equal(cancels, 3);
   session.dispose();
@@ -52,7 +52,7 @@ test("unmount during startup cancels once the server returns its attempt handle"
   const views: SignInView[] = [];
   const session = new ChatGPTSignInSession("browser", request, view => views.push(view), async () => {});
   const window = popup();
-  const pending = session.start(window, true);
+  const pending = session.start(window);
   session.dispose();
   const before = views.length;
   release(json({ attemptId: "attempt", authorizeUrl: "https://example.test/authorize" }));
@@ -72,13 +72,40 @@ test("popup closure reports an already completed sign-in and refreshes accounts"
     : json({ status: "completed" });
   const session = new ChatGPTSignInSession("browser", request, view => views.push(view), async () => { refreshed++; });
   const window = popup();
-  await session.start(window, true);
+  await session.start(window);
   window.close();
   t.mock.timers.tick(1000);
   await new Promise(resolve => setImmediate(resolve));
   assert.match(views.at(-1)!.message, /already completed/);
   assert.equal(refreshed, 1);
   assert.equal(views.at(-1)!.busy, false);
+  session.dispose();
+});
+
+test("only a clean popup completion reports its verified account for automatic entry", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let outcome: { status: string; connectionId: string; error?: string } = { status: "completed", connectionId: "verified" };
+  const completed: string[] = [];
+  const request: typeof fetch = async input => input === "/api/connections/chatgpt/start"
+    ? json({ attemptId: "attempt", authorizeUrl: "https://example.test/authorize" }) : json(outcome);
+  const session = new ChatGPTSignInSession("browser", request, () => {}, async () => {}, Date.now, 120_000,
+    { save() {}, clear() {} }, id => completed.push(id));
+  const first = popup();
+  await session.start(first);
+  first.close();
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(completed, ["verified"]);
+  await session.recover("attempt");
+  await session.start(popup());
+  await session.cancel();
+  outcome = { status: "completed", connectionId: "verified", error: "Durability unconfirmed" };
+  const last = popup();
+  await session.start(last);
+  last.close();
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(completed, ["verified"]);
   session.dispose();
 });
 
@@ -93,13 +120,13 @@ test("a remount reconciles a saved attempt before another sign-in", async () => 
   };
   const views: SignInView[] = [];
   const old = new ChatGPTSignInSession("browser", request, () => {}, async () => {}, Date.now, 120_000, storage);
-  await old.start(popup(), true);
+  await old.start(popup());
   await old.cancel();
   assert.equal(saved, "attempt");
   const next = new ChatGPTSignInSession("browser", request, view => views.push(view), async () => {}, Date.now, 120_000, storage);
   await next.recover(saved!);
   assert.match(views.at(-1)!.message, /Could not confirm cancellation/);
-  await assert.rejects(next.start(popup(), true), /Finish cancelling/);
+  await assert.rejects(next.start(popup()), /Finish cancelling/);
   fail = false;
   await next.cancel();
   assert.equal(saved, null);
@@ -121,13 +148,13 @@ test("unknown server outcome requires explicit acknowledgment and account refres
   assert.match(views.at(-1)!.message, /outcome.*unknown/i);
   assert.equal(saved, "attempt");
   assert.equal(refreshes, 1);
-  await assert.rejects(session.start(popup(), true), /Finish/);
+  await assert.rejects(session.start(popup()), /Finish/);
   await session.acknowledgeUnknown();
   assert.equal(refreshes, 1);
   assert.equal(saved, null);
   assert.equal(views.at(-1)!.busy, false);
   assert.match(views.at(-1)!.message, /outcome.*unknown/i);
-  await session.start(popup(), true);
+  await session.start(popup());
   assert.equal(saved, "new");
   session.dispose();
 });

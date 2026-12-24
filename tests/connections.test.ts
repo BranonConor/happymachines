@@ -220,8 +220,11 @@ test("cancellation in the rename window waits and reports the committed outcome"
     assert.equal(settled, false);
     release();
     await callback;
-    assert.equal((await cancellation).status, "completed");
-    assert.equal((await signin.cancel("browser", attempt.attemptId)).status, "completed");
+    const outcome = await cancellation;
+    assert.equal(outcome.status, "completed");
+    assert.equal(outcome.connectionId, store.list()[0].id);
+    assert.equal((await signin.cancel("browser", attempt.attemptId)).connectionId, outcome.connectionId);
+    await assert.rejects(signin.cancel("other-browser", attempt.attemptId), /not found/);
     assert.equal(store.list().length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -346,7 +349,7 @@ test("connection API uses automatic local storage and does not claim failed save
     await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "invalid browser" }), /sign-in client/i);
     await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser" }), /sign-in attempt/i);
     await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser",
-      attemptId: "11111111-1111-4111-8111-111111111111" }), /not configured/i);
+      attemptId: "11111111-1111-4111-8111-111111111111" }), /GitHub sign-in is not available\. Contact your server administrator\./);
     await assert.rejects(invoke("/api/connections/copilot/poll", { browserId: "test-browser", attemptId: "bad" }), /sign-in attempt/i);
     assert.equal(await readFile(file, "utf8"), before);
     assert.deepEqual(store.list(), []);
@@ -380,6 +383,8 @@ test("server startup and OAuth callback do not select a default model profile", 
   const callback = source.slice(source.indexOf('if (url.pathname === "/auth/openai/callback"'),
     source.indexOf('if (url.pathname === "/" && request.method === "GET")'));
   assert.ok(callback.includes("await chatGPTSignIn.complete(url.searchParams)"));
+  assert.match(callback, /Return to HappyMachines to finish setup\./);
+  assert.doesNotMatch(callback, /select it as an agent engine/);
   for (const section of [startup, callback]) {
     assert.doesNotMatch(section, /chooseDefaultModelProfile|addModelProfile|useFirstChatGPTAccountForNewAgents|adapter\.probe/);
   }

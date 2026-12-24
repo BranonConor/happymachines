@@ -35,34 +35,26 @@ test("ChatGPT profile selection recovers per account without stale models or cre
         const pendingA = new Promise<void>(resolve => { releaseA = resolve; });
         let aRequests = 0;
         let bRequests = 0;
-        let consentRequests = 0;
         let cancelRequests = 0;
         let serverForgotAttempt = false;
-        let accountConsent = false;
+        let policyAvailable = false;
         const connectRequests: { path: string; body: unknown }[] = [];
         page.on("pageerror", error => errors.push(error.message));
         await page.addInitScript(`if (!crypto.randomUUID) Object.defineProperty(crypto, "randomUUID", { value: () => "00000000-0000-4000-8000-000000000001" });
           window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
-          window.open = () => (window.testAuthPopup = { closed: false, location: { href: "" }, close() { this.closed = true; } });`);
+          window.open = () => { window.testOpenCount = (window.testOpenCount || 0) + 1;
+            return (window.testAuthPopup = { closed: false, location: { href: "" }, close() { this.closed = true; } }); };`);
         await page.route("http://office.test/**", async route => {
           const url = new URL(route.request().url());
           const path = url.pathname;
           if (path === "/api/state") return route.fulfill({ json: fixture });
+          if (path === "/api/connections/storage-policy") return policyAvailable
+            ? route.fulfill({ json: { policy: "automatic-local-v1" } })
+            : route.fulfill({ status: 404 });
           if (path === "/api/connections") return route.fulfill({ json: [
-            { id: "account-a", provider: "chatgpt", label: "Account A", connectedAt: 1, planUsage: true, storageConsentRequired: !accountConsent },
+            { id: "account-a", provider: "chatgpt", label: "Account A", connectedAt: 1, planUsage: true, storageConsentRequired: false },
             { id: "account-b", provider: "chatgpt", label: "Account B", connectedAt: 1, planUsage: true, storageConsentRequired: false },
           ] });
-          if (path === "/api/connections/storage-consent") {
-            const body = route.request().postDataJSON();
-            assert.deepEqual(body, { id: "account-a", provider: "chatgpt", storageConsent: true });
-            consentRequests++;
-            if (consentRequests === 1) return route.fulfill({ status: 422, json: { error: "Synthetic save failure" } });
-            accountConsent = true;
-            return route.fulfill({ json: { connections: [
-              { id: "account-a", provider: "chatgpt", label: "Account A", connectedAt: 1, planUsage: true, storageConsentRequired: false },
-              { id: "account-b", provider: "chatgpt", label: "Account B", connectedAt: 1, planUsage: true, storageConsentRequired: false },
-            ] } });
-          }
           if (path === "/api/connections/chatgpt/start" || path === "/api/connections/claude/connect") {
             connectRequests.push({ path, body: route.request().postDataJSON() });
             return path.endsWith("/start")
@@ -109,28 +101,32 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
           await page.getByRole("button", { name: "Open Overview" }).click();
           const panel = page.locator("#workspace-navigation");
-          assert.match(await panel.innerText(), /unencrypted in a local plaintext file/);
-          const consent = panel.getByRole("checkbox", { name: /plaintext credential storage for Account A/ });
-          const allow = panel.getByRole("button", { name: "Allow storage for this account" });
-          assert.equal(await allow.isDisabled(), true);
-          assert.equal(await panel.getByRole("button", { name: "Continue with ChatGPT" }).isDisabled(), true);
-          await consent.focus();
-          await page.keyboard.press("Space");
-          await allow.click();
-          await page.getByText("Synthetic save failure").waitFor();
-          assert.equal(await consent.isChecked(), true);
-          await allow.click();
-          await consent.waitFor({ state: "detached" });
-          assert.equal(consentRequests, 2);
-          assert.equal(await page.getByText("Synthetic save failure").count(), 0);
-          const chatgptConsent = panel.getByRole("checkbox", { name: /plaintext storage for this ChatGPT/ });
+          assert.doesNotMatch(await panel.innerText(), /unencrypted|plaintext|storage consent/i);
           const chatgptStart = panel.getByRole("button", { name: "Continue with ChatGPT" });
-          await chatgptConsent.check();
-          await chatgptConsent.uncheck();
+          await panel.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor();
           assert.equal(await chatgptStart.isDisabled(), true);
+          await panel.getByLabel("Claude Code setup token").fill("fake-claude-token-with-thirty-characters");
+          assert.equal(await panel.getByRole("button", { name: "Connect Claude Code" }).isDisabled(), true);
+          for (const reconnect of await panel.getByRole("button", { name: "Reconnect", exact: true }).all()) {
+            assert.equal(await reconnect.isDisabled(), true);
+          }
           assert.equal(connectRequests.length, 0);
-          await chatgptConsent.check();
-          await chatgptStart.click();
+          policyAvailable = true;
+          await panel.getByRole("button", { name: "Retry", exact: true }).click();
+          await panel.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor({ state: "hidden" });
+          await panel.evaluate(element => {
+            const buttons = Array.from(element.querySelectorAll("button"));
+            const start = buttons.find(button => button.textContent === "Continue with ChatGPT")!;
+            const reconnect = buttons.find(button => button.textContent === "Reconnect")!;
+            reconnect.click(); start.click(); reconnect.click();
+          });
+          await page.waitForFunction(() => !!(window as Window & { testAuthPopup?: { location: { href: string } } }).testAuthPopup?.location.href);
+          assert.equal(await page.evaluate(() => (window as Window & { testOpenCount: number }).testOpenCount), 1);
+          assert.equal(await page.evaluate(() => (window as Window & { testAuthPopup: { closed: boolean } }).testAuthPopup.closed), false);
+          assert.equal(await chatgptStart.isDisabled(), true);
+          for (const reconnect of await panel.getByRole("button", { name: "Reconnect", exact: true }).all()) {
+            assert.equal(await reconnect.isDisabled(), true);
+          }
           const cancel = panel.getByRole("button", { name: "Cancel sign-in" });
           await cancel.focus();
           await page.keyboard.press("Enter");
@@ -138,7 +134,6 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           assert.equal(await chatgptStart.isDisabled(), true);
           await panel.getByRole("button", { name: "Check cancellation" }).click();
           await panel.getByText("ChatGPT sign-in cancelled. Existing accounts were kept.").waitFor();
-          await chatgptConsent.check();
           await chatgptStart.click();
           await page.waitForFunction(() => !!(window as Window & { testAuthPopup?: { location: { href: string } } }).testAuthPopup?.location.href);
           await page.evaluate(() => { (window as Window & { testAuthPopup: { closed: boolean } }).testAuthPopup.closed = true; });
@@ -158,7 +153,6 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           await panel.getByText(/previous sign-in outcome remains unknown/i).waitFor();
           assert.equal(await page.evaluate(() => sessionStorage.getItem("happymachines.chatgpt.attempt")), null);
           serverForgotAttempt = false;
-          await chatgptConsent.check();
           await chatgptStart.click();
           await panel.getByRole("button", { name: "Cancel sign-in" }).click();
           await panel.getByText("ChatGPT sign-in cancelled. Existing accounts were kept.").waitFor();
@@ -166,19 +160,18 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           const claudeToken = "fake-claude-token-with-thirty-characters";
           await panel.getByLabel("Claude Code setup token").fill(claudeToken);
           const claudeSave = panel.getByRole("button", { name: "Connect Claude Code" });
-          assert.equal(await claudeSave.isDisabled(), true);
-          await panel.getByRole("checkbox", { name: /plaintext storage of this Claude Code token/ }).check();
           await claudeSave.click();
           await panel.getByLabel("Claude Code setup token").waitFor();
           await page.waitForFunction(() => (document.querySelector('input[placeholder="Paste token from claude setup-token"]') as HTMLInputElement)?.value === "");
           assert.equal(connectRequests[0].path, "/api/connections/chatgpt/start");
-          const startBody = connectRequests[0].body as { storageConsent: boolean; browserId: string };
-          assert.equal(startBody.storageConsent, true);
+          const startBody = connectRequests[0].body as { storageConsent?: boolean; browserId: string };
+          assert.equal(startBody.storageConsent, undefined);
+          assert.equal((connectRequests[0].body as { connectionId?: string }).connectionId, "account-a");
           assert.match(startBody.browserId, /^[a-f0-9-]{36}$/);
           assert.equal(connectRequests[1].path, "/api/connections/chatgpt/start");
           assert.equal(connectRequests[2].path, "/api/connections/chatgpt/start");
           assert.deepEqual(connectRequests[3], { path: "/api/connections/claude/connect",
-            body: { token: claudeToken, storageConsent: true } });
+            body: { token: claudeToken } });
           const overflow = await panel.locator(".overview-model").first().evaluate(element =>
             [...element.querySelectorAll("*")].filter(child => child.getBoundingClientRect().right > element.getBoundingClientRect().right + 1)
               .map(child => `${child.tagName}.${child.className}: ${Math.round(child.getBoundingClientRect().right - element.getBoundingClientRect().right)}px`));
@@ -195,14 +188,14 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           await panel.getByText("Loading models for the selected account…").waitFor();
           assert.equal(await panel.getByRole("button", { name: "Save profile" }).isDisabled(), true);
           await chooseAccount("Account B");
-          await panel.getByText(/Plaintext credential storage consent is required/).waitFor();
+          await panel.getByText(/Could not load models for this account/).waitFor();
           assert.equal(await panel.getByRole("button", { name: "Save profile" }).isDisabled(), true);
           const lateResponse = page.waitForResponse(response => response.url().includes("id=account-a"));
           releaseA();
           await lateResponse;
           assert.equal(await panel.getByText("Model A", { exact: true }).count(), 0);
           assert.equal(await panel.getByText("synthetic-sensitive-error").count(), 0);
-          assert.equal(await panel.getByText(/Plaintext credential storage consent is required/).isVisible(), true);
+          assert.equal(await panel.getByText(/Could not load models for this account/).isVisible(), true);
           await panel.getByRole("button", { name: "Retry model list" }).click();
           await panel.getByText(/No available models were returned/).waitFor();
           assert.equal(await panel.getByRole("button", { name: "Save profile" }).isDisabled(), true);

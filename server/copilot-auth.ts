@@ -86,7 +86,8 @@ export class CopilotSignIn {
     attemptId: string; userCode: string; verificationUri: string; expiresAt: number; intervalSeconds: number;
   }> {
     if (!this.configured()) {
-      throw new Error("Copilot sign-in is not configured. The server owner must register a GitHub OAuth App with device flow enabled and set HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID before restarting. Device-flow token refresh does not require a client secret; HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET is optional and enables remote grant revocation on disconnect.");
+      console.error("GitHub sign-in unavailable: OAuth client ID is not configured.");
+      throw new Error("GitHub sign-in is not available. Contact your server administrator.");
     }
     for (const [id, cancellation] of this.unknownCancellations) {
       if (this.timing.now() - cancellation.at > 30 * 60_000) this.unknownCancellations.delete(id);
@@ -120,9 +121,11 @@ export class CopilotSignIn {
         !/^[A-Za-z0-9-]{4,32}$/.test(result.user_code) ||
         typeof result.verification_uri !== "string" || typeof result.expires_in !== "number" ||
         !Number.isFinite(result.expires_in) || result.expires_in < 60 || result.expires_in > 86_400) {
-        throw new Error(result.error === "device_flow_disabled"
-          ? "Device flow is disabled for the configured GitHub OAuth App. Enable it in the app settings and try again."
-          : "GitHub returned an incomplete device authorization response.");
+        if (result.error === "device_flow_disabled") {
+          console.error("GitHub sign-in unavailable: device flow is disabled for the configured OAuth app.");
+          throw new Error("GitHub sign-in is not available. Contact your server administrator.");
+        }
+        throw new Error("GitHub returned an incomplete device authorization response.");
       }
       const verificationUri = new URL(result.verification_uri);
       if (verificationUri.protocol !== "https:" || verificationUri.hostname !== "github.com" || verificationUri.port ||
@@ -229,7 +232,8 @@ export class CopilotSignIn {
         result.expires_in > 365 * 24 * 60 * 60 || !Number.isFinite(result.refresh_token_expires_in) ||
         result.refresh_token_expires_in <= 0 || result.refresh_token_expires_in > 365 * 24 * 60 * 60) {
         attempt.status = "failed";
-        attempt.error = "GitHub did not return expiring user and refresh tokens. Confirm offline_access is supported for this OAuth App and start a new sign-in.";
+        console.error("GitHub sign-in failed: expiring access or refresh credentials were not returned; check OAuth app support for offline_access.");
+        attempt.error = "GitHub sign-in could not be completed. Try again or contact your server administrator.";
         return { status: "failed", error: attempt.error };
       }
       attempt.status = "exchanging";

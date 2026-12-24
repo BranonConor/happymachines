@@ -10,25 +10,27 @@ export class ChatGPTSignInSession {
   constructor(private readonly browserId: string, private readonly request: typeof fetch,
     private readonly update: (view: SignInView) => void, private readonly refresh: () => Promise<void>,
     private readonly now = Date.now, private readonly timeout = 120_000,
-    private readonly storage: AttemptStorage = { save() {}, clear() {} }) {}
+    private readonly storage: AttemptStorage = { save() {}, clear() {} },
+    private readonly completed: (connectionId: string) => void = () => {}) {}
 
   private show(view: SignInView) {
     if (!this.disposed) this.update(view);
   }
 
-  async start(popup: Popup, storageConsent: boolean, connectionId?: string): Promise<void> {
+  async start(popup: Popup, connectionId?: string): Promise<void> {
     if (this.attempt) throw new Error("Finish cancelling the previous ChatGPT sign-in first.");
     const attempt: Attempt = { popup, startedAt: this.now(), cancelRequested: false, cancelling: false };
     this.attempt = attempt;
     this.show({ busy: true, cancelling: false, message: "Waiting for ChatGPT sign-in.", canCancel: true });
     attempt.timer = setInterval(() => {
-      if (popup.closed || this.now() - attempt.startedAt >= this.timeout) void this.cancel();
+      if (popup.closed) void this.cancel(false, "", true);
+      else if (this.now() - attempt.startedAt >= this.timeout) void this.cancel();
     }, 1000);
     try {
       const response = await this.request("/api/connections/chatgpt/start", { method: "POST",
         signal: AbortSignal.timeout(15_000),
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ browserId: this.browserId, storageConsent, ...(connectionId ? { connectionId } : {}) }) });
+        body: JSON.stringify({ browserId: this.browserId, ...(connectionId ? { connectionId } : {}) }) });
       const result = await response.json() as { authorizeUrl?: string; attemptId?: string; error?: string };
       if (!response.ok || !result.authorizeUrl || !result.attemptId) throw new Error(result.error ?? "Could not start ChatGPT sign-in.");
       attempt.id = result.attemptId;
@@ -58,7 +60,7 @@ export class ChatGPTSignInSession {
     await this.cancel();
   }
 
-  async cancel(keepalive = false, reason = ""): Promise<void> {
+  async cancel(keepalive = false, reason = "", enterIfCompleted = false): Promise<void> {
     const attempt = this.attempt;
     if (!attempt || attempt.cancelling) return;
     attempt.cancelRequested = true;
@@ -76,7 +78,7 @@ export class ChatGPTSignInSession {
       const response = await this.request("/api/connections/chatgpt/cancel", { method: "POST", keepalive: keepalive || this.disposed,
         signal: AbortSignal.timeout(15_000),
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ browserId: this.browserId, attemptId: attempt.id }) });
-      const result = await response.json() as { status?: "cancelled" | "completed" | "failed" | "unknown"; error?: string };
+      const result = await response.json() as { status?: "cancelled" | "completed" | "failed" | "unknown"; error?: string; connectionId?: string };
       if (!response.ok || !["cancelled", "completed", "failed", "unknown"].includes(result.status ?? "")) {
         throw new Error(result.error ?? "Could not confirm the sign-in outcome.");
       }
@@ -87,24 +89,29 @@ export class ChatGPTSignInSession {
         attempt.cancelling = false;
         attempt.unknownReviewed = true;
         this.show({ busy: true, cancelling: false, canCancel: false, canAcknowledgeUnknown: true,
-          message: "The sign-in outcome is unknown because the server no longer has this attempt. Review Connected accounts below, then acknowledge the unknown outcome to start again. This only clears the local sign-in reference." });
+          message: "The sign-in outcome is unknown because the server no longer has this attempt. Review your connected accounts, then acknowledge the unknown outcome to start again. This only clears the local sign-in reference." });
         return;
       }
       this.storage.clear();
-      this.attempt = null;
       const outcome = result.status === "cancelled" ? "ChatGPT sign-in cancelled. Existing accounts were kept."
-        : result.status === "completed" ? `ChatGPT sign-in already completed.${result.error ? ` ${result.error}` : ""}`
+        : result.status === "completed" ? `ChatGPT sign-in already completed.${result.error ? ` ${result.error}` :
+          !result.connectionId ? " The signed-in account could not be verified; review your connected accounts before continuing." : ""}`
           : `ChatGPT sign-in failed: ${result.error ?? "Start a new sign-in."}`;
       const message = reason ? `${reason} ${outcome}` : outcome;
       if (result.status === "completed" && !this.disposed) {
         try { await this.refresh(); }
         catch (error) {
+          this.attempt = null;
           this.show({ busy: false, cancelling: false, canCancel: false,
             message: `${message} Could not refresh accounts: ${error instanceof Error ? error.message : String(error)}` });
           return;
         }
       }
+      this.attempt = null;
       this.show({ busy: false, cancelling: false, canCancel: false, message });
+      if (result.status === "completed" && !result.error && result.connectionId && enterIfCompleted && !this.disposed) {
+        this.completed(result.connectionId);
+      }
     } catch (error) {
       attempt.cancelling = false;
       const detail = error instanceof Error ? error.message : String(error);

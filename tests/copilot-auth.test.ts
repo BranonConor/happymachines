@@ -35,6 +35,24 @@ function savedCredential(now: number, patch: Partial<CopilotCredential> = {}): C
     storageConsent: "plaintext-v1", ...patch };
 }
 
+test("configuration failures return safe sign-in messages", async () => {
+  await withStore(async store => {
+    let now = 1_000_000;
+    const missing = new CopilotSignIn(store, {}, async () => { throw new Error("Unexpected request"); }, { now: () => now });
+    await assert.rejects(missing.start("browser", true), /GitHub sign-in is not available\. Contact your server administrator\./);
+    const disabled = new CopilotSignIn(store, { clientId: "fixture" },
+      async () => Response.json({ error: "device_flow_disabled" }), { now: () => now });
+    await assert.rejects(disabled.start("browser", true), /GitHub sign-in is not available\. Contact your server administrator\./);
+    const incomplete = new CopilotSignIn(store, { clientId: "fixture" },
+      async input => String(input).endsWith("/device/code") ? deviceResponse() : Response.json({ access_token: "short" }),
+      { now: () => now });
+    const attempt = await incomplete.start("browser", true);
+    now += 5_000;
+    assert.deepEqual(await incomplete.poll("browser", attempt.attemptId),
+      { status: "failed", error: "GitHub sign-in could not be completed. Try again or contact your server administrator." });
+  });
+});
+
 test("device sign-in verifies identity, handles pending and slowdown, and stores secrets only in credential records", async () => {
   await withStore(async (store, root) => {
     let now = 1_000_000;
