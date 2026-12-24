@@ -155,14 +155,14 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     statusSequence = [false];
     await page.reload();
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
-    await page.getByText(/GitHub sign-in requires a configured GitHub OAuth App/).waitFor();
+    await page.getByText("GitHub sign-in is unavailable. Contact your server administrator.").waitFor();
     assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH|read:user|offline_access|server owner/i).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
     await page.getByRole("button", { name: "Back to providers" }).click();
     startFailure = false;
     legacyStartFailure = true;
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
-    await page.getByRole("alert").getByText(/Device flow is disabled/).waitFor();
+    await page.getByRole("alert").getByText("GitHub sign-in could not be completed. Try again or contact your server administrator.").waitFor();
     policyFailure = true;
     await page.reload();
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
@@ -172,12 +172,12 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     policyFailure = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor({ state: "hidden" });
-    await page.getByRole("alert").getByText(/Device flow is disabled/).waitFor();
+    await page.getByRole("alert").getByText("GitHub sign-in could not be completed. Try again or contact your server administrator.").waitFor();
     assert.equal(startRequests, previousStarts, "A failed sign-in does not count as a successful start");
     legacyStartFailure = false;
     legacyPollFailure = true;
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
-    await page.getByRole("alert").getByText(/offline_access/).waitFor();
+    await page.getByRole("alert").getByText("GitHub sign-in could not be completed. Try again or contact your server administrator.").waitFor();
   } finally {
     await browser.close();
     await rm(output, { recursive: true, force: true });

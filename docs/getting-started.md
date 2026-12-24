@@ -32,12 +32,12 @@ prove that the sandbox contains every attempted escape; use the release
 scenarios for that. The doctor reports issues without changing your workspace
 or agent state; it never removes branches or files.
 
-For a genuinely new office, entry currently requires a ChatGPT account with
-plan usage enabled and an offered model. Running agents also requires the Codex
-CLI app-server (`codex` on `PATH`, or set `HAPPYMACHINES_CODEX_PATH`). Copilot
-interactive sign-in is not validated for new-office entry. Claude Agent uses
-an Anthropic Console API key and API billing, not a Claude subscription.
-These routes have not been live-verified in the bounded beta.
+For a genuinely new office, choose a connected provider and an offered model.
+ChatGPT requires plan usage and the Codex CLI app-server (`codex` on `PATH`, or
+set `HAPPYMACHINES_CODEX_PATH`). GitHub Copilot requires a configured sign-in
+service and an eligible account. Claude Agent requires an Anthropic Console API
+key and API billing, not a Claude subscription. These entry routes have not
+been live-verified in the bounded beta.
 
 Existing offices retain their profiles and can use
 [Copilot authentication recovery](#copilot-authentication-recovery) when needed.

@@ -11,7 +11,10 @@ type Outcome = { status?: "pending" | "completed" | "cancelled" | "failed" | "un
 const browserKey = "happymachines.copilot.browser";
 const attemptKey = "happymachines.copilot.attempt";
 const connectedMessage = "GitHub account connected.";
-const signInError = (message: string | undefined, fallback: string) => message ?? fallback;
+const signInError = (message: string | undefined, fallback: string) =>
+  message && /device flow is disabled|HAPPYMACHINES_GITHUB_OAUTH|offline_access|OAuth App/i.test(message)
+    ? "GitHub sign-in could not be completed. Try again or contact your server administrator."
+    : message ?? fallback;
 
 async function request(fetcher: typeof fetch, path: string, body?: Record<string, unknown>, keepalive = false): Promise<Response> {
   return fetcher(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
@@ -225,7 +228,7 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
 
   return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
     {configured === false && !attemptId ? <>
-      <p id={entry ? "copilot-setup-reason" : undefined}>GitHub sign-in requires a configured GitHub OAuth App with device flow enabled. Contact your server administrator.</p>
+      <p id={entry ? "copilot-setup-reason" : undefined}>GitHub sign-in is unavailable. Contact your server administrator.</p>
       {entry && <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-setup-reason">Continue with GitHub</AppButton>}
     </> : <>
       {!entry && <p>Sign in with a one-time GitHub code. This reads your account identity and keeps the connection active; repository access is separate.</p>}

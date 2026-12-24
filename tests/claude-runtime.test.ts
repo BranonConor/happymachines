@@ -7,13 +7,73 @@ import { join } from "node:path";
 import type { SDKMessage, SDKUserMessage, query } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ClaudeCodeSession, claudeSandboxSettings } from "../server/claude.js";
+import { ClaudeCodeSession, claudeSandboxSettings, draftClaudeMeetingPlan, draftClaudeTaskReview } from "../server/claude.js";
 import { createHappyMachinesMcpServer } from "../server/claude-tools.js";
 import { WebSearch } from "../server/web-search.js";
 import type { RepositoryGrant } from "../server/repository.js";
 import type { AgentPermissionRequest } from "../server/types.js";
 import { SdkAdapter } from "../server/sdk.js";
 import { validateProfile } from "../server/providers.js";
+
+test("Claude failed results emit one redacted terminal error and reject partial plans and reviews", async () => {
+  const secret = "synthetic-secret";
+  const failure = { type: "result", subtype: "error_during_execution", is_error: true,
+    errors: [`failure ${secret}`], usage: { input_tokens: 1, output_tokens: 1 } } as SDKMessage;
+  const factory = ((args: { prompt: string | AsyncIterable<SDKUserMessage> }) => ({
+    initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      if (typeof args.prompt === "string") {
+        yield { type: "assistant", message: { content: [{ type: "text", text: '{"tasks":[]}' }] } } as SDKMessage;
+        yield failure;
+      } else {
+        yield { type: "system", subtype: "init", session_id: "fixture" } as SDKMessage;
+        for await (const _ of args.prompt) {
+          yield failure;
+          yield { type: "result", subtype: "success", is_error: false, result: "", usage: {} } as SDKMessage;
+        }
+      }
+    }
+  })) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", token: secret, apiKey: true,
+    sandbox: { enabled: true }, sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }),
+    permission: async () => ({ kind: "approve" }) }, factory);
+  const events: string[] = [];
+  let done!: () => void;
+  const terminal = new Promise<void>(resolve => { done = resolve; });
+  session.onEvent(event => { events.push(JSON.stringify(event)); if (event.type === "session.error") done(); });
+  await session.send("prompt", "task");
+  await terminal;
+  await session.disconnect();
+  assert.equal(events.filter(event => event.includes("session.error")).length, 1);
+  assert.equal(events.some(event => event.includes("session.idle") || event.includes(secret)), false);
+  assert.match(events[0], /"taskId":"task"/);
+  await assert.rejects(draftClaudeMeetingPlan("/fixture", "fixture", secret, "plan", true, factory), /could not complete the plan/);
+  await assert.rejects(draftClaudeTaskReview("/fixture", "fixture", secret, "review", true, factory), /could not complete the review/);
+});
+
+test("Claude API readiness, create and resume revalidate account and model", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-readiness-")));
+  try {
+  const profile = validateProfile({ id: "fixture", kind: "anthropic", model: "model-a",
+    engine: "claude-code", connectionId: "account" });
+  let state: "revoked" | "empty" | "missing" | "ready" = "revoked";
+  const adapter = new SdkAdapter(root, new WebSearch({}), () => "synthetic-key", undefined, undefined,
+    undefined, () => true, async () => {
+      if (state === "revoked") throw new Error("Anthropic rejected this API key");
+      return state === "empty" ? [] : [{ id: state === "ready" ? "model-a" : "model-b", name: "Model" }];
+    });
+  const permission = async () => ({ kind: "approve" as const });
+  for (const value of ["revoked", "empty", "missing"] as const) {
+    state = value;
+    const expected = value === "revoked" ? /rejected/ : /no longer available/;
+    await assert.rejects(adapter.probe(profile), expected);
+    await assert.rejects(adapter.create(root, permission, undefined, undefined, undefined, undefined, profile), expected);
+    await assert.rejects(adapter.resume("session", root, permission, undefined, undefined, undefined, profile), expected);
+  }
+  state = "ready";
+  await adapter.probe(profile);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("Claude MCP tools accept ordered manager plans longer than three tasks", async () => {
   const proposal = { rationale: "Split research from implementation.", tasks: [
@@ -105,7 +165,8 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
     assert.equal(seen[0].token, "synthetic-token");
     for (const launch of seen) assert.deepEqual(launch.sandbox, (await claudeSandboxSettings(scratch, credentials)).sandbox);
     assert.equal(await readFile(secret, "utf8"), "synthetic");
-    const apiAdapter = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-api-key", undefined, undefined, credentials, () => true);
+    const apiAdapter = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-api-key", undefined, undefined, credentials,
+      () => true, async () => [{ id: "fixture", name: "Fixture" }]);
     const apiSession = await apiAdapter.create(scratch, permission, undefined, undefined, undefined, undefined, profile);
     await apiSession.disconnect();
     assert.equal(seen[2].apiKey, "synthetic-api-key");
@@ -216,7 +277,7 @@ test("Claude runtime streams replies, gates tools through room permission, and r
             { type: "tool_use", id: "tool-1", name: "Bash", input: { command: "pwd" } },
             { type: "text", text: "Claude reply" }
           ] } } as SDKMessage;
-          yield { type: "result", usage: { input_tokens: 2, output_tokens: 3 } } as SDKMessage;
+          yield { type: "result", subtype: "success", is_error: false, usage: { input_tokens: 2, output_tokens: 3 } } as SDKMessage;
         }
       }
     };

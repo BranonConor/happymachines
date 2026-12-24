@@ -1351,6 +1351,21 @@ test("a crash checkpoint recovers the protected placeholder as an explicit withh
   }
 });
 
+test("provider failure keeps the room task failed despite a subsequent idle event", async () => {
+  const adapter = new MockAdapter();
+  const room = await openProtectedRoom(adapter, new MemoryStore(), new CredentialOutputRedactor());
+  try {
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Run a synthetic failed request.");
+    const task = room.state.tasks!.at(-1)!;
+    const session = adapter.sessions.get(agent.sessionId)!;
+    session.emit(event("session.error", { message: "Claude could not complete this request. Check the account and try again." }));
+    session.emit(event("session.idle"));
+    assert.equal(task.status, "failed");
+    assert.equal(agent.phase, "error");
+  } finally { await room.close(); }
+});
+
 test("protected output bounds fail explicitly, preserve terminal control, and permit a fresh safe turn", async () => {
   const adapter = new MockAdapter();
   const redactor = new CredentialOutputRedactor();

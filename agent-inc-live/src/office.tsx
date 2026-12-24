@@ -1,6 +1,7 @@
 import { contractorsFor, ContractorList } from "./contractors";
 import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
+import { claudeDisconnectMessage } from "./provider-disconnect";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { CopilotSignIn } from "./copilot-sign-in";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
@@ -1113,8 +1114,9 @@ function LiveOffice() {
       setProviderConnections(result.connections);
       setChatgptCatalog(null);
       setModelDraft(draft => draft.connectionId === id ? { ...draft, model: "" } : draft);
-      const provider = providerConnections.find(item => item.id === id)?.provider;
-      if (provider === "claude") setActionError("Disconnected locally. Revoke the API key in Anthropic Console if it is no longer needed.");
+      const previous = providerConnections.find(item => item.id === id);
+      const provider = previous?.provider;
+      if (previous?.provider === "claude") setActionError(claudeDisconnectMessage(previous.planUsage));
       else if (result.remoteRevoked === false) setActionError("Disconnected locally. OpenAI could not confirm remote token revocation; you can also remove HappyMachines in ChatGPT Settings.");
       if (provider === "copilot" && result.remoteRevoked === false) {
         setActionError("Disconnected locally. GitHub could not confirm token revocation; remove HappyMachines from your GitHub application authorizations if you want to revoke it remotely.");
@@ -1128,6 +1130,9 @@ function LiveOffice() {
     setProviderBusy(true);
     const key = claudeTokenDraft;
     const epoch = ++entryEpoch.current;
+    if (roomRef.current?.providerEntry === "required") {
+      setEntryAccountId(""); setEntryModels([]); setEntryModel(""); setEntryIssue("");
+    }
     setClaudeTokenDraft("");
     try {
       const response = await apiFetch("/api/connections/claude/api-key", { method: "POST",
@@ -1140,7 +1145,9 @@ function LiveOffice() {
       if (roomRef.current?.providerEntry === "required" && entryEpoch.current === epoch) {
         await prepareEntry(result.id, epoch, "claude");
       }
-    } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
+    } catch (error) {
+      if (entryEpoch.current === epoch) setActionError(error instanceof Error ? error.message : String(error));
+    }
     finally { setProviderBusy(false); }
   };
   const createAgent = async (deskIndex: number, profile?: { name: string; workingStyle: string; instructions: string;
@@ -4170,10 +4177,10 @@ function LiveOffice() {
         {entryIssue && <div><p role="alert">{entryIssue}</p><AppButton type="button" disabled={entryWorking || entrySubmitting}
           onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, "claude")}>Retry</AppButton></div>}
         {entryModels.length > 1 && <><label>Choose a model<select aria-label="Model" value={entryModel} disabled={entrySubmitting || entryWorking}
-          onChange={event => setEntryModel(event.target.value)}><option value="">Choose a model</option>
+          onChange={event => { entryEpoch.current++; setEntryModel(event.target.value); }}><option value="">Choose a model</option>
           {entryModels.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
           <AppButton type="button" disabled={!entryModel || entrySubmitting || entryWorking}
-            onClick={() => void submitEntry(entryAccountId, entryModel, entryEpoch.current, "claude")}>Enter office</AppButton></>}
+            onClick={() => void submitEntry(entryAccountId, entryModel, ++entryEpoch.current, "claude")}>Enter office</AppButton></>}
       </div>}
       {entryProvider === "copilot" && <div className="provider-entry-form">
         <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {

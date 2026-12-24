@@ -7,6 +7,13 @@ import { ClaudeApiAccounts } from "../server/claude-api.js";
 import { ConnectionStore } from "../server/connections.js";
 import { saveModelProfile, selectClaudeProviderEntry } from "../server/provider-entry.js";
 import { ChatGPTSignIn } from "../server/connections.js";
+import { claudeDisconnectMessage } from "../agent-inc-live/src/provider-disconnect.js";
+
+test("Claude disconnect guidance distinguishes legacy tokens from API keys", () => {
+  assert.match(claudeDisconnectMessage(true), /Claude setup token.*Claude account Settings/);
+  assert.doesNotMatch(claudeDisconnectMessage(true), /API key|Anthropic Console/);
+  assert.match(claudeDisconnectMessage(false), /API key.*Anthropic Console/);
+});
 
 test("Claude API key validates catalog, persists privately and revalidates entry", async () => {
   const root = await mkdtemp(join(tmpdir(), "hm-claude-api-"));

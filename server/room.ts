@@ -9612,6 +9612,7 @@ ${delegationTeam}
         break;
       }
       case "session.idle":
+        if (agent.phase === "error" && !this.activeTask(agentId)) break;
         // Providers can end a turn without sending a final assistant.message
         // after streaming deltas. Keep the partial text, but don't leave the
         // transcript looking as if generation is still in progress.
