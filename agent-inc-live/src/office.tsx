@@ -724,6 +724,7 @@ function LiveOffice() {
   const [chatgptSignInView, setChatgptSignInView] = useState<SignInView | null>(null);
   const [chatgptSignInReady, setChatgptSignInReady] = useState(false);
   const chatgptSignIn = useRef<ChatGPTSignInSession | null>(null);
+  const chatgptStartLocked = useRef(false);
   const [outcomeTarget, setOutcomeTarget] = useState<{ source: "assignment" | "review"; sourceId: string; personaId: string } | null>(null);
   const [outcomeEvidence, setOutcomeEvidence] = useState("");
   const [outcomeSpecialty, setOutcomeSpecialty] = useState<Specialty>("Engineering");
@@ -1020,6 +1021,7 @@ function LiveOffice() {
       const savedAttempt = sessionStorage.getItem(attemptKey);
       if (savedAttempt && !/^[a-f0-9-]{36}$/.test(savedAttempt)) throw new Error("The saved sign-in reference is invalid.");
       session = new ChatGPTSignInSession(browserId, apiFetch, view => {
+        chatgptStartLocked.current = view.busy;
         setChatgptSignInView(view);
         setProviderBusy(view.busy);
       }, refreshProviderConnections, Date.now, 120_000, {
@@ -1038,6 +1040,7 @@ function LiveOffice() {
     return () => {
       window.removeEventListener("pagehide", onPageHide);
       chatgptSignIn.current = null;
+      chatgptStartLocked.current = false;
       session.dispose();
     };
   }, []);
@@ -1076,12 +1079,20 @@ function LiveOffice() {
     return () => { live = false; };
   }, [modelDraft.engine, modelDraft.connectionId, missingAccount, chatgptCatalogAttempt]);
   const connectChatGPT = async (connectionId?: string) => {
+    if (chatgptStartLocked.current) return;
     setActionError("");
     if (providerPolicy !== "ready") { setActionError("Provider sign-in is unavailable. Update the server and try again."); return; }
     const session = chatgptSignIn.current;
     if (!session) { setActionError("ChatGPT sign-in is unavailable. Reload the app and try again."); return; }
-    const popup = window.open("about:blank", "happymachines-chatgpt-auth", "popup,width=520,height=720");
-    if (!popup) { setActionError("Allow pop-ups to connect a ChatGPT account."); return; }
+    chatgptStartLocked.current = true;
+    let popup: Window | null;
+    try { popup = window.open("about:blank", "happymachines-chatgpt-auth", "popup,width=520,height=720"); }
+    catch (error) {
+      chatgptStartLocked.current = false;
+      setActionError(`Could not open ChatGPT sign-in: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    if (!popup) { chatgptStartLocked.current = false; setActionError("Allow pop-ups to connect a ChatGPT account."); return; }
     if (roomRef.current?.providerEntry === "required") {
       entrySignInEpoch.current = ++entryEpoch.current;
       setEntryAccountId(""); setEntryModels([]); setEntryIssue("");
@@ -1091,6 +1102,7 @@ function LiveOffice() {
       await pending;
     } catch (error) {
       popup.close();
+      chatgptStartLocked.current = false;
       setActionError(error instanceof Error ? error.message : String(error));
     }
   };
@@ -3847,7 +3859,7 @@ function LiveOffice() {
                 {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
                   <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
                 <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || providerPolicy !== "ready"} />
-                <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || providerPolicy !== "ready"} onClick={() => void connectChatGPT()}>
+                <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT()}>
                   <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
                 </AppButton>
                 {chatgptSignInView && <div className="overview-sign-in-status">
@@ -3880,7 +3892,7 @@ function LiveOffice() {
                       item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" :
                       item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected · Copilot unavailable" : "Claude Code connected"}</Badge></div>
                   <div className="overview-actions">
-                    {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || providerPolicy !== "ready"} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
+                    {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
                     {!item.disconnected && <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>}
                   </div>
                 </div>)}
@@ -4162,10 +4174,10 @@ function LiveOffice() {
           </label>
           <AppButton type="button" variant="outline" disabled={!entryAccountId || entryWorking || entrySubmitting || providerBusy || providerPolicy !== "ready"}
             onClick={() => void prepareEntry(entryAccountId)}>Use account</AppButton>
-          <AppButton type="button" variant="outline" disabled={!entryAccountId || providerPolicy !== "ready" || providerBusy || entryWorking || entrySubmitting}
+          <AppButton type="button" variant="outline" disabled={!entryAccountId || providerPolicy !== "ready" || providerBusy || chatgptSignInView?.busy || entryWorking || entrySubmitting}
             onClick={() => void connectChatGPT(entryAccountId)}>Reconnect account</AppButton>
         </details>
-        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={!chatgptSignInReady || providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"}
+        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || entryWorking || entrySubmitting || providerPolicy !== "ready"}
           onClick={() => void connectChatGPT()}>Continue with ChatGPT</AppButton>
         {chatgptSignInView && <div>
           <p role="status">{chatgptSignInView.message}</p>

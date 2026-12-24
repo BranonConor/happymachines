@@ -217,7 +217,8 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
       const entries: unknown[] = [];
       await page.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
         if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
-        window.open = () => { const p = {closed: false, location: {set href(value) { setTimeout(() => { p.closed = true; }, 50); }}, close() {this.closed = true}}; return p; };`);
+        window.open = () => { window.fixtureOpenCount = (window.fixtureOpenCount || 0) + 1;
+          const p = {closed: false, location: {href: ""}, close() {this.closed = true}}; window.fixturePopup = p; return p; };`);
       await context.route("http://office.test/**", async route => {
         const path = new URL(route.request().url()).pathname;
         if (path === "/api/state") return route.fulfill({ json: { revision: 1, workspace: "/fixture", connected: false,
@@ -254,7 +255,20 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
         assert.equal(modelRequests, 0);
         assert.deepEqual(entries, []);
-        await page.getByRole("button", { name: "Continue with ChatGPT" }).click();
+        await page.getByText("Use a connected account").click();
+        await page.getByLabel("Account", { exact: true }).selectOption("verified");
+        await page.evaluate(() => {
+          const buttons = Array.from(document.querySelectorAll("button"));
+          const start = buttons.find(button => button.textContent === "Continue with ChatGPT")!;
+          const reconnect = buttons.find(button => button.textContent === "Reconnect account")!;
+          start.click(); reconnect.click(); start.click();
+        });
+        await page.waitForFunction(() => !!(window as Window & { fixturePopup?: { location: { href: string } } }).fixturePopup?.location.href);
+        assert.equal(await page.evaluate(() => (window as Window & { fixtureOpenCount: number }).fixtureOpenCount), 1);
+        assert.equal(await page.evaluate(() => (window as Window & { fixturePopup: { closed: boolean } }).fixturePopup.closed), false);
+        assert.equal(await page.getByRole("button", { name: "Continue with ChatGPT" }).isDisabled(), true);
+        assert.equal(await page.getByRole("button", { name: "Reconnect account" }).isDisabled(), true);
+        await page.evaluate(() => { (window as Window & { fixturePopup: { closed: boolean } }).fixturePopup.closed = true; });
         if (scenario === "multiple") {
           await page.getByLabel("Model", { exact: true }).waitFor();
           assert.deepEqual(entries, []);

@@ -42,7 +42,8 @@ test("ChatGPT profile selection recovers per account without stale models or cre
         page.on("pageerror", error => errors.push(error.message));
         await page.addInitScript(`if (!crypto.randomUUID) Object.defineProperty(crypto, "randomUUID", { value: () => "00000000-0000-4000-8000-000000000001" });
           window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
-          window.open = () => (window.testAuthPopup = { closed: false, location: { href: "" }, close() { this.closed = true; } });`);
+          window.open = () => { window.testOpenCount = (window.testOpenCount || 0) + 1;
+            return (window.testAuthPopup = { closed: false, location: { href: "" }, close() { this.closed = true; } }); };`);
         await page.route("http://office.test/**", async route => {
           const url = new URL(route.request().url());
           const path = url.pathname;
@@ -113,7 +114,19 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           policyAvailable = true;
           await panel.getByRole("button", { name: "Retry", exact: true }).click();
           await panel.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor({ state: "hidden" });
-          await chatgptStart.click();
+          await panel.evaluate(element => {
+            const buttons = Array.from(element.querySelectorAll("button"));
+            const start = buttons.find(button => button.textContent === "Continue with ChatGPT")!;
+            const reconnect = buttons.find(button => button.textContent === "Reconnect")!;
+            reconnect.click(); start.click(); reconnect.click();
+          });
+          await page.waitForFunction(() => !!(window as Window & { testAuthPopup?: { location: { href: string } } }).testAuthPopup?.location.href);
+          assert.equal(await page.evaluate(() => (window as Window & { testOpenCount: number }).testOpenCount), 1);
+          assert.equal(await page.evaluate(() => (window as Window & { testAuthPopup: { closed: boolean } }).testAuthPopup.closed), false);
+          assert.equal(await chatgptStart.isDisabled(), true);
+          for (const reconnect of await panel.getByRole("button", { name: "Reconnect", exact: true }).all()) {
+            assert.equal(await reconnect.isDisabled(), true);
+          }
           const cancel = panel.getByRole("button", { name: "Cancel sign-in" });
           await cancel.focus();
           await page.keyboard.press("Enter");
@@ -153,6 +166,7 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           assert.equal(connectRequests[0].path, "/api/connections/chatgpt/start");
           const startBody = connectRequests[0].body as { storageConsent?: boolean; browserId: string };
           assert.equal(startBody.storageConsent, undefined);
+          assert.equal((connectRequests[0].body as { connectionId?: string }).connectionId, "account-a");
           assert.match(startBody.browserId, /^[a-f0-9-]{36}$/);
           assert.equal(connectRequests[1].path, "/api/connections/chatgpt/start");
           assert.equal(connectRequests[2].path, "/api/connections/chatgpt/start");
