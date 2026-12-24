@@ -26,6 +26,8 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     let statusFailure = false;
     let statusSequence: boolean[] = [];
     let startFailure = false;
+    let legacyStartFailure = false;
+    let legacyPollFailure = false;
     await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
       let n = 0; if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-" + String(++n).padStart(12, "0");`);
     await page.route("http://office.test/**", async route => {
@@ -38,11 +40,15 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
         : route.fulfill({ json: { configured: statusSequence.shift() ?? true, accountRuntimeMessage: "Copilot unavailable." } });
       if (path === "/api/connections/copilot/start" && startFailure)
         return route.fulfill({ status: 503, json: { error: "Synthetic start failure." } });
+      if (path === "/api/connections/copilot/start" && legacyStartFailure)
+        return route.fulfill({ status: 422, json: { error: "Device flow is disabled for the configured GitHub OAuth App. Enable it in the app settings and try again." } });
       if (path === "/api/connections/copilot/start") return route.fulfill({ json: {
         attemptId: route.request().postDataJSON().attemptId ?? "12345678-1234-1234-1234-123456789012",
         userCode: "TEST-1234", verificationUri: "https://github.com/login/device", expiresAt: Date.now() + 60_000, intervalSeconds: 0.01
       } });
       if (path === "/api/connections/copilot/poll") {
+        if (legacyPollFailure) return route.fulfill({ json: { status: "failed",
+          error: "GitHub did not return expiring user and refresh tokens. Confirm offline_access is supported for this OAuth App and start a new sign-in." } });
         if (phase !== "pending") {
           pollEntered?.();
           await new Promise<void>(resolve => { releasePoll = resolve; });
@@ -56,7 +62,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       }
       if (path === "/api/connections/copilot/cancel") {
         cancelRequests++;
-        return route.fulfill({ json: startFailure ? { status: "cancelled" } : phase === "cancel-race"
+        return route.fulfill({ json: startFailure || legacyStartFailure ? { status: "cancelled" } : phase === "cancel-race"
           ? { status: "failed", error: "Synthetic save failed." } : { status: "unknown" } });
       }
       if (path === "/api/connections/copilot/models") { catalogRequests++; return route.fulfill({ status: 500 }); }
@@ -158,6 +164,20 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     await page.getByText("GitHub sign-in is not available.").waitFor();
     assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH|read:user|offline_access|server owner/i).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
+    await page.getByRole("button", { name: "Back to providers" }).click();
+    startFailure = false;
+    legacyStartFailure = true;
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByText(/I agree to save my GitHub sign-in keys/).click();
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await page.getByRole("alert").getByText("GitHub sign-in could not be completed. Try again or contact your server administrator.").waitFor();
+    assert.equal(await page.getByText(/OAuth App|offline_access|device flow is disabled/i).count(), 0);
+    legacyStartFailure = false;
+    legacyPollFailure = true;
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await page.getByText("TEST-1234").waitFor();
+    await page.getByRole("alert").getByText("GitHub sign-in could not be completed. Try again or contact your server administrator.").waitFor();
+    assert.equal(await page.getByText(/OAuth App|offline_access|device flow is disabled/i).count(), 0);
   } finally {
     await browser.close();
     await rm(output, { recursive: true, force: true });

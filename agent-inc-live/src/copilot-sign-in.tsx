@@ -11,6 +11,10 @@ type Outcome = { status?: "pending" | "completed" | "cancelled" | "failed" | "un
 const browserKey = "happymachines.copilot.browser";
 const attemptKey = "happymachines.copilot.attempt";
 const connectedMessage = "GitHub account connected. Copilot is not available in the office.";
+const signInError = (message: string | undefined, fallback: string) =>
+  message && /device flow is disabled|HAPPYMACHINES_GITHUB_OAUTH|offline_access|OAuth App/i.test(message)
+    ? "GitHub sign-in could not be completed. Try again or contact your server administrator."
+    : message ?? fallback;
 
 async function request(fetcher: typeof fetch, path: string, body?: Record<string, unknown>, keepalive = false): Promise<Response> {
   return fetcher(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
@@ -81,7 +85,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
           if (mounted.current) setError(`GitHub account connected.${result.error ? ` ${result.error}` : ""} The account list could not be refreshed: ${reason instanceof Error ? reason.message : String(reason)}`);
         }
       } else if (result.status === "failed") {
-        setError(result.error ?? "GitHub sign-in failed. Start a new sign-in.");
+        setError(signInError(result.error, "GitHub sign-in failed. Start a new sign-in."));
       } else setMessage("GitHub sign-in was cancelled.");
     } catch (reason) {
       if (mounted.current) setError(`Could not confirm the GitHub sign-in outcome: ${reason instanceof Error ? reason.message : String(reason)}. Check the outcome before starting again.`);
@@ -154,7 +158,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
             }
           } else if (result.status === "failed" || result.status === "cancelled") {
             clearReference();
-            if (result.status === "failed") setError(result.error ?? "GitHub sign-in could not be completed.");
+            if (result.status === "failed") setError(signInError(result.error, "GitHub sign-in could not be completed."));
             else setMessage("GitHub sign-in was cancelled.");
           } else throw new Error("GitHub sign-in returned an unknown outcome.");
         } catch (reason) {
@@ -185,7 +189,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
       const result = await response.json() as DeviceAttempt & { error?: string };
       if (!response.ok || result.attemptId !== id || !result.userCode || !result.verificationUri ||
         typeof result.expiresAt !== "number" || typeof result.intervalSeconds !== "number") {
-        throw new Error(result.error ?? "Could not start GitHub sign-in.");
+        throw new Error(signInError(result.error, "Could not start GitHub sign-in."));
       }
       if (!mounted.current || cancelling.current || attemptRef.current !== id) return;
       setAttempt(result);
