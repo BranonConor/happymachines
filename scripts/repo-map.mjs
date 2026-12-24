@@ -11,7 +11,7 @@ const areas = [
   ["Agent harness", "server/", "Provider adapters, repository access, workspaces, persistent tasks, meetings, and HTTP/SSE."],
   ["HUD and conversations", "agent-inc-live/src/", "Office UI, agent conversations, traces, code canvas, settings, and client-side state projections."],
   ["World and simulation", "agent-inc/game/", "Three.js scene, simulation, authored environment packs, character definitions, and pixel asset registry."],
-  ["Shared UI components", "agent-inc-live/src/components/ui/", "shadcn and Base UI components. Reuse these before adding a new primitive."],
+  ["Shared UI components", "agent-inc-live/src/components/ui/", "Existing shadcn and Base UI components; inspect their behavior when adapting or replacing controls."],
   ["Tests", "tests/", "Node test suites for server state, repository policy, and application behavior. Run only when requested."],
   ["Architecture and product docs", "docs/", "Product proposals, world architecture, operational guides, and technical references."],
   ["Agent skills", ".agents/skills/", "Repository-local engineering and design guidance; load the skill that matches the task."],

@@ -9,14 +9,6 @@
       "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
       "installMode": "copy"
     },
-    "shadcn": {
-      "source": "shadcn-ui/ui",
-      "commit": "055aa6b7837b1808456a24beb4c97a677864aa82",
-      "sourceType": "github",
-      "skillPath": "skills/shadcn/SKILL.md",
-      "computedHash": "388962d16c7a4f13aaeee0d8f128e50a87df8553d42ef7988c39c0e1c74a40e8",
-      "installMode": "copy"
-    },
     "subagent-driven-development": {
       "source": "obra/superpowers",
       "commit": "22f0b463e7a5e579904dd6211a520321035526f7",

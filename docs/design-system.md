@@ -1,6 +1,6 @@
 # HappyMachines design system
 
-HappyMachines pairs a restrained, precise control surface with the expressive pixel-art office simulation. The interface takes its personality from the exact `>_*` symbol and wordmark, Martian Mono typography, warm cream, and charcoal. Status colors communicate operational state; teal is retained only as a legacy token, not as a default accent.
+HappyMachines pairs an expressive pixel-art office with trustworthy work surfaces for coding and agent collaboration. The supplied `>_*` symbol and wordmark, warm cream, and charcoal establish the brand; they do not prescribe a single UI template.
 
 ## Brand assets
 
@@ -22,20 +22,20 @@ The exact core fills from the supplied assets are charcoal `#25282A` and warm cr
 
 ## Foundations
 
-`agent-inc-live/src/shadcn.css` defines the active semantic UI tokens; application layout lives in `agent-inc-live/design-system.css` and feature stylesheets. Avoid adding new component-specific color literals when a semantic token is appropriate.
+`agent-inc-live/src/shadcn.css` defines the current semantic UI tokens; application layout lives in `agent-inc-live/design-system.css` and feature stylesheets. These are implementation starting points, not a frozen palette. Choose and evolve reusable roles when they help maintain coherent themes and meaningful states.
 
-The Overview drawer is the first scoped visual anchor: a quiet white surface and soft botanical-neutral summary in light mode, with charcoal `#25282A` and a lifted botanical-neutral summary in dark mode. Its `--hm-anchor-*` tokens are intentionally separate from shared shadcn colors, so other panels retain their current theme semantics. Text and borders use paired roles; status, error, disabled, and focus states continue to use existing accessible controls. Keep the drawer floating and its content left-aligned, with restrained accents rather than a global recolor.
+The Overview drawer currently has its own `--hm-anchor-*` tokens. Treat its existing appearance as implementation context rather than a mandatory visual anchor for other surfaces.
 
-The canonical light/dark wordmarks and faces in the repository remain authoritative. No branding archive was supplied to this session or found in the worktree; the anchor uses the verified charcoal and existing assets, not an inferred archive identity. Other current surfaces use the neutral shadcn tokens in `shadcn.css`, and semantic status colors remain distinct.
+The canonical light/dark wordmarks and faces remain authoritative. Supporting colors, accents, typography, spacing, and surface treatments are design choices; use color accessibly and do not rely on it alone to convey state.
 
 The rendered office artwork and its lighting remain unchanged. The app surround follows the active light/dark theme. Do not route scene materials or lighting through application theme tokens.
 
 ## Typography
 
-The wordmark is artwork. The Overview header follows the existing system-monospace panel heading; body copy and controls retain the existing system sans stack. Use a readable body size and line height; reserve the monospaced face for hierarchy and compact identifiers.
+The wordmark is artwork. Choose readable type and a hierarchy suited to the surface; the existing system sans and monospace treatments are not mandatory.
 
 ## Layout and components
 
-Use the shared spacing steps (4, 8, 12, 16, 24, 32 px), restrained corner radii, modest borders, and low-contrast shadows. Buttons, panel navigation, inputs, popovers, and status indicators should share the same semantic surface and interaction tokens. Primary actions use charcoal and cream in light mode and invert in dark mode. Use color for operational meaning rather than decoration.
+Use layout, components, and treatments that support the work and make related interactions coherent. Existing components may be adapted or replaced; preserve their functional and accessibility contracts rather than treating their default variants as the design.
 
-Keep keyboard focus visible, preserve disabled states, and honor reduced motion. UI changes should not change provider behavior, workflows, or the rendered game scene.
+Keep keyboard focus visible, accessible names and disabled states intact, contrast sufficient, and reduced motion respected. Support narrow and wide layouts and both themes. UI changes should not change provider behavior, authorization, workflows, or the rendered game scene unless explicitly requested.

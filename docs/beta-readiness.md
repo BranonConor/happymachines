@@ -34,6 +34,27 @@ that separate live prerequisites and journeys have been satisfied.
 | 45 — Copilot account experience | **Pending:** use one operator-owned OAuth configuration and end-user device consent; verify account-bound model selection and task lifecycle, refresh, disconnect, cancellation and recovery. Account-backed runtime use stays disabled until its isolation prerequisite is met. |
 | 46 — acceptance and handoff | **Pending:** record observed synthetic and separately authorized live-provider journeys, sandbox/canary and failure evidence, limits, and safe preview behavior; update the handoff without treating mocks as live or OS-isolation proof. |
 
+### Planned non-game UI quality sequence
+
+The following work is **proposed and not started**, sequenced after the
+login/provider milestones 42–46 above; it does not change their gates or claim
+live-provider acceptance. Build incrementally on the existing product rather
+than implementing a wholesale redesign. Visual checks require an authorized
+isolated preview, not the shared running server. For each milestone, record
+desktop and narrow viewport evidence in both themes; check keyboard-only
+navigation, accessible names and visible focus, contrast, and reduced motion.
+Include loading, empty, error, and long-content states where applicable, plus
+focused automated interaction/regression tests. Record untested or blocked
+cases rather than treating screenshots or mocks as live evidence.
+
+| Milestone | Scope and verifiable outcome |
+| --- | --- |
+| 47 — experience inventory and shared direction | Inventory the HUD, navigation and drawers, coworker chat, team updates, code workspace, provider/settings surfaces, `/design`, and `/workbench`; capture representative current states and prioritize inconsistencies. Agree on a small, brand-grounded direction and a surface-by-surface backlog, without mandating a component library or a template. Acceptance: inventory identifies each surface, its core journey and accessibility gaps; reviewed visual comparisons cover the shared shell in both themes and viewport sizes, with a documented priority order. |
+| 48 — conversation and team flow | Improve the coworker transcript, composer, progress, errors, and team handoffs as one coherent journey. Acceptance: a user can send, stop, follow real activity and find a result or blocker without losing context; long messages and streaming remain usable at both viewport sizes. Focused tests cover these states and preserve event provenance, recovery and access boundaries. |
+| 49 — code workspace and review | Improve code/diff navigation, branch/task identity, resizing, review and check evidence, including stale, loading and failure states. Acceptance: users can locate a changed file, identify the relevant task/branch and review current versus stale evidence by keyboard; focused tests preserve permissions, review freshness and resize behavior. Compare workspace and chat together for visual coherence. |
+| 50 — navigation, setup and settings | Bring the HUD, agent roster/setup, overview, provider/account and settings surfaces into the same experience; build on, rather than redo, the completed login/provider work. Acceptance: common navigation, setup and recovery paths are understandable and keyboard-operable; disabled, disconnected and failure states remain truthful, with focused tests for existing consent, account, grant and non-modal panel behavior. Do not weaken provider gates. |
+| 51 — authoring surfaces and cross-journey quality | Align `/design` and `/workbench` controls and feedback with the established work-surface direction without changing world rendering or approved assets. Acceptance: representative edit, validation and recovery paths remain usable by keyboard; targeted tests cover affected authoring flows. Review the end-to-end non-game journey at both viewport sizes and themes, resolve or explicitly record remaining accessibility and visual issues, and publish the evidence and follow-up backlog. |
+
 ### Current source and evidence boundary
 
 The handoff baseline incorporates #145 (Copilot account runtime gate,
