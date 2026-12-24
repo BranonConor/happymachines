@@ -79,10 +79,10 @@ test("candidate registration precedes held and failed writes and covers both sid
     await assert.rejects(after.save(chat("after-rename"), true), /durability is unconfirmed/);
     assert.equal(after.get("after-rename")?.accessToken, "after-rename-access-canary");
     assert.equal(after.outputRedactor.redact("after-rename-access-canary/previous-access-canary"), "[redacted]/[redacted]");
-    await assert.rejects(after.saveClaude("failed-claude-canary", undefined, false), /consent/);
-    assert.equal(after.outputRedactor.redact("failed-claude-canary"), "[redacted]");
-    await assert.rejects(after.saveCopilot(copilot("failed-copilot"), false), /consent/);
-    assert.equal(after.outputRedactor.redact("failed-copilot-refresh-canary"), "[redacted]");
+    await assert.rejects(before.saveClaude("failed-claude-canary"), /pre-rename failure/);
+    assert.equal(before.outputRedactor.redact("failed-claude-canary"), "[redacted]");
+    await assert.rejects(before.saveCopilot(copilot("failed-copilot")), /pre-rename failure/);
+    assert.equal(before.outputRedactor.redact("failed-copilot-refresh-canary"), "[redacted]");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

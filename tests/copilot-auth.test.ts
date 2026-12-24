@@ -86,8 +86,7 @@ test("device sign-in verifies identity, handles pending and slowdown, and stores
     const signIn = new CopilotSignIn(store, { clientId: "oauth-client" },
       fetcher, { now: () => now });
     assert.equal(signIn.configured(), true);
-    await assert.rejects(signIn.start("browser-a", false), /storage consent/i);
-    const attempt = await signIn.start("browser-a", true);
+    const attempt = await signIn.start("browser-a");
     assert.equal(attempt.userCode, "ABCD-1234");
     assert.equal(attempt.verificationUri, "https://github.com/login/device");
     await assert.rejects(signIn.poll("browser-b", attempt.attemptId), /not found/);
@@ -104,7 +103,7 @@ test("device sign-in verifies identity, handles pending and slowdown, and stores
     assert.equal(credential.login, "fixture-user");
     assert.equal(credential.accessToken, access);
     assert.equal(credential.refreshToken, refresh);
-    assert.equal(credential.storageConsent, "plaintext-v1");
+    assert.equal(credential.storageConsent, undefined);
     assert.equal(store.list()[0].label, "Fixture User");
     const file = JSON.parse(await readFile(join(root, "connections.json"), "utf8")) as {
       copilotCredentials: CopilotCredential[];
@@ -491,6 +490,33 @@ test("refresh success is persisted and token providers reject other hosts and di
     assert.equal(store.getCopilot("copilot-account")?.refreshToken, refreshedRefresh);
     await store.remove("copilot-account");
     await assert.rejects(async () => { await provider({ host: "github.com", reason: "initial" }); }, /disconnected/i);
+  });
+});
+
+test("Copilot refresh is shared by sign-in instances using the same store", async () => {
+  await withStore(async store => {
+    const now = 5_000_000;
+    await store.saveCopilot(savedCredential(now));
+    let calls = 0;
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const fetcher: typeof fetch = async () => {
+      calls++;
+      entered();
+      await gate;
+      return tokenResponse(refreshedAccess, refreshedRefresh);
+    };
+    const first = new CopilotSignIn(store, { clientId: "oauth-client" }, fetcher, { now: () => now });
+    const second = new CopilotSignIn(store, { clientId: "oauth-client" }, fetcher, { now: () => now });
+    const a = first.accessToken("copilot-account");
+    await started;
+    const b = second.accessToken("copilot-account");
+    release();
+    assert.deepEqual(await Promise.all([a, b]), [refreshedAccess, refreshedAccess]);
+    assert.equal(calls, 1);
+    assert.equal(store.getCopilot("copilot-account")?.refreshToken, refreshedRefresh);
   });
 });
 

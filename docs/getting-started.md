@@ -88,13 +88,13 @@ never removed to satisfy that limit.
 
 ## Enter a new office
 
-When no saved room exists, choose **ChatGPT**. For a new connection, review and
-affirm the plaintext credential storage consent and complete sign-in. You can
-also load an existing connected account and allow storage for it if required.
+When no saved room exists, choose **ChatGPT** and complete sign-in or select an
+existing connected account.
+The existing entry UI may still request storage confirmation until the
+separately developed provider-entry update is installed.
 Select an account with plan usage enabled and one of its offered models, then
 select **Enter office**. You can cancel sign-in or review an unknown outcome
-before trying again. A failed or empty model list can be retried. Storage
-consent does not grant provider authorization or tool approval.
+before trying again. A failed or empty model list can be retried.
 
 Copilot and Claude are shown with their current limitations but cannot be used
 to enter a new office. API-key and local-model profiles are also not available
@@ -112,11 +112,9 @@ must use HTTPS, without URL credentials or query parameters.
 **Provider support and credential storage:** The app currently stores connection
 tokens in an **unencrypted plaintext** local file with owner-only Unix
 permissions. These permissions do not protect tokens from processes running as
-the same user, administrators, or backups. Connected accounts asks for explicit
-storage consent before a new ChatGPT sign-in or Claude token save. Existing
-accounts do not automatically acquire consent; use **Allow storage for this
-account** without reconnecting before updating their credentials. Expired
-ChatGPT credentials cannot be refreshed until consent is recorded.
+the same user, administrators, or backups. The automatic local storage policy
+does not require a separate storage-consent step; existing records are retained
+without inferring historical consent.
 Anthropic's current SDK guidance
 requires clarification or prior approval before offering third-party Claude
 subscription login. See [provider authentication findings](provider-auth-contract-findings.md)

@@ -120,12 +120,10 @@ use Anthropic's Agent SDK. BYOM sends prompts, context, and tool content to the
 endpoint **you** configure. OAuth/setup tokens are stored as **unencrypted
 plaintext** in `.local/provider-credentials/connections.json`, with owner-only Unix file permissions.
 Those permissions do not protect against processes running as the same user,
-administrators, or backups. The app requires explicit plaintext-storage consent
-before a new ChatGPT sign-in or Claude token save. Existing accounts are not
-presumed to have consent; in Connected accounts, allow storage for each account
-without reconnecting before updating its credentials. An expired ChatGPT token
-cannot be refreshed until consent is recorded. Declining consent leaves existing
-credentials unchanged. Tokens are not included in room state or connection-list responses;
+administrators, or backups. The `automatic-local-v1` policy stores and refreshes
+credentials locally without an additional storage-consent step. Existing records
+are used as stored; historical consent fields are preserved, not inferred.
+Tokens are not included in room state or connection-list responses;
 the Claude setup token is submitted through the local settings form. See
 [provider authentication findings](provider-auth-contract-findings.md) for
 provider policy and lifecycle limitations. ChatGPT disconnect attempts remote
@@ -135,6 +133,28 @@ history; leave it disabled if that is not acceptable. Private repo lookup
 may use your separate `gh` login. Do not paste secrets into prompts, notes,
 model-profile fields, or tracked files. Readable repo files may themselves
 contain sensitive information.
+
+OpenCode [v2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/credential.ts)
+and [commit 4aa3bcb](https://github.com/anomalyco/opencode/blob/4aa3bcb18c8e16f02c385805bd8bae8ab3ccc597/packages/core/src/credential.ts)
+store unencrypted credential values as JSON in SQLite, restrict the database
+and existing WAL/SHM files to owner-only permissions on POSIX, and serialize
+refresh across processes with a file lock. OpenCode relies on inherited profile
+ACLs on Windows. Older [v1.1.65](https://github.com/anomalyco/opencode/blob/v1.1.65/packages/opencode/src/auth/index.ts)
+uses an owner-only JSON file instead. HappyMachines retains its own JSON store
+and exclusive single-server ownership rather than SQLite or OpenCode's
+multi-process lock protocol: switching formats also requires crash-safe
+migration, old-version rollback and cleanup of the prior plaintext store.
+This is not exact storage or concurrent-server compatibility. Separate
+installations have separate stores. The existing HappyMachines Windows storage
+and directory-sync behavior has not been validated as equivalent to POSIX.
+
+OpenCode's [tool permissions](https://opencode.ai/docs/permissions/) are action
+rules, not evidence that arbitrary same-user shell commands, MCP servers, or
+extensions cannot access its credential database. Owner-only modes distinguish
+OS users, not processes under one user. Trusting such processes is a product
+choice, not a security isolation guarantee. HappyMachines keeps its separate
+Copilot account-runtime gate until the bundled runtime's credential boundary is
+verified or a deliberate risk decision changes that policy.
 
 Disconnecting Claude Code clears the setup token from the local vault. Revoke
 that token separately in Claude account Settings → Claude Code; this app does
