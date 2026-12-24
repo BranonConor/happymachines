@@ -97,6 +97,44 @@ It does not exercise token-provider RPC, extensions, built-in file tools,
 repository worktrees, or native resume/restart; mocked lifecycle tests are not
 native enforcement evidence.
 
+### Synthetic BYOM environment canary
+
+On macOS, `npm run test:byom-canary` runs the pinned Copilot SDK and bundled
+runtime in temporary homes under an outer Seatbelt policy that denies non-local
+outbound network access. The launcher clears the environment and refuses to
+run without `sandbox-exec`. It uses a random synthetic API key and a scripted
+Anthropic-compatible HTTP fixture bound to loopback; it does not contact a
+provider or use an account. The fixture confirms that the key supplied in the
+SDK session's provider configuration reaches the local endpoint. The test
+then invokes the runtime's actual Bash and stdio MCP tools and checks their
+process environments for that exact key. A separate positive-control run
+deliberately puts the synthetic key in the child environment and requires
+both probes to detect it. The tools are invoked directly through the SDK's
+tool RPC after the fake turn; the scripted model does not choose or invoke them.
+
+The pinned SDK's explicit client `env` replaces the inherited runtime
+environment; the canary supplies `copilotRuntimeEnvironment` with a temporary
+home and confirms the parent-only synthetic variable was excluded. On macOS
+arm64 with SDK `1.0.34` and runtime `1.0.112`, both positive controls detected
+the deliberately inherited key and the restricted-environment run did not
+find the exact key in those two subprocess environments. This is a narrow
+observation of this fixture, not evidence that the actual BYOM client uses this
+configuration: existing BYOM sessions use the ambient client and environment.
+
+The test does **not** inspect extension processes, other built-in tools, process
+arguments, files, parent or sibling processes, encoded or partial credentials,
+network exfiltration, resume/restart, other SDK versions or other platforms.
+It does not exercise HappyMachines' production sandbox policy or prove general
+credential isolation. To extend it, launch a test-only extension through the
+runtime's actual extension mechanism and require an independently observed
+startup marker, then apply the same positive and restricted-environment checks.
+Exercise each claimed native tool against relevant synthetic credential locations
+with readable positive controls, not just tool-registration assertions. Repeat
+those cases with the production-equivalent client and sandbox configuration,
+including resume and each supported host/version. Keep the connected Copilot
+account gate and new-office BYOM entry unchanged; a successful fake model turn
+is not live-provider or account acceptance.
+
 The computer's **Preview** app can start a project's `dev` script only after a
 person clicks Start preview and the server revalidates the task's current Edit
 grant and registered branch. The development server binds to loopback and is
