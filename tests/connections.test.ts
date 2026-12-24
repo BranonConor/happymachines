@@ -349,7 +349,7 @@ test("connection API uses automatic local storage and does not claim failed save
     await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "invalid browser" }), /sign-in client/i);
     await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser" }), /sign-in attempt/i);
     await assert.rejects(invoke("/api/connections/copilot/start", { storageConsent: true, browserId: "test-browser",
-      attemptId: "11111111-1111-4111-8111-111111111111" }), /not configured/i);
+      attemptId: "11111111-1111-4111-8111-111111111111" }), /GitHub sign-in is not available\. Contact your server administrator\./);
     await assert.rejects(invoke("/api/connections/copilot/poll", { browserId: "test-browser", attemptId: "bad" }), /sign-in attempt/i);
     assert.equal(await readFile(file, "utf8"), before);
     assert.deepEqual(store.list(), []);
