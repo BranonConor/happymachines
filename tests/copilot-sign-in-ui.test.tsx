@@ -24,6 +24,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     let cancelRequests = 0;
     let catalogRequests = 0;
     let statusFailure = false;
+    let statusSequence: boolean[] = [];
     let startFailure = false;
     await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
       let n = 0; if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-" + String(++n).padStart(12, "0");`);
@@ -34,7 +35,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       if (path === "/api/connections") return route.fulfill({ json: [] });
       if (path === "/api/connections/copilot/status") return statusFailure
         ? route.fulfill({ status: 503, json: { error: "Synthetic status failure." } })
-        : route.fulfill({ json: { configured: true, accountRuntimeMessage: "Copilot unavailable." } });
+        : route.fulfill({ json: { configured: statusSequence.shift() ?? true, accountRuntimeMessage: "Copilot unavailable." } });
       if (path === "/api/connections/copilot/start" && startFailure)
         return route.fulfill({ status: 503, json: { error: "Synthetic start failure." } });
       if (path === "/api/connections/copilot/start") return route.fulfill({ json: {
@@ -71,6 +72,7 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     await page.getByText("Signing in connects your GitHub account. Copilot is not available in the office.").waitFor();
     await page.getByText(/access and refresh tokens.*saved unencrypted on this computer/).waitFor();
     await page.getByText(/Other apps running as you and administrators can access them, and they may be included in backups/).waitFor();
+    assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH|read:user|offline_access|server owner/i).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
     await page.getByText(/I agree to save my GitHub sign-in keys/).click();
     if (process.env.HM_ENTRY_SCREENSHOTS) {
@@ -150,6 +152,12 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
       const button = document.querySelector<HTMLButtonElement>('[aria-label="Sign in with GitHub Copilot"]');
       return button && !button.disabled;
     });
+    statusSequence = [true, false];
+    await page.reload();
+    await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
+    await page.getByText("GitHub sign-in is not available.").waitFor();
+    assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH|read:user|offline_access|server owner/i).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Continue with GitHub" }).isDisabled(), true);
   } finally {
     await browser.close();
     await rm(output, { recursive: true, force: true });

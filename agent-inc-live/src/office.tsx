@@ -2,7 +2,7 @@ import { contractorsFor, ContractorList } from "./contractors";
 import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
-import { CopilotServerSetup, CopilotSignIn } from "./copilot-sign-in";
+import { CopilotSignIn } from "./copilot-sign-in";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
@@ -3848,7 +3848,6 @@ function LiveOffice() {
                 <div className="activity-row-heading"><strong>Connected accounts</strong>
                   <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
                 <p>Credentials are stored unencrypted in a local plaintext file. File permissions do not protect them from other processes running as your user, administrators, or backups.</p>
-                <CopilotSetupHelp />
                 <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy} />
                 <label className="overview-storage-consent"><input type="checkbox" checked={chatgptStorageConsent} onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
                 <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT()}>
@@ -4126,7 +4125,7 @@ function LiveOffice() {
         ] as const).map(([id, label, mark]) => <div className="provider-entry-row" key={id}>
           <ProviderMark provider={mark} /><div className="provider-entry-row-label"><strong>{label}</strong>
             {id === "claude" && <small id="claude-entry-reason">Not available</small>}
-            {id === "copilot" && entryCopilotConfigured === false && <small id="copilot-entry-reason">Setup required</small>}
+            {id === "copilot" && entryCopilotConfigured === false && <small id="copilot-entry-reason">Not available</small>}
             {id === "copilot" && entryCopilotConfigured === null && <small id="copilot-entry-reason">{entryCopilotStatusError ? "Setup check failed" : "Checking setup"}</small>}
           </div>
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
@@ -4136,9 +4135,6 @@ function LiveOffice() {
             Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
         </div>)}
       </div>}
-      {!entryProvider && entryCopilotConfigured === false && <details className="provider-entry-setup">
-        <summary>Set up GitHub sign-in</summary><CopilotServerSetup />
-      </details>}
       {!entryProvider && entryCopilotStatusError && <div>
         <p role="alert">{entryCopilotStatusError}</p>
         <AppButton type="button" variant="outline" onClick={() => setEntryCopilotStatusAttempt(attempt => attempt + 1)}>Retry GitHub sign-in setup check</AppButton>

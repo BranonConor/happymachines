@@ -12,13 +12,6 @@ const browserKey = "happymachines.copilot.browser";
 const attemptKey = "happymachines.copilot.attempt";
 const connectedMessage = "GitHub account connected. Copilot is not available in the office.";
 
-export function CopilotServerSetup() {
-  return <p>To set up GitHub sign-in, register a GitHub OAuth App and enable device flow. Set
-    {" "}HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID in the server environment. A client secret is not required for sign-in;
-    optionally set HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET to revoke access on disconnect.
-    Sign-in requests read:user and offline_access. Copilot access depends on the GitHub account.</p>;
-}
-
 async function request(fetcher: typeof fetch, path: string, body?: Record<string, unknown>, keepalive = false): Promise<Response> {
   return fetcher(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body), keepalive } : { cache: "no-store" });
@@ -31,7 +24,6 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
   entry?: boolean;
 }) {
   const [configured, setConfigured] = useState<boolean | null>(null);
-  const [runtimeMessage, setRuntimeMessage] = useState("");
   const [browserId, setBrowserId] = useState("");
   const [storageConsent, setStorageConsent] = useState(false);
   const [attempt, setAttempt] = useState<DeviceAttempt | null>(null);
@@ -120,14 +112,12 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
       setError(`Browser storage is unavailable or invalid; GitHub sign-in is disabled. ${reason instanceof Error ? reason.message : ""}`);
     }
     void request(fetcher, "/api/connections/copilot/status").then(async response => {
-      const result = await response.json() as { configured?: boolean; accountRuntimeMessage?: string; error?: string };
+      const result = await response.json() as { configured?: boolean; error?: string };
       if (!response.ok || typeof result.configured !== "boolean") {
         throw new Error(result.error ?? "Could not check GitHub Copilot sign-in setup.");
       }
       if (mounted.current) {
         setConfigured(result.configured);
-        setRuntimeMessage(result.accountRuntimeMessage ??
-          "GitHub Copilot account runtime use is disabled pending token-isolation verification.");
       }
     }).catch(reason => {
       if (mounted.current) setError(reason instanceof Error ? reason.message : "Could not check GitHub Copilot sign-in setup.");
@@ -222,10 +212,9 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
   };
 
   return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
-    {runtimeMessage && !entry && <p role="status">{runtimeMessage}</p>}
+    {!entry && <p role="status">Copilot is not available in the office.</p>}
     {configured === false && !attemptId ? <>
-      <p id={entry ? "copilot-setup-reason" : undefined}>GitHub Copilot sign-in is not configured for this server.</p>
-      {entry ? <details className="provider-entry-details"><summary>Server owner setup</summary><CopilotServerSetup /></details> : <CopilotServerSetup />}
+      <p id={entry ? "copilot-setup-reason" : undefined}>GitHub sign-in is not available.</p>
       {entry && <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-setup-reason">Continue with GitHub</AppButton>}
     </> : <>
       {!entry && <p>Sign in with a one-time GitHub code. This reads your account identity and keeps the connection active; repository access is separate.</p>}
