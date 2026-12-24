@@ -455,12 +455,9 @@ memory and on disk, but the operation reports that durability is unconfirmed.
 This transaction handling does not provide encryption.
 ChatGPT access and refresh tokens are held server-side; an authorization URL
 can include a retained ID-token hint and must not be logged. Neither provider's
-credentials belong in room state, logs, or transcript. An OS-backed credential store is a candidate,
-not an implemented guarantee: validate availability, access, failure, and
-account ownership on each supported platform. If plaintext is unavoidable,
-explain the risk and obtain explicit consent **before** writing credentials;
-decline leaves existing credentials unchanged and stores no new credential. Recovery and backups need equally
-clear protection and deletion semantics.
+credentials belong in room state, logs, or transcript. An OS-backed credential
+store is not an implemented guarantee. Recovery and backups need equally clear
+protection and deletion semantics.
 
 Connection identifies a provider account, not the person authenticated to
 HappyMachines, a repository grant, or an approval to execute tools. Never
