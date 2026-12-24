@@ -100,9 +100,14 @@ native enforcement evidence.
 ### Synthetic BYOM environment canary
 
 On macOS, `npm run test:byom-canary` runs the pinned Copilot SDK and bundled
-runtime in temporary homes under an outer Seatbelt policy that denies non-local
-outbound network access. The launcher clears the environment and refuses to
-run without `sandbox-exec`. It uses a random synthetic API key and a scripted
+runtime in temporary homes under a Seatbelt policy that allows outbound
+connections only to the ephemeral loopback port of the scripted fixture. A
+clean-environment supervisor binds that port and a second test listener before
+launching the sandboxed worker. The worker must reach the first and receive an
+OS permission denial for the second before continuing. The supervisor itself
+is outside that worker policy; it only hosts those test listeners and launches
+the worker. The launcher refuses to run without `sandbox-exec`. It uses a random
+synthetic API key and a scripted
 Anthropic-compatible HTTP fixture bound to loopback; it does not contact a
 provider or use an account. The fixture confirms that the key supplied in the
 SDK session's provider configuration reaches the local endpoint. The test
@@ -120,6 +125,16 @@ the deliberately inherited key and the restricted-environment run did not
 find the exact key in those two subprocess environments. This is a narrow
 observation of this fixture, not evidence that the actual BYOM client uses this
 configuration: existing BYOM sessions use the ambient client and environment.
+The single-port network controls and both synthetic runs passed. An earlier
+exact-port attempt timed out because the fixture ignored the runtime's
+`server/discover` request; replying with JSON-RPC method-not-found allowed MCP
+initialization to finish.
+
+Startup, session, model turn, probes and cleanup have operation deadlines;
+the supervisor also bounds worker execution and attempts termination on
+timeout. A timeout does not prove that all descendants were terminated: if
+forced shutdown cannot be confirmed, inspect the reported temporary directory
+and associated processes before removing it.
 
 The test does **not** inspect extension processes, other built-in tools, process
 arguments, files, parent or sibling processes, encoded or partial credentials,
