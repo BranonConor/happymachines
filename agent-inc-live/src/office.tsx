@@ -4019,23 +4019,30 @@ function LiveOffice() {
     <p role="status">{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Loading your office…"}</p></main>;
   if (sdkRoom.providerEntry === "required") return <main className="provider-entry">
     <section className="provider-entry-content" aria-labelledby="provider-entry-title">
-      <h1 id="provider-entry-title">Choose how your office works</h1>
-      <p>Choose a provider, account and model before entering. Repository access and tool approvals are separate decisions.</p>
+      <header className="provider-entry-intro">
+        <div className="provider-entry-brand"><img src="/brand/happymachines-face-light.svg" alt="" /> HappyMachines</div>
+        <h1 id="provider-entry-title">Choose how your office works</h1>
+        <p>Connect a provider to bring your team to work.</p>
+        <p className="provider-entry-note">Repository access and tool approvals are always separate decisions.</p>
+      </header>
+      <div className="provider-entry-workspace">
       <fieldset className="provider-entry-providers"><legend>Provider</legend>
         {([
-          ["chatgpt", "ChatGPT", "chatgpt-plan"],
-          ["copilot", "GitHub Copilot", "copilot"],
-          ["claude", "Claude Code", "claude-code"]
-        ] as const).map(([id, label, mark]) => <label key={id}>
-          <input type="radio" name="entry-provider" value={id} checked={entryProvider === id}
+          ["chatgpt", "ChatGPT", "chatgpt-plan", chatgptSignInReady ? "Available" : "Sign-in unavailable"],
+          ["copilot", "GitHub Copilot", "copilot", "Entry unavailable"],
+          ["claude", "Claude Code", "claude-code", "Entry unavailable"]
+        ] as const).map(([id, label, mark, availability]) => <label key={id}>
+          <input type="radio" name="entry-provider" value={id} aria-label={label} checked={entryProvider === id}
             onChange={() => { setEntryProvider(id); setModelDraft(newProviderDraft(id === "chatgpt" ? "chatgpt-plan" :
               id === "claude" ? "claude-code" : "github-copilot")); }} />
-          <ProviderMark provider={mark} /><span>{label}</span>
+          <ProviderMark provider={mark} /><span className="provider-entry-choice"><strong>{label}</strong><small>{availability}</small></span>
         </label>)}
       </fieldset>
       {entryProvider === "copilot" && <div className="provider-entry-form">
-        <p>Credentials are stored unencrypted in a local plaintext file. Owner-only file permissions do not protect them from other processes running as your user, administrators, or backups.</p>
-        <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entrySubmitting} />
+        <div className="provider-entry-heading"><h2>GitHub Copilot</h2><p>Connect an account, or choose another provider to enter.</p></div>
+        <p className="provider-entry-notice" role="status"><strong>Office entry unavailable.</strong> Copilot account execution is disabled until runtime token isolation is verified. Connecting an account does not enable it.</p>
+        <p className="provider-entry-risk"><strong>Before you connect</strong> Credentials are stored unencrypted in a local plaintext file. Other processes running as your user, administrators, and backups can access them despite owner-only permissions.</p>
+        <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entrySubmitting} />
         <label>GitHub account
           <select aria-label="GitHub account" value={modelDraft.connectionId} onChange={event =>
             setModelDraft(draft => ({ ...draft, connectionId: event.target.value, model: "" }))}>
@@ -4044,8 +4051,7 @@ function LiveOffice() {
               <option value={item.id} key={item.id}>{item.name || item.label}</option>)}
           </select>
         </label>
-        <p role="status">Office entry with a GitHub account is unavailable until Copilot runtime token isolation is verified. Choose another provider to enter.</p>
-        <AppButton type="button" disabled={entrySubmitting || providerBusy || missingAccount ||
+        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={entrySubmitting || providerBusy || missingAccount ||
           !copilotModelAvailable || !modelDraft.model}
           onClick={() => {
             setEntrySubmitting(true);
@@ -4053,12 +4059,16 @@ function LiveOffice() {
               .finally(() => setEntrySubmitting(false));
           }}>{entrySubmitting ? "Entering…" : "Enter office"}</AppButton>
       </div>}
-      {entryProvider === "claude" && <p>Third-party Claude subscription use may require Anthropic approval. This route is not available for office entry.</p>}
+      {entryProvider === "claude" && <div className="provider-entry-form">
+        <div className="provider-entry-heading"><h2>Claude Code</h2><p>Office entry is not available with Claude Code.</p></div>
+        <p className="provider-entry-notice">Third-party Claude subscription use may require Anthropic approval. Choose ChatGPT to enter your office.</p>
+      </div>}
       {entryProvider === "chatgpt" && <div className="provider-entry-form">
-        <p>Credentials are stored unencrypted in a local plaintext file. Owner-only file permissions do not protect them from other processes running as your user, administrators, or backups.</p>
+        <div className="provider-entry-heading"><h2>Connect ChatGPT</h2><p>Sign in, then choose an account and model.</p></div>
+        <p className="provider-entry-risk"><strong>Before you connect</strong> Credentials are stored unencrypted in a local plaintext file. Other processes running as your user, administrators, and backups can access them despite owner-only permissions.</p>
         <label><input type="checkbox" checked={chatgptStorageConsent}
           onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
-        <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent}
+        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent}
           onClick={() => void connectChatGPT()}>Continue with ChatGPT</AppButton>
         {chatgptSignInView && <div>
           <p role="status">{chatgptSignInView.message}</p>
@@ -4104,7 +4114,7 @@ function LiveOffice() {
             {currentChatgptCatalog.models.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
           </select>
         </label>}
-        <AppButton type="button" disabled={entrySubmitting || providerBusy || missingAccount || !modelDraft.model || !chatgptModelAvailable}
+        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={entrySubmitting || providerBusy || missingAccount || !modelDraft.model || !chatgptModelAvailable}
           onClick={() => {
             setEntrySubmitting(true);
             void act("provider-entry", { provider: "chatgpt", accountId: modelDraft.connectionId, model: modelDraft.model })
@@ -4112,6 +4122,7 @@ function LiveOffice() {
           }}>{entrySubmitting ? "Entering…" : "Enter office"}</AppButton>
       </div>}
       {actionError && <p role="alert">{actionError}</p>}
+      </div>
     </section>
   </main>;
 

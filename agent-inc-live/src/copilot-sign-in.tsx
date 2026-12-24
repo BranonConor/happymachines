@@ -17,10 +17,11 @@ async function request(fetcher: typeof fetch, path: string, body?: Record<string
     body: JSON.stringify(body), keepalive } : { cache: "no-store" });
 }
 
-export function CopilotSignIn({ fetcher, onConnected, disabled = false }: {
+export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = false }: {
   fetcher: typeof fetch;
   onConnected: (id?: string) => void | Promise<void>;
   disabled?: boolean;
+  entry?: boolean;
 }) {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [runtimeMessage, setRuntimeMessage] = useState("");
@@ -195,8 +196,9 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false }: {
       setMessage("Enter this one-time code on GitHub. HappyMachines will check for approval.");
     } catch (reason) {
       if (!retained || attemptRef.current === id) {
-        if (mounted.current) setError(reason instanceof Error ? reason.message : "Could not start GitHub sign-in.");
+        const startError = reason instanceof Error ? reason.message : "Could not start GitHub sign-in.";
         if (attemptRef.current === id) await cancelRef.current(!mounted.current);
+        if (mounted.current) setError(current => current ? `${startError} ${current}` : startError);
       }
     } finally { if (mounted.current && (!attemptRef.current || attemptRef.current === id)) setBusy(false); }
   };
@@ -212,17 +214,21 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false }: {
     }
   };
 
+  const serverSetup = <p>Server owner setup: register a GitHub OAuth App, enable device flow, then set
+    {" "}HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID in the server environment. A client secret is not needed for device-flow sign-in or refresh;
+    optionally set HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET if disconnect should also revoke the grant on GitHub.
+    The sign-in requests only read:user and offline_access; Copilot access still depends on GitHub account entitlement.</p>;
+
   return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
-    {runtimeMessage && <p role="status">{runtimeMessage}</p>}
+    {runtimeMessage && (entry ? <details className="provider-entry-details">
+      <summary>Why is Copilot unavailable?</summary><p>{runtimeMessage}</p>
+    </details> : <p role="status">{runtimeMessage}</p>)}
     {configured === false && !attemptId ? <>
       <p>GitHub Copilot sign-in is not configured for this server.</p>
-      <p>Server owner setup: register a GitHub OAuth App, enable device flow, then set
-        {" "}HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID in the server environment. A client secret is not needed for device-flow sign-in or refresh;
-        optionally set HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET if disconnect should also revoke the grant on GitHub.
-        The sign-in requests only read:user and offline_access; Copilot access still depends on GitHub account entitlement.</p>
+      {entry ? <details className="provider-entry-details"><summary>Server owner setup</summary>{serverSetup}</details> : serverSetup}
     </> : <>
-      <p>Sign in with GitHub’s one-time device code. The request asks to read your account identity and keep this connection active; repository access remains a separate decision.</p>
-      <p>HappyMachines stores the account’s access and refresh tokens as plaintext on this computer.</p>
+      <p>Sign in with a one-time GitHub code. This reads your account identity and keeps the connection active; repository access is separate.</p>
+      {!entry && <p>HappyMachines stores the account’s access and refresh tokens as plaintext on this computer.</p>}
       {attempt && <div className="copilot-device-code">
         <strong>{attempt.userCode}</strong>
         <a href={attempt.verificationUri} target="_blank" rel="noopener noreferrer">Open GitHub to enter the code</a>
@@ -239,7 +245,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false }: {
             onChange={event => setStorageConsent(event.target.checked)} />
           I agree to plaintext storage of this GitHub account’s access and refresh tokens on this computer.
         </label>
-        <AppButton type="button" className="overview-primary" disabled={configured !== true || busy || disabled || !browserId || !storageConsent}
+        <AppButton type="button" size={entry ? "lg" : undefined} className={entry ? "min-h-11 px-5" : "overview-primary"} disabled={configured !== true || busy || disabled || !browserId || !storageConsent}
           onClick={() => void start()}>Continue with GitHub</AppButton>
       </>}
     </>}

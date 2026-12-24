@@ -17,7 +17,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
     for (const width of [320, 1280]) {
-      const context = await browser.newContext({ viewport: { width, height: 900 } });
+      const context = await browser.newContext({ viewport: { width, height: width === 320 ? 420 : 900 }, hasTouch: width === 320 });
       const page = await context.newPage();
       const requests: string[] = [];
       const errors: string[] = [];
@@ -27,7 +27,8 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
       let oldRequested!: () => void;
       const oldStarted = new Promise<void>(resolve => { oldRequested = resolve; });
       page.on("pageerror", error => errors.push(error.message));
-      await page.addInitScript("window.EventSource = class { onmessage = null; addEventListener() {} close() {} };");
+      await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
+        let n = 0; if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-" + String(++n).padStart(12, "0");`);
       await page.route("http://office.test/**", async route => {
         const url = new URL(route.request().url());
         const path = url.pathname;
@@ -68,6 +69,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
       try {
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
         await page.getByRole("heading", { name: "Choose how your office works" }).waitFor();
+        if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-initial.png`) });
         assert.ok(requests.every(path => path === "/api/connections"),
           `Only local connection metadata may load before provider selection: ${requests.join(", ")}`);
         assert.equal(await page.locator("canvas").count(), 0);
@@ -77,10 +79,48 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         await page.keyboard.press("Space");
         await page.getByRole("region", { name: "GitHub Copilot account sign-in" }).waitFor();
         await page.getByText(/GitHub Copilot sign-in is not configured for this server/).waitFor();
+        await page.getByText(/Copilot account execution is disabled/).waitFor();
+        await page.getByText("Why is Copilot unavailable?").click();
         await page.getByText(/Copilot account runtime is disabled pending token-isolation verification/).waitFor();
+        await page.getByText(/unencrypted in a local plaintext file/).waitFor();
+        await page.getByText(/other processes running as your user, administrators, and backups/i).waitFor();
+        if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-copilot.png`) });
         await page.getByRole("radio", { name: "Claude Code" }).check();
         await page.getByText(/may require Anthropic approval/).waitFor();
         await page.getByRole("radio", { name: "ChatGPT" }).check();
+        const consent = page.getByRole("checkbox", { name: /plaintext storage for this ChatGPT/ });
+        const connect = page.getByRole("button", { name: "Continue with ChatGPT" });
+        assert.equal(await connect.isDisabled(), true);
+        await consent.check();
+        assert.equal(await connect.isEnabled(), true);
+        await consent.focus();
+        await page.keyboard.press("Tab");
+        assert.equal(await connect.evaluate(element => element === document.activeElement), true);
+        await consent.uncheck();
+        await page.waitForFunction(() => {
+          const button = Array.from(document.querySelectorAll("button")).find(item => item.textContent === "Continue with ChatGPT");
+          return button?.disabled === true;
+        });
+        if (process.env.HM_ENTRY_SCREENSHOTS) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-chatgpt.png`) });
+          await consent.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-consent.png`) });
+        }
+        if (width === 320) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.mouse.wheel(0, 600);
+          await page.waitForFunction(() => window.scrollY > 0);
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const cdp = await context.newCDPSession(page);
+          await cdp.send("Input.synthesizeScrollGesture", { x: 160, y: 300, yDistance: -450, gestureSourceType: "touch" });
+          await page.waitForFunction(() => window.scrollY > 0);
+          await cdp.detach();
+          await page.getByLabel("Account", { exact: true }).focus();
+          assert.ok(await page.evaluate(() => window.scrollY > 0), "keyboard focus must scroll the page to the entry action");
+          const account = await page.getByLabel("Account", { exact: true }).boundingBox();
+          assert.ok(account && account.y >= 0 && account.y + account.height <= 420, "focused account control must be visible");
+        }
         await page.getByRole("button", { name: "Load connected accounts" }).click();
         await page.getByLabel("Account", { exact: true }).selectOption("a");
         await oldStarted;
@@ -88,6 +128,18 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         await page.getByRole("option", { name: "Model b" }).waitFor({ state: "attached" });
         releaseOld();
         await page.getByLabel("Model", { exact: true }).selectOption("model-b");
+        if (process.env.HM_ENTRY_SCREENSHOTS) {
+          await page.getByRole("button", { name: "Enter office" }).scrollIntoViewIfNeeded();
+          await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-bottom.png`) });
+        }
+        if (width === 1280) {
+          await page.evaluate(() => { document.body.style.zoom = "2"; });
+          await page.getByRole("button", { name: "Enter office" }).focus();
+          const box = await page.getByRole("button", { name: "Enter office" }).boundingBox();
+          assert.ok(box && box.y >= 0 && box.y + box.height <= 900, "zoomed entry action must be visible");
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+          await page.evaluate(() => { document.body.style.zoom = ""; });
+        }
         await page.getByRole("button", { name: "Enter office" }).click();
         await page.getByRole("alert").getByText("Account changed. Review it and retry.").waitFor();
         assert.equal(await page.getByRole("option", { name: "Model a" }).count(), 0);
