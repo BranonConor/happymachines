@@ -22,3 +22,28 @@ test("skill selection retains bounded debugging and pixel-art guidance", () => {
     "happymachines-pixel-art",
   ]);
 });
+
+test("visual polish on application surfaces selects frontend design", () => {
+  for (const prompt of [
+    "Polish the chat panel",
+    "Make the workbench feel more modern",
+    "Refresh the layout of the settings screen",
+    "Improve the look and feel of agent-inc-live/src/office.tsx",
+  ]) {
+    assert.ok(selectedTaskSkills(prompt).includes("frontend-design"), prompt);
+  }
+});
+
+test("unrelated and functional tasks do not select visual design", () => {
+  for (const prompt of [
+    "Polish the provider documentation",
+    "Make the provider runtime more modern",
+    "Fix broken chat message ordering in the panel",
+    "Improve performance of the workbench",
+    "Polish the pixel art sprite",
+  ]) {
+    assert.ok(!selectedTaskSkills(prompt).includes("frontend-design"), prompt);
+  }
+  assert.ok(selectedTaskSkills("Polish the pixel art sprite").includes("happymachines-pixel-art"));
+  assert.ok(selectedTaskSkills("Fix broken chat message ordering in the panel").includes("systematic-debugging"));
+});

@@ -519,13 +519,17 @@ export function selectedTaskSkills(taskPrompt: string): string[] {
     path.includes("agent-inc-live/"));
   const hasGameContentFiles = requestedPaths.some(path => path.startsWith("agent-inc/game/") ||
     path.startsWith("public/assets/hd2d/") || path.startsWith("art-src/"));
+  const hasAppSurface = hasFrontendFiles ||
+    /\b(ui|hud|drawer|panel|button|component|chat|workbench|screen|page|interface|settings|composer|workspace|navigation)\b/.test(task);
+  const hasVisualPolishIntent = /\b(polish|polishing|modern|modernize|modernise|look and feel|visual(?:ly)?|aesthetic|styling|restyle|layout)\b/.test(task);
   const selected = new Set(["happymachines-engineering", "verification-before-completion"]);
   const add = (name: string) => { if (selected.size < 4) selected.add(name); };
   if (/\b(bug|broken|regression|failure|failing|doesn't work|not working|messed up|debug)\b/.test(task)) add("systematic-debugging");
   if (hasGameContentFiles || /\b(sprite|pixel art|animation|vfx|environment pack|world content|scene art)\b/.test(task)) {
     add("happymachines-pixel-art");
   }
-  if (/\b(new visual direction|redesign|visual design|design pass)\b/.test(task)) add("frontend-design");
+  if (/\b(new visual direction|redesign|visual design|design pass)\b/.test(task) ||
+      hasAppSurface && hasVisualPolishIntent) add("frontend-design");
   if (/\b(accessibility|accessible|responsive|keyboard|interaction)\b/.test(task)) add("web-design-guidelines");
   if (/\b(compound|composition|reusable|component api|component pattern)\b/.test(task)) add("vercel-composition-patterns");
   if (hasFrontendFiles || /\b(ui|hud|drawer|panel|button|component|css|style|layout|design|chat)\b/.test(task)) add("vercel-react-best-practices");
