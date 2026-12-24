@@ -102,8 +102,8 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
             const rect = element.getBoundingClientRect();
             return rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
           }), `Error fits ${viewport.width}x${viewport.height}`);
-          assert.match(await banner.innerText(), /Reconnect your account/);
-          assert.match(await alert.innerText(), /Reconnect your account/);
+          assert.match(await banner.innerText(), /Contact your server administrator/);
+          assert.match(await alert.innerText(), /Contact your server administrator/);
           assert.equal(agent.sessionConnection, "failed");
           await screenshot("retry-error");
           const help = page.getByRole("dialog", { name: "Copilot connection" });
@@ -114,7 +114,7 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
           await page.getByRole("button", { name: "Dismiss error" }).click();
           await page.getByRole("button", { name: "Copilot connection help" }).click();
           await help.waitFor();
-          assert.match(await help.innerText(), /Reconnect your GitHub account/);
+          assert.match(await help.innerText(), /Contact your server administrator/);
           assert.equal(await help.locator("input").count(), 0, "No credential entry in the browser");
           assert.ok(await help.evaluate(element => {
             const rect = element.getBoundingClientRect();

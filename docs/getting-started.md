@@ -145,8 +145,8 @@ the prompt, context, and tool content.
 
 ## Copilot authentication recovery
 
-Use **Copilot connection help** in a failed Copilot conversation to find
-reconnection guidance. **Retry setup** / **Retry agent connection** checks
+Use **Copilot connection help** in a failed ambient Copilot conversation to
+find recovery guidance. **Retry setup** / **Retry agent connection** checks
 again; it does not sign in, modify credentials, or change the saved profile.
 Your persona, workspace, and conversation remain saved after an auth failure.
 

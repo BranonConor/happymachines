@@ -393,7 +393,7 @@ export class SdkAdapter implements Adapter {
 
   private async probeCopilot(client: CopilotClient): Promise<void> {
     const status = await client.getAuthStatus();
-    if (!status.isAuthenticated) throw new Error(`GitHub Copilot CLI is not signed in for the HappyMachines server environment. Reconnect the account or contact your server administrator. ${status.statusMessage ?? ""}`.trim());
+    if (!status.isAuthenticated) throw new Error(`GitHub Copilot CLI is not signed in for the HappyMachines server environment. Contact your server administrator to restore this session's authentication. ${status.statusMessage ?? ""}`.trim());
   }
 
   async probe(profile: ModelProfile = COPILOT_PROFILE): Promise<void> {
@@ -413,7 +413,10 @@ export class SdkAdapter implements Adapter {
     }
     const client = await this.ready(profile);
     if (profile.engine === "github-copilot") {
-      await this.listCopilotAccountModels(client, profile);
+      const models = await this.listCopilotAccountModels(client, profile);
+      if (!models.some(model => model.id === profile.model)) {
+        throw new Error("The selected Copilot model is no longer available for this account. Choose an available model.");
+      }
       return;
     }
     await this.probeCopilot(client);

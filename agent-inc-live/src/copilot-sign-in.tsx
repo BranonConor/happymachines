@@ -21,9 +21,11 @@ async function request(fetcher: typeof fetch, path: string, body?: Record<string
     body: JSON.stringify(body), keepalive } : { cache: "no-store" });
 }
 
-export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = false }: {
+export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disabled = false, entry = false }: {
   fetcher: typeof fetch;
-  onConnected: (id?: string) => void | Promise<void>;
+  onConnected: (id?: string, freshAttemptId?: string) => void | Promise<void>;
+  onStart?: (attemptId: string) => void;
+  onCancel?: () => void;
   disabled?: boolean;
   entry?: boolean;
 }) {
@@ -57,6 +59,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
   const cancel = async (keepalive = false) => {
     const id = attemptRef.current;
     if (!id || !ownerRef.current || cancelling.current) return;
+    onCancel?.();
     cancelling.current = true;
     if (mounted.current) { setBusy(true); setError(""); }
     try {
@@ -151,7 +154,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
           } else if (result.status === "completed" && result.connectionId) {
             clearReference();
             setMessage(`${connectedMessage}${result.error ? ` ${result.error}` : ""}`);
-            try { await onConnectedRef.current(result.connectionId); }
+            try { await onConnectedRef.current(result.connectionId, result.error ? undefined : attempt.attemptId); }
             catch (reason) {
               if (active) setError(`GitHub account connected.${result.error ? ` ${result.error}` : ""} The account list could not be refreshed: ${reason instanceof Error ? reason.message : String(reason)}`);
             }
@@ -184,6 +187,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
       attemptRef.current = id;
       retained = true;
       setAttemptId(id);
+      onStart?.(id);
       const response = await request(fetcher, "/api/connections/copilot/start", { browserId, attemptId: id });
       const result = await response.json() as DeviceAttempt & { error?: string };
       if (!response.ok || result.attemptId !== id || !result.userCode || !result.verificationUri ||

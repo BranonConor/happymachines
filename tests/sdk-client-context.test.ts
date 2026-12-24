@@ -7,6 +7,8 @@ import { CopilotClient, type CopilotSession, type ResumeSessionConfig, type Sess
 import { SdkAdapter, type CopilotClientRouting } from "../server/sdk.js";
 import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
 import { WebSearch } from "../server/web-search.js";
+import { RoomController } from "../server/room.js";
+import { FileStore } from "../server/storage.js";
 
 type EventHandler = (event: { type: string; data: { content?: string; message?: string } }) => void;
 
@@ -17,6 +19,7 @@ class FixtureClient extends CopilotClient {
   startGate?: Promise<void>;
   startError?: Error;
   stopError?: Error;
+  accountModels = [{ id: "fixture-model", name: "Fixture model" }];
 
   constructor(readonly context: string) {
     super({ mode: "empty", baseDirectory: "/fixture", useLoggedInUser: false });
@@ -41,7 +44,7 @@ class FixtureClient extends CopilotClient {
   override get rpc(): CopilotClient["rpc"] {
     return { models: { list: async ({ gitHubToken }: { gitHubToken: string }) => {
       this.calls.push(`account-models:${gitHubToken}`);
-      return { models: [{ id: "fixture-model", name: "Fixture model" }] };
+      return { models: this.accountModels };
     } }, sandbox: { getHostSupport: async () => ({ supported: true, capabilities: [
       { name: "shell", supported: true }, { name: "denied_paths", supported: true }, { name: "network", supported: true }
     ] }) } } as unknown as CopilotClient["rpc"];
@@ -139,6 +142,43 @@ test("SDK operations retain the immutable client context selected for each profi
   }
   assert.equal(clients.get(a.id)!.calls.filter(call => call === "stop").length, 1);
   assert.equal(clients.get(b.id)!.calls.filter(call => call === "stop").length, 1);
+});
+
+test("account probe, create and resume reject an empty or stale model catalog", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-account-catalog-")));
+  const workspace = join(root, "workspace"), credentials = join(root, "credentials");
+  await Promise.all([mkdir(workspace), mkdir(credentials)]);
+  const client = new FixtureClient("copilot-account:account-a");
+  const routing: CopilotClientRouting = {
+    contextForProfile: () => ({ id: client.context }),
+    createClient: () => client,
+    tokenForProfile: async () => "fake-account-a",
+    tokenProviderForProfile: () => async () => ({ kind: "token", accessToken: "fake-account-a", expiresIn: 28_800 })
+  };
+  const adapter = new SdkAdapter(workspace, new WebSearch({}), undefined, undefined, routing, credentials);
+  const selected: ModelProfile = { id: "account", kind: "copilot", engine: "github-copilot",
+    connectionId: "account-a", model: "fixture-model" };
+  const store = new FileStore(join(root, "state.json"));
+  await store.write({ workspace, agents: [], connected: false, error: null, revision: 1 });
+  const room = await RoomController.open(adapter, store, workspace, join(root, "worktrees"));
+  try {
+    await room.addModelProfile(selected);
+    await room.chooseDefaultModelProfile(selected.id);
+    for (const models of [[], [{ id: "different-model", name: "Different" }]]) {
+      client.accountModels = models;
+      await assert.rejects(adapter.probe(selected), /model is no longer available/);
+      await assert.rejects(room.connect(true), /model is no longer available/);
+      assert.equal(room.state.connected, false);
+      await assert.rejects(adapter.create(workspace, permission, undefined, undefined, undefined, undefined, selected), /model is no longer available/);
+      await assert.rejects(adapter.resume("session", workspace, permission, undefined, undefined, undefined, selected), /model is no longer available/);
+    }
+    assert.equal(client.sessionConfigs.length, 0);
+    client.accountModels = [{ id: "fixture-model", name: "Fixture model" }];
+    await adapter.probe(selected);
+  } finally {
+    await room.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("default routing preserves one ambient client across existing profiles", async () => {

@@ -719,6 +719,7 @@ function LiveOffice() {
   const entryEpoch = useRef(0);
   const entryCommit = useRef(false);
   const entrySignInEpoch = useRef<number | null>(null);
+  const copilotEntryIntent = useRef<{ attemptId: string; epoch: number } | null>(null);
   const entryComplete = useRef<(id: string) => void>(() => {});
   const [providerBusy, setProviderBusy] = useState(false);
   const [chatgptSignInView, setChatgptSignInView] = useState<SignInView | null>(null);
@@ -989,11 +990,18 @@ function LiveOffice() {
       });
     return () => controller.abort();
   }, [providerPolicyAttempt]);
-  const onCopilotConnected = async (id?: string) => {
-    const epoch = entryEpoch.current;
+  const onCopilotConnected = async (id?: string, freshAttemptId?: string) => {
+    const intent = copilotEntryIntent.current;
+    await refreshProviderConnections();
+    if (id && freshAttemptId && intent?.attemptId === freshAttemptId && intent.epoch === entryEpoch.current &&
+      copilotEntryIntent.current === intent) {
+      copilotEntryIntent.current = null;
+      await prepareEntry(id, intent.epoch, "copilot");
+    }
+  };
+  const onCopilotSettingsConnected = async (id?: string) => {
     await refreshProviderConnections();
     if (id) setModelDraft(draft => draft.engine === "github-copilot" ? { ...draft, connectionId: id, model: "" } : draft);
-    if (id && entryProvider === "copilot" && epoch === entryEpoch.current) await prepareEntry(id, ++entryEpoch.current, "copilot");
   };
   useEffect(() => {
     if (sdkRoom?.providerEntry !== "required") return;
@@ -3863,7 +3871,7 @@ function LiveOffice() {
                   <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
                 {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
                   <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
-                <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || providerPolicy !== "ready"} />
+                <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotSettingsConnected} disabled={providerBusy || providerPolicy !== "ready"} />
                 <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT()}>
                   <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
                 </AppButton>
@@ -4148,7 +4156,7 @@ function LiveOffice() {
       {entryProvider === "copilot" && <div className="provider-entry-form">
         <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {
           if (entryCommit.current) return;
-          entryEpoch.current++;
+          entryEpoch.current++; copilotEntryIntent.current = null;
           setEntryWorking(false); setEntryAccountId(""); setEntryModels([]); setEntryIssue("");
           setEntryProvider("");
         }}>← Back to providers</button>
@@ -4158,7 +4166,7 @@ function LiveOffice() {
           {!providerConnections.some(item => item.provider === "copilot" && !item.disconnected) && <p>No connected GitHub accounts found.</p>}
           <label>Account
             <select aria-label="Account" value={entryAccountId} disabled={entryWorking || entrySubmitting || providerBusy}
-              onChange={event => { entryEpoch.current++; setEntryAccountId(event.target.value); setEntryModels([]); setEntryIssue(""); }}>
+              onChange={event => { entryEpoch.current++; copilotEntryIntent.current = null; setEntryAccountId(event.target.value); setEntryModels([]); setEntryIssue(""); }}>
               <option value="">Choose an account</option>
               {providerConnections.filter(item => item.provider === "copilot" && !item.disconnected).map(item =>
                 <option value={item.id} key={item.id}>{item.name || item.label}</option>)}
@@ -4167,7 +4175,10 @@ function LiveOffice() {
           <AppButton type="button" variant="outline" disabled={!entryAccountId || entryWorking || entrySubmitting || providerBusy || providerPolicy !== "ready"}
             onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, "copilot")}>Use account</AppButton>
         </details>
-        <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"} />
+        <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected}
+          onStart={attemptId => { copilotEntryIntent.current = { attemptId, epoch: ++entryEpoch.current }; }}
+          onCancel={() => { entryEpoch.current++; copilotEntryIntent.current = null; }}
+          disabled={providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"} />
         {entryWorking && <p role="status">Preparing your office…</p>}
         {entryIssue && <div><p role="alert">{entryIssue}</p>
           <AppButton type="button" disabled={entryWorking || entrySubmitting}

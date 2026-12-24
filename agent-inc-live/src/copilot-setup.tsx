@@ -5,7 +5,7 @@ export function isCopilotAuthenticationError(detail: string | undefined): boolea
   return !!detail && /GitHub Copilot CLI is not signed in/i.test(detail);
 }
 
-export const COPILOT_AUTH_SUMMARY = "Copilot authentication is unavailable. Reconnect your account or contact your server administrator.";
+export const COPILOT_AUTH_SUMMARY = "Copilot authentication is unavailable. Contact your server administrator to restore this session's authentication.";
 
 export function CopilotSetupHelp() {
   return <Dialog>
@@ -13,7 +13,7 @@ export function CopilotSetupHelp() {
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Copilot connection</DialogTitle>
-        <DialogDescription>Reconnect your GitHub account in Connected accounts. If the problem persists, contact your server administrator.</DialogDescription>
+        <DialogDescription>Contact your server administrator to restore authentication for this saved session.</DialogDescription>
       </DialogHeader>
     </DialogContent>
   </Dialog>;
