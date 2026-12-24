@@ -704,6 +704,8 @@ function LiveOffice() {
   const [assignmentModelProfileId, setAssignmentModelProfileId] = useState("");
   const [assignmentSubmitting, setAssignmentSubmitting] = useState(false);
   const [providerConnections, setProviderConnections] = useState<ProviderConnection[]>([]);
+  const [providerPolicy, setProviderPolicy] = useState<"checking" | "ready" | "unavailable">("checking");
+  const [providerPolicyAttempt, setProviderPolicyAttempt] = useState(0);
   const [entryProvider, setEntryProvider] = useState<"chatgpt" | "copilot" | "claude" | "">("");
   const [entryCopilotConfigured, setEntryCopilotConfigured] = useState<boolean | null>(null);
   const [entryCopilotStatusError, setEntryCopilotStatusError] = useState("");
@@ -728,9 +730,6 @@ function LiveOffice() {
   const [outcomeConfirmed, setOutcomeConfirmed] = useState(false);
   const [claudeTokenDraft, setClaudeTokenDraft] = useState("");
   const [claudeLabelDraft, setClaudeLabelDraft] = useState("");
-  const [chatgptStorageConsent, setChatgptStorageConsent] = useState(false);
-  const [claudeStorageConsent, setClaudeStorageConsent] = useState(false);
-  const [accountStorageConsent, setAccountStorageConsent] = useState<Record<string, boolean>>({});
   const [chatgptCatalog, setChatgptCatalog] = useState<{
     accountId: string; attempt: number; status: "loading" | "error" | "ready";
     models: { id: string; name: string }[]; error?: string;
@@ -931,7 +930,7 @@ function LiveOffice() {
     }
   };
   const prepareEntry = async (accountId: string, epoch = ++entryEpoch.current) => {
-    if (entryCommit.current) return;
+    if (entryCommit.current || providerPolicy !== "ready") return;
     setEntryAccountId(accountId);
     setEntryModels([]);
     setEntryModel("");
@@ -948,7 +947,6 @@ function LiveOffice() {
       if (!account || account.disconnected || !account.planUsage) {
         throw new Error("This account is not eligible for plan usage. Reconnect it and allow plan usage.");
       }
-      if (account.storageConsentRequired) throw new Error("This account needs plaintext storage consent before it can be used.");
       const response = await apiFetch(`/api/connections/chatgpt/models?id=${encodeURIComponent(accountId)}`, { cache: "no-store" });
       const result = await response.json() as { id: string; name: string }[] | { error?: string };
       if (!response.ok || !Array.isArray(result)) throw new Error(!Array.isArray(result) && result.error || "Could not load models. Retry.");
@@ -972,6 +970,22 @@ function LiveOffice() {
     if (epoch !== null && epoch === entryEpoch.current) void prepareEntry(id, epoch);
   };
   useEffect(() => () => { entryEpoch.current++; entrySignInEpoch.current = null; }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setProviderPolicy("checking");
+    void apiFetch("/api/connections/storage-policy", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error("Provider sign-in is unavailable. Update the server and try again.");
+        const result: unknown = await response.json();
+        if (!result || typeof result !== "object" || !("policy" in result) || result.policy !== "automatic-local-v1") {
+          throw new Error("Provider sign-in is unavailable. Update the server and try again.");
+        }
+        if (!controller.signal.aborted) setProviderPolicy("ready");
+      }).catch(() => {
+        if (!controller.signal.aborted) setProviderPolicy("unavailable");
+      });
+    return () => controller.abort();
+  }, [providerPolicyAttempt]);
   const onCopilotConnected = async (id?: string) => {
     await refreshProviderConnections();
     if (id) setModelDraft(draft => draft.engine === "github-copilot" ? { ...draft, connectionId: id, model: "" } : draft);
@@ -1047,9 +1061,7 @@ function LiveOffice() {
       .then(async response => {
         const result = await response.json() as { id: string; name: string }[] | { error?: string };
         if (!response.ok || !Array.isArray(result)) {
-          const message = !Array.isArray(result) && result.error?.startsWith("Plaintext credential storage consent is required.")
-            ? result.error : "Could not load models for this account. Check its connection above, then retry.";
-          throw new Error(message);
+          throw new Error("Could not load models for this account. Check its connection above, then retry.");
         }
         if (live) {
           const models = result.filter(item => !retiredChatGPTPlanModels.has(item.id));
@@ -1065,6 +1077,7 @@ function LiveOffice() {
   }, [modelDraft.engine, modelDraft.connectionId, missingAccount, chatgptCatalogAttempt]);
   const connectChatGPT = async (connectionId?: string) => {
     setActionError("");
+    if (providerPolicy !== "ready") { setActionError("Provider sign-in is unavailable. Update the server and try again."); return; }
     const session = chatgptSignIn.current;
     if (!session) { setActionError("ChatGPT sign-in is unavailable. Reload the app and try again."); return; }
     const popup = window.open("about:blank", "happymachines-chatgpt-auth", "popup,width=520,height=720");
@@ -1074,8 +1087,7 @@ function LiveOffice() {
       setEntryAccountId(""); setEntryModels([]); setEntryIssue("");
     }
     try {
-      const pending = session.start(popup, chatgptStorageConsent, connectionId);
-      setChatgptStorageConsent(false);
+      const pending = session.start(popup, connectionId);
       await pending;
     } catch (error) {
       popup.close();
@@ -1103,31 +1115,16 @@ function LiveOffice() {
   };
   const connectClaude = async () => {
     setActionError("");
+    if (providerPolicy !== "ready") { setActionError("Provider sign-in is unavailable. Update the server and try again."); return; }
     setProviderBusy(true);
     try {
       const response = await apiFetch("/api/connections/claude/connect", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: claudeTokenDraft, storageConsent: claudeStorageConsent,
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: claudeTokenDraft,
           ...(claudeLabelDraft.trim() ? { label: claudeLabelDraft.trim() } : {}) }) });
       const result = await response.json() as ProviderConnection | { error?: string };
       if (!response.ok || !("provider" in result)) throw new Error((result as { error?: string }).error ?? "Could not connect Claude Code.");
       setClaudeTokenDraft(""); setClaudeLabelDraft("");
-      setClaudeStorageConsent(false);
       await refreshProviderConnections();
-    } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
-    finally { setProviderBusy(false); }
-  };
-  const allowAccountStorage = async (item: ProviderConnection) => {
-    setActionError("");
-    setProviderBusy(true);
-    const key = `${item.provider}:${item.id}`;
-    try {
-      const response = await apiFetch("/api/connections/storage-consent", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: item.id, provider: item.provider, storageConsent: accountStorageConsent[key] === true }) });
-      const result = await response.json() as { connections?: ProviderConnection[]; error?: string };
-      if (!response.ok || !Array.isArray(result.connections)) throw new Error(result.error ?? "Could not save storage consent.");
-      setProviderConnections(result.connections);
-      setAccountStorageConsent(current => ({ ...current, [key]: false }));
-      setChatgptCatalogAttempt(attempt => attempt + 1);
     } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
     finally { setProviderBusy(false); }
   };
@@ -3847,10 +3844,10 @@ function LiveOffice() {
               <div className="activity-row overview-model">
                 <div className="activity-row-heading"><strong>Connected accounts</strong>
                   <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
-                <p>Credentials are stored unencrypted in a local plaintext file. File permissions do not protect them from other processes running as your user, administrators, or backups.</p>
-                <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy} />
-                <label className="overview-storage-consent"><input type="checkbox" checked={chatgptStorageConsent} onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
-                <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT()}>
+                {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
+                  <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
+                <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || providerPolicy !== "ready"} />
+                <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || providerPolicy !== "ready"} onClick={() => void connectChatGPT()}>
                   <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
                 </AppButton>
                 {chatgptSignInView && <div className="overview-sign-in-status">
@@ -3872,25 +3869,18 @@ function LiveOffice() {
                     <Input maxLength={80} value={claudeLabelDraft} placeholder="Claude Code"
                       onChange={event => setClaudeLabelDraft(event.target.value)} />
                   </label>
-                  <label className="overview-storage-consent"><input type="checkbox" checked={claudeStorageConsent} onChange={event => setClaudeStorageConsent(event.target.checked)} /> I agree to plaintext storage of this Claude Code token.</label>
-                  <AppButton type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim() || !claudeStorageConsent}>
+                  <AppButton type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim() || providerPolicy !== "ready"}>
                     <ProviderMark provider="claude-code" />Connect Claude Code
                   </AppButton>
-                  <small>Anthropic approval may be required for third-party Claude subscription use; storage consent does not grant provider approval. Disconnecting removes the token locally; revoke it in Claude account settings too.</small>
+                  <small>Anthropic approval may be required for third-party Claude subscription use. Disconnecting removes the account locally; revoke access in Claude account settings too.</small>
                 </form>
                 {providerConnections.map(item => <div className="activity-row overview-connected-account" key={`${item.provider}:${item.id}`}>
                   <div className="activity-row-heading"><strong>{item.disconnected ? item.label : item.name || item.label}</strong>
                     <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
                       item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" :
                       item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected · Copilot unavailable" : "Claude Code connected"}</Badge></div>
-                  {item.storageConsentRequired && <>
-                    <p>Storage consent is required before this account's credentials can be updated. Existing credentials remain unchanged until then.</p>
-                    <label className="overview-storage-consent"><input type="checkbox" checked={accountStorageConsent[`${item.provider}:${item.id}`] === true}
-                      onChange={event => setAccountStorageConsent(current => ({ ...current, [`${item.provider}:${item.id}`]: event.target.checked }))} /> I agree to plaintext credential storage for {item.name || item.label} and future updates.</label>
-                    <AppButton type="button" disabled={providerBusy || !accountStorageConsent[`${item.provider}:${item.id}`]} onClick={() => void allowAccountStorage(item)}>Allow storage for this account</AppButton>
-                  </>}
                   <div className="overview-actions">
-                    {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || !chatgptStorageConsent} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
+                    {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || providerPolicy !== "ready"} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
                     {!item.disconnected && <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>}
                   </div>
                 </div>)}
@@ -4139,11 +4129,13 @@ function LiveOffice() {
         <p role="alert">{entryCopilotStatusError}</p>
         <AppButton type="button" variant="outline" onClick={() => setEntryCopilotStatusAttempt(attempt => attempt + 1)}>Retry GitHub sign-in setup check</AppButton>
       </div>}
+      {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
+        <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
       {entryProvider === "copilot" && <div className="provider-entry-form">
         <button type="button" className="provider-entry-back" autoFocus onClick={() => setEntryProvider("")}>← Back to providers</button>
         <div className="provider-entry-heading"><h2>Connect GitHub</h2></div>
         <p>Signing in connects your GitHub account. Copilot is not available in the office.</p>
-        <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entrySubmitting} />
+        <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected} disabled={providerBusy || entrySubmitting || providerPolicy !== "ready"} />
       </div>}
       {entryProvider === "chatgpt" && <div className="provider-entry-form">
         <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {
@@ -4151,10 +4143,9 @@ function LiveOffice() {
           entryEpoch.current++; entrySignInEpoch.current = null;
           void chatgptSignIn.current?.cancel();
           setEntryWorking(false); setEntryAccountId(""); setEntryModels([]); setEntryIssue("");
-          setChatgptStorageConsent(false); setEntryProvider("");
+          setEntryProvider("");
         }}>← Back to providers</button>
         <div className="provider-entry-heading"><h2>Connect ChatGPT</h2><p>Sign in to enter your office.</p></div>
-        <p className="provider-entry-risk">Access and refresh tokens are stored unencrypted in a local plaintext file. Other processes running as your user, administrators, and backups can access them.</p>
         <details>
           <summary>Use a connected account</summary>
           <AppButton type="button" variant="outline" disabled={providerBusy || entryWorking || entrySubmitting}
@@ -4169,22 +4160,12 @@ function LiveOffice() {
                 <option value={item.id} key={item.id}>{item.name || item.label}{item.disconnected ? " (disconnected)" : !item.planUsage ? " (sign-in only)" : ""}</option>)}
             </select>
           </label>
-          {providerConnections.filter(item => item.provider === "chatgpt" && item.id === entryAccountId && item.storageConsentRequired).map(item =>
-            <div key={item.id}>
-              <label><input type="checkbox" checked={accountStorageConsent[`chatgpt:${item.id}`] === true}
-                onChange={event => setAccountStorageConsent(current => ({ ...current, [`chatgpt:${item.id}`]: event.target.checked }))} />
-                I agree to plaintext storage for this account and future updates.</label>
-              <AppButton type="button" disabled={providerBusy || !accountStorageConsent[`chatgpt:${item.id}`]}
-                onClick={() => void allowAccountStorage(item)}>Allow storage for this account</AppButton>
-            </div>)}
-          <AppButton type="button" variant="outline" disabled={!entryAccountId || entryWorking || entrySubmitting || providerBusy}
+          <AppButton type="button" variant="outline" disabled={!entryAccountId || entryWorking || entrySubmitting || providerBusy || providerPolicy !== "ready"}
             onClick={() => void prepareEntry(entryAccountId)}>Use account</AppButton>
-          <AppButton type="button" variant="outline" disabled={!entryAccountId || !chatgptStorageConsent || providerBusy || entryWorking || entrySubmitting}
+          <AppButton type="button" variant="outline" disabled={!entryAccountId || providerPolicy !== "ready" || providerBusy || entryWorking || entrySubmitting}
             onClick={() => void connectChatGPT(entryAccountId)}>Reconnect account</AppButton>
         </details>
-        <label><input type="checkbox" checked={chatgptStorageConsent}
-          onChange={event => setChatgptStorageConsent(event.target.checked)} /> I agree to plaintext storage for this ChatGPT sign-in and future credential refreshes.</label>
-        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={!chatgptSignInReady || providerBusy || entryWorking || entrySubmitting || !chatgptStorageConsent}
+        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={!chatgptSignInReady || providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"}
           onClick={() => void connectChatGPT()}>Continue with ChatGPT</AppButton>
         {chatgptSignInView && <div>
           <p role="status">{chatgptSignInView.message}</p>

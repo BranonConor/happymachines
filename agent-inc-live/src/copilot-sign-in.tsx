@@ -29,7 +29,6 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
 }) {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [browserId, setBrowserId] = useState("");
-  const [storageConsent, setStorageConsent] = useState(false);
   const [attempt, setAttempt] = useState<DeviceAttempt | null>(null);
   const [attemptId, setAttemptId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -173,7 +172,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
   }, [attempt, browserId, fetcher]);
 
   const start = async () => {
-    if (attemptRef.current || !browserId) return;
+    if (attemptRef.current || !browserId || disabled || configured !== true) return;
     setError("");
     setMessage("");
     setBusy(true);
@@ -185,7 +184,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
       attemptRef.current = id;
       retained = true;
       setAttemptId(id);
-      const response = await request(fetcher, "/api/connections/copilot/start", { browserId, attemptId: id, storageConsent });
+      const response = await request(fetcher, "/api/connections/copilot/start", { browserId, attemptId: id });
       const result = await response.json() as DeviceAttempt & { error?: string };
       if (!response.ok || result.attemptId !== id || !result.userCode || !result.verificationUri ||
         typeof result.expiresAt !== "number" || typeof result.intervalSeconds !== "number") {
@@ -193,7 +192,6 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
       }
       if (!mounted.current || cancelling.current || attemptRef.current !== id) return;
       setAttempt(result);
-      setStorageConsent(false);
       setMessage("Enter this one-time code on GitHub. HappyMachines will check for approval.");
     } catch (reason) {
       if (!retained || attemptRef.current === id) {
@@ -222,9 +220,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
       {entry && <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-setup-reason">Continue with GitHub</AppButton>}
     </> : <>
       {!entry && <p>Sign in with a one-time GitHub code. This reads your account identity and keeps the connection active; repository access is separate.</p>}
-      {!entry && <p>HappyMachines stores the account’s access and refresh tokens as plaintext on this computer.</p>}
       {entry && configured === null && <p role="status">Checking GitHub sign-in setup…</p>}
-      {entry && configured === true && !attemptId && <p className="provider-entry-risk">Your GitHub sign-in keys (access and refresh tokens) will be saved unencrypted on this computer. Other apps running as you and administrators can access them, and they may be included in backups.</p>}
       {attempt && <div className="copilot-device-code">
         <strong>{attempt.userCode}</strong>
         <a href={attempt.verificationUri} target="_blank" rel="noopener noreferrer">Open GitHub to enter the code</a>
@@ -236,12 +232,7 @@ export function CopilotSignIn({ fetcher, onConnected, disabled = false, entry = 
         {unknownReviewed && <AppButton type="button" variant="outline" disabled={busy}
           onClick={acknowledgeUnknown}>Acknowledge unknown outcome</AppButton>}
       </> : <>
-        <label className="overview-storage-consent">
-          <input type="checkbox" checked={storageConsent} disabled={busy}
-            onChange={event => setStorageConsent(event.target.checked)} />
-          I agree to save my GitHub sign-in keys (access and refresh tokens) unencrypted on this computer.
-        </label>
-        <AppButton type="button" size={entry ? "lg" : undefined} className={entry ? "min-h-11 px-5" : "overview-primary"} disabled={configured !== true || busy || disabled || !browserId || !storageConsent}
+        <AppButton type="button" size={entry ? "lg" : undefined} className={entry ? "min-h-11 px-5" : "overview-primary"} disabled={configured !== true || busy || disabled || !browserId}
           onClick={() => void start()}>Continue with GitHub</AppButton>
       </>}
     </>}

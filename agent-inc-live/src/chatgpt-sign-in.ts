@@ -17,7 +17,7 @@ export class ChatGPTSignInSession {
     if (!this.disposed) this.update(view);
   }
 
-  async start(popup: Popup, storageConsent: boolean, connectionId?: string): Promise<void> {
+  async start(popup: Popup, connectionId?: string): Promise<void> {
     if (this.attempt) throw new Error("Finish cancelling the previous ChatGPT sign-in first.");
     const attempt: Attempt = { popup, startedAt: this.now(), cancelRequested: false, cancelling: false };
     this.attempt = attempt;
@@ -30,7 +30,7 @@ export class ChatGPTSignInSession {
       const response = await this.request("/api/connections/chatgpt/start", { method: "POST",
         signal: AbortSignal.timeout(15_000),
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ browserId: this.browserId, storageConsent, ...(connectionId ? { connectionId } : {}) }) });
+        body: JSON.stringify({ browserId: this.browserId, ...(connectionId ? { connectionId } : {}) }) });
       const result = await response.json() as { authorizeUrl?: string; attemptId?: string; error?: string };
       if (!response.ok || !result.authorizeUrl || !result.attemptId) throw new Error(result.error ?? "Could not start ChatGPT sign-in.");
       attempt.id = result.attemptId;
