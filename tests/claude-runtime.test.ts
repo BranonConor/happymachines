@@ -11,7 +11,7 @@ import { ClaudeCodeSession, claudeSandboxSettings, draftClaudeMeetingPlan, draft
 import { createHappyMachinesMcpServer } from "../server/claude-tools.js";
 import { WebSearch } from "../server/web-search.js";
 import type { RepositoryGrant } from "../server/repository.js";
-import type { AgentPermissionRequest } from "../server/types.js";
+import type { AgentPermissionRequest, AgentRuntimeEvent } from "../server/types.js";
 import { SdkAdapter } from "../server/sdk.js";
 import { validateProfile } from "../server/providers.js";
 
@@ -49,6 +49,33 @@ test("Claude failed results emit one redacted terminal error and reject partial 
   assert.match(events[0], /"taskId":"task"/);
   await assert.rejects(draftClaudeMeetingPlan("/fixture", "fixture", secret, "plan", true, factory), /could not complete the plan/);
   await assert.rejects(draftClaudeTaskReview("/fixture", "fixture", secret, "review", true, factory), /could not complete the review/);
+});
+
+test("Claude reports an untagged process crash after a successful turn", async () => {
+  const secret = "synthetic-secret";
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => ({
+    initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "fixture" } as SDKMessage;
+      for await (const _ of args.prompt) {
+        yield { type: "result", subtype: "success", is_error: false, result: "", usage: {} } as SDKMessage;
+        throw new Error(`Synthetic process failure ${secret}`);
+      }
+    }
+  })) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", token: secret, apiKey: true,
+    sandbox: { enabled: true }, sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }),
+    permission: async () => ({ kind: "approve" }) }, factory);
+  const events: AgentRuntimeEvent[] = [];
+  let done!: () => void;
+  const failed = new Promise<void>(resolve => { done = resolve; });
+  session.onEvent(event => { events.push(event); if (event.type === "session.error") done(); });
+  await session.send("prompt", "task");
+  await failed;
+  assert.deepEqual(events.map(event => [event.type, event.taskId]), [["session.idle", "task"], ["session.error", undefined]]);
+  assert.doesNotMatch(JSON.stringify(events), /synthetic-secret/);
+  await assert.rejects(session.send("another prompt"), /not running/);
+  await session.disconnect();
 });
 
 test("Claude API readiness, create and resume revalidate account and model", async () => {

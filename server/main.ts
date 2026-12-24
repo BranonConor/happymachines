@@ -89,7 +89,7 @@ const copilotSignIn = new CopilotSignIn(connectionStore, {
 const copilotRuntimeRoot = resolve(root, "../.local/copilot-accounts");
 const adapter = new SdkAdapter(workspace, undefined, id => {
   const account = connectionStore.getClaude(id);
-  return account?.auth === "api-key" ? account.token : undefined;
+  return account?.auth === "api-key" && !connectionStore.isDisconnecting(id) ? account.token : undefined;
 },
   id => chatGPTSignIn.planAccessToken(id), {
     contextForProfile: profile => {

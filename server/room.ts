@@ -1071,6 +1071,7 @@ export class RoomController {
   /** Different review submissions for one task apply in arrival order. */
   private taskReviewQueues = new Map<string, Promise<void>>();
   private lifecycle = new Set<string>();
+  private providerDisconnectEpochs = new Map<string, number>();
   /** Agent creation can outlive its request; shutdown must settle it before stopping the provider. */
   private startupOperations = new Set<Promise<unknown>>();
   private reconnectTimers = new Map<string, NodeJS.Timeout>();
@@ -3383,6 +3384,8 @@ export class RoomController {
   }
 
   async disconnectProviderAccount(engine: "chatgpt-plan" | "claude-code" | "github-copilot", connectionId: string): Promise<void> {
+    const key = JSON.stringify([engine, connectionId]);
+    this.providerDisconnectEpochs.set(key, (this.providerDisconnectEpochs.get(key) ?? 0) + 1);
     const affected: Agent[] = [];
     for (const agent of this.state.agents) {
       if (agent.archived) continue;
@@ -7976,6 +7979,9 @@ export class RoomController {
       throw new Error("Complete this persona's setup before starting another assignment.");
     }
     const profile = this.profile(modelProfileId ?? previous.modelProfileId!);
+    const providerKey = profile.connectionId ? JSON.stringify([profile.engine, profile.connectionId]) : undefined;
+    const providerEpoch = providerKey ? this.providerDisconnectEpochs.get(providerKey) ?? 0 : 0;
+    const providerChanged = () => !!providerKey && (this.providerDisconnectEpochs.get(providerKey) ?? 0) !== providerEpoch;
     const guidance = personaGuidance(this.persona(agent.personaId!));
     if (guidance.length > MAX_GUIDANCE_LENGTH) throw new Error("Persona guidance exceeds the assignment limit.");
     sessionModel(profile);
@@ -7992,6 +7998,10 @@ export class RoomController {
         undefined, undefined, intent => this.requestAccessForAssignment(agentId, assignmentId, intent),
         fullName => this.researchGrant(agentId, assignmentId, fullName), profile,
         () => this.meetingTurns.has(agentId), guidance, this.teamProposalHandler(agentId, assignmentId, epoch));
+      if (providerChanged()) {
+        await session.disconnect();
+        throw new Error("The selected provider account disconnected while starting the assignment. Reconnect and try again.");
+      }
       if (this.state.assignments!.some(item => item.sessionId === session.sessionId)) {
         throw new Error("SDK returned an existing session identity; assignment was not changed.");
       }
@@ -8002,6 +8012,17 @@ export class RoomController {
           await session.disconnect();
           throw error;
         }
+      }
+      if (providerChanged()) {
+        await session.disconnect();
+        this.unsubscribers.get(agentId)?.();
+        this.sessions.delete(agentId);
+        this.unsubscribers.delete(agentId);
+        agent.phase = "error";
+        agent.sessionConnection = "failed";
+        agent.activity = "Assignment change interrupted · reconnect to resume";
+        await this.publish();
+        throw new Error("The selected provider account disconnected while starting the assignment. Reconnect and try again.");
       }
       this.unsubscribers.get(agentId)?.();
       this.sessions.delete(agentId);

@@ -1065,6 +1065,59 @@ test("disconnecting one subscription account aborts only matching agent sessions
   await room.close();
 });
 
+test("disconnect invalidates an in-flight target provider assignment without replacing the old session", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const agent = await createReady(room, 0);
+    const oldAssignment = agent.assignmentId;
+    const oldSession = adapter.sessions.get(agent.sessionId)!;
+    await room.addModelProfile({ id: "target-claude", kind: "anthropic", model: "fixture",
+      engine: "claude-code", connectionId: "target-account" });
+    let release!: () => void;
+    let started!: () => void;
+    adapter.createGate = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Promise<void>(resolve => { started = resolve; });
+    adapter.onCreateStarted = started;
+    const changing = room.newAssignment(agent.id, "", "target-claude");
+    await waiting;
+    await room.disconnectProviderAccount("claude-code", "target-account");
+    release();
+    await assert.rejects(changing, /disconnected while starting/);
+    const late = [...adapter.sessions.values()].find(session => session !== oldSession)!;
+    assert.equal(late.disconnects, 1);
+    assert.equal(oldSession.disconnects, 0);
+    assert.equal(agent.assignmentId, oldAssignment);
+    assert.equal(agent.phase, "idle");
+  } finally { await room.close(); }
+});
+
+test("disconnect during previous session shutdown cannot attach the new target session", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const agent = await createReady(room, 0);
+    const oldAssignment = agent.assignmentId;
+    const oldSession = adapter.sessions.get(agent.sessionId)!;
+    await room.addModelProfile({ id: "target-claude", kind: "anthropic", model: "fixture",
+      engine: "claude-code", connectionId: "target-account" });
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Promise<void>(resolve => { started = resolve; });
+    oldSession.disconnect = async () => { oldSession.disconnects++; started(); await gate; };
+    const changing = room.newAssignment(agent.id, "", "target-claude");
+    await waiting;
+    await room.disconnectProviderAccount("claude-code", "target-account");
+    release();
+    await assert.rejects(changing, /disconnected while starting/);
+    const late = [...adapter.sessions.values()].find(session => session !== oldSession)!;
+    assert.equal(late.disconnects, 1);
+    assert.equal(agent.assignmentId, oldAssignment);
+    assert.equal(agent.phase, "error");
+  } finally { await room.close(); }
+});
+
 test("Copilot model-list failures surface and provider credential is never recorded in a message", async () => {
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");

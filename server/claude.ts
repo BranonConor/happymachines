@@ -170,6 +170,7 @@ export class ClaudeCodeSession {
     const listeners = new Set<(event: AgentRuntimeEvent) => void>();
     let activeTaskId: string | undefined;
     let turnTerminal = false;
+    let terminalSucceeded = false;
     let assistantError: string | undefined;
     const hiddenSdkTaskIds = new Set<string>();
     const activeToolCalls = new Set<string>();
@@ -343,7 +344,10 @@ export class ClaudeCodeSession {
               if ("usage" in result && result.usage) tokenCount = Number(result.usage.input_tokens ?? 0) + Number(result.usage.output_tokens ?? 0);
               if (!turnTerminal) {
                 turnTerminal = true;
-                if (result.subtype === "success" && !result.is_error && !assistantError) emit({ type: "session.idle", data: {} });
+                if (result.subtype === "success" && !result.is_error && !assistantError) {
+                  terminalSucceeded = true;
+                  emit({ type: "session.idle", data: {} });
+                }
                 else emit({ type: "session.error", data: { message: assistantError ?? "Claude could not complete this request. Check the account and try again." } });
               }
             }
@@ -352,8 +356,9 @@ export class ClaudeCodeSession {
             }
           }
         } catch (error) {
-          if (!turnTerminal) {
+          if (!turnTerminal || terminalSucceeded) {
             turnTerminal = true;
+            terminalSucceeded = false;
             emit({ type: "session.error", data: { message: (error instanceof Error ? error.message : String(error)).replaceAll(options.token, "[redacted]") } });
           }
         } finally {
@@ -394,6 +399,7 @@ export class ClaudeCodeSession {
         }
         activeTaskId = taskId;
         turnTerminal = false;
+        terminalSucceeded = false;
         assistantError = undefined;
         try { activeInput.push(prompt); }
         catch (error) { activeTaskId = undefined; throw error; }
