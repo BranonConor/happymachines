@@ -380,6 +380,8 @@ test("server startup and OAuth callback do not select a default model profile", 
   const callback = source.slice(source.indexOf('if (url.pathname === "/auth/openai/callback"'),
     source.indexOf('if (url.pathname === "/" && request.method === "GET")'));
   assert.ok(callback.includes("await chatGPTSignIn.complete(url.searchParams)"));
+  assert.match(callback, /Return to HappyMachines to finish setup\./);
+  assert.doesNotMatch(callback, /select it as an agent engine/);
   for (const section of [startup, callback]) {
     assert.doesNotMatch(section, /chooseDefaultModelProfile|addModelProfile|useFirstChatGPTAccountForNewAgents|adapter\.probe/);
   }

@@ -193,7 +193,7 @@ const server = createServer(async (request, response) => {
       try {
         await chatGPTSignIn.complete(url.searchParams);
         response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-        response.end('<!doctype html><title>ChatGPT connected</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT connected</h1><p>Your ChatGPT account is connected to HappyMachines. Return to the app to select it as an agent engine.</p><button onclick="window.close()">Close this window</button></main>');
+        response.end('<!doctype html><title>ChatGPT connected</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT connected</h1><p>Your ChatGPT account is connected to HappyMachines. Return to HappyMachines to finish setup.</p><button onclick="window.close()">Close this window</button></main>');
       } catch (error) {
         response.writeHead(400, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         const detail = String(error instanceof Error ? error.message : error).replace(/[&<>"']/g, char =>
