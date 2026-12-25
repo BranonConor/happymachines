@@ -21,7 +21,8 @@ export type ClaudeCodeIdentityStatus = {
 type NativeClaudeStore = {
   isClaudeNativeEnabled(): boolean;
   isDisconnecting(id: string): boolean;
-  setClaudeNativeEnabled(enabled: boolean): Promise<void>;
+  epoch(id: string): number;
+  setClaudeNativeEnabled(enabled: boolean, guard?: () => void): Promise<void>;
 };
 type CliResult = { code: number | null; stdout: string };
 type IdentityOptions = {
@@ -130,9 +131,6 @@ export class ClaudeCodeIdentity {
     }
     try {
       const result = await this.runStatus(executable, this.env);
-      if (result.code !== 0) {
-        throw new Error(`Claude Code authentication status exited with code ${result.code ?? "unknown"}. Run \`claude auth status\` in Claude Code's own terminal and retry.`);
-      }
       let parsed: unknown;
       try { parsed = JSON.parse(result.stdout); }
       catch { throw new Error("Claude Code did not return valid JSON from `claude auth status`. Update Claude Code and retry."); }
@@ -140,6 +138,9 @@ export class ClaudeCodeIdentity {
         throw new Error("Claude Code returned an unsupported authentication status. Update Claude Code and retry.");
       }
       const authenticated = (parsed as { loggedIn: boolean }).loggedIn;
+      if (result.code !== (authenticated ? 0 : 1)) {
+        throw new Error(`Claude Code returned an inconsistent authentication status (exit ${result.code ?? "unknown"}, loggedIn ${authenticated}). Run \`claude auth status\` in Claude Code's own terminal and retry.`);
+      }
       return { available: true, authenticated,
         connected: authenticated && this.store.isClaudeNativeEnabled() &&
           !this.store.isDisconnecting(CLAUDE_NATIVE_CONNECTION_ID) };
@@ -150,26 +151,39 @@ export class ClaudeCodeIdentity {
   }
 
   async connect(): Promise<{ state: "connected" | "waiting" | "manual" | "unavailable"; message: string }> {
+    const epoch = this.store.epoch(CLAUDE_NATIVE_CONNECTION_ID);
+    const assertCurrent = () => {
+      if (this.store.epoch(CLAUDE_NATIVE_CONNECTION_ID) !== epoch ||
+        this.store.isDisconnecting(CLAUDE_NATIVE_CONNECTION_ID)) {
+        throw new Error("Claude Code connection was cancelled by a disconnect; reconnect explicitly to continue.");
+      }
+    };
     const executable = await this.resolveExecutable(this.env, this.platform);
+    assertCurrent();
     if (!executable) {
       return { state: "unavailable",
         message: "Claude Code CLI was not found on the HappyMachines server PATH. Install Claude Code and restart the server." };
     }
     const status = await this.status();
+    assertCurrent();
     if (status.error) return { state: "unavailable", message: status.error };
     if (status.authenticated) {
-      await this.store.setClaudeNativeEnabled(true);
+      await this.store.setClaudeNativeEnabled(true, assertCurrent);
       return { state: "connected", message: "Using the Claude Code identity already signed in on this machine." };
     }
     if (this.platform !== "darwin") {
       return { state: "manual", message: "Automatic terminal launch is not supported on this platform. Open your own terminal, run `claude auth login`, then refresh Claude Code status. HappyMachines will not relay sign-in codes or credentials." };
     }
-    await this.store.setClaudeNativeEnabled(true);
+    await this.store.setClaudeNativeEnabled(true, assertCurrent);
     try {
       await this.openTerminal(executable, this.env);
+      assertCurrent();
       return { state: "waiting", message: "Claude Code opened its own Terminal sign-in. Choose any authentication method offered there. HappyMachines does not receive sign-in codes or credentials." };
     } catch (error) {
-      await this.store.setClaudeNativeEnabled(false);
+      if (this.store.epoch(CLAUDE_NATIVE_CONNECTION_ID) === epoch &&
+        !this.store.isDisconnecting(CLAUDE_NATIVE_CONNECTION_ID)) {
+        await this.store.setClaudeNativeEnabled(false, assertCurrent);
+      }
       throw error;
     }
   }

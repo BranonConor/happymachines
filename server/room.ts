@@ -3386,6 +3386,7 @@ export class RoomController {
 
   async disconnectProviderAccount(engine: "chatgpt-plan" | "claude-code" | "github-copilot", connectionId: string): Promise<void> {
     const affected: Agent[] = [];
+    const shutdownFailures: unknown[] = [];
     for (const agent of this.state.agents) {
       if (agent.archived) continue;
       const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
@@ -3400,8 +3401,8 @@ export class RoomController {
     for (const agent of affected) {
       this.clearReconnect(agent.id);
       this.finishAssistantBuffer(agent, true);
-      // Publish the intent before awaiting provider shutdown so an in-flight
-      // reconnect can see the revocation and discard any late session result.
+      // Revoke the assignment in memory before awaiting shutdown so an
+      // in-flight reconnect can discard any late session result.
       agent.phase = "error";
       agent.sessionConnection = "failed";
       if (agent.sessionStartup) agent.sessionStartup = "failed";
@@ -3413,13 +3414,20 @@ export class RoomController {
       if (agent.accessRequest) this.resolveAccess(agent.id, agent.accessRequest.id, "denied", "Provider account disconnected.");
       this.unsubscribers.get(agent.id)?.();
       this.unsubscribers.delete(agent.id);
-      this.sessions.delete(agent.id);
       if (session) {
         await session.abort().catch(() => {});
-        await session.disconnect().catch(() => {});
+        try {
+          await session.disconnect();
+          this.sessions.delete(agent.id);
+        } catch (error) {
+          shutdownFailures.push(error);
+        }
       }
     }
     if (affected.length) await this.publish();
+    if (shutdownFailures.length) {
+      throw new AggregateError(shutdownFailures, `Could not confirm shutdown of ${shutdownFailures.length} ${engine} session${shutdownFailures.length === 1 ? "" : "s"}.`);
+    }
   }
 
   async listCopilotModels(): Promise<{ id: string; name: string }[]> {

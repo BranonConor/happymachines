@@ -311,13 +311,17 @@ export class SdkAdapter implements Adapter {
     proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
     const identity = this.requireNativeClaude(profile, "Claude Code session");
     const operation = identity.beginOperation();
+    let queryStarted = false;
+    let shutdownConfirmed = false;
     try {
       const executable = await identity.requireExecutable();
       if (operation.signal.aborted) throw new Error("Claude Code session startup was cancelled by disconnect.");
       const context = await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository);
       if (operation.signal.aborted) throw new Error("Claude Code session startup was cancelled by disconnect.");
+      queryStarted = true;
       const session = await this.startClaudeSession({ cwd: context.cwd, model: profile.model, executable, repository,
         ...(sessionId ? { sessionId } : {}), permission, isMeetingTurn, signal: operation.signal,
+        onShutdownConfirmed: () => { shutdownConfirmed = true; operation.release(); },
         sandbox: context.sandbox,
         sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),
         mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, isMeetingTurn, proposeTeamWork),
@@ -329,12 +333,12 @@ export class SdkAdapter implements Adapter {
       }
       const disconnect = session.disconnect.bind(session);
       session.disconnect = async () => {
-        try { await disconnect(); }
-        finally { operation.release(); }
+        await disconnect();
+        operation.release();
       };
       return session;
     } catch (error) {
-      operation.release();
+      if (!queryStarted || shutdownConfirmed) operation.release();
       throw error;
     }
   }

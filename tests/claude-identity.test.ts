@@ -19,6 +19,7 @@ if [ "\${ANTHROPIC_API_KEY+x}" = x ] || [ "\${CLAUDE_CODE_OAUTH_TOKEN+x}" = x ];
   exit 3
 fi
 printf '%s' '{"loggedIn":false,"authMethod":"none","configDirectory":"/not-read"}'
+exit 1
 `);
     await chmod(cli, 0o700);
     const identity = new ClaudeCodeIdentity(store, {
@@ -47,7 +48,7 @@ test("native identity connects, selects only CLI default, and disconnects withou
       platform: "darwin",
       env: { HOME: root, PATH: "/synthetic" },
       resolveExecutable: async () => "/synthetic/claude",
-      runStatus: async () => ({ code: 0, stdout: JSON.stringify({ loggedIn: authenticated }) }),
+      runStatus: async () => ({ code: authenticated ? 0 : 1, stdout: JSON.stringify({ loggedIn: authenticated }) }),
       openTerminal: async executable => { launched.push(executable); }
     });
     const login = await identity.connect();
@@ -112,6 +113,33 @@ test("disconnect invalidates an executable check already in flight", async () =>
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("a completed disconnect invalidates a held native connect status check", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hm-claude-connect-disconnect-race-"));
+  const store = new ConnectionStore(join(root, "connections.json"));
+  let release!: () => void;
+  let started!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  try {
+    await store.init();
+    await store.setClaudeNativeEnabled(true);
+    const identity = new ClaudeCodeIdentity(store, {
+      platform: "darwin",
+      resolveExecutable: async () => "/synthetic/claude",
+      runStatus: async () => { started(); await waiting; return { code: 0, stdout: '{"loggedIn":true}' }; },
+      openTerminal: async () => { throw new Error("A stale connect must not open Terminal."); }
+    });
+    const connecting = identity.connect();
+    await entered;
+    await store.beginDisconnect(CLAUDE_NATIVE_CONNECTION_ID);
+    await identity.disconnect();
+    await store.endDisconnect(CLAUDE_NATIVE_CONNECTION_ID);
+    release();
+    await assert.rejects(connecting, /cancelled by a disconnect/);
+    assert.equal(store.isClaudeNativeEnabled(), false);
+  } finally { release(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("missing, malformed and failed CLI status remain actionable and never enable an identity", async () => {
   const root = await mkdtemp(join(tmpdir(), "hm-claude-native-failure-"));
   const store = new ConnectionStore(join(root, "connections.json"));
@@ -139,7 +167,7 @@ test("missing, malformed and failed CLI status remain actionable and never enabl
     });
     const unsuccessfulStatus = await unsuccessful.status();
     assert.equal(unsuccessfulStatus.connected, false);
-    assert.match(unsuccessfulStatus.error ?? "", /exited with code 1/);
+    assert.match(unsuccessfulStatus.error ?? "", /inconsistent authentication status/);
 
     const failed = new ClaudeCodeIdentity(store, {
       platform: "linux", resolveExecutable: async () => "/synthetic/claude",

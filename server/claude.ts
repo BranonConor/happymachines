@@ -49,6 +49,19 @@ function abortPromise(signal: AbortSignal, message: string): { promise: Promise<
   return { promise, dispose: () => { if (handler) signal.removeEventListener("abort", handler); } };
 }
 
+async function settlePumpWithin(pump: Promise<void>, timeoutMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const settled = await Promise.race([
+      pump.then(() => true, () => true),
+      new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); })
+    ]);
+    if (!settled) throw new Error("Claude Code query did not terminate after close and abort; shutdown could not be confirmed.");
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function overlaps(left: string, right: string): boolean {
   const inside = (parent: string, child: string) => {
     const path = relative(parent, child);
@@ -231,6 +244,7 @@ class MessageQueue implements AsyncIterable<SDKUserMessage> {
 export class ClaudeCodeSession {
   static async start(options: { cwd: string; model: string; executable: string; sessionId?: string; permission: Permission;
     isMeetingTurn?: () => boolean; guidance?: string; sandbox: SandboxSettings; signal?: AbortSignal;
+    onShutdownConfirmed?: () => void;
     repository?: RepositoryGrant;
     sandboxForDirectory: (cwd: string, repository?: RepositoryGrant) => Promise<{ cwd: string; sandbox: SandboxSettings }>;
     mcpServers?: () => Record<string, import("@anthropic-ai/claude-agent-sdk").McpSdkServerConfigWithInstance> },
@@ -265,13 +279,26 @@ export class ClaudeCodeSession {
     let processQuery!: ReturnType<typeof query>;
     let pump!: Promise<void>;
     let queryAbortController: AbortController | undefined;
-    const abortForDisconnect = () => {
-      disposed = true;
-      running = false;
-      input?.close();
-      queryAbortController?.abort(options.signal?.reason);
-      processQuery?.close();
+    let shutdownPromise: Promise<void> | undefined;
+    const stopQuery = (reason?: unknown): Promise<void> => {
+      if (!shutdownPromise) {
+        disposed = true;
+        running = false;
+        queryAbortController?.abort(reason);
+        input?.close();
+        processQuery?.close();
+        shutdownPromise = pump.then(() => undefined, () => undefined);
+      }
+      return settlePumpWithin(shutdownPromise, 1_000);
     };
+    const stopFailedLaunch = async (reason?: unknown): Promise<void> => {
+      running = false;
+      queryAbortController?.abort(reason);
+      input?.close();
+      processQuery?.close();
+      await settlePumpWithin(pump, 1_000);
+    };
+    const abortForDisconnect = () => { void stopQuery(options.signal?.reason).catch(() => {}); };
     options.signal?.addEventListener("abort", abortForDisconnect, { once: true });
     const emitTerminal = (event: Extract<AgentRuntimeEvent, { type: "session.idle" | "session.error" }>) => {
       if (terminalEventEmitted) return;
@@ -279,7 +306,7 @@ export class ClaudeCodeSession {
       if (event.type === "session.error") terminalErrorEmitted = true;
       emit(event);
     };
-    const launch = async (resume?: string): Promise<void> => {
+    const launch = async (resume?: string, initial = false): Promise<void> => {
       if (disposed || options.signal?.aborted) throw new Error("Claude Code session was disconnected before launch.");
       let terminated = false;
       input = new MessageQueue();
@@ -334,11 +361,6 @@ export class ClaudeCodeSession {
       let resolveSessionId!: (id: string) => void;
       const sessionIdReady = new Promise<string>(resolve => { resolveSessionId = resolve; });
       const init = processQuery.initializationResult();
-      let rejectLaunchAbort!: (error: Error) => void;
-      const abortPromise = new Promise<never>((_resolve, reject) => { rejectLaunchAbort = reject; });
-      const handleLaunchAbort = () => rejectLaunchAbort(new Error("Claude Code session was disconnected during initialization."));
-      if (options.signal?.aborted) handleLaunchAbort();
-      else options.signal?.addEventListener("abort", handleLaunchAbort, { once: true });
       pump = (async () => {
         try {
           for await (const message of processQuery) {
@@ -458,27 +480,38 @@ export class ClaudeCodeSession {
           }
         }
       })();
+      void pump.then(
+        () => { if (disposed) options.onShutdownConfirmed?.(); },
+        () => { if (disposed) options.onShutdownConfirmed?.(); }
+      );
       let timeoutHandle: NodeJS.Timeout;
       const timeout = new Promise<never>((_, reject) => {
         timeoutHandle = setTimeout(() => reject(new Error("Claude Code did not initialize in time.")), 30_000);
       });
+      const cancelled = options.signal
+        ? abortPromise(options.signal, "Claude Code session was disconnected during initialization.")
+        : undefined;
       try {
-        await Promise.race([init, timeout, abortPromise]);
-        currentSessionId = await Promise.race([sessionIdReady, timeout]);
+        await Promise.race([init, timeout, ...(cancelled ? [cancelled.promise] : [])]);
+        currentSessionId = await Promise.race([sessionIdReady, timeout, ...(cancelled ? [cancelled.promise] : [])]);
         if (disposed || options.signal?.aborted) throw new Error("Claude Code session was disconnected during initialization.");
         if (terminated) throw new Error("Claude Code session ended during initialization.");
         running = true;
       } catch (error) {
-        input.close();
-        processQuery.close();
-        await pump;
+        try {
+          if (initial || disposed || options.signal?.aborted) await stopQuery(error);
+          else await stopFailedLaunch(error);
+        }
+        catch (cleanupError) {
+          throw new AggregateError([error, cleanupError], "Claude Code startup failed and query shutdown could not be confirmed.");
+        }
         throw error;
       } finally {
         clearTimeout(timeoutHandle!);
-        options.signal?.removeEventListener("abort", handleLaunchAbort);
+        cancelled?.dispose();
       }
     };
-    try { await launch(options.sessionId); }
+    try { await launch(options.sessionId, true); }
     catch (error) {
       options.signal?.removeEventListener("abort", abortForDisconnect);
       throw error;
@@ -526,14 +559,8 @@ export class ClaudeCodeSession {
       getUsage: async () => ({ tokens: tokenCount, calls, filesChanged, startedAt: startTime }),
       onEvent: handler => { listeners.add(handler); return () => listeners.delete(handler); },
       disconnect: async () => {
-        if (disposed) return;
-        disposed = true;
-        running = false;
         options.signal?.removeEventListener("abort", abortForDisconnect);
-        queryAbortController?.abort();
-        input.close();
-        processQuery.close();
-        await pump;
+        await stopQuery();
       }
     };
   }

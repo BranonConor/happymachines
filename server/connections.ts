@@ -40,6 +40,16 @@ type RevokeTiming = { now: () => number; delay: (ms: number) => Promise<void>; r
 
 function randomSecret(bytes = 32): string { return randomBytes(bytes).toString("base64url"); }
 
+function legacyClaudeTokenLiterals(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const record = item as Record<string, unknown>;
+    return record.provider === "claude" && typeof record.token === "string" && record.token.length > 0
+      ? [record.token] : [];
+  });
+}
+
 async function syncCredentialDirectory(directory: string): Promise<void> {
   const handle = await open(directory, "r");
   try { await handle.sync(); } finally { await handle.close(); }
@@ -87,6 +97,7 @@ export class ConnectionStore {
       this.#output.register([
         ...this.data.credentials.flatMap(item => [item.idToken, item.accessToken, item.refreshToken]),
         ...(this.data.copilotCredentials ?? []).flatMap(item => [item.accessToken, item.refreshToken]),
+        ...legacyClaudeTokenLiterals((this.data as CredentialFile & { claudeCredentials?: unknown }).claudeCredentials),
       ]);
       if (needsInitialWrite) await this.persist(this.data, () => {});
       await chmod(dirname(this.file), 0o700);
@@ -225,8 +236,9 @@ export class ConnectionStore {
     }, committed, failed);
   }
   isClaudeNativeEnabled(): boolean { return this.data.claudeNativeEnabled === true; }
-  async setClaudeNativeEnabled(enabled: boolean): Promise<void> {
+  async setClaudeNativeEnabled(enabled: boolean, guard?: () => void): Promise<void> {
     await this.mutate(current => {
+      guard?.();
       if (enabled && this.disconnecting.has(CLAUDE_NATIVE_CONNECTION_ID)) {
         throw new Error("The native Claude Code identity is being disconnected.");
       }

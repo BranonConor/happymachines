@@ -62,6 +62,7 @@ class MockSession implements LiveSession {
   aborts = 0;
   abortError: Error | null = null;
   disconnects = 0;
+  disconnectError: Error | null = null;
   subscriptions = 0;
   directory = "";
   handlers = new Set<(event: AgentRuntimeEvent) => void>();
@@ -93,7 +94,10 @@ class MockSession implements LiveSession {
       this.taskId = undefined;
     }
   }
-  async disconnect(): Promise<void> { this.disconnects++; }
+  async disconnect(): Promise<void> {
+    this.disconnects++;
+    if (this.disconnectError) throw this.disconnectError;
+  }
 }
 class MockAdapter implements Adapter {
   nextSession = 1;
@@ -1064,6 +1068,27 @@ test("disconnecting one subscription account aborts only matching agent sessions
   assert.equal(room.state.assignments!.at(-1)?.modelProfileId, "chatgpt-next");
   assert.equal(room.state.agents[0].phase, "idle");
   await room.close();
+});
+
+test("provider account disconnect reports an unconfirmed session shutdown", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  await room.addModelProfile({ id: "chatgpt-test", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  await room.chooseDefaultModelProfile("chatgpt-test");
+  const agent = await createReady(room, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  session.disconnectError = new Error("Synthetic shutdown timeout");
+  await assert.rejects(room.disconnectProviderAccount("chatgpt-plan", "chatgpt-account"),
+    /Could not confirm shutdown of 1 chatgpt-plan session/);
+  assert.equal(session.disconnects, 1);
+  assert.equal(session.handlers.size, 0);
+  assert.equal(agent.sessionConnection, "failed");
+  assert.match(agent.activity, /Provider disconnected/);
+  assert.equal((store.saved as Room).agents[0].sessionConnection, "failed",
+    "disconnect intent is persisted even when provider shutdown cannot be verified");
+  await assert.rejects(room.close(), /Synthetic shutdown timeout/);
 });
 
 test("Copilot model-list failures surface and provider credential is never recorded in a message", async () => {

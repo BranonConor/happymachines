@@ -121,6 +121,50 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("native adapter retains operation tracking until the SDK pump actually settles", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-shutdown-tracking-")));
+  const credentials = join(root, "credentials");
+  const scratch = join(root, "scratch");
+  const operations = new Set<AbortController>();
+  let releaseStream!: () => void;
+  const blockedStream = new Promise<void>(resolve => { releaseStream = resolve; });
+  const factory = (() => ({
+    initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "held-shutdown-session" } as SDKMessage;
+      await blockedStream;
+    }
+  })) as unknown as typeof query;
+  class FixtureAdapter extends SdkAdapter {
+    protected override startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]) {
+      return ClaudeCodeSession.start(options, factory);
+    }
+  }
+  try {
+    await Promise.all([mkdir(credentials), mkdir(scratch)]);
+    const identity = {
+      requireExecutable: async () => "/synthetic/claude",
+      models: async () => [{ id: "default", name: "Default" }],
+      beginOperation: () => {
+        const controller = new AbortController();
+        operations.add(controller);
+        return { signal: controller.signal, release: () => { operations.delete(controller); } };
+      }
+    };
+    const adapter = new FixtureAdapter(root, new WebSearch({}), identity, undefined, undefined, credentials);
+    const profile = validateProfile({ id: "claude-native", kind: "anthropic", model: "default",
+      engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID });
+    const session = await adapter.create(scratch, async () => ({ kind: "reject", feedback: "Fixture denial" }),
+      undefined, undefined, undefined, undefined, profile);
+    try {
+      await assert.rejects(session.disconnect(), /shutdown could not be confirmed/);
+      assert.equal(operations.size, 1, "failed shutdown must retain native identity tracking");
+    } finally { releaseStream(); }
+    await session.disconnect();
+    assert.equal(operations.size, 0, "tracking is released after the provider pump settles");
+  } finally { releaseStream(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("native identity disconnect aborts a pending Claude SDK initialization", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-start-cancel-")));
   const credentials = join(root, "credentials");
@@ -167,6 +211,79 @@ test("native identity disconnect aborts a pending Claude SDK initialization", as
     assert.equal(operations.size, 0);
     assert.ok(closed >= 1);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Claude startup aborts while waiting for session init and bounds non-cooperative pump cleanup", {
+  timeout: 3_000
+}, async () => {
+  let releaseStream!: () => void;
+  let initializationCalled!: () => void;
+  const initializationStarted = new Promise<void>(resolve => { initializationCalled = resolve; });
+  const blockedStream = new Promise<void>(resolve => { releaseStream = resolve; });
+  const factory = (() => ({
+    initializationResult: async () => { initializationCalled(); return {}; },
+    close: () => {},
+    interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      await blockedStream;
+      yield { type: "system", subtype: "init", session_id: "late-session-init" } as SDKMessage;
+    }
+  })) as unknown as typeof query;
+  const controller = new AbortController();
+  const startedAt = Date.now();
+  try {
+    const starting = ClaudeCodeSession.start({ cwd: "/fixture", model: "default", executable: "/synthetic/claude",
+      permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+      signal: controller.signal,
+      sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }) }, factory);
+    await initializationStarted;
+    controller.abort();
+    await assert.rejects(starting, /startup failed and query shutdown could not be confirmed/);
+    assert.ok(Date.now() - startedAt < 2_000, "startup cancellation must not await the held pump or the 30-second init timeout");
+  } finally { releaseStream(); }
+});
+
+test("Claude disconnect waits for a cooperative SDK pump to finish", async () => {
+  let releaseStream!: () => void;
+  let pumpSettled = false;
+  const blockedStream = new Promise<void>(resolve => { releaseStream = resolve; });
+  const factory = (() => ({
+    initializationResult: async () => ({}),
+    close: () => { releaseStream(); },
+    interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      try {
+        yield { type: "system", subtype: "init", session_id: "cooperative-session" } as SDKMessage;
+        await blockedStream;
+      } finally { pumpSettled = true; }
+    }
+  })) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "default", executable: "/synthetic/claude",
+    permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }) }, factory);
+  await session.disconnect();
+  assert.equal(pumpSettled, true);
+});
+
+test("Claude disconnect rejects when a non-cooperative SDK pump cannot be confirmed stopped", async () => {
+  let releaseStream!: () => void;
+  const blockedStream = new Promise<void>(resolve => { releaseStream = resolve; });
+  const factory = (() => ({
+    initializationResult: async () => ({}),
+    close: () => {},
+    interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "uncooperative-session" } as SDKMessage;
+      await blockedStream;
+    }
+  })) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "default", executable: "/synthetic/claude",
+    permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }) }, factory);
+  try {
+    await assert.rejects(session.disconnect(), /shutdown could not be confirmed/);
+  } finally { releaseStream(); }
+  await session.disconnect();
 });
 
 test("Claude relaunch retains computed credential policy across directory changes and rejects invalid changes before interrupt", async () => {

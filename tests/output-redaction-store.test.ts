@@ -105,7 +105,7 @@ test("ChatGPT candidates are registered before a token-bearing verifier can fail
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("legacy Claude records are preserved without entering the native identity or credential redactor", async () => {
+test("legacy Claude records are preserved and token literals remain redacted without becoming native auth", async () => {
   const root = await mkdtemp(join(tmpdir(), "redaction-capacity-"));
   try {
     const file = join(root, "connections.json");
@@ -119,7 +119,7 @@ test("legacy Claude records are preserved without entering the native identity o
     assert.equal(preserved, contents);
     assert.deepEqual(store.list(), []);
     assert.equal(store.outputRedactor.unavailable, false);
-    assert.equal(store.outputRedactor.redact("legacy-synthetic-token"), "legacy-synthetic-token");
+    assert.equal(store.outputRedactor.redact("legacy-synthetic-token"), "[redacted]");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
