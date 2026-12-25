@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AppButton } from "./controls";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
+import { ArrowUpRightIcon, CheckIcon, CopyIcon } from "lucide-react";
 
 type DeviceAttempt = {
   attemptId: string; userCode: string; verificationUri: string; expiresAt: number;
@@ -269,11 +270,14 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, onPendi
                   if (mounted.current && attemptRef.current === attempt.attemptId) setCopyStatus("failed");
                 }
               })();
-            }}>{copyStatus === "copied" ? "Copied" : "Copy code"}</AppButton>
+            }}>{copyStatus === "copied" ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+              {copyStatus === "copied" ? "Copied" : "Copy code"}</AppButton>
           </div>
           {copyStatus === "failed" && <p role="alert">Could not copy. Select the code and copy it manually.</p>}
           {copyStatus === "copied" && <span className="sr-only" role="status">Code copied.</span>}
-          <a className="copilot-entry-open" href={attempt.verificationUri} target="_blank" rel="noopener noreferrer">Open GitHub</a>
+          <a className="copilot-entry-open" href={attempt.verificationUri} target="_blank" rel="noopener noreferrer">
+            Open GitHub <ArrowUpRightIcon aria-hidden="true" />
+          </a>
           <AppButton type="button" variant="ghost" disabled={busy || disabled} onClick={() => void cancel()}>Cancel sign-in</AppButton>
         </>}
       </DialogContent>

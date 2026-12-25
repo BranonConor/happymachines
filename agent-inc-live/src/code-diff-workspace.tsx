@@ -131,6 +131,7 @@ export const CodeDiffWorkspace = memo(function CodeDiffWorkspace({
 
   return <div className="canvas-diff-workspace">
     <nav className="canvas-diff-files" aria-label="Files">
+      <div className="canvas-diff-files-heading"><strong>Changed files</strong><span>{files.length}</span></div>
       {files.map(file => <button type="button" key={file.path}
         className={`canvas-diff-file ${activeFile.path === file.path ? "is-selected" : ""}`}
         aria-pressed={activeFile.path === file.path} onClick={() => onSelectFile(file.path)}>

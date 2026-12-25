@@ -656,7 +656,8 @@
 }
 .live-shell .canvas-diff-files { min-width: 0; max-width: 100%; overflow: auto; }
 .live-shell .canvas-diff-files-heading {
-  display: flex; align-items: center; justify-content: space-between; padding: 13px 14px 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 13px 14px 10px;
+  color: var(--muted-foreground); font-size: .75rem;
 }
 .live-shell .canvas-diff-file { margin: 2px 6px; cursor: pointer;
 }
@@ -1334,6 +1335,26 @@
   gap: 8px;
   padding: 0;
 }
+.live-shell #system-panel .conversation-composer > .conversation-input {
+  align-items: flex-end;
+  padding: 6px;
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  background: var(--card);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.live-shell #system-panel .conversation-input:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 20%, transparent);
+}
+.live-shell #system-panel .conversation-input textarea {
+  min-height: 48px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: vertical;
+}
+.live-shell #system-panel .conversation-input button { align-self: flex-end; margin: 0 2px 2px 0; }
 .live-shell #system-panel .agent-canvas-heading {
   box-sizing: border-box;
   min-height: 56px;
@@ -1603,11 +1624,11 @@
 /* Drawer shells retain the floating shadcn geometry and keep a visible outline on every edge. */
 .live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"],
 .live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"] {
-  border: 1px solid color-mix(in srgb, var(--border) 84%, var(--primary) 16%) !important;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, var(--primary) 12%) !important;
   border-radius: var(--radius-xl) !important;
   background: var(--popover);
-  box-shadow: 0 24px 72px color-mix(in srgb, #000 22%, transparent),
-    0 4px 14px color-mix(in srgb, #000 9%, transparent);
+  box-shadow: 0 20px 56px color-mix(in srgb, #000 18%, transparent),
+    0 3px 12px color-mix(in srgb, #000 8%, transparent);
 }
 .live-shell #workspace-navigation.live-left-drawer > [data-slot="drawer-content"],
 .live-shell #system-panel.live-sidebar-popup > [data-slot="drawer-content"] { border-radius: inherit; }
@@ -1615,7 +1636,7 @@
 .live-shell #workspace-navigation .workspace-navigation-header,
 .live-shell #system-panel .activity-header,
 .live-shell #system-panel .agent-canvas-heading {
-  background: color-mix(in srgb, var(--card) 96%, var(--primary) 4%);
+  background: color-mix(in srgb, var(--card) 98%, var(--primary) 2%);
 }
 
 /* Header actions anchor to the right while the title and status stay grouped on the left. */
@@ -1696,6 +1717,7 @@
 @media (prefers-reduced-motion: reduce) {
   .live-shell #workspace-navigation.live-left-drawer[data-slot="drawer-popup"],
   .live-shell #system-panel.live-sidebar-popup[data-slot="drawer-popup"] { transition-duration: 1ms !important; }
+  .live-shell #system-panel .conversation-composer > .conversation-input { transition: none; }
   .live-shell #system-panel .activity-view,
   .live-shell #workspace-navigation .workspace-navigation-content > * { animation: none; }
 }
@@ -1784,6 +1806,7 @@
 .live-shell #system-panel .canvas-diff-files {
   gap: 0;
   padding: 0 !important;
+  background: color-mix(in srgb, var(--muted) 55%, var(--card));
 }
 .live-shell #system-panel .canvas-diff-file {
   box-sizing: border-box;
@@ -1792,6 +1815,14 @@
   margin: 0;
   border-radius: 0;
   padding: 10px 12px;
+}
+.live-shell #system-panel .canvas-diff-file.is-selected {
+  background: var(--card);
+  box-shadow: inset 3px 0 var(--foreground);
+}
+.live-shell #system-panel .canvas-diff-file:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 /* Desk seating is a relationship map, not a grid of glass controls. The dialog
@@ -1863,6 +1894,9 @@
     overflow-y: hidden;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+  }
+  .live-shell #system-panel .canvas-diff-file.is-selected {
+    box-shadow: inset 0 -3px var(--foreground);
   }
   .live-shell #system-panel .canvas-diff-file { flex: 0 0 168px; }
 }

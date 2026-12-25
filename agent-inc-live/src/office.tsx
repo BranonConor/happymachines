@@ -37,7 +37,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
 import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon } from "lucide-react";
+import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Meeting as ServerMeeting, type Room as ServerRoom } from "../../server/types";
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
 import { DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
@@ -4165,12 +4165,8 @@ function LiveOffice() {
           ["chatgpt", "ChatGPT", "chatgpt-plan"],
           ["copilot", "GitHub Copilot", "copilot"],
           ["claude", "Claude Agent", "claude-code"]
-        ] as const).map(([id, label, mark]) => <div className="provider-entry-row" key={id}>
-          <ProviderMark provider={mark} /><div className="provider-entry-row-label"><strong>{label}</strong>
-            {id === "claude" && <small id="claude-entry-reason">Not available</small>}
-          </div>
-          <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
-            aria-describedby={id === "claude" ? "claude-entry-reason" : undefined}
+        ] as const).map(([id, label, mark]) => <button type="button" className="provider-entry-row provider-entry-signin" key={id}
+            aria-label={`Sign in with ${label}${id === "claude" ? " (not available)" : ""}`}
             disabled={id === "claude" || entrySubmitting || entryWorking || providerBusy || copilotEntryBusy ||
               (id === "chatgpt" && providerPolicy === "checking")}
             onClick={() => {
@@ -4183,8 +4179,12 @@ function LiveOffice() {
               setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : "chatgpt-plan"));
               if (id === "chatgpt") void connectChatGPT();
             }}>
-            Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
-        </div>)}
+          <ProviderMark provider={mark} />
+          <span className="provider-entry-row-label"><strong>{label}</strong>
+            <small>{id === "claude" ? "Not available" : "Sign in to continue"}</small>
+          </span>
+          {id !== "claude" && <ArrowUpRightIcon className="provider-entry-arrow" aria-hidden="true" />}
+        </button>)}
       </div>
       {entryProvider === "copilot" && <>
         <CopilotSignIn key={copilotEntryAttempt} entry autoStart={entryAutoCopilot} fetcher={apiFetch} onConnected={onCopilotConnected}
@@ -5222,8 +5222,8 @@ function LiveOffice() {
           {!selectedAgent && !focusedHandoff && !newHireOpen && tab !== "store" && <Tabs className="activity-tabs-shell" value={tab}
             onValueChange={value => { if (value === "agents" || value === "meetings") setTab(value); }}>
             <TabsList aria-label="Manage views" className="activity-tabs-list">
-              <TabsTrigger value="agents" className="activity-tab">Agents</TabsTrigger>
-              <TabsTrigger value="meetings" className="activity-tab">Meetings</TabsTrigger>
+              <TabsTrigger value="agents" className="activity-tab"><UsersIcon aria-hidden="true" />Agents</TabsTrigger>
+              <TabsTrigger value="meetings" className="activity-tab"><Clock3Icon aria-hidden="true" />Meetings</TabsTrigger>
             </TabsList>
           </Tabs>}
           {activeTaskReview ? <section id="computer-task-review" aria-labelledby="computer-task-review-heading"
@@ -6469,7 +6469,7 @@ function LiveOffice() {
                 planCurrentRequestWithTeam(prompt);
               }}>Choose coworkers</Button>}
             </aside>}
-            <div><Textarea id="chat-prompt" value={draft} onChange={event => updateChatDraft(selectedAgent.id, event.target.value)}
+            <div className="conversation-input"><Textarea id="chat-prompt" aria-label="Message" value={draft} onChange={event => updateChatDraft(selectedAgent.id, event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
@@ -6487,10 +6487,10 @@ function LiveOffice() {
                     if (ok) stopRequestIds.current.delete(selectedAgent.id);
                   });
                 }}><SquareIcon aria-hidden="true" /></IconButton> :
-                <IconButton type="submit" disabled={!connected || selectedAgent.sessionConnection === "paused" || selectedAgent.sessionStartup === "failed" || !draft.trim() || goalMode && !isGoal(draft.trim()) || selectedAgent.phase === "error"}
+                <IconButton type="submit" variant="default" disabled={!connected || selectedAgent.sessionConnection === "paused" || selectedAgent.sessionStartup === "failed" || !draft.trim() || goalMode && !isGoal(draft.trim()) || selectedAgent.phase === "error"}
                   aria-label={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue message" : "Send message"}
                   title={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue for when the agent is ready" : "Send message"}>
-                  <ArrowUpRightIcon aria-hidden="true" /></IconButton>}
+                  <ArrowUpIcon aria-hidden="true" /></IconButton>}
             </div>
             {pendingQueuedPrompts.length > 0 && <div className="queued-prompts" role="status">
               <div className="queued-prompts-copy">
