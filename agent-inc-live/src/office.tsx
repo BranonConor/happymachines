@@ -4134,7 +4134,7 @@ function LiveOffice() {
         ] as const).map(([id, label, mark]) => <div className="provider-entry-row" key={id}>
           <ProviderMark provider={mark} /><div className="provider-entry-row-label"><strong>{label}</strong></div>
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
-            disabled={id === "chatgpt" && providerPolicy === "checking"}
+            disabled={id === "chatgpt" && (providerPolicy === "checking" || chatgptSignInView?.cancelling)}
             onClick={() => {
               setEntryProvider(id);
               setEntryAutoCopilot(id === "copilot");
