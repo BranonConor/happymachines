@@ -490,6 +490,40 @@ test("Claude rejects a send if the session closes while its sandbox context is c
   await assert.rejects(sending, /session changed/);
 });
 
+test("Claude disconnect prevents directory transition from launching another query", async () => {
+  for (const stage of ["sandbox", "interrupt"] as const) {
+    let release!: () => void;
+    let started!: () => void;
+    let launches = 0;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const checking = new Promise<void>(resolve => { started = resolve; });
+    const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => {
+      launches++;
+      return {
+        initializationResult: async () => ({}), close: () => {},
+        interrupt: async () => { if (stage === "interrupt") { started(); await wait; } },
+        async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+          yield { type: "system", subtype: "init", session_id: "fixture" } as SDKMessage;
+          for await (const _ of args.prompt) { /* Wait for disconnect. */ }
+        }
+      };
+    }) as unknown as typeof query;
+    const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", token: "synthetic",
+      permission: async () => ({ kind: "approve" }), sandbox: { enabled: true },
+      sandboxForDirectory: async cwd => {
+        if (stage === "sandbox") { started(); await wait; }
+        return { cwd, sandbox: { enabled: true } };
+      } }, factory);
+    const moving = session.setWorkingDirectory("/other");
+    await checking;
+    await session.disconnect();
+    release();
+    await assert.rejects(moving, /disconnected/);
+    await assert.rejects(session.setWorkingDirectory("/other"), /disconnected/);
+    assert.equal(launches, 1, stage);
+  }
+});
+
 test("Claude runtime denies tools during a meeting without requesting user approval", async () => {
   let queryOptions: Record<string, any> | undefined;
   const factory = ((args: { prompt: AsyncIterable<SDKUserMessage>; options: Record<string, any> }) => {

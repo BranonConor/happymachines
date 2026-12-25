@@ -303,15 +303,15 @@ export class SdkAdapter implements Adapter {
     private readonly clientRouting?: CopilotClientRouting,
     private readonly credentialDirectory?: string,
     private readonly claudeApiKey?: (connectionId: string) => boolean,
-    private readonly claudeModels?: (connectionId: string) => Promise<{ id: string; name: string }[]>) {}
+    private readonly claudeModels?: (connectionId: string, signal?: AbortSignal) => Promise<{ id: string; name: string }[]>) {}
 
-  private async validateClaudeAccount(profile: ModelProfile): Promise<void> {
+  private async validateClaudeAccount(profile: ModelProfile, signal?: AbortSignal): Promise<void> {
     const id = profile.connectionId;
     const token = id && this.claudeToken?.(id);
     if (!id || !token) throw new Error("Connect an Anthropic API key and choose a new Claude Agent profile. Legacy subscription profiles cannot run.");
     if (this.claudeApiKey?.(id)) {
       if (!this.claudeModels) throw new Error("Claude API model validation is unavailable.");
-      const models = await this.claudeModels(id);
+      const models = await this.claudeModels(id, signal);
       if (!models.some(model => model.id === profile.model)) throw new Error("The selected Claude model is no longer available for this account.");
       if (this.claudeToken?.(id) !== token) throw new Error("The Claude account changed. Reconnect and try again.");
     }
@@ -491,7 +491,7 @@ export class SdkAdapter implements Adapter {
       if (!profile.connectionId) throw new Error("Reconnect the Claude Code account before drafting a team plan.");
       const id = profile.connectionId;
       return this.claudeOperation(id, async controller => {
-        await this.validateClaudeAccount(profile);
+        await this.validateClaudeAccount(profile, controller.signal);
         const token = this.claudeToken?.(id);
         if (!token || controller.signal.aborted) throw new Error("Reconnect the Claude Code account before drafting a team plan.");
         return draftClaudeMeetingPlan(this.workspace, profile.model, token, context, this.claudeApiKey?.(id), undefined, controller);
@@ -547,7 +547,7 @@ export class SdkAdapter implements Adapter {
       if (!profile.connectionId) throw new Error("Reconnect the Claude Code account before reviewing this task.");
       const id = profile.connectionId;
       const response = await this.claudeOperation(id, async controller => {
-        await this.validateClaudeAccount(profile);
+        await this.validateClaudeAccount(profile, controller.signal);
         const token = this.claudeToken?.(id);
         if (!token || controller.signal.aborted) throw new Error("Reconnect the Claude Code account before reviewing this task.");
         return draftClaudeTaskReview(this.workspace, profile.model, token, prompt, this.claudeApiKey?.(id), undefined, controller);
@@ -653,7 +653,7 @@ export class SdkAdapter implements Adapter {
       if (!profile.connectionId) throw new Error("Connect an Anthropic API key before starting a Claude session.");
       const id = profile.connectionId;
       return this.claudeOperation(id, async controller => {
-        await this.validateClaudeAccount(profile);
+        await this.validateClaudeAccount(profile, controller.signal);
         const token = this.claudeToken?.(id);
         if (!token || controller.signal.aborted) throw new Error("The Claude account disconnected. Reconnect and try again.");
         const context = await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository);
@@ -715,7 +715,7 @@ export class SdkAdapter implements Adapter {
       if (!profile.connectionId) throw new Error("Connect an Anthropic API key before resuming a Claude session.");
       const connectionId = profile.connectionId;
       return this.claudeOperation(connectionId, async controller => {
-        await this.validateClaudeAccount(profile);
+        await this.validateClaudeAccount(profile, controller.signal);
         const token = this.claudeToken?.(connectionId);
         if (!token || controller.signal.aborted) throw new Error("The Claude account disconnected. Reconnect and try again.");
         const context = await this.claudeSandbox(repository?.worktree?.path ?? repository?.path ?? workspace, repository);

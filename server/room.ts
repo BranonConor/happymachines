@@ -8324,6 +8324,9 @@ export class RoomController {
       }
       switchedDirectory = true;
       await session.setWorkingDirectory(next.worktree!.path, "edit", next);
+      if (this.sessions.get(agentId) !== session || controller.signal.aborted) {
+        throw new Error("Provider session changed while preparing the code workspace.");
+      }
       agent.repository = next;
       const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
       if (assignment) assignment.repository = next;
@@ -8334,14 +8337,14 @@ export class RoomController {
       return next;
     } catch (error) {
       agent.repository = previous;
-      if (!this.stopping.has(agentId) && !this.stopped.has(agentId)) {
+      if (this.sessions.get(agentId) === session && !this.stopping.has(agentId) && !this.stopped.has(agentId)) {
         agent.activity = "Could not set up code workspace";
         agent.updatedAt = Date.now();
         await this.publish().catch(() => {});
       }
       throw error;
     } finally {
-      if (switchedDirectory && !committed) {
+      if (switchedDirectory && !committed && this.sessions.get(agentId) === session) {
         await session.setWorkingDirectory(previous?.worktree?.path ?? previous?.path ?? agent.workspace,
           previous?.scope === "edit" && previous.worktree ? "edit" : "read", previous).catch(error =>
           this.quarantineSession(agent, session, `Could not restore the prior working directory: ${String(error)}`));

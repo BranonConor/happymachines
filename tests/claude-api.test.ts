@@ -53,7 +53,7 @@ test("Claude API key validates catalog, persists privately and revalidates entry
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("Claude API failure and disconnect races cannot create or select an account", async () => {
+test("Claude API failure and disconnect races cannot create or select an account", async t => {
   const root = await mkdtemp(join(tmpdir(), "hm-claude-api-race-"));
   const key = `sk-ant-api-${"fixture".repeat(8)}`;
   try {
@@ -70,6 +70,41 @@ test("Claude API failure and disconnect races cannot create or select an account
     const accounts = new ClaudeApiAccounts(store, async () => {
       if (delayed) { started(); await gate; }
       return Response.json({ data: [{ id: "model-a", display_name: "Model A" }], has_more: false });
+    });
+
+    await t.test("disconnect aborts direct catalog, selection, and reconnect pagination", async () => {
+      for (const kind of ["models", "select", "connect"] as const) {
+        const root = await mkdtemp(join(tmpdir(), "hm-claude-catalog-cancel-"));
+        const key = `sk-ant-api-${"fixture".repeat(8)}`;
+        try {
+          const store = new ConnectionStore(join(root, "credentials.json"));
+          await store.init();
+          let delay = false;
+          let calls = 0;
+          let release!: () => void;
+          let started!: () => void;
+          const gate = new Promise<void>(resolve => { release = resolve; });
+          const waiting = new Promise<void>(resolve => { started = resolve; });
+          const accounts = new ClaudeApiAccounts(store, async () => {
+            if (delay) { calls++; started(); await gate; return Response.json({
+              data: [{ id: "model-a", display_name: "Model A" }], has_more: true, last_id: "model-a" }); }
+            return Response.json({ data: [{ id: "model-a", display_name: "Model A" }], has_more: false });
+          });
+          const account = await accounts.connect(key, "Fixture");
+          delay = true;
+          const pending = kind === "models" ? accounts.models(account.id) : kind === "select"
+            ? accounts.select(account.id, "model-a", async () => assert.fail("must not commit"))
+            : accounts.connect(key, "Fixture");
+          await waiting;
+          await store.beginDisconnect(account.id);
+          accounts.cancel(account.id);
+          await assert.rejects(pending, /changed/);
+          release();
+          await new Promise(resolve => setImmediate(resolve));
+          assert.equal(calls, 1, `${kind} must not request page two`);
+          await store.endDisconnect(account.id);
+        } finally { await rm(root, { recursive: true, force: true }); }
+      }
     });
     const account = await accounts.connect(key, "Fixture");
     delayed = true;

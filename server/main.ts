@@ -113,7 +113,7 @@ const adapter = new SdkAdapter(workspace, undefined, id => {
     tokenForProfile: profile => profile.engine === "github-copilot" && profile.connectionId
       ? copilotSignIn.accessToken(profile.connectionId) : Promise.resolve(undefined)
   }, connectionStore.credentialDirectory, id => connectionStore.getClaude(id)?.auth === "api-key",
-  id => claudeApiAccounts.models(id));
+  (id, signal) => claudeApiAccounts.models(id, signal));
 const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
 const statePath = resolve(value("--state") ?? resolve(root, "../.local/happymachines-dev-state.json"));
 const removedRuntimeHomes = await cleanAbandonedPrivateRuntimeHomes();
@@ -603,7 +603,10 @@ const server = createServer(async (request, response) => {
         if (!provider) throw new Error("Selected account was not found.");
         await connectionStore.beginDisconnect(body.id);
         try {
-          if (provider === "claude") adapter.cancelClaudeOperations(body.id);
+          if (provider === "claude") {
+            claudeApiAccounts.cancel(body.id);
+            adapter.cancelClaudeOperations(body.id);
+          }
           await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" :
             provider === "copilot" ? "github-copilot" : "claude-code", body.id);
           if (provider === "copilot") await adapter.disconnectCopilotAccount(body.id);

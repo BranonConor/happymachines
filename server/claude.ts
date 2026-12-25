@@ -203,10 +203,12 @@ export class ClaudeCodeSession {
     let sandbox = options.sandbox;
     let repository = options.repository;
     let running = false;
+    let disposed = false;
     let input!: MessageQueue;
     let processQuery!: ReturnType<typeof query>;
     let pump!: Promise<void>;
     const launch = async (resume?: string): Promise<void> => {
+      if (disposed) throw new Error("Claude Code session is disconnected.");
       let terminated = false;
       input = new MessageQueue();
       processQuery = queryFactory({ prompt: input, options: {
@@ -392,7 +394,7 @@ export class ClaudeCodeSession {
       try {
         await Promise.race([init, timeout, cancelled]);
         currentSessionId = await Promise.race([sessionIdReady, timeout, cancelled]);
-        if (terminated) throw new Error("Claude Code session ended during initialization.");
+        if (terminated || disposed) throw new Error("Claude Code session ended during initialization.");
         running = true;
       } catch (error) {
         input.close();
@@ -421,17 +423,21 @@ export class ClaudeCodeSession {
       },
       abort: async () => { await processQuery.interrupt(); },
       setWorkingDirectory: async (path, _access = "read", nextRepository?: RepositoryGrant) => {
+        if (disposed) throw new Error("Claude Code session is disconnected.");
         const next = await options.sandboxForDirectory(path, nextRepository);
+        if (disposed) throw new Error("Claude Code session is disconnected.");
         if (running && next.cwd === cwd && JSON.stringify(next.sandbox) === JSON.stringify(sandbox)) {
           repository = nextRepository;
           return;
         }
         if (running) {
           await processQuery.interrupt();
+          if (disposed) throw new Error("Claude Code session is disconnected.");
           input.close();
           processQuery.close();
           running = false;
           await pump;
+          if (disposed) throw new Error("Claude Code session is disconnected.");
         }
         cwd = next.cwd;
         sandbox = next.sandbox;
@@ -440,7 +446,7 @@ export class ClaudeCodeSession {
       },
       getUsage: async () => ({ tokens: tokenCount, calls, filesChanged, startedAt: startTime }),
       onEvent: handler => { listeners.add(handler); return () => listeners.delete(handler); },
-      disconnect: async () => { running = false; input.close(); processQuery.close(); await pump; }
+      disconnect: async () => { disposed = true; running = false; input.close(); processQuery.close(); await pump; }
     };
   }
 }
