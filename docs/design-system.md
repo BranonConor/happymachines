@@ -40,4 +40,6 @@ Use the shared spacing steps (4, 8, 12, 16, 24, 32 px), restrained corner radii,
 
 Adapt shared component styles and variants as needed to achieve a finished surface within this system. Give controls, including accordions, intentional spacing, containment, hierarchy, and hover, active, focus, and disabled states rather than leaving browser-default presentation.
 
+Use `Banner` and `BannerStack` from `src/components/ui/banner` for actionable notices. Choose `error`, `warning`, `success`, or `info` by meaning; errors announce assertively and the other variants announce politely. Pass actions explicitly and manage each notice's lifetime in the owning feature; the stack never hides or automatically dismisses notices. `fixed` anchors a scrollable stack to the viewport for entry flows. The banner's paired status colors are deliberately independent of the surrounding theme so text, controls, and boundaries retain contrast on both light and dark surfaces.
+
 Keep keyboard focus visible, preserve disabled states, and honor reduced motion. Support narrow and wide layouts and both themes. UI changes should not change provider behavior, workflows, or the rendered game scene.

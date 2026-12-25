@@ -23,7 +23,8 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-groups { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 12px; }
 .hm-asset-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; padding: 7px 9px 12px; }
 .hm-asset-row { display: flex; min-width: 0; align-items: center; gap: 2px; margin: 0; }
-.hm-asset-select { min-width: 0; flex: 1; display: flex; }
+.hm-asset-select { min-width: 0; min-height: 52px; height: auto; flex: 1; display: flex; justify-content: flex-start; text-align: left; }
+.hm-library-empty { margin: 0; padding: 18px 10px; color: var(--muted-foreground); font-size: .8125rem; }
 .hm-thumb-wrap { width: 43px; height: 40px; display: grid; flex: none; place-items: center; }
 .hm-asset-thumb { display: block; max-width: 38px; max-height: 36px; object-fit: contain; }
 .hm-asset-name { min-width: 0; display: grid; gap: 2px; }
@@ -36,7 +37,7 @@ html.hm-design-document, html.hm-design-document body { height: auto; min-height
 .hm-asset-heading p { max-width: 720px; margin: 0; color: var(--muted-foreground); line-height: 1.55; }
 .hm-variant { display: grid; gap: 4px; min-width: 133px; }
 .hm-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 15px; margin: 12px 0 9px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-.hm-view-tabs { display: flex; gap: 3px; }
+.hm-view-tabs { display: flex; min-width: 0; gap: 3px; }
 .hm-toolbar-meta { display: flex; gap: 12px; align-items: center; }
 .hm-toolbar-meta code { padding: 4px 6px; }
 .hm-preview-stage { height: min(41vh, 410px); min-height: 285px; display: flex; position: relative; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); box-shadow: 0 1px 2px color-mix(in srgb,var(--foreground) 5%,transparent); }
@@ -386,5 +387,4 @@ html.hm-design-document #root {
   overflow: visible !important;
 }
 html.hm-design-document { overflow-x: hidden !important; overflow-y: auto !important; }
-
 

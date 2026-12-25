@@ -26,7 +26,9 @@ html.hm-showcase-document #root {
 .hm-showcase-title { padding-left:20px; border-left:1px solid var(--border); }
 .hm-showcase-title>span { color:var(--muted-foreground); font-size:10px; font-weight:700; letter-spacing:.12em; }
 .hm-showcase-title h1 { margin:5px 0 0; }
-.hm-back-office { margin-left:auto; padding:8px 10px; color:var(--muted-foreground); font-size:12px; }
+.hm-back-office { margin-left:auto; padding:8px 10px; border-radius:var(--radius-md); color:var(--muted-foreground); font-size:12px; }
+.hm-back-office:hover { background:var(--muted); color:var(--foreground); }
+.hm-back-office:focus-visible, .hm-showcase-tools summary:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 .hm-showcase-scene-links { margin-left:auto; display:flex; align-items:center; gap:7px; }
 .hm-showcase-scene-links .hm-back-office { margin-left:0; }
 .hm-back-office span { margin-left:8px; }
@@ -215,8 +217,7 @@ html.hm-showcase-document #root {
 .hm-folio-review-metadata dt { color:var(--muted-foreground); }
 .hm-folio-review-metadata dd { min-width:0; margin:0; overflow-wrap:anywhere; }
 @media(max-width:900px) { .hm-showcase-layout { grid-template-columns:minmax(0,1fr); } .hm-showcase-controls { grid-template-columns:minmax(0,1fr) minmax(200px,320px); } }
-@media(max-width:560px) { .hm-showcase-header { min-height:60px; padding:9px 12px; gap:12px; } .hm-showcase-brand { width:112px; } .hm-showcase-title { padding-left:10px; } .hm-showcase-title>span { font-size:9px; } .hm-showcase-title h1 { font-size:16px; } .hm-back-office { padding:7px; } .hm-back-office.is-quiet { display:none; } .hm-showcase-controls { padding:12px; grid-template-columns:1fr; gap:10px; } .hm-showcase-categories { flex-wrap:wrap; overflow:visible; } .hm-showcase-categories button { flex:0 0 auto; } .hm-showcase-layout { padding:14px 12px; gap:15px; } .hm-showcase-grid { grid-template-columns:minmax(0,1fr); gap:6px; } .hm-sprite-card-image { width:50px; height:50px; flex-basis:50px; } .hm-showcase-detail { padding:11px; } .hm-showcase-comparison { gap:6px; } .hm-showcase-art,.hm-showcase-empty-art,.hm-recreation-canvas { min-height:190px; height:32vh; } .hm-folio-anchor-controls { grid-template-columns:1fr 1fr; } .hm-folio-anchor-controls button { grid-column:1 / -1; } }
+@media(max-width:560px) { .hm-showcase-header { min-height:60px; padding:9px 12px; gap:12px; flex-wrap:wrap; } .hm-showcase-brand { width:112px; } .hm-showcase-title { padding-left:10px; } .hm-showcase-title>span { font-size:9px; } .hm-showcase-title h1 { font-size:16px; } .hm-showcase-scene-links { width:100%; margin-left:0; flex-wrap:wrap; } .hm-back-office { padding:7px; } .hm-showcase-controls { padding:12px; grid-template-columns:1fr; gap:10px; } .hm-showcase-categories { flex-wrap:wrap; overflow:visible; } .hm-showcase-categories button { flex:0 0 auto; } .hm-showcase-layout { padding:14px 12px; gap:15px; } .hm-showcase-grid { grid-template-columns:minmax(0,1fr); gap:6px; } .hm-sprite-card-image { width:50px; height:50px; flex-basis:50px; } .hm-showcase-detail { padding:11px; } .hm-showcase-comparison { gap:6px; } .hm-showcase-art,.hm-showcase-empty-art,.hm-recreation-canvas { min-height:190px; height:32vh; } .hm-folio-anchor-controls { grid-template-columns:1fr 1fr; } .hm-folio-anchor-controls button { grid-column:1 / -1; } }
 }
-
 
 

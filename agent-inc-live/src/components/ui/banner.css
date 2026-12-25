@@ -1,0 +1,63 @@
+.hm-banner-stack {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.hm-banner-stack--fixed {
+  position: fixed;
+  z-index: 10;
+  inset: auto 16px 16px;
+  max-height: min(45dvh, 360px);
+  overflow: auto;
+  padding: 5px 5px 10px;
+}
+.hm-banner-stack--fixed:not(:has(.hm-banner)) { visibility: hidden; }
+.hm-banner-stack:focus-visible { outline: 2px solid #25282a; outline-offset: 2px; }
+[data-office-theme="dark"] .hm-banner-stack--fixed:focus-visible { outline-color: #f8f3e5; }
+.hm-banner {
+  --banner-surface: #f8f3e5;
+  --banner-ink: #25282a;
+  --banner-accent: #555b59;
+  --banner-hover: #e5dfd0;
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--banner-accent);
+  border-radius: 12px;
+  background: var(--banner-surface);
+  color: var(--banner-ink);
+  box-shadow: 0 3px 0 #25282a30, 0 8px 18px #25282a24;
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.hm-banner--error { --banner-surface: #fff1ed; --banner-accent: #9c3d31; --banner-hover: #f4d8d1; }
+.hm-banner--success { --banner-surface: #edf5ec; --banner-accent: #376849; --banner-hover: #d7e9d8; }
+.hm-banner--info { --banner-surface: #eff4f5; --banner-accent: #3c6670; --banner-hover: #d9e7e9; }
+.hm-banner--warning { --banner-surface: #fbf3dd; --banner-accent: #80621d; --banner-hover: #eee1bb; }
+.hm-banner-icon { flex: none; width: 19px; height: 19px; margin-top: 1px; color: var(--banner-accent); }
+.hm-banner-message { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.hm-banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hm-banner-actions button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--banner-accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--banner-ink);
+  font: inherit;
+  font-weight: 600;
+  opacity: 1;
+}
+.hm-banner-actions button:enabled:hover { background: var(--banner-hover); color: var(--banner-ink); }
+.hm-banner-actions button:focus-visible { outline: 2px solid var(--banner-ink); outline-offset: 2px; }
+.hm-banner-actions button:disabled { background: var(--banner-hover); color: #515654; cursor: not-allowed; opacity: 1; }
+@media (max-width: 540px) {
+  .hm-banner-stack--fixed { inset-inline: 8px; bottom: 8px; }
+  .hm-banner { padding: 12px; }
+  .hm-banner-actions { width: 100%; }
+}

@@ -21,6 +21,7 @@ import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitl
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from "./components/ui/empty";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "./components/ui/alert";
+import { Banner, BannerStack } from "./components/ui/banner";
 import { Badge } from "./components/ui/badge";
 import { Separator } from "./components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -37,7 +38,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
 import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon } from "lucide-react";
+import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Meeting as ServerMeeting, type Room as ServerRoom } from "../../server/types";
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
 import { DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
@@ -3899,21 +3900,21 @@ function LiveOffice() {
               <div className="activity-row overview-model">
                 <div className="activity-row-heading"><strong>Connected accounts</strong>
                   <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
-                {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
-                  <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
+                {providerPolicy === "unavailable" && <Banner variant="error" actions={
+                  <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton>}>
+                  Provider sign-in is unavailable. Update the server and try again.</Banner>}
                 <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotSettingsConnected} disabled={providerBusy || providerPolicy !== "ready"} />
                 <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT()}>
                   <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
                 </AppButton>
-                {chatgptSignInView && <div className="overview-sign-in-status">
-                  <p role="status">{chatgptSignInView.message}</p>
+                {chatgptSignInView && <Banner variant={chatgptSignInView.issue ? "error" : "info"} actions={<>
                   {chatgptSignInView.canCancel && <AppButton type="button" variant="outline" size="sm"
                     onClick={() => void chatgptSignIn.current?.cancel()}>
                     {chatgptSignInView.busy && !chatgptSignInView.message.startsWith("Waiting for") ? "Check cancellation" : "Cancel sign-in"}
                   </AppButton>}
                   {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline" size="sm"
                     onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
-                </div>}
+                </>}>{chatgptSignInView.message}</Banner>}
                 <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
                   <label>Claude Code setup token
                     <Input type="password" required value={claudeTokenDraft} autoComplete="off"
@@ -4165,11 +4166,8 @@ function LiveOffice() {
           ["chatgpt", "ChatGPT", "chatgpt-plan"],
           ["copilot", "GitHub Copilot", "copilot"],
           ["claude", "Claude Agent", "claude-code"]
-        ] as const).map(([id, label, mark]) => <div className="provider-entry-row" key={id}>
-          <ProviderMark provider={mark} /><div className="provider-entry-row-label"><strong>{label}</strong>
-            {id === "claude" && <small id="claude-entry-reason">Not available</small>}
-          </div>
-          <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
+        ] as const).map(([id, label, mark]) => <button type="button" className="provider-entry-row provider-entry-signin" key={id}
+            aria-label={`Sign in with ${label}${id === "claude" ? " (not available)" : ""}`}
             aria-describedby={id === "claude" ? "claude-entry-reason" : undefined}
             disabled={id === "claude" || entrySubmitting || entryWorking || providerBusy || copilotEntryBusy ||
               (id === "chatgpt" && providerPolicy === "checking")}
@@ -4183,9 +4181,15 @@ function LiveOffice() {
               setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : "chatgpt-plan"));
               if (id === "chatgpt") void connectChatGPT();
             }}>
-            Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
-        </div>)}
+          <ProviderMark provider={mark} />
+          <span className="provider-entry-row-label"><strong>{label}</strong>
+            <small id={id === "claude" ? "claude-entry-reason" : undefined}>{id === "claude" ? "Not available" : "Sign in to continue"}</small>
+          </span>
+          {id !== "claude" && <ArrowUpRightIcon className="provider-entry-arrow" aria-hidden="true" />}
+        </button>)}
       </div>
+      </div>
+      <BannerStack fixed>
       {entryProvider === "copilot" && <>
         <CopilotSignIn key={copilotEntryAttempt} entry autoStart={entryAutoCopilot} fetcher={apiFetch} onConnected={onCopilotConnected}
           onPendingChange={setCopilotEntryBusy}
@@ -4198,20 +4202,23 @@ function LiveOffice() {
           onCancel={() => { entryEpoch.current++; copilotEntryIntent.current = null; }}
           disabled={providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"} />
       </>}
-      </div>
-      {(providerPolicy === "unavailable" || actionError || entryIssue || (entryProvider !== "copilot" && chatgptSignInView?.issue)) &&
-        <div className="provider-entry-banner" role="alert">
-          <span>{providerPolicy === "unavailable" ? "Provider sign-in is unavailable. Update the server and try again." :
-            actionError || entryIssue || chatgptSignInView?.message}</span>
-          {providerPolicy === "unavailable" ? <AppButton type="button" variant="outline"
-            onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton> :
-            entryIssue ? <AppButton type="button" variant="outline" disabled={entryWorking || entrySubmitting}
-              onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, entryProvider === "copilot" ? "copilot" : "chatgpt")}>Retry</AppButton> :
-            chatgptSignInView?.canAcknowledgeUnknown ? <AppButton type="button" variant="outline"
-              onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton> : null}
-          {!providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
-            onClick={() => { setActionError(""); setEntryIssue(""); setChatgptSignInView(view => view ? { ...view, issue: false } : null); }}>Dismiss</AppButton>}
-        </div>}
+      {providerPolicy === "unavailable" && <Banner className="provider-entry-banner" variant="error" actions={
+        <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton>}>
+        Provider sign-in is unavailable. Update the server and try again.</Banner>}
+      {actionError && <Banner className="provider-entry-banner" variant="error" actions={
+          !providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
+            onClick={() => setActionError("")}>Dismiss</AppButton>}>{actionError}</Banner>}
+      {entryIssue && <Banner className="provider-entry-banner" variant="error" actions={<>
+        <AppButton type="button" variant="outline" disabled={entryWorking || entrySubmitting}
+          onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, entryProvider === "copilot" ? "copilot" : "chatgpt")}>Retry</AppButton>
+        {!providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
+          onClick={() => setEntryIssue("")}>Dismiss</AppButton>}</>}>{entryIssue}</Banner>}
+      {entryProvider !== "copilot" && chatgptSignInView?.issue && <Banner className="provider-entry-banner" variant="error" actions={<>
+        {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline"
+          onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
+        {!providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
+          onClick={() => setChatgptSignInView(view => view ? { ...view, issue: false } : null)}>Dismiss</AppButton>}</>}>{chatgptSignInView.message}</Banner>}
+      </BannerStack>
     </section>
   </main>;
 
@@ -4245,13 +4252,14 @@ function LiveOffice() {
         .meeting-panel h3 { margin: 0; }
         .meeting-intro h3 { margin: 6px 0 8px; }
         .meeting-panel p { margin: 0; }
-        .meeting-panel form, .meeting-detail { display: grid; gap: 13px; }
+        .meeting-panel form, .meeting-detail { display: grid; gap: 16px; }
         .meeting-panel label { display: grid; gap: 5px; }
         .meeting-panel input:not([type="checkbox"]), .meeting-panel textarea {
           width: 100%; min-width: 0; }
         .meeting-panel textarea { resize: vertical; }
-        .meeting-panel fieldset { display: grid; gap: 8px; margin: 0; padding: 12px 0; }
-        .meeting-panel fieldset label { display: flex; align-items: center; gap: 7px; }
+        .meeting-panel fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+        .meeting-panel fieldset legend { padding: 0 4px; font-weight: 600; }
+        .meeting-panel fieldset label { display: flex; min-height: 32px; align-items: center; gap: 8px; }
         .meeting-panel fieldset input { flex: none; }
         .meeting-panel .meeting-owners label { display: grid; }
         .meeting-panel .meeting-owner-plan { display: grid; gap: 7px; padding: 9px 0; border-bottom: 1px solid var(--border); }
@@ -4261,7 +4269,11 @@ function LiveOffice() {
         .meeting-panel .meeting-owners .meeting-dependency-choice { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: .9em; }
         .meeting-panel button { cursor: pointer; }
         .meeting-panel button:disabled { opacity: .55; cursor: not-allowed; }
-        .meeting-panel .meeting-list { display: grid; gap: 5px; }
+        .meeting-panel .meeting-list { display: grid; gap: 6px; margin-top: 12px; }
+        .meeting-panel .meeting-list button { display: grid; height: auto; min-height: 56px; justify-items: start; gap: 3px; padding: 10px 12px; white-space: normal; text-align: left; }
+        .meeting-panel .meeting-list button[aria-current="true"] { border-color: var(--foreground); background: var(--secondary); }
+        .meeting-panel .meeting-list button strong { overflow-wrap: anywhere; }
+        .meeting-panel .meeting-list button small { color: var(--muted-foreground); }
         .meeting-panel .meeting-owner-work { display: grid; gap: 7px; padding: 10px 0; border-bottom: 1px solid var(--border); }
         .meeting-panel .meeting-integration-preview { display: grid; gap: 8px; margin: 12px 0 18px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
         .meeting-panel .meeting-integration-results { display: grid; gap: 8px; margin-top: 4px; }
@@ -4295,7 +4307,8 @@ function LiveOffice() {
         .meeting-panel .meeting-owner-review small { color: var(--muted-foreground); overflow-wrap: anywhere; }
         .meeting-panel .meeting-owner-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .meeting-panel .meeting-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-        .meeting-panel .meeting-turn { padding: 11px 0 11px 13px; overflow-wrap: anywhere; }
+        .meeting-panel .meeting-turn { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow-wrap: anywhere; }
+        .meeting-panel .meeting-turn > strong { color: var(--muted-foreground); font-size: .75rem; }
         .meeting-panel .meeting-status { width: fit-content; padding: 6px 9px; }
         .meeting-options-panel { display: grid; gap: 11px; padding: 10px 0; }
         .meeting-options-panel[hidden] { display: none; }
@@ -5222,8 +5235,8 @@ function LiveOffice() {
           {!selectedAgent && !focusedHandoff && !newHireOpen && tab !== "store" && <Tabs className="activity-tabs-shell" value={tab}
             onValueChange={value => { if (value === "agents" || value === "meetings") setTab(value); }}>
             <TabsList aria-label="Manage views" className="activity-tabs-list">
-              <TabsTrigger value="agents" className="activity-tab">Agents</TabsTrigger>
-              <TabsTrigger value="meetings" className="activity-tab">Meetings</TabsTrigger>
+              <TabsTrigger value="agents" className="activity-tab"><UsersIcon aria-hidden="true" />Agents</TabsTrigger>
+              <TabsTrigger value="meetings" className="activity-tab"><Clock3Icon aria-hidden="true" />Meetings</TabsTrigger>
             </TabsList>
           </Tabs>}
           {activeTaskReview ? <section id="computer-task-review" aria-labelledby="computer-task-review-heading"
@@ -5296,7 +5309,7 @@ function LiveOffice() {
                 {actionError && <p className="agent-setup-error" role="alert">{actionError}</p>}
                 {agentCreationPending && <p className="agent-setup-progress" role="status"><LoaderCircleIcon aria-hidden="true" /> Starting their first conversation…</p>}
                 <div className="persona-actions">
-                  <AppButton type="button" disabled={agentCreationPending} onClick={backToActivity}>Cancel</AppButton>
+                  <AppButton type="button" variant="outline" disabled={agentCreationPending} onClick={backToActivity}>Cancel</AppButton>
                   <Button type="submit" size="sm" disabled={agentCreationPending || firstEmptyDesk === undefined}>
                     {agentCreationPending ? "Starting…" : "Create agent"}
                   </Button>
@@ -5387,12 +5400,12 @@ function LiveOffice() {
                 {!focusedHandoff && meetings.length > 0 && <div className="panel-section meeting-records">
                   <h3>Handoffs</h3>
                   <div className="meeting-list" aria-label="Recorded handoffs">
-                    {meetings.map(meeting => <AppButton type="button" key={meeting.id}
+                    {meetings.map(meeting => <AppButton type="button" variant="outline" key={meeting.id}
                       disabled={meetingPlanBusy}
                       aria-current={currentMeeting?.id === meeting.id}
                       onClick={() => selectMeeting(meeting)}>
-                      {meeting.kind === "review" ? "Review" : "Meeting"} · {meeting.agenda}
-                      {" · "}{meeting.status} · {meeting.turns.length}/{meeting.maxTurns} turns
+                      <strong>{meeting.agenda}</strong>
+                      <small>{meeting.kind === "review" ? "Review" : "Meeting"} · {meeting.status} · {meeting.turns.length}/{meeting.maxTurns} turns</small>
                     </AppButton>)}
                   </div>
                 </div>}
@@ -6172,8 +6185,14 @@ function LiveOffice() {
               <section className="activity-view conversation-view" aria-label="SDK conversation">
                   <div className="conversation-messages">
                     {selectedAgent.archived && selectedAgent.messages.length === 0 &&
-                      <p className="activity-empty conversation-empty">No messages yet.</p>}
-                    <Suspense fallback={<p className="activity-empty conversation-empty" role="status">Loading conversation…</p>}>
+                      <Empty className="conversation-empty"><EmptyHeader>
+                        <EmptyMedia variant="icon"><UserCircleIcon aria-hidden="true" /></EmptyMedia>
+                        <EmptyTitle>No messages yet</EmptyTitle>
+                        <EmptyDescription>This archived conversation has no saved messages.</EmptyDescription>
+                      </EmptyHeader></Empty>}
+                    <Suspense fallback={<div className="conversation-loading" role="status">
+                      <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> Loading conversation…
+                    </div>}>
                     <ConversationTranscript sessionId={selectedAgent.sessionId} messages={displayedMessages}
                       name={agentName(sdkRoom, selectedAgent)} artId={agentArt(sdkRoom, selectedAgent)}
                       trace={selectedAgent.trace}
@@ -6469,7 +6488,7 @@ function LiveOffice() {
                 planCurrentRequestWithTeam(prompt);
               }}>Choose coworkers</Button>}
             </aside>}
-            <div><Textarea id="chat-prompt" value={draft} onChange={event => updateChatDraft(selectedAgent.id, event.target.value)}
+            <div className="conversation-input"><Textarea id="chat-prompt" aria-label="Message" value={draft} onChange={event => updateChatDraft(selectedAgent.id, event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
@@ -6487,10 +6506,10 @@ function LiveOffice() {
                     if (ok) stopRequestIds.current.delete(selectedAgent.id);
                   });
                 }}><SquareIcon aria-hidden="true" /></IconButton> :
-                <IconButton type="submit" disabled={!connected || selectedAgent.sessionConnection === "paused" || selectedAgent.sessionStartup === "failed" || !draft.trim() || goalMode && !isGoal(draft.trim()) || selectedAgent.phase === "error"}
+                <IconButton type="submit" variant="default" disabled={!connected || selectedAgent.sessionConnection === "paused" || selectedAgent.sessionStartup === "failed" || !draft.trim() || goalMode && !isGoal(draft.trim()) || selectedAgent.phase === "error"}
                   aria-label={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue message" : "Send message"}
                   title={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue for when the agent is ready" : "Send message"}>
-                  <ArrowUpRightIcon aria-hidden="true" /></IconButton>}
+                  <ArrowUpIcon aria-hidden="true" /></IconButton>}
             </div>
             {pendingQueuedPrompts.length > 0 && <div className="queued-prompts" role="status">
               <div className="queued-prompts-copy">
