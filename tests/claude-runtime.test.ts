@@ -78,6 +78,101 @@ test("Claude reports an untagged process crash after a successful turn", async (
   await session.disconnect();
 });
 
+test("Claude planning and review close and reject promptly when cancelled", async () => {
+  for (const kind of ["plan", "review"] as const) {
+    let closed = 0;
+    const controller = new AbortController();
+    const factory = (() => ({
+      close: () => { closed++; },
+      async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+        await new Promise<void>(() => {});
+      }
+    })) as unknown as typeof query;
+    const pending = kind === "plan"
+      ? draftClaudeMeetingPlan("/fixture", "fixture", "synthetic", "plan", true, factory, controller)
+      : draftClaudeTaskReview("/fixture", "fixture", "synthetic", "review", true, factory, controller);
+    controller.abort();
+    await assert.rejects(pending, /disconnected/);
+    assert.ok(closed >= 1);
+  }
+});
+
+test("Claude SDK initialization closes its query promptly on disconnect", async () => {
+  const controller = new AbortController();
+  let closed = 0;
+  const factory = (() => ({
+    initializationResult: () => new Promise<never>(() => {}),
+    close: () => { closed++; }, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      await new Promise<void>(() => {});
+    }
+  })) as unknown as typeof query;
+  const pending = ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", token: "synthetic", apiKey: true,
+    abortController: controller, sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }),
+    permission: async () => ({ kind: "approve" }) }, factory);
+  controller.abort();
+  await assert.rejects(pending, /disconnected/);
+  assert.ok(closed >= 1);
+});
+
+test("disconnect cancels in-flight Claude startup and closes a late session", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-start-cancel-")));
+  const credentials = join(root, "credentials");
+  const workspace = join(root, "workspace");
+  let release!: () => void;
+  let started!: () => void;
+  let closed = 0;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const waiting = new Promise<void>(resolve => { started = resolve; });
+  class FixtureAdapter extends SdkAdapter {
+    protected override async startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]) {
+      assert.equal(options.apiKey, true);
+      assert.equal(options.token, "synthetic-key");
+      started();
+      await gate;
+      return { sessionId: "late", send: async () => {}, abort: async () => {}, setWorkingDirectory: async () => {},
+        getUsage: async () => ({ tokens: 0, calls: 0, filesChanged: 0, startedAt: "" }),
+        onEvent: () => () => {}, disconnect: async () => { closed++; } };
+    }
+  }
+  try {
+    await mkdir(credentials);
+    await mkdir(workspace);
+    const adapter = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-key", undefined, undefined, credentials,
+      () => true, async () => [{ id: "fixture", name: "Fixture" }]);
+    const profile = validateProfile({ id: "fixture", kind: "anthropic", model: "fixture",
+      engine: "claude-code", connectionId: "account" });
+    const pending = adapter.create(workspace, async () => ({ kind: "approve" }), undefined, undefined, undefined, undefined, profile);
+    await waiting;
+    adapter.cancelClaudeOperations("account");
+    await assert.rejects(pending, /disconnected/);
+    release();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(closed, 1);
+  } finally { release(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("disconnect cancels planning and review while account validation is in flight", async () => {
+  for (const kind of ["plan", "review"] as const) {
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Promise<void>(resolve => { started = resolve; });
+    const adapter = new SdkAdapter("/fixture", new WebSearch({}), () => "synthetic", undefined, undefined, undefined,
+      () => true, async () => { started(); await gate; return [{ id: "fixture", name: "Fixture" }]; });
+    const profile = validateProfile({ id: "fixture", kind: "anthropic", model: "fixture",
+      engine: "claude-code", connectionId: "account" });
+    const pending = kind === "plan" ? adapter.draftMeetingPlan(profile, "plan") : adapter.reviewTaskDiff(profile, "review");
+    await waiting;
+    adapter.cancelClaudeOperations("different-account");
+    adapter.cancelClaudeOperations("account");
+    await assert.rejects(pending, /disconnected/);
+    release();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+});
+
 test("Claude API readiness, create and resume revalidate account and model", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-readiness-")));
   try {

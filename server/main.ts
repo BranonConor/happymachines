@@ -603,6 +603,7 @@ const server = createServer(async (request, response) => {
         if (!provider) throw new Error("Selected account was not found.");
         await connectionStore.beginDisconnect(body.id);
         try {
+          if (provider === "claude") adapter.cancelClaudeOperations(body.id);
           await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" :
             provider === "copilot" ? "github-copilot" : "claude-code", body.id);
           if (provider === "copilot") await adapter.disconnectCopilotAccount(body.id);
