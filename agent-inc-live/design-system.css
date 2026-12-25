@@ -1942,13 +1942,13 @@
 .live-shell .canvas-run-heading h3,
 .live-shell .canvas-run-heading p { margin: 0; }
 .live-shell .canvas-run-heading h3 { font-size: 14px; font-weight: 600; }
-.live-shell .canvas-run-heading p { margin-top: 3px; color: var(--muted-foreground); font-size: 12px; }
+.live-shell .canvas-run-heading p { margin-top: 3px; color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
 .live-shell .canvas-run-list { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
 .live-shell .canvas-run-entry { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
-.live-shell .canvas-run-entry-heading { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.live-shell .canvas-run-entry-heading { display: flex; min-height: 36px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .live-shell .canvas-run-entry-title { display: inline-flex; min-width: 0; align-items: center; gap: 7px; overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .live-shell .canvas-run-entry-title svg { width: 14px; height: 14px; flex: 0 0 auto; color: var(--muted-foreground); }
-.live-shell .canvas-run-entry-meta { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.live-shell .canvas-run-entry-meta { display: inline-flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; }
 .live-shell .canvas-run-entry-heading time { flex: 0 0 auto; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
 .live-shell .canvas-run-code,
 .live-shell .canvas-run-output { max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -83,7 +83,7 @@ export function TaskHumanReview({ task, revisionAttempt, diffVersion, onSaveRevi
               : `The latest HappyMachines check ${latestHarnessCheck.result}: ${latestHarnessCheck.summary}`}</span>}
       <p className="mb-0 mt-1 text-muted-foreground">Checks are evidence, not a substitute for reviewing the changes.</p>
     </div>}
-    {task.reviewCriteria?.length ? <div className="grid gap-3">
+    {task.reviewCriteria?.length ? <div className="grid gap-3 rounded-lg border p-3">
       {task.reviewCriteria.map((criterion, index) => <label className="grid gap-1.5" key={`${index}-${criterion}`}>
         <span>{criterion}</span>
         <Select value={reviewCriteria[index] ?? "not-checked"} onValueChange={value => {
@@ -92,7 +92,7 @@ export function TaskHumanReview({ task, revisionAttempt, diffVersion, onSaveRevi
             setReviewStatus("");
           }
         }}>
-          <SelectTrigger size="sm" aria-label={`Review check ${index + 1}`}><SelectValue /></SelectTrigger>
+          <SelectTrigger size="sm" className="w-full" aria-label={`Review check ${index + 1}`}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="not-checked">Not reviewed</SelectItem>
             <SelectItem value="met">Met</SelectItem>
@@ -111,7 +111,8 @@ export function TaskHumanReview({ task, revisionAttempt, diffVersion, onSaveRevi
         onClick={() => { void saveReview("accepted"); }}>{reviewSaving ? "Saving…" : "Accept result"}</AppButton>
       <AppButton type="button" variant="outline" disabled={!canSubmit || reviewSaving || !reviewNote.trim()}
         onClick={() => { void saveReview("changes-requested"); }}>{reviewSaving ? "Saving…" : "Request changes"}</AppButton>
-      {reviewStatus && <span role="status">{reviewStatus}</span>}
+      {reviewStatus && <span role={reviewStatus === "Review could not be saved" ? "alert" : "status"}
+        className={reviewStatus === "Review could not be saved" ? "text-destructive" : "text-muted-foreground"}>{reviewStatus}</span>}
     </div>
     {task.humanReview?.decision === "changes-requested" && <div className="mt-3 grid gap-1.5">
       {revisionAttempt ? <span role="status">Revision attempt {revisionAttempt.attempt ?? (task.attempt ?? 1) + 1} is linked to this result.</span> :

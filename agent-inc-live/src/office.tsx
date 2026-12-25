@@ -4245,13 +4245,14 @@ function LiveOffice() {
         .meeting-panel h3 { margin: 0; }
         .meeting-intro h3 { margin: 6px 0 8px; }
         .meeting-panel p { margin: 0; }
-        .meeting-panel form, .meeting-detail { display: grid; gap: 13px; }
+        .meeting-panel form, .meeting-detail { display: grid; gap: 16px; }
         .meeting-panel label { display: grid; gap: 5px; }
         .meeting-panel input:not([type="checkbox"]), .meeting-panel textarea {
           width: 100%; min-width: 0; }
         .meeting-panel textarea { resize: vertical; }
-        .meeting-panel fieldset { display: grid; gap: 8px; margin: 0; padding: 12px 0; }
-        .meeting-panel fieldset label { display: flex; align-items: center; gap: 7px; }
+        .meeting-panel fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+        .meeting-panel fieldset legend { padding: 0 4px; font-weight: 600; }
+        .meeting-panel fieldset label { display: flex; min-height: 32px; align-items: center; gap: 8px; }
         .meeting-panel fieldset input { flex: none; }
         .meeting-panel .meeting-owners label { display: grid; }
         .meeting-panel .meeting-owner-plan { display: grid; gap: 7px; padding: 9px 0; border-bottom: 1px solid var(--border); }
@@ -4261,7 +4262,11 @@ function LiveOffice() {
         .meeting-panel .meeting-owners .meeting-dependency-choice { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: .9em; }
         .meeting-panel button { cursor: pointer; }
         .meeting-panel button:disabled { opacity: .55; cursor: not-allowed; }
-        .meeting-panel .meeting-list { display: grid; gap: 5px; }
+        .meeting-panel .meeting-list { display: grid; gap: 6px; margin-top: 12px; }
+        .meeting-panel .meeting-list button { display: grid; height: auto; min-height: 56px; justify-items: start; gap: 3px; padding: 10px 12px; white-space: normal; text-align: left; }
+        .meeting-panel .meeting-list button[aria-current="true"] { border-color: var(--foreground); background: var(--secondary); }
+        .meeting-panel .meeting-list button strong { overflow-wrap: anywhere; }
+        .meeting-panel .meeting-list button small { color: var(--muted-foreground); }
         .meeting-panel .meeting-owner-work { display: grid; gap: 7px; padding: 10px 0; border-bottom: 1px solid var(--border); }
         .meeting-panel .meeting-integration-preview { display: grid; gap: 8px; margin: 12px 0 18px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
         .meeting-panel .meeting-integration-results { display: grid; gap: 8px; margin-top: 4px; }
@@ -4295,7 +4300,8 @@ function LiveOffice() {
         .meeting-panel .meeting-owner-review small { color: var(--muted-foreground); overflow-wrap: anywhere; }
         .meeting-panel .meeting-owner-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .meeting-panel .meeting-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-        .meeting-panel .meeting-turn { padding: 11px 0 11px 13px; overflow-wrap: anywhere; }
+        .meeting-panel .meeting-turn { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow-wrap: anywhere; }
+        .meeting-panel .meeting-turn > strong { color: var(--muted-foreground); font-size: .75rem; }
         .meeting-panel .meeting-status { width: fit-content; padding: 6px 9px; }
         .meeting-options-panel { display: grid; gap: 11px; padding: 10px 0; }
         .meeting-options-panel[hidden] { display: none; }
@@ -5296,7 +5302,7 @@ function LiveOffice() {
                 {actionError && <p className="agent-setup-error" role="alert">{actionError}</p>}
                 {agentCreationPending && <p className="agent-setup-progress" role="status"><LoaderCircleIcon aria-hidden="true" /> Starting their first conversation…</p>}
                 <div className="persona-actions">
-                  <AppButton type="button" disabled={agentCreationPending} onClick={backToActivity}>Cancel</AppButton>
+                  <AppButton type="button" variant="outline" disabled={agentCreationPending} onClick={backToActivity}>Cancel</AppButton>
                   <Button type="submit" size="sm" disabled={agentCreationPending || firstEmptyDesk === undefined}>
                     {agentCreationPending ? "Starting…" : "Create agent"}
                   </Button>
@@ -5387,12 +5393,12 @@ function LiveOffice() {
                 {!focusedHandoff && meetings.length > 0 && <div className="panel-section meeting-records">
                   <h3>Handoffs</h3>
                   <div className="meeting-list" aria-label="Recorded handoffs">
-                    {meetings.map(meeting => <AppButton type="button" key={meeting.id}
+                    {meetings.map(meeting => <AppButton type="button" variant="outline" key={meeting.id}
                       disabled={meetingPlanBusy}
                       aria-current={currentMeeting?.id === meeting.id}
                       onClick={() => selectMeeting(meeting)}>
-                      {meeting.kind === "review" ? "Review" : "Meeting"} · {meeting.agenda}
-                      {" · "}{meeting.status} · {meeting.turns.length}/{meeting.maxTurns} turns
+                      <strong>{meeting.agenda}</strong>
+                      <small>{meeting.kind === "review" ? "Review" : "Meeting"} · {meeting.status} · {meeting.turns.length}/{meeting.maxTurns} turns</small>
                     </AppButton>)}
                   </div>
                 </div>}
@@ -6172,8 +6178,14 @@ function LiveOffice() {
               <section className="activity-view conversation-view" aria-label="SDK conversation">
                   <div className="conversation-messages">
                     {selectedAgent.archived && selectedAgent.messages.length === 0 &&
-                      <p className="activity-empty conversation-empty">No messages yet.</p>}
-                    <Suspense fallback={<p className="activity-empty conversation-empty" role="status">Loading conversation…</p>}>
+                      <Empty className="conversation-empty"><EmptyHeader>
+                        <EmptyMedia variant="icon"><UserCircleIcon aria-hidden="true" /></EmptyMedia>
+                        <EmptyTitle>No messages yet</EmptyTitle>
+                        <EmptyDescription>This archived conversation has no saved messages.</EmptyDescription>
+                      </EmptyHeader></Empty>}
+                    <Suspense fallback={<div className="conversation-loading" role="status">
+                      <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> Loading conversation…
+                    </div>}>
                     <ConversationTranscript sessionId={selectedAgent.sessionId} messages={displayedMessages}
                       name={agentName(sdkRoom, selectedAgent)} artId={agentArt(sdkRoom, selectedAgent)}
                       trace={selectedAgent.trace}

@@ -344,7 +344,11 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   align-items: center;
   gap: 2px 10px;
   padding: 11px 0;
+  border-top: 1px solid var(--border);
 }
+.live-shell .overview-list .upgrade-shop li > span:not(.overview-installed) { color: var(--muted-foreground); font-size: .8125rem; }
+.live-shell .overview-list .upgrade-shop li > button,
+.live-shell .overview-list .upgrade-shop li > .overview-installed { grid-column: 2; grid-row: 1 / span 2; }
 .live-shell .overview-model { display: grid; gap: 10px; }
 .live-shell .overview-sign-in-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .live-shell .overview-sign-in-status p { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
@@ -434,12 +438,16 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
 .live-shell .recovered-work-copy span { color: var(--muted-foreground); font-size: .8125rem; }
 .live-shell .agent-setup { display: grid; gap: 0; padding: 0 0 32px; }
 .live-shell .agent-setup-intro h3 { margin: 5px 0 0; }
+.live-shell .agent-setup-intro,
+.live-shell .meeting-intro {
+  background: color-mix(in srgb, var(--hm-anchor-raised) 55%, var(--card));
+}
 .live-shell .agent-setup p { margin: 7px 0 0; }
 .live-shell .agent-setup-card {
   min-width: 0;
 }
 .live-shell .agent-setup-card h4 { margin: 0; }
-.live-shell .agent-setup-card .persona-form { gap: 10px; }
+.live-shell .agent-setup-card .persona-form { gap: 12px; }
 .live-shell .profile-extras-panel { display: grid; gap: 10px; padding-top: 8px; }
 .live-shell .profile-extras-panel[hidden] { display: none; }
 .live-shell .agent-setup-card .overview-disclosure {
@@ -495,6 +503,10 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   color: var(--foreground);
   box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
 }
+.live-shell .repository-access-option:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .live-shell .repository-access-option [data-slot="radio-group-item"] {
   position: absolute;
   inset: 0;
@@ -533,6 +545,36 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.live-shell :is(.agent-setup, .agent-settings, .meeting-panel, .overview-list) :is(.overview-disclosure, [data-slot="collapsible-trigger"]:not(.conversation-trace-step)) {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--foreground);
+  text-align: left;
+  font-weight: 600;
+}
+.live-shell :is(.agent-setup, .agent-settings, .meeting-panel, .overview-list) :is(.overview-disclosure, [data-slot="collapsible-trigger"]):hover {
+  background: var(--muted);
+}
+.live-shell :is(.agent-setup, .agent-settings, .meeting-panel, .overview-list) :is(.overview-disclosure, [data-slot="collapsible-trigger"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.live-shell :is(.agent-setup, .agent-settings, .meeting-panel, .overview-list) :is(.overview-disclosure, [data-slot="collapsible-trigger"])::after {
+  content: "+";
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 1rem;
+  font-weight: 400;
+}
+.live-shell :is(.agent-setup, .agent-settings, .meeting-panel, .overview-list) :is(.overview-disclosure, [data-slot="collapsible-trigger"])[aria-expanded="true"]::after { content: "−"; }
 .live-shell .agent-guidance-preview p { margin: 3px 0 10px; }
 @media (max-width: 540px) {
   .live-shell .overview-list, .live-shell .agent-setup { padding-bottom: 24px; }
@@ -544,6 +586,8 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   .live-shell .overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--ui-space-3); }
   .live-shell .overview-metrics > div:nth-child(3) { padding-left: 0; border-left: 0; }
   .live-shell .overview-list .upgrade-shop li { grid-template-columns: 1fr; }
+  .live-shell .overview-list .upgrade-shop li > button,
+  .live-shell .overview-list .upgrade-shop li > .overview-installed { grid-column: 1; grid-row: auto; justify-self: start; }
 }
 }
 

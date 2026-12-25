@@ -4251,14 +4251,14 @@ function Workbench() {
       <aside className="hm-library">
         <div className="hm-library-head"><div><span className="hm-eyebrow">LIBRARY</span><h2>Environment assets</h2></div><span className="hm-count">{filtered.length}</span></div>
         <label className="hm-search"><span>⌕</span><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sprites" aria-label="Search sprites" /></label>
-        <nav className="hm-groups" aria-label="Asset categories">{groups.map((group) => <AppButton key={group} className={activeGroup === group ? "is-active" : ""} onClick={() => setActiveGroup(group)}>{group}<span>{group === "All assets" ? PIXEL_ASSET_REGISTRY.length : PIXEL_ASSET_REGISTRY.filter((entry) => entry.group === group).length}</span></AppButton>)}</nav>
+        <nav className="hm-groups" aria-label="Asset categories">{groups.map((group) => <AppButton key={group} variant={activeGroup === group ? "secondary" : "ghost"} aria-pressed={activeGroup === group} className={activeGroup === group ? "is-active" : ""} onClick={() => setActiveGroup(group)}>{group}<span>{group === "All assets" ? PIXEL_ASSET_REGISTRY.length : PIXEL_ASSET_REGISTRY.filter((entry) => entry.group === group).length}</span></AppButton>)}</nav>
         <div className="hm-asset-list">{filtered.map((entry) => <article key={entry.id} className={`hm-asset-row ${activeId === entry.id ? "is-selected" : ""}`}>
-          <AppButton className="hm-asset-select" onClick={() => selectAsset(entry.id)} aria-current={activeId === entry.id}>
+          <AppButton variant={activeId === entry.id ? "secondary" : "ghost"} className="hm-asset-select" onClick={() => selectAsset(entry.id)} aria-current={activeId === entry.id}>
             <span className="hm-thumb-wrap"><AssetThumb entry={entry} /></span>
             <span className="hm-asset-name"><strong>{entry.id === "plant-floor" ? "Floor plant 01" : entry.name}</strong><small>{entry.id === "plant-floor" ? "94 × 130 · Plants" : `${entry.width} × ${entry.height} · ${entry.group}`}</small></span>
           </AppButton>
-          <AppButton className={`hm-compose-add ${composition.includes(entry.id) ? "is-added" : ""}`} title={composition.includes(entry.id) ? "Remove from composition" : "Add to composition"} aria-label={composition.includes(entry.id) ? `Remove ${entry.name} from composition` : `Add ${entry.name} to composition`} onClick={() => toggleComposition(entry.id)}>{composition.includes(entry.id) ? "✓" : "+"}</AppButton>
-        </article>)}</div>
+          <AppButton variant="ghost" className={`hm-compose-add ${composition.includes(entry.id) ? "is-added" : ""}`} title={composition.includes(entry.id) ? "Remove from composition" : "Add to composition"} aria-label={composition.includes(entry.id) ? `Remove ${entry.name} from composition` : `Add ${entry.name} to composition`} onClick={() => toggleComposition(entry.id)}>{composition.includes(entry.id) ? "✓" : "+"}</AppButton>
+        </article>)}{filtered.length === 0 && <p className="hm-library-empty" role="status">No assets match this search.</p>}</div>
         <div className="hm-library-footer"><span className="hm-live-dot" /> Changes appear in the shared asset source</div>
       </aside>
       <section className="hm-inspector">
@@ -4267,7 +4267,7 @@ function Workbench() {
           {activeId !== "plant-floor" && <div className="hm-variant"><SelectField label="Variant" value={variant} onValueChange={(value) => { setVariant(value); setFrame(0); }} options={Array.from({ length: active.variants }, (_, i) => ({ value: i, label: `Variant ${String(i + 1).padStart(2, "0")}` }))} /></div>}
         </div>
         <div className="hm-toolbar">
-          <div className="hm-view-tabs" role="tablist" aria-label="Preview mode">{(["sprite", "stage", "compare", "compose", ...(activeId === "plant-floor" ? ["plant-review" as const] : []), "environment"] as const).map((mode) => <AppButton key={mode} role="tab" aria-selected={view === mode} className={view === mode ? "is-active" : ""} onClick={() => setView(mode)}>{mode === "sprite" ? "2D sprite" : mode === "stage" ? "3D stage" : mode === "compare" ? "Compare" : mode === "compose" ? "Composition" : mode === "plant-review" ? "HD-2D proof" : "Room layout"}</AppButton>)}</div>
+          <div className="hm-view-tabs" role="tablist" aria-label="Preview mode">{(["sprite", "stage", "compare", "compose", ...(activeId === "plant-floor" ? ["plant-review" as const] : []), "environment"] as const).map((mode) => <AppButton key={mode} variant={view === mode ? "secondary" : "ghost"} role="tab" aria-selected={view === mode} className={view === mode ? "is-active" : ""} onClick={() => setView(mode)}>{mode === "sprite" ? "2D sprite" : mode === "stage" ? "3D stage" : mode === "compare" ? "Compare" : mode === "compose" ? "Composition" : mode === "plant-review" ? "HD-2D proof" : "Room layout"}</AppButton>)}</div>
           {view !== "environment" && activeId !== "plant-floor" && <div className="hm-toolbar-meta"><span>{active.width} × {active.height} px</span><code>NEAREST / NO MIPMAP</code></div>}
         </div>
         {view === "environment" ? <EnvironmentOverview /> : view === "plant-review" ? <HD2DPlantProof /> : <div className={stageClass}>
