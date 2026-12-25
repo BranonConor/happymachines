@@ -21,6 +21,7 @@ import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitl
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from "./components/ui/empty";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "./components/ui/alert";
+import { Banner, BannerStack } from "./components/ui/banner";
 import { Badge } from "./components/ui/badge";
 import { Separator } from "./components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -3899,21 +3900,21 @@ function LiveOffice() {
               <div className="activity-row overview-model">
                 <div className="activity-row-heading"><strong>Connected accounts</strong>
                   <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
-                {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
-                  <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
+                {providerPolicy === "unavailable" && <Banner variant="error" actions={
+                  <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton>}>
+                  Provider sign-in is unavailable. Update the server and try again.</Banner>}
                 <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotSettingsConnected} disabled={providerBusy || providerPolicy !== "ready"} />
                 <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT()}>
                   <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
                 </AppButton>
-                {chatgptSignInView && <div className="overview-sign-in-status">
-                  <p role="status">{chatgptSignInView.message}</p>
+                {chatgptSignInView && <Banner variant={chatgptSignInView.issue ? "error" : "info"} actions={<>
                   {chatgptSignInView.canCancel && <AppButton type="button" variant="outline" size="sm"
                     onClick={() => void chatgptSignIn.current?.cancel()}>
                     {chatgptSignInView.busy && !chatgptSignInView.message.startsWith("Waiting for") ? "Check cancellation" : "Cancel sign-in"}
                   </AppButton>}
                   {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline" size="sm"
                     onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
-                </div>}
+                </>}>{chatgptSignInView.message}</Banner>}
                 <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
                   <label>Claude Code setup token
                     <Input type="password" required value={claudeTokenDraft} autoComplete="off"
@@ -4167,6 +4168,7 @@ function LiveOffice() {
           ["claude", "Claude Agent", "claude-code"]
         ] as const).map(([id, label, mark]) => <button type="button" className="provider-entry-row provider-entry-signin" key={id}
             aria-label={`Sign in with ${label}${id === "claude" ? " (not available)" : ""}`}
+            aria-describedby={id === "claude" ? "claude-entry-reason" : undefined}
             disabled={id === "claude" || entrySubmitting || entryWorking || providerBusy || copilotEntryBusy ||
               (id === "chatgpt" && providerPolicy === "checking")}
             onClick={() => {
@@ -4181,11 +4183,13 @@ function LiveOffice() {
             }}>
           <ProviderMark provider={mark} />
           <span className="provider-entry-row-label"><strong>{label}</strong>
-            <small>{id === "claude" ? "Not available" : "Sign in to continue"}</small>
+            <small id={id === "claude" ? "claude-entry-reason" : undefined}>{id === "claude" ? "Not available" : "Sign in to continue"}</small>
           </span>
           {id !== "claude" && <ArrowUpRightIcon className="provider-entry-arrow" aria-hidden="true" />}
         </button>)}
       </div>
+      </div>
+      <BannerStack fixed>
       {entryProvider === "copilot" && <>
         <CopilotSignIn key={copilotEntryAttempt} entry autoStart={entryAutoCopilot} fetcher={apiFetch} onConnected={onCopilotConnected}
           onPendingChange={setCopilotEntryBusy}
@@ -4198,20 +4202,23 @@ function LiveOffice() {
           onCancel={() => { entryEpoch.current++; copilotEntryIntent.current = null; }}
           disabled={providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"} />
       </>}
-      </div>
-      {(providerPolicy === "unavailable" || actionError || entryIssue || (entryProvider !== "copilot" && chatgptSignInView?.issue)) &&
-        <div className="provider-entry-banner" role="alert">
-          <span>{providerPolicy === "unavailable" ? "Provider sign-in is unavailable. Update the server and try again." :
-            actionError || entryIssue || chatgptSignInView?.message}</span>
-          {providerPolicy === "unavailable" ? <AppButton type="button" variant="outline"
-            onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton> :
-            entryIssue ? <AppButton type="button" variant="outline" disabled={entryWorking || entrySubmitting}
-              onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, entryProvider === "copilot" ? "copilot" : "chatgpt")}>Retry</AppButton> :
-            chatgptSignInView?.canAcknowledgeUnknown ? <AppButton type="button" variant="outline"
-              onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton> : null}
-          {!providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
-            onClick={() => { setActionError(""); setEntryIssue(""); setChatgptSignInView(view => view ? { ...view, issue: false } : null); }}>Dismiss</AppButton>}
-        </div>}
+      {providerPolicy === "unavailable" && <Banner className="provider-entry-banner" variant="error" actions={
+        <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton>}>
+        Provider sign-in is unavailable. Update the server and try again.</Banner>}
+      {actionError && <Banner className="provider-entry-banner" variant="error" actions={
+          !providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
+            onClick={() => setActionError("")}>Dismiss</AppButton>}>{actionError}</Banner>}
+      {entryIssue && <Banner className="provider-entry-banner" variant="error" actions={<>
+        <AppButton type="button" variant="outline" disabled={entryWorking || entrySubmitting}
+          onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, entryProvider === "copilot" ? "copilot" : "chatgpt")}>Retry</AppButton>
+        {!providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
+          onClick={() => setEntryIssue("")}>Dismiss</AppButton>}</>}>{entryIssue}</Banner>}
+      {entryProvider !== "copilot" && chatgptSignInView?.issue && <Banner className="provider-entry-banner" variant="error" actions={<>
+        {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline"
+          onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
+        {!providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
+          onClick={() => setChatgptSignInView(view => view ? { ...view, issue: false } : null)}>Dismiss</AppButton>}</>}>{chatgptSignInView.message}</Banner>}
+      </BannerStack>
     </section>
   </main>;
 

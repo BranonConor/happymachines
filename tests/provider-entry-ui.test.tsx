@@ -9,6 +9,20 @@ import { build } from "vite";
 
 const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
+function contrast(first: string, second: string) {
+  const luminance = (color: string) => {
+    const values = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
+    assert.equal(values?.length, 3, `Expected RGB color, got ${color}`);
+    const linear = values!.map(value => {
+      const channel = value / 255;
+      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    });
+    return .2126 * linear[0]! + .7152 * linear[1]! + .0722 * linear[2]!;
+  };
+  const a = luminance(first), b = luminance(second);
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+}
+
 test("fresh entry is keyboard accessible and does not request model catalogs before action", {
   skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
@@ -93,7 +107,38 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         assert.equal(await page.getByText("Set up GitHub sign-in", { exact: true }).count(), 0);
         assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID/).count(), 0);
         const chatgpt = page.getByRole("button", { name: "Sign in with ChatGPT" });
+        for (const [control, state] of [
+          [chatgpt, "normal"], [page.getByRole("button", { name: "Sign in with Claude Agent" }), "disabled"],
+        ] as const) {
+          const colors = await control.evaluate(element => {
+            const style = getComputedStyle(element);
+            return { text: style.color, secondary: getComputedStyle(element.querySelector("small")!).color,
+              background: style.backgroundColor, border: style.borderColor,
+              surround: getComputedStyle(element.parentElement!.parentElement!).backgroundColor };
+          });
+          assert.ok(contrast(colors.text, colors.background) >= 4.5, `${state} provider text`);
+          assert.ok(contrast(colors.secondary, colors.background) >= 4.5, `${state} provider secondary text`);
+          assert.ok(contrast(colors.border, colors.surround) >= 3, `${state} provider boundary`);
+        }
+        await chatgpt.hover();
+        const hovered = await chatgpt.evaluate(element => {
+          const style = getComputedStyle(element);
+          return { text: style.color, secondary: getComputedStyle(element.querySelector("small")!).color,
+            background: style.backgroundColor, border: style.borderColor,
+            surround: getComputedStyle(element.parentElement!.parentElement!).backgroundColor };
+        });
+        assert.ok(contrast(hovered.text, hovered.background) >= 4.5, "hover provider text");
+        assert.ok(contrast(hovered.secondary, hovered.background) >= 4.5, "hover provider secondary text");
+        assert.ok(contrast(hovered.border, hovered.surround) >= 3, "hover provider boundary");
         await chatgpt.focus();
+        const focused = await chatgpt.evaluate(element => {
+          const style = getComputedStyle(element);
+          return { text: style.color, background: style.backgroundColor, outline: style.outlineColor,
+            outlineStyle: style.outlineStyle, surround: getComputedStyle(element.parentElement!.parentElement!).backgroundColor };
+        });
+        assert.ok(contrast(focused.text, focused.background) >= 4.5, "focused provider text");
+        assert.notEqual(focused.outlineStyle, "none");
+        assert.ok(contrast(focused.outline, focused.surround) >= 3, "provider focus outline");
         await page.keyboard.press("Enter");
         const connect = chatgpt;
         await connect.waitFor({ state: "visible" });
@@ -103,7 +148,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         await page.getByRole("alert").getByText("Allow pop-ups to connect a ChatGPT account.").waitFor();
         assert.equal(await page.locator(".provider-entry-workspace > :not(header):not(.provider-entry-providers)").count(), 0);
         assert.equal(await page.locator(".provider-entry-form, details, select").count(), 0);
-        assert.equal(await page.locator(".provider-entry-banner").getAttribute("role"), "alert");
+        assert.equal(await page.locator(".provider-entry-banner [role=alert]").count(), 1);
         assert.equal(await page.getByRole("checkbox").count(), 0);
         assert.equal(await page.getByText(/plaintext|unencrypted|storage consent/i).count(), 0);
         if (process.env.HM_ENTRY_SCREENSHOTS) {

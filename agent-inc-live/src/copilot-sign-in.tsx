@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AppButton } from "./controls";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
+import { Banner, BannerStack } from "./components/ui/banner";
 import { ArrowUpRightIcon, CheckIcon, CopyIcon } from "lucide-react";
 
 type DeviceAttempt = {
@@ -244,8 +245,7 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, onPendi
     }
   };
 
-  const notice = statusError || error || (unknownReviewed || message.includes("cancelled") ? message : "") ||
-    (configured === false ? "GitHub sign-in is unavailable. Try again or contact your server administrator." : "");
+  const outcomeNotice = error || (unknownReviewed || message.includes("cancelled") ? message : "");
   if (entry) return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
     <Dialog open={!!attempt} onOpenChange={(open, details) => {
       if (!open) {
@@ -273,7 +273,7 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, onPendi
             }}>{copyStatus === "copied" ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
               {copyStatus === "copied" ? "Copied" : "Copy code"}</AppButton>
           </div>
-          {copyStatus === "failed" && <p role="alert">Could not copy. Select the code and copy it manually.</p>}
+          {copyStatus === "failed" && <Banner variant="error">Could not copy. Select the code and copy it manually.</Banner>}
           {copyStatus === "copied" && <span className="sr-only" role="status">Code copied.</span>}
           <a className="copilot-entry-open" href={attempt.verificationUri} target="_blank" rel="noopener noreferrer">
             Open GitHub <ArrowUpRightIcon aria-hidden="true" />
@@ -282,22 +282,22 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, onPendi
         </>}
       </DialogContent>
     </Dialog>
-    {notice && <div className="provider-entry-banner" role="alert">
-      <span>{notice}</span>
-      {statusError ? <AppButton type="button" variant="outline" onClick={() => {
+    {statusError && <Banner className="provider-entry-banner" variant="error" actions={
+      <AppButton type="button" variant="outline" onClick={() => {
         setStatusError(""); setConfigured(null); setStatusAttempt(value => value + 1);
-      }}>Retry GitHub sign-in check</AppButton> :
-        attemptId ? <AppButton type="button" variant="outline" disabled={busy || disabled}
+      }}>Retry GitHub sign-in check</AppButton>}>{statusError}</Banner>}
+    {(outcomeNotice || configured === false) && <Banner className="provider-entry-banner" variant={error || configured === false ? "error" : "info"} actions={<>
+      {attemptId ? <AppButton type="button" variant="outline" disabled={busy || disabled}
           onClick={() => unknownReviewed ? acknowledgeUnknown() : void cancel()}>
           {unknownReviewed ? "Acknowledge unknown outcome" : "Check sign-in outcome"}</AppButton> :
           <AppButton type="button" variant="outline" disabled={configured !== true || busy || disabled || !browserId}
             onClick={() => void start()}>Continue with GitHub</AppButton>}
       <button type="button" className="provider-entry-back" disabled={disabled} onClick={onExit}>Back to providers</button>
-    </div>}
+    </>}>{outcomeNotice || "GitHub sign-in is unavailable. Try again or contact your server administrator."}</Banner>}
   </section>;
   return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
     {configured === false && !attemptId ? <>
-      <p id={entry ? "copilot-setup-reason" : undefined}>GitHub sign-in is unavailable. Try again or contact your server administrator.</p>
+      <Banner variant="error">GitHub sign-in is unavailable. Try again or contact your server administrator.</Banner>
       {entry && <AppButton type="button" size="lg" className="min-h-11 px-5" disabled aria-describedby="copilot-setup-reason">Continue with GitHub</AppButton>}
     </> : <>
       {!entry && <p>Sign in with a one-time GitHub code. This reads your account identity and keeps the connection active; repository access is separate.</p>}
@@ -317,14 +317,14 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, onPendi
           onClick={() => void start()}>Continue with GitHub</AppButton>
       </>}
     </>}
-    {statusError && <div>
-      <p role="alert">{statusError}</p>
+    {(statusError || message || error) && <BannerStack>
+    {statusError && <Banner variant="error" actions={
       <AppButton type="button" variant="outline" onClick={() => {
         setStatusError("");
         setConfigured(null);
         setStatusAttempt(value => value + 1);
-      }}>Retry GitHub sign-in check</AppButton>
-    </div>}
-    {(message || error) && <p role={error ? "alert" : "status"}>{error || message}</p>}
+      }}>Retry GitHub sign-in check</AppButton>}>{statusError}</Banner>}
+    {(message || error) && <Banner variant={error ? "error" : message === connectedMessage ? "success" : "info"}>{error || message}</Banner>}
+    </BannerStack>}
   </section>;
 }
