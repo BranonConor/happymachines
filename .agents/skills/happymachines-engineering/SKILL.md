@@ -5,7 +5,7 @@ description: Use when changing HappyMachines HUD, chat, code review canvas, prov
 
 # HappyMachines Engineering
 
-For UI work, use the approved system colors and typography and finish surfaces with clear hierarchy, spacing, containment, responsive layouts, and accessible hover, focus, active, and disabled states. Adapt local components rather than leaving bare browser-default controls. Follow explicit user design direction; use `frontend-design` and, when available, `impeccable` for relevant visual work.
+For UI work, follow the product brief in `AGENTS.md` and the project-local `impeccable` adaptation. Preserve accessible interaction states and explicit user direction.
 
 ## Start with the right layer
 
@@ -30,9 +30,9 @@ For UI work, use the approved system colors and typography and finish surfaces w
 - Shared drawers use `@base-ui/react/drawer` through `src/components/ui/drawer.tsx`. The app HUD drawers are intentionally non-modal: preserve `modal={false}`, the drawer's inset, and its rounded shell. Put app content inside `DrawerContent`; scope necessary sizing to the popup.
 - Keep agent messages as separate message rows while grouping consecutive same-speaker turns for a single author/avatar label. Keep the composer anchored to the bottom of the panel and the transcript as the flexible scroll region.
 - Keep code review diffs in the code canvas, with branch selection and file navigation attached to that canvas rather than agent settings.
-- Use theme tokens for colors and the established branded monospace only for panel titles. Avoid changing fonts or colors globally.
+- Use semantic theme tokens; see `docs/design-system.md` for current typography and identity.
 
 ## Verification
 
 - Use `npm run typecheck` and `npm run build` for requested code verification. Run the test suite when the task or repository workflow calls for it.
-- For UI changes, inspect the actual running local app at a normal and narrow viewport when possible; a successful compile alone will not catch clipping, alignment, focus, or drawer geometry regressions.
+- For substantive UI work, use authorized isolated synthetic previews at normal and narrow viewports when feasible. Do not access live authenticated pages, credentials, user data, or existing preview servers without explicit permission. Report unavailable visual checks.

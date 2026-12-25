@@ -24,9 +24,8 @@
 
 ## UI standards
 
-- Treat HappyMachines as a calm, modern, technical, and quietly luxurious AI work environment. The pixel office makes the product human; work surfaces should feel precise, composed, and trustworthy, like a polished native coding app.
-- Use shadcn and Base UI for accessible behavior and dependable primitives, not as a visual template. Build a distinct system through semantic colors, typography, spacing, surface depth, and clear action priority. Keep light and dark themes equally intentional; use the office's botanical greens as a restrained accent instead of default stark black/white or decorative glass everywhere.
-- Follow the approved system colors, typography, and existing product direction unless the user explicitly requests a different design. Adapt component styling and variants as needed within that system; do not mistake default primitives for finished design.
+- Design the interface as an authored HappyMachines product, not a reskinned component library. Preserve canonical identity and accessible behavior. Rethink hierarchy, grouping, layout, density, surfaces, depth, typography scale, icons, and motion within that identity when appropriate. Restraint means intentional choices, not generic defaults or flatness.
+- Use shadcn and Base UI for dependable accessible behavior, not as a visual template. Give each surface a primary job and let secondary detail recede. Keep light and dark themes intentional.
 - Finish controls and surfaces with intentional spacing, containment, hierarchy, and hover, focus, active, disabled, and responsive states. Avoid bare browser-default or unfinished-looking controls, including accordions. Preserve contrast, reduced motion, and keyboard behavior.
 - Keep visual hierarchy consistent across the HUD, drawers, chat, work canvas, `/design`, and `/workbench`: align panel headers, use clear surface boundaries, keep secondary controls quiet, and give primary actions obvious weight. Avoid turning the office into a generic dashboard.
 - Keep the office scene as the primary way to find and follow coworkers; make the chat, work canvas, and drawers feel as finished and dependable as current coding-agent apps.
@@ -38,9 +37,9 @@
 ## Relevant local skills
 
 - `vercel-react-best-practices` and `vercel-composition-patterns`: React implementation and component API reviews.
-- `frontend-design`: use for UI design and visual polish, within the approved system and the user's explicit direction. Use `impeccable` for relevant polish work if it is actually available; do not assume it is installed.
+- `impeccable`: the project-local non-executing adaptation is the primary creative guide for UI design; its scope and provenance are documented alongside it.
 - `web-design-guidelines`: accessibility, responsive behavior, and interaction review.
-- `webapp-testing`: Playwright helpers for user-authorized browser checks; do not launch browser verification unless the user asks for it.
+- `webapp-testing`: isolated synthetic visual checks are appropriate when authorized and feasible. Never access a live authenticated page, credentials, user data, or an existing preview server without explicit permission; respect stricter user limits.
 - `systematic-debugging` and `verification-before-completion`: trace UI/state issues to their source and verify claims with fresh evidence.
 - `subagent-driven-development`: use only when the task and the active coding environment permit delegation.
 - `happymachines-pixel-art`: load for sprite, animation, prop, effect, or scene-art work; it defines the approved pixel sources, style/scale rules, provenance, and review gate.
@@ -50,6 +49,6 @@
 - This repo pins Node.js 22.23.1 and npm 10.9.8. Use the project `npm run` commands below; their launcher finds and selects the pinned runtime even when an IDE or parent shell has another Node active. Check it with `npm run node:check` before investigating a runtime mismatch. Do not start the server or Vite directly with a bare `node` command.
 - Install the pinned Node release if it is missing (`nvm install` reads `.nvmrc`; asdf/mise, Volta, fnm, and nodenv installations are also recognized). Dependency installs reject a mismatched Node rather than producing confusing SDK errors later.
 - Use verification proportional to risk. Prefer focused tests via `npm test -- tests/<file>.test.ts`; `npm run test:unit` is a small default smoke check. For docs/config-only edits, validate their format and inspect the diff.
-- The [check profiles](docs/project-check-profiles.md) distinguish the quick smoke check from full review/release. Use typecheck, build and the full test suite for broad or risky changes as warranted, retaining relevant permission, persistence/recovery and orchestration coverage. Browser tests need an authorized environment and a specific visual or interaction reason.
+- The [check profiles](docs/project-check-profiles.md) distinguish the quick smoke check from full review/release. Use typecheck, build and the full test suite for broad or risky changes as warranted, retaining relevant permission, persistence/recovery and orchestration coverage. Browser tests need an authorized isolated environment and a specific visual or interaction reason.
 - For an art-only batch, follow the pixel-art skill and `npm run world:validate`; use wider checks when renderer/application code changes.
 - Run the server with a dedicated workspace directory: `npm run start -- --workspace ./sandbox --port 4173`.
