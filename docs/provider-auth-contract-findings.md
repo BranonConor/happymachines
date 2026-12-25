@@ -14,8 +14,13 @@ any model result.
 | Evidence | What it establishes | What it does not establish |
 | --- | --- | --- |
 | Official provider documentation linked below | Published routes, policy, and protocol requirements at this snapshot | That HappyMachines is approved, correctly integrated, or entitled for a particular account |
-| `package-lock.json` and versioned package files | Copilot SDK `1.0.34`, bundled runtime `1.0.112`; Claude Agent SDK `0.3.295`, bundled Claude Code `2.1.295`; one isolated Copilot runtime fake-token probe | That a real account authenticated or a model request succeeded |
-| Repository source, mock tests, and the one-off runtime probe | The code paths and assertions described below; the pinned runtime invoked the session token callback once | Successful authentication, refresh, model use, or sandbox enforcement against a live provider |
+| `package-lock.json` and versioned package files | Copilot SDK `1.0.34`, bundled runtime `1.0.112`; Claude Agent SDK `0.3.295`; historical bundled Claude Code `2.1.295` used by the old canary only | The current native Claude CLI version or that a real account authenticated or a model request succeeded |
+| Repository source and synthetic tests | Native Claude identity state, fake-CLI status/lifecycle cases, SDK wiring and the other assertions described below | Successful authentication, entitlement, model use, or sandbox enforcement against a live provider |
+
+The current native Claude integration resolves the user-owned `claude` CLI
+from the server `PATH`; its version is not pinned or probed here. These tests
+use fake executables and fixtures only. No actual Claude CLI was run and no
+native credential store was accessed for this integration.
 
 The manifest pins Copilot exactly but uses `^0.3.295` for Claude; the lockfile
 resolves Claude to `0.3.295`. The versioned [Copilot package
@@ -414,30 +419,63 @@ do not infer a blanket ban on a developer's own SDK use or permission for
 HappyMachines. Obtain Anthropic clarification or applicable prior approval
 before advertising or offering a third-party subscription connection.
 
-The existing adapter accepts a user-supplied setup token, passes it as
-`CLAUDE_CODE_OAUTH_TOKEN`, and resumes SDK queries. This implementation is
-not proof that this product's subscription route is supported or authorized.
-The connection record contains a user-chosen label and token-derived ID, not
-a verified account identity or entitlement. No token expiry or refresh is
-managed by HappyMachines. Disconnect removes the local token; it does not
-remotely revoke it. Cancellation, restart, account ownership, and expiry are
-not live-verified. Anthropic's API-key SDK route is documented, but this
-adapter currently scrubs the API-key environment and expects a setup token;
-the existing Anthropic BYOM profile uses the Copilot runtime instead. Do not
-describe those two routes as the same implementation.
+Anthropic's [legal and compliance
+guidance](https://code.claude.com/docs/en/legal-and-compliance) permits
+running an unmodified Claude Code binary under its stated conditions. The
+[authentication guide](https://code.claude.com/docs/en/authentication) also
+warns that separate configuration directories do not isolate a keyless Console
+profile and that logging in can sign out the machine's existing account. The
+[sandbox reference](https://code.claude.com/docs/en/sandbox-reference) says
+the Bash sandbox does not cover macOS Keychain access or native `Read` tools;
+Claude Code releases before 2.1.341 lack the newer default credential-hiding
+behavior. These qualifications do not establish a broader prohibition or
+approve this product's use of a consumer subscription.
+
+The prior setup-token form and token-bearing Claude connection were removed.
+HappyMachines now models exactly one machine CLI identity without an
+app-managed auth credential. The server resolves the unmodified user-owned
+`claude` executable from `PATH`; the Agent SDK launches it through
+`pathToClaudeCodeExecutable` and `spawnClaudeCodeProcess` while retaining the
+SDK `query`, existing MCP tools, command-sandbox configuration, and
+`canUseTool` permission callback. On macOS, the connect action opens
+`claude auth login` in provider-owned Terminal. Other platforms get an
+actionable manual command and can refresh status; the app does not force an
+authentication method or capture terminal output, codes, tokens, or CLI
+credentials. Signing in may replace the machine's existing CLI login.
+
+Status runs `claude auth status`, parses only its `loggedIn` boolean, and
+combines that with a non-secret local enabled flag. It does not expose a
+verified account identity, subscription entitlement, model catalog, or proof
+that a model turn will work. New profiles use only the `default` model alias;
+provider/runtime errors remain visible. Disconnect stops matching HappyMachines
+sessions and disables local use but does not sign out or remotely revoke Claude
+Code. Legacy app-owned Claude token records are removed during migration.
+Separate `CLAUDE_CONFIG_DIR` values do not isolate a keyless Console profile.
+This intentionally relies on the ordinary same-user local harness trust model,
+not stronger account isolation. Production release remains gated pending
+explicit provider clarification or applicable prior approval for the
+third-party Claude.ai login/rate-limit route.
+
+The synthetic integration tests inject a fake CLI and query factory. They do
+not invoke Claude, prove entitlement or inference availability, exercise
+native credential stores, or establish platform sandbox enforcement. In
+particular, the CLI installed by an operator is not version-pinned; command
+sandbox configuration must not be presented as coverage for Keychain, native
+file tools, local MCP servers, or same-user processes.
 
 ## Storage, consent, and account boundaries
 
-`server/connections.ts` atomically writes the credential file with
+`server/connections.ts` atomically writes app-managed credentials with
 owner-only directory/file modes on Unix. It is **plaintext JSON, not
 encrypted**, and permissions do not protect against the same OS user,
 privileged processes, backups, or every filesystem/platform. The
 `automatic-local-v1` policy permits sign-in and refresh without a separate
 storage-consent step. Existing records are retained without inferring
-historical consent. The existing UI may still request confirmation until its
-separate provider-entry update is installed. A Claude
-setup token is entered in the local browser form and sent to the server;
-connection list responses omit it, but it does transit that form/request.
+historical consent. The Claude native CLI identity is not stored in this file;
+an existing `claudeCredentials` field is preserved as opaque data, but is not
+loaded, used, redacted, or treated as a native identity. This does not sign out
+the CLI. ChatGPT and Copilot credentials continue to use their existing
+app-managed flows.
 Loading a valid existing connection file hardens its permissions without
 rewriting its contents or inferring consent. Prior consent metadata is
 preserved when updating an existing account; it does not authorize provider
@@ -466,7 +504,8 @@ in `server/types.ts` already provide a partial runtime-neutral boundary;
 `server/connections.ts` are not yet a unified connection/model/capability
 contract. `probe` has different meanings: Copilot checks reported auth;
 ChatGPT checks a plan-scoped token and executable availability; Claude checks
-that a token exists. None establishes a successful authorized turn.
+the CLI's reported logged-in boolean and local enabled flag. None establishes
+subscription entitlement or a successful authorized turn.
 
 The harness owns durable identity, roles/team, context and memory assembly,
 task/objective lifecycle, repository and tool authorization, approvals,
@@ -519,16 +558,20 @@ restart the server to inspect the saved state before trying again.
 
 Entry presents ChatGPT, GitHub Copilot, and Claude Code without a Copilot
 prerequisite. ChatGPT uses the existing sign-in flow. Copilot device sign-in
-still requires operator OAuth App
-configuration and has not been live-validated. Third-party Claude subscription
-use may require Anthropic approval. Local credential storage is not provider
-authorization or tool approval.
+still requires operator OAuth App configuration and has not been live-validated.
+Claude uses provider-owned CLI authentication and exactly one machine identity;
+the app does not handle CLI credentials, infer entitlement, or sign out the
+provider CLI on disconnect. This supported technical route does not resolve
+Anthropic's third-party Claude.ai login/rate-limit approval or this product's
+terms status. Local connection state is not provider authorization or tool
+approval.
 
 The locally testable **40** continuity path now validates ChatGPT model profiles
 against the selected account's current catalog at the server write boundary;
 catalog reads require the plan-usage scope, and profile creation is serialized
 against account refresh/disconnect changes. Claude Code model profiles likewise
-require an active local Claude connection. Catalog presence is not an inference
+require an active native CLI identity and select the `default` alias without
+claiming a model catalog or entitlement. Catalog presence is not an inference
 authorization result or a successful turn. The default profile changes only
 through its explicit setting, while each assignment stores an immutable profile
 snapshot; an explicit assignment switch creates a new session and retains the

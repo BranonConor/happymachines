@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGPTSignIn, ConnectionStore } from "../server/connections.js";
 import { CopilotSignIn } from "../server/copilot-auth.js";
-import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "../server/provider-entry.js";
+import { blocksProviderEntryRequest, saveModelProfile, selectClaudeProviderEntry,
+  selectCopilotProviderEntry, selectProviderEntry } from "../server/provider-entry.js";
+import { CLAUDE_NATIVE_CONNECTION_ID } from "../server/claude-identity.js";
 import { validateProfile, type ModelProfile } from "../server/providers.js";
 import type { Room } from "../server/types.js";
 
@@ -16,7 +18,8 @@ test("entry route blocks office mutations without blocking account setup", () =>
   }
   for (const path of ["/api/provider-entry", "/api/connections/chatgpt/start",
     "/api/connections/chatgpt/cancel", "/api/connections/copilot/start", "/api/connections/copilot/poll",
-    "/api/connections/copilot/cancel", "/api/connections/disconnect", "/api/connections/storage-consent"]) {
+    "/api/connections/copilot/cancel", "/api/connections/claude/connect",
+    "/api/connections/disconnect", "/api/connections/storage-consent"]) {
     assert.equal(blocksProviderEntryRequest(true, "POST", path), false, path);
   }
   assert.equal(blocksProviderEntryRequest(true, "GET", "/api/copilot-models"), true);
@@ -51,11 +54,16 @@ test("saved subscription profiles validate the live account binding and ChatGPT 
       idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh",
       scopes: ["chatgpt.tokens.use.direct"], expiresAt: Date.now() + 600_000, updatedAt: 1 };
     await store.save(credential, true);
-    const claudeAccount = await store.saveClaude("c".repeat(40), "Claude fixture", true);
+    await store.setClaudeNativeEnabled(true);
     const signin = new ChatGPTSignIn(store, "test", async () =>
       Response.json({ models: [{ slug: "supported-model", visibility: "list" }] }));
     const profiles: ModelProfile[] = [];
-    const room = { async addModelProfile(input: unknown) { profiles.push(validateProfile(input)); } };
+    const room = {
+      async addModelProfile(input: unknown) { profiles.push(validateProfile(input)); },
+      assertProviderEntryRequired() {},
+      async completeProviderEntryProfile(input: unknown) { profiles.push(validateProfile(input)); }
+    };
+    const claudeModels = async () => [{ id: "default", name: "Claude Code default" }];
 
     await saveModelProfile(room, store, signin, { id: "chatgpt-supported", kind: "openai", model: "supported-model",
       engine: "chatgpt-plan", connectionId: "chatgpt-account" });
@@ -65,12 +73,23 @@ test("saved subscription profiles validate the live account binding and ChatGPT 
     await assert.rejects(saveModelProfile(room, store, signin, { id: "chatgpt-missing", kind: "openai",
       model: "supported-model", engine: "chatgpt-plan", connectionId: "missing-account" }), /account|plan usage/i);
     await assert.rejects(saveModelProfile(room, store, signin, { id: "claude-missing", kind: "anthropic",
-      model: "claude-sonnet-4-5", engine: "claude-code", connectionId: "missing-account" }), /disconnected/);
-
+      model: "default", engine: "claude-code", connectionId: "missing-account" },
+      undefined, undefined, claudeModels), /single native CLI identity/);
+    await assert.rejects(saveModelProfile(room, store, signin, { id: "claude-unavailable", kind: "anthropic",
+      model: "unknown", engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID },
+      undefined, undefined, claudeModels), /default model is unavailable/);
     await saveModelProfile(room, store, signin, { id: "claude-connected", kind: "anthropic",
-      model: "claude-sonnet-4-5", engine: "claude-code", connectionId: claudeAccount.id });
+      model: "default", engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID },
+      undefined, undefined, claudeModels);
     assert.equal(profiles.length, 2);
-    assert.equal(profiles[1].connectionId, claudeAccount.id);
+    assert.equal(profiles[1].connectionId, CLAUDE_NATIVE_CONNECTION_ID);
+    await selectClaudeProviderEntry(room, store, { models: claudeModels }, {
+      provider: "claude", accountId: CLAUDE_NATIVE_CONNECTION_ID, model: "default"
+    });
+    assert.equal(profiles[2].engine, "claude-code");
+    await assert.rejects(selectClaudeProviderEntry(room, store, { models: claudeModels }, {
+      provider: "claude", accountId: "other", model: "default"
+    }), /native Claude Code identity/);
 
     let release!: () => void;
     let entered!: () => void;
@@ -88,7 +107,7 @@ test("saved subscription profiles validate the live account binding and ChatGPT 
     await store.remove("chatgpt-account");
     release();
     await assert.rejects(pending, /account changed/);
-    assert.equal(profiles.length, 2, "a concurrent account change must not persist a profile");
+    assert.equal(profiles.length, 3, "a concurrent account change must not persist a profile");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

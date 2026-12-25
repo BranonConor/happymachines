@@ -6,7 +6,8 @@
 
 Install Git, npm, Node.js **22.23.1**, and use a WebGL-capable browser
 on the same computer as the server. HappyMachines is local-only and binds to
-`127.0.0.1`; provider credentials are stored locally.
+`127.0.0.1`; app-managed provider credentials are stored locally, while native
+Claude Code authentication remains under Claude Code's control.
 The repository pins Node.js **22.23.1** in `.nvmrc`, `.node-version`,
 `.tool-versions`, and Volta config; Volta also pins npm **10.9.8**. If you use
 nvm, run `nvm install && nvm use`. The app's npm commands select this exact
@@ -32,20 +33,35 @@ prove that the sandbox contains every attempted escape; use the release
 scenarios for that. The doctor reports issues without changing your workspace
 or agent state; it never removes branches or files.
 
-For a genuinely new office, entry currently requires a ChatGPT account with
-plan usage enabled and an offered model. Running agents also requires the Codex
-CLI app-server (`codex` on `PATH`, or set `HAPPYMACHINES_CODEX_PATH`). Copilot
-interactive sign-in is not validated for new-office entry; third-party Claude
-subscription use may require Anthropic approval and is not an entry option.
-These routes have not been live-verified in the bounded beta.
+New-office entry offers ChatGPT, GitHub Copilot, and Claude Code. ChatGPT
+requires plan usage and an offered model. Running those agents also requires
+the Codex CLI app-server (`codex` on `PATH`, or set
+`HAPPYMACHINES_CODEX_PATH`). Copilot requires operator OAuth App configuration.
+Claude Code requires its CLI on the HappyMachines server `PATH`; its entry
+button opens provider-owned terminal sign-in on macOS, and on other platforms
+instructs you to run `claude auth login` in your own terminal. It uses the one
+native CLI identity shared with this machine, not a separate HappyMachines
+account or isolated credential store. Claude.ai login may replace the machine's
+existing Claude Code login. The exact model entitlement is not independently
+verified; the profile uses Claude Code's configured default and surfaces runtime
+failures. Anthropic's guidance on third-party Claude.ai login through the Agent
+SDK remains unresolved for this product, so production release is gated pending
+explicit provider clarification. None of these routes has been live-verified
+in the bounded beta.
 
 Existing offices retain their profiles and can use
 [Copilot authentication recovery](#copilot-authentication-recovery) when needed.
 The SDK includes its runtime; a separate `copilot` executable on `PATH` is not
 required to start it. Existing offices can also configure BYOM profiles, whose
-endpoints must support the model's streaming and tool calls. The existing
-Claude Code profile uses Anthropic's Agent SDK and a `claude setup-token`, but
-its presence does not establish approval for third-party subscription use.
+endpoints must support the model's streaming and tool calls. Claude Code
+profiles use the official Agent SDK with the user's unmodified local CLI and
+provider-owned authentication; HappyMachines neither reads nor stores its
+credentials. Claude Code releases before 2.1.341 lack the newer default
+credential-hiding behavior, and its Bash sandbox does not cover macOS Keychain
+access or native `Read` tools. This relies on the ordinary same-user local
+trust model and does not provide account isolation. The provider's terms for
+third-party Claude.ai login through the Agent SDK remain unresolved for this
+product.
 For private GitHub repositories
 and authenticated merged-PR verification, sign in separately with `gh auth login`.
 
@@ -96,10 +112,16 @@ Select an account with plan usage enabled and one of its offered models, then
 select **Enter office**. You can cancel sign-in or review an unknown outcome
 before trying again. A failed or empty model list can be retried.
 
-Copilot and Claude are shown with their current limitations but cannot be used
-to enter a new office. API-key and local-model profiles are also not available
-until after entry. Existing rooms, including empty rooms and rooms created
-before entry enforcement, open normally and retain their default and agents.
+Copilot and Claude Code can also enter a new office. Copilot requires operator
+OAuth App configuration. Claude Code uses the one CLI identity shared with the
+machine; on macOS, sign-in opens Claude Code's own Terminal flow. On platforms
+without automatic terminal launch, run `claude auth login` yourself and use
+**Refresh Claude Code status**. Signing in may replace the machine's existing
+Claude Code login. The shown default model alias and signed-in status do not
+prove entitlement or a successful model request. API-key and local-model
+profiles are available after entry. Existing rooms, including empty rooms and
+rooms created before entry enforcement, open normally and retain their default
+and agents.
 
 ## Configure models after entry
 
@@ -109,30 +131,29 @@ agents**. Ollama's default loopback endpoint is
 `http://127.0.0.1:11434/v1` and needs no key by default. Remote endpoints
 must use HTTPS, without URL credentials or query parameters.
 
-**Provider support and credential storage:** The app currently stores connection
-tokens in an **unencrypted plaintext** local file with owner-only Unix
-permissions. These permissions do not protect tokens from processes running as
-the same user, administrators, or backups. The automatic local storage policy
-does not require a separate storage-consent step; existing records are retained
-without inferring historical consent.
-Anthropic's current SDK guidance
-requires clarification or prior approval before offering third-party Claude
-subscription login. See [provider authentication findings](provider-auth-contract-findings.md)
-before using or offering a subscription connection. These routes have not
-been live-verified in the bounded beta.
+**Provider support and credential storage:** App-managed ChatGPT and Copilot
+connection tokens are stored in an **unencrypted plaintext** local file with
+owner-only Unix permissions. These permissions do not protect tokens from
+processes running as the same user, administrators, or backups. The automatic
+local storage policy does not require a separate storage-consent step; existing
+records are retained without inferring historical consent. Claude Code uses
+its own provider-managed CLI identity; HappyMachines does not persist or relay
+its authentication credentials. Its status is not an entitlement or inference
+check, and disconnecting in HappyMachines does not sign out the CLI. Production
+release remains gated pending explicit Anthropic clarification about the
+third-party Claude.ai login/rate-limit route through the Agent SDK. See
+[provider authentication findings](provider-auth-contract-findings.md).
 
-For subscription-backed engines, first connect an account in the
-**Connected accounts** section. ChatGPT opens its OAuth consent
-screen; choose an account with plan usage enabled, then add a **ChatGPT**
-profile and select one of that account's offered models. If the list fails or
-is empty, check the selected account's connection and use **Retry model list**.
-The profile cannot be saved until an offered model is selected; retrying the
-list does not sign in or change existing assignments. The existing settings
-also expose a Claude setup-token profile, but that implementation is not proof
-that the subscription route is authorized for this product. Both
-profile kinds can be selected for new agents or a new assignment on an existing
-persona. Copilot sign-in, API-key endpoints, and subscription accounts are
-separate choices.
+For ChatGPT, connect an account in **Connected accounts**, choose an account
+with plan usage enabled, then add a **ChatGPT** profile and select one of that
+account's offered models. If the list fails or is empty, check the selected
+account's connection and use **Retry model list**. The profile cannot be saved
+until an offered model is selected; retrying the list does not sign in or
+change existing assignments. Claude Code profiles instead select the native
+CLI's `default` model alias; HappyMachines does not claim a fetched catalog or
+account entitlement. Both profile kinds can be selected for new agents or a
+new assignment on an existing persona. Copilot sign-in, API-key endpoints, and
+subscription accounts are separate choices.
 
 For other providers, set the API key securely in the **server process
 environment** and enter only the **environment variable name** in the form.
@@ -209,7 +230,9 @@ queries to 200 characters, five results, one request per two seconds, and
   disconnected. There is no permanent Overview "Connection" section.
 - For Copilot, check sign-in in the server's environment; for ChatGPT plan use,
   check `codex` availability and that OAuth granted plan usage; for Claude Code,
-  reconnect with a fresh `claude setup-token`. For BYOM, check endpoint reachability,
+  check that `claude` is on the server `PATH` and run `claude auth status` in the
+  same user environment. Sign in with `claude auth login` only in Claude Code's
+  own terminal; HappyMachines will not relay codes or credentials. For BYOM, check endpoint reachability,
   credentials, streaming, and tool-call support.
 - Copilot sign-in must be available to the HappyMachines server process. If it
   runs with an isolated home directory or environment, a login in your normal

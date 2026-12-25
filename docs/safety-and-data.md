@@ -121,18 +121,24 @@ the project process running against deleted settings.
 
 Copilot and API-key profiles use the Copilot SDK runtime. ChatGPT plan profiles
 send prompts to the Responses API through Codex app-server; Claude Code profiles
-use Anthropic's Agent SDK. BYOM sends prompts, context, and tool content to the
-endpoint **you** configure. OAuth/setup tokens are stored as **unencrypted
+use Anthropic's Agent SDK with the single native CLI identity already signed in
+on the HappyMachines server. BYOM sends prompts, context, and tool content to the
+endpoint **you** configure. App-managed OAuth tokens are stored as **unencrypted
 plaintext** in `.local/provider-credentials/connections.json`, with owner-only Unix file permissions.
 Those permissions do not protect against processes running as the same user,
 administrators, or backups. The `automatic-local-v1` policy stores and refreshes
 credentials locally without an additional storage-consent step. Existing records
 are used as stored; historical consent fields are preserved, not inferred.
-Tokens are not included in room state or connection-list responses;
-the Claude setup token is submitted through the local settings form. See
-[provider authentication findings](provider-auth-contract-findings.md) for
-provider policy and lifecycle limitations. ChatGPT disconnect attempts remote
-refresh-token revocation before clearing local credentials. Optional Brave web search sends **each query** to
+Tokens are not included in room state or connection-list responses. Claude
+CLI credentials remain under Claude Code's control: HappyMachines checks only
+the CLI's `loggedIn` status and neither captures nor stores its authentication
+output or secrets. This represents one machine identity, not a separate
+HappyMachines account. Claude sign-in may replace the machine's existing login;
+Disconnect from HappyMachines disables local use and stops matching sessions
+but does not sign out or revoke the provider login. The local trust assumption
+includes the same OS user and the native CLI. See [provider authentication
+findings](provider-auth-contract-findings.md) for policy and lifecycle limits.
+ChatGPT disconnect attempts remote refresh-token revocation before clearing local credentials. Optional Brave web search sends **each query** to
 Brave without an individual search prompt, and the query joins SDK tool-call
 history; leave it disabled if that is not acceptable. Private repo lookup
 may use your separate `gh` login. Do not paste secrets into prompts, notes,
@@ -161,9 +167,14 @@ choice, not a security isolation guarantee. HappyMachines accepts that local
 trust model for connected Copilot account execution; the bundled runtime's
 credential boundary remains unverified.
 
-Disconnecting Claude Code clears the setup token from the local vault. Revoke
-that token separately in Claude account Settings → Claude Code; this app does
-not have a remote revocation endpoint for Claude setup tokens.
+Separate `CLAUDE_CONFIG_DIR` values do not isolate a keyless Console profile.
+The CLI's provider-owned login may change the machine-wide identity; the app
+does not touch its native credential stores. Anthropic's legal guidance permits
+running an unmodified binary under stated conditions, while the Agent SDK
+overview says third-party Claude.ai login or rate-limit use requires prior
+approval unless already approved. This product's route remains unresolved and
+production release is gated pending explicit provider clarification. This is
+not a claim of blanket prohibition or approval.
 
 Meetings only forward excerpts you explicitly supply for each turn; prior
 replies and complete transcripts are not automatically forwarded. However,
@@ -172,9 +183,10 @@ the participants' existing sessions retain previously seen private context.
 
 ### Bounded application-output credential redaction
 
-The server keeps a private, process-only literal registry for all connected
-accounts: Claude setup tokens, ChatGPT ID/access/refresh tokens, and Copilot
-access/refresh tokens. It loads existing credentials before opening the room
+The server keeps a private, process-only literal registry for app-managed
+connected accounts: ChatGPT ID/access/refresh tokens and Copilot
+access/refresh tokens. Claude Code CLI credentials are not app-managed and are
+not included in this registry. It loads existing credentials before opening the room
 and registers newly received candidates before verification or save. Rotated,
 removed, disconnected and unsuccessfully saved candidates remain registered
 until the process exits, so late provider output can still be redacted. This
@@ -288,8 +300,13 @@ configuration, not a verified full isolation boundary: the host, Claude runtime,
 direct provider tools, MCP tools, other providers and same-user processes remain
 trusted and may still access it. Managed settings may affect sandbox behavior,
 including `allowRead` exceptions. Claude's command sandbox does not itself
-confine native file tools or arbitrary local stdio MCP servers; do not treat
-its filesystem deny settings as authorization for those routes. A bounded,
+confine native file tools or arbitrary local stdio MCP servers, and its Bash
+sandbox does not cover macOS Keychain access. Native `Read` is not protected by
+the command-sandbox path denies. Claude Code releases before 2.1.341 also lack
+the newer default credential-hiding behavior. Do not treat filesystem deny
+settings as authorization for those routes or as credential isolation. No
+separate `CLAUDE_CONFIG_DIR` provides account isolation for a keyless Console
+profile. A bounded,
 synthetic tool-boundary canary is described in the
 [provider architecture](provider-and-runtime-architecture.md#claude-code--agent-sdk);
 it is not evidence of full isolation or an authenticated Claude turn.

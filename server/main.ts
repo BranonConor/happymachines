@@ -17,8 +17,10 @@ import { providerCredentialLiterals } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
 import { CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
 import { openPrivateConnectionStore } from "./connection-ownership.js";
-import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "./provider-entry.js";
+import { blocksProviderEntryRequest, saveModelProfile, selectClaudeProviderEntry,
+  selectCopilotProviderEntry, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction, CONNECTION_STORAGE_POLICY } from "./connection-actions.js";
+import { ClaudeCodeIdentity, CLAUDE_NATIVE_CONNECTION_ID } from "./claude-identity.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
 import type { NewAgentProfile } from "./types.js";
 import { LIVE_OFFICE_ENVIRONMENT, validateEnvironmentAssetReferences, validateEnvironmentDefinition, type WorldEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
@@ -80,12 +82,13 @@ process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
 const connectionStore = await openPrivateConnectionStore(resolve(root, "../.local"), args.includes("--migrate-provider-store"));
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
+const claudeIdentity = new ClaudeCodeIdentity(connectionStore);
 const copilotSignIn = new CopilotSignIn(connectionStore, {
   clientId: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID,
   clientSecret: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET
 });
 const copilotRuntimeRoot = resolve(root, "../.local/copilot-accounts");
-const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
+const adapter = new SdkAdapter(workspace, undefined, claudeIdentity,
   id => chatGPTSignIn.planAccessToken(id), {
     contextForProfile: profile => {
       if (profile.engine !== "github-copilot") return { id: "ambient" };
@@ -108,6 +111,11 @@ const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getCl
     tokenForProfile: profile => profile.engine === "github-copilot" && profile.connectionId
       ? copilotSignIn.accessToken(profile.connectionId) : Promise.resolve(undefined)
   }, connectionStore.credentialDirectory);
+async function providerConnections() {
+  const connections = connectionStore.list();
+  const claude = claudeIdentity.connection(await claudeIdentity.status());
+  return claude ? [...connections, claude] : connections;
+}
 const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
 const statePath = resolve(value("--state") ?? resolve(root, "../.local/happymachines-dev-state.json"));
 const removedRuntimeHomes = await cleanAbandonedPrivateRuntimeHomes();
@@ -216,6 +224,8 @@ const server = createServer(async (request, response) => {
         const body = await payload(request);
         if (body.provider === "copilot") {
           await selectCopilotProviderEntry(room, copilotSignIn, profile => adapter.listModels(profile), body);
+        } else if (body.provider === "claude") {
+          await selectClaudeProviderEntry(room, connectionStore, claudeIdentity, body);
         } else await selectProviderEntry(room, chatGPTSignIn, body);
         void room.connect(true).catch(error => console.error("Selected provider connection:", error));
         return json(response, 200, room.state);
@@ -569,7 +579,17 @@ const server = createServer(async (request, response) => {
         await room.dismissDelegationProposal(body.taskId, body.proposalId);
         return json(response, 200, room.state);
       }
-      if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
+      if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, await providerConnections());
+      if (url.pathname === "/api/connections/claude/status" && request.method === "GET") {
+        return json(response, 200, await claudeIdentity.status());
+      }
+      if (url.pathname === "/api/connections/claude/models" && request.method === "GET") {
+        if (url.searchParams.get("id") !== CLAUDE_NATIVE_CONNECTION_ID) throw new Error("Choose the native Claude Code identity.");
+        return json(response, 200, await claudeIdentity.models());
+      }
+      if (url.pathname === "/api/connections/claude/connect" && request.method === "POST") {
+        return json(response, 200, await claudeIdentity.connect());
+      }
       if (url.pathname === "/api/connections/storage-policy" && request.method === "GET") {
         return json(response, 200, CONNECTION_STORAGE_POLICY);
       }
@@ -578,15 +598,25 @@ const server = createServer(async (request, response) => {
       }
       if (request.method === "POST" && ["/api/connections/chatgpt/start", "/api/connections/chatgpt/cancel", "/api/connections/storage-consent",
         "/api/connections/copilot/start", "/api/connections/copilot/poll", "/api/connections/copilot/cancel",
-        "/api/connections/claude/connect"].includes(url.pathname)) {
+        ].includes(url.pathname)) {
         return json(response, 200, await connectionAction(url.pathname, await payload(request), connectionStore,
           chatGPTSignIn, copilotSignIn, origin));
       }
       if (url.pathname === "/api/connections/disconnect" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.id !== "string") throw new Error("Choose an account to disconnect.");
-        const provider = connectionStore.list().find(item => item.id === body.id)?.provider;
+        const provider = body.id === CLAUDE_NATIVE_CONNECTION_ID ? "claude" as const :
+          connectionStore.list().find(item => item.id === body.id)?.provider;
         if (!provider) throw new Error("Selected account was not found.");
+        if (provider === "claude") {
+          await connectionStore.beginDisconnect(CLAUDE_NATIVE_CONNECTION_ID);
+          try {
+            await claudeIdentity.disconnect();
+            await room.disconnectProviderAccount("claude-code", CLAUDE_NATIVE_CONNECTION_ID);
+            return json(response, 200, { connections: await providerConnections(), remoteRevoked: null,
+              message: "Claude agents disconnected from HappyMachines. Claude Code remains signed in on this machine." });
+          } finally { await connectionStore.endDisconnect(CLAUDE_NATIVE_CONNECTION_ID); }
+        }
         await connectionStore.beginDisconnect(body.id);
         try {
           await room.disconnectProviderAccount(provider === "chatgpt" ? "chatgpt-plan" :
@@ -595,7 +625,7 @@ const server = createServer(async (request, response) => {
           const remoteRevoked = provider === "chatgpt" ? await chatGPTSignIn.revoke(body.id) :
             provider === "copilot" ? await copilotSignIn.revoke(body.id) : null;
           await connectionStore.remove(body.id);
-          return json(response, 200, { connections: connectionStore.list(), remoteRevoked });
+          return json(response, 200, { connections: await providerConnections(), remoteRevoked });
         } finally {
           if (provider === "chatgpt") chatGPTSignIn.endDisconnect(body.id);
           if (provider === "copilot") copilotSignIn.endDisconnect(body.id);
@@ -881,7 +911,8 @@ const server = createServer(async (request, response) => {
       }
       if (url.pathname === "/api/model-profile" && request.method === "POST") {
         const body = await payload(request);
-        await saveModelProfile(room, connectionStore, chatGPTSignIn, body, copilotSignIn, profile => adapter.listModels(profile));
+        await saveModelProfile(room, connectionStore, chatGPTSignIn, body, copilotSignIn,
+          profile => adapter.listModels(profile), profile => adapter.listModels(profile));
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/model-default" && request.method === "POST") {

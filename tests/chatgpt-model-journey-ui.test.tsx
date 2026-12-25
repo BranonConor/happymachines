@@ -36,6 +36,8 @@ test("ChatGPT profile selection recovers per account without stale models or cre
         let aRequests = 0;
         let bRequests = 0;
         let cancelRequests = 0;
+        let claudeAuthenticated = false;
+        let claudeConnected = false;
         let serverForgotAttempt = false;
         let policyAvailable = false;
         const connectRequests: { path: string; body: unknown }[] = [];
@@ -54,13 +56,22 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           if (path === "/api/connections") return route.fulfill({ json: [
             { id: "account-a", provider: "chatgpt", label: "Account A", connectedAt: 1, planUsage: true, storageConsentRequired: false },
             { id: "account-b", provider: "chatgpt", label: "Account B", connectedAt: 1, planUsage: true, storageConsentRequired: false },
+            ...(claudeConnected ? [{ id: "claude-native", provider: "claude", label: "Claude Code CLI identity",
+              connectedAt: 0, planUsage: false, storageConsentRequired: false }] : []),
           ] });
-          if (path === "/api/connections/chatgpt/start" || path === "/api/connections/claude/connect") {
+          if (path === "/api/connections/claude/status") return route.fulfill({ json: {
+            available: true, authenticated: claudeAuthenticated, connected: claudeConnected,
+          } });
+          if (path === "/api/connections/claude/connect") {
             connectRequests.push({ path, body: route.request().postDataJSON() });
-            return path.endsWith("/start")
-              ? route.fulfill({ json: { attemptId: "fake-attempt", authorizeUrl: "http://synthetic.invalid/authorize" } })
-              : route.fulfill({ json: { id: "fake-claude", provider: "claude", label: "Fake", connectedAt: 1,
-                planUsage: true, storageConsentRequired: false } });
+            claudeAuthenticated = true;
+            claudeConnected = true;
+            return route.fulfill({ json: { state: "connected",
+              message: "Using the Claude Code identity already signed in on this machine." } });
+          }
+          if (path === "/api/connections/chatgpt/start") {
+            connectRequests.push({ path, body: route.request().postDataJSON() });
+            return route.fulfill({ json: { attemptId: "fake-attempt", authorizeUrl: "http://synthetic.invalid/authorize" } });
           }
           if (path === "/api/connections/chatgpt/cancel") {
             cancelRequests++;
@@ -105,8 +116,8 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           const chatgptStart = panel.getByRole("button", { name: "Continue with ChatGPT" });
           await panel.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor();
           assert.equal(await chatgptStart.isDisabled(), true);
-          await panel.getByLabel("Claude Code setup token").fill("fake-claude-token-with-thirty-characters");
-          assert.equal(await panel.getByRole("button", { name: "Connect Claude Code" }).isDisabled(), true);
+          const claudeSignIn = panel.getByRole("button", { name: "Sign in with Claude Code" });
+          assert.equal(await claudeSignIn.isDisabled(), false, "Claude's native CLI auth is not gated by ChatGPT storage policy");
           for (const reconnect of await panel.getByRole("button", { name: "Reconnect", exact: true }).all()) {
             assert.equal(await reconnect.isDisabled(), true);
           }
@@ -157,12 +168,6 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           await panel.getByRole("button", { name: "Cancel sign-in" }).click();
           await panel.getByText("ChatGPT sign-in cancelled. Existing accounts were kept.").waitFor();
           assert.deepEqual(writes, [], "Startup, sign-in and recovery do not request default-model changes");
-          const claudeToken = "fake-claude-token-with-thirty-characters";
-          await panel.getByLabel("Claude Code setup token").fill(claudeToken);
-          const claudeSave = panel.getByRole("button", { name: "Connect Claude Code" });
-          await claudeSave.click();
-          await panel.getByLabel("Claude Code setup token").waitFor();
-          await page.waitForFunction(() => (document.querySelector('input[placeholder="Paste token from claude setup-token"]') as HTMLInputElement)?.value === "");
           assert.equal(connectRequests[0].path, "/api/connections/chatgpt/start");
           const startBody = connectRequests[0].body as { storageConsent?: boolean; browserId: string };
           assert.equal(startBody.storageConsent, undefined);
@@ -170,8 +175,6 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           assert.match(startBody.browserId, /^[a-f0-9-]{36}$/);
           assert.equal(connectRequests[1].path, "/api/connections/chatgpt/start");
           assert.equal(connectRequests[2].path, "/api/connections/chatgpt/start");
-          assert.deepEqual(connectRequests[3], { path: "/api/connections/claude/connect",
-            body: { token: claudeToken } });
           const overflow = await panel.locator(".overview-model").first().evaluate(element =>
             [...element.querySelectorAll("*")].filter(child => child.getBoundingClientRect().right > element.getBoundingClientRect().right + 1)
               .map(child => `${child.tagName}.${child.className}: ${Math.round(child.getBoundingClientRect().right - element.getBoundingClientRect().right)}px`));

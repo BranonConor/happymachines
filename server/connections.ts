@@ -3,6 +3,7 @@ import { chmod, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey, type JWTPayload } from "jose";
 import { CredentialOutputRedactor, type OutputRedactor } from "./output-redaction.js";
+import { CLAUDE_NATIVE_CONNECTION_ID } from "./claude-identity.js";
 
 const ISSUER = "https://auth.openai.com";
 const RESOURCE = "https://api.openai.com/v1";
@@ -20,14 +21,13 @@ type ChatGPTCredential = {
   storageConsent?: typeof STORAGE_CONSENT;
 };
 type ChatGPTRegistration = { id: string; clientId: string; subject: string; email?: string; name?: string };
-type ClaudeCredential = { id: string; provider: "claude"; token: string; label: string; updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
 export type CopilotCredential = { id: string; provider: "copilot"; clientId: string; subject: string; login: string;
   name?: string; accessToken: string; refreshToken: string; expiresAt: number; refreshExpiresAt: number;
   updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
 type CopilotRegistration = { id: string; clientId: string; subject: string; login: string; name?: string };
 type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; registrations?: ChatGPTRegistration[];
-  claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[]; copilotRegistrations?: CopilotRegistration[] };
-type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[] };
+  claudeNativeEnabled?: boolean; copilotCredentials?: CopilotCredential[]; copilotRegistrations?: CopilotRegistration[] };
+type StoredCredentialFile = CredentialFile & { copilotCredentials?: CopilotCredential[] };
 export type PublicConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number; planUsage: boolean;
   storageConsentRequired: boolean; disconnected?: boolean; email?: string; name?: string };
 type AttemptStatus = "pending" | "exchanging" | "cancelled" | "completed" | "failed";
@@ -40,6 +40,16 @@ type RevokeTiming = { now: () => number; delay: (ms: number) => Promise<void>; r
 
 function randomSecret(bytes = 32): string { return randomBytes(bytes).toString("base64url"); }
 
+function legacyClaudeTokenLiterals(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const record = item as Record<string, unknown>;
+    return record.provider === "claude" && typeof record.token === "string" && record.token.length > 0
+      ? [record.token] : [];
+  });
+}
+
 async function syncCredentialDirectory(directory: string): Promise<void> {
   const handle = await open(directory, "r");
   try { await handle.sync(); } finally { await handle.close(); }
@@ -49,7 +59,7 @@ async function syncCredentialDirectory(directory: string): Promise<void> {
 export class ConnectionStore {
   #output = new CredentialOutputRedactor();
   readonly outputRedactor: OutputRedactor;
-  private data: StoredCredentialFile = { hostId: `urn:uuid:${randomUUID()}`, credentials: [], claudeCredentials: [] };
+  private data: StoredCredentialFile = { hostId: `urn:uuid:${randomUUID()}`, credentials: [], claudeNativeEnabled: false };
   private initialized: Promise<void> | null = null;
   private queue: Promise<void> = Promise.resolve();
   private generation = 0;
@@ -75,9 +85,9 @@ export class ConnectionStore {
     if (!this.initialized) this.initialized = (async () => {
       let needsInitialWrite = true;
       try {
-        const data = JSON.parse(await readFile(this.file, "utf8")) as CredentialFile;
+        const data = JSON.parse(await readFile(this.file, "utf8")) as CredentialFile & { claudeCredentials?: unknown };
         if (typeof data.hostId === "string" && Array.isArray(data.credentials)) {
-          this.data = { ...data, claudeCredentials: Array.isArray(data.claudeCredentials) ? data.claudeCredentials : [],
+          this.data = { ...data, claudeNativeEnabled: data.claudeNativeEnabled === true,
             copilotCredentials: Array.isArray(data.copilotCredentials) ? data.copilotCredentials : [] };
           needsInitialWrite = false;
         } else throw new Error("Invalid provider credential file.");
@@ -86,8 +96,8 @@ export class ConnectionStore {
       }
       this.#output.register([
         ...this.data.credentials.flatMap(item => [item.idToken, item.accessToken, item.refreshToken]),
-        ...(this.data.claudeCredentials ?? []).map(item => item.token),
         ...(this.data.copilotCredentials ?? []).flatMap(item => [item.accessToken, item.refreshToken]),
+        ...legacyClaudeTokenLiterals((this.data as CredentialFile & { claudeCredentials?: unknown }).claudeCredentials),
       ]);
       if (needsInitialWrite) await this.persist(this.data, () => {});
       await chmod(dirname(this.file), 0o700);
@@ -144,10 +154,7 @@ export class ConnectionStore {
         id: item.id, provider: "chatgpt" as const, label: `${item.email ?? item.name ?? "ChatGPT account"} · ${item.id.slice(-4)}`,
         connectedAt: 0, planUsage: false, storageConsentRequired: false, disconnected: true,
         ...(item.email ? { email: item.email } : {}), ...(item.name ? { name: item.name } : {})
-      })), ...(this.data.claudeCredentials ?? []).map(item => ({
-      id: item.id, provider: item.provider, label: item.label, connectedAt: item.updatedAt, planUsage: true,
-      storageConsentRequired: false
-    })), ...(this.data.copilotCredentials ?? []).map(item => ({
+      })), ...(this.data.copilotCredentials ?? []).map(item => ({
       id: item.id, provider: item.provider, label: item.name ?? item.login, connectedAt: item.updatedAt,
       planUsage: true, storageConsentRequired: false
     })), ...(this.data.copilotRegistrations ?? []).filter(item =>
@@ -197,15 +204,10 @@ export class ConnectionStore {
       return { snapshot: { ...current,
       credentials: current.credentials.filter(item => item.id !== id),
       registrations: registration ? [...(current.registrations ?? []).filter(item => item.id !== id), registration] : current.registrations,
-      claudeCredentials: (current.claudeCredentials ?? []).filter(item => item.id !== id),
       copilotCredentials: (current.copilotCredentials ?? []).filter(item => item.id !== id),
       copilotRegistrations: copilotRegistration ? [...(current.copilotRegistrations ?? []).filter(item => item.id !== id), copilotRegistration] : current.copilotRegistrations
       }, result: undefined };
     });
-  }
-  getClaude(id: string): ClaudeCredential | undefined {
-    const credential = (this.data.claudeCredentials ?? []).find(item => item.id === id);
-    return credential ? { ...credential } : undefined;
   }
   getCopilot(id: string): CopilotCredential | undefined {
     const credential = (this.data.copilotCredentials ?? []).find(item => item.id === id);
@@ -233,27 +235,24 @@ export class ConnectionStore {
       }, result: undefined };
     }, committed, failed);
   }
-  async saveClaude(token: string, label = "Claude Code account", _storageConsent?: boolean): Promise<PublicConnection> {
-    this.registerCredentialTokens({ token });
-    const id = createHash("sha256").update(token).digest("hex").slice(0, 24);
-    return this.mutate(current => {
-      const existing = (current.claudeCredentials ?? []).find(item => item.id === id);
-      const record = { id, provider: "claude" as const, token, label, updatedAt: Date.now(),
-        ...(existing?.storageConsent ? { storageConsent: existing.storageConsent } : {}) };
-      return { snapshot: { ...current, claudeCredentials: [...(current.claudeCredentials ?? []).filter(item => item.id !== id), record] },
-        result: { id, provider: record.provider, label, connectedAt: record.updatedAt, planUsage: true, storageConsentRequired: false } };
+  isClaudeNativeEnabled(): boolean { return this.data.claudeNativeEnabled === true; }
+  async setClaudeNativeEnabled(enabled: boolean, guard?: () => void): Promise<void> {
+    await this.mutate(current => {
+      guard?.();
+      if (enabled && this.disconnecting.has(CLAUDE_NATIVE_CONNECTION_ID)) {
+        throw new Error("The native Claude Code identity is being disconnected.");
+      }
+      return { snapshot: { ...current, claudeNativeEnabled: enabled }, result: undefined };
     });
   }
-  async allowStorage(id: string, provider: "chatgpt" | "claude" | "copilot", storageConsent: unknown): Promise<void> {
+  async allowStorage(id: string, provider: "chatgpt" | "copilot", storageConsent: unknown): Promise<void> {
     if (storageConsent !== true) throw new Error(CONSENT_REQUIRED);
     await this.mutate(current => {
       const found = provider === "chatgpt" ? current.credentials.some(item => item.id === id)
-        : provider === "claude" ? (current.claudeCredentials ?? []).some(item => item.id === id)
-          : (current.copilotCredentials ?? []).some(item => item.id === id);
+        : (current.copilotCredentials ?? []).some(item => item.id === id);
       if (!found) throw new Error("Selected account was not found.");
       return { snapshot: { ...current,
         credentials: current.credentials.map(item => provider === "chatgpt" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item),
-        claudeCredentials: (current.claudeCredentials ?? []).map(item => provider === "claude" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item),
         copilotCredentials: (current.copilotCredentials ?? []).map(item => provider === "copilot" && item.id === id ? { ...item, storageConsent: STORAGE_CONSENT } : item)
       }, result: undefined };
     });
@@ -264,7 +263,9 @@ export class ConnectionStore {
   beginDisconnect(id: string): Promise<void> {
     return this.serialize(() => {
       if (this.disconnecting.has(id)) throw new Error("This account is already being disconnected.");
-      if (!this.get(id) && !this.getClaude(id) && !this.getCopilot(id)) throw new Error("Selected account was not found.");
+      if (id !== CLAUDE_NATIVE_CONNECTION_ID && !this.get(id) && !this.getCopilot(id)) {
+        throw new Error("Selected account was not found.");
+      }
       this.disconnecting.add(id);
       this.disconnectEpochs.set(id, this.epoch(id) + 1);
       this.generation++;

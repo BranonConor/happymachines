@@ -24,6 +24,7 @@ import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-chara
 import { DEFAULT_CHARACTER_DEFINITION_ID } from "../agent-inc/game/character-definition-catalog.js";
 import { characterAppearanceFor } from "../agent-inc/game/character-appearance-content.js";
 import { ConnectionStore } from "../server/connections.js";
+import { CLAUDE_NATIVE_CONNECTION_ID } from "../server/claude-identity.js";
 import { ASSISTANT_BUFFER_EXCEEDED, ASSISTANT_BUFFER_LIMIT, CredentialOutputRedactor, INCOMPLETE_CREDENTIAL,
   INTERRUPTED_OUTPUT, OUTPUT_REDACTION_UNAVAILABLE, type OutputRedactor } from "../server/output-redaction.js";
 
@@ -61,6 +62,7 @@ class MockSession implements LiveSession {
   aborts = 0;
   abortError: Error | null = null;
   disconnects = 0;
+  disconnectError: Error | null = null;
   subscriptions = 0;
   directory = "";
   handlers = new Set<(event: AgentRuntimeEvent) => void>();
@@ -92,7 +94,10 @@ class MockSession implements LiveSession {
       this.taskId = undefined;
     }
   }
-  async disconnect(): Promise<void> { this.disconnects++; }
+  async disconnect(): Promise<void> {
+    this.disconnects++;
+    if (this.disconnectError) throw this.disconnectError;
+  }
 }
 class MockAdapter implements Adapter {
   nextSession = 1;
@@ -1065,6 +1070,27 @@ test("disconnecting one subscription account aborts only matching agent sessions
   await room.close();
 });
 
+test("provider account disconnect reports an unconfirmed session shutdown", async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  await room.addModelProfile({ id: "chatgpt-test", kind: "openai", model: "gpt-5.4",
+    engine: "chatgpt-plan", connectionId: "chatgpt-account" });
+  await room.chooseDefaultModelProfile("chatgpt-test");
+  const agent = await createReady(room, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  session.disconnectError = new Error("Synthetic shutdown timeout");
+  await assert.rejects(room.disconnectProviderAccount("chatgpt-plan", "chatgpt-account"),
+    /Could not confirm shutdown of 1 chatgpt-plan session/);
+  assert.equal(session.disconnects, 1);
+  assert.equal(session.handlers.size, 0);
+  assert.equal(agent.sessionConnection, "failed");
+  assert.match(agent.activity, /Provider disconnected/);
+  assert.equal((store.saved as Room).agents[0].sessionConnection, "failed",
+    "disconnect intent is persisted even when provider shutdown cannot be verified");
+  await assert.rejects(room.close(), /Synthetic shutdown timeout/);
+});
+
 test("Copilot model-list failures surface and provider credential is never recorded in a message", async () => {
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
@@ -1190,8 +1216,7 @@ test("protected assistant output withholds every split across room, stream, chec
       accessToken: `github-canary-${id}`, refreshToken: `github-refresh-${id}`, expiresAt: 0, refreshExpiresAt: 0, updatedAt: 1 };
     await credentials.save(c, true);
     await credentials.saveCopilot(p, true);
-    await credentials.saveClaude(`claude-canary-${id}`, "Fixture", true);
-    literals.push(c.idToken, c.accessToken, c.refreshToken, p.accessToken, p.refreshToken, `claude-canary-${id}`);
+    literals.push(c.idToken, c.accessToken, c.refreshToken, p.accessToken, p.refreshToken);
   }
   const room = await openProtectedRoom(adapter, store, credentials.outputRedactor);
   const visible: string[] = [];
@@ -7095,6 +7120,35 @@ test("disconnecting an account during setup retry does not attach a late session
   assert.equal(agent.sessionStartup, undefined);
   assert.equal(agent.phase, "idle");
   assert.equal([...adapter.sessions.values()].at(-1)?.handlers.size, 1);
+  await room.close();
+});
+
+test("disconnecting the pending new provider cancels assignment without rebinding the current session", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  await room.addModelProfile({ id: "claude-native", kind: "anthropic", model: "default",
+    engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID });
+  const agent = await createReady(room, 0);
+  const previousAssignmentId = agent.assignmentId;
+  const previousSession = adapter.sessions.get(agent.sessionId)!;
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const creationStarted = new Promise<void>(resolve => { started = resolve; });
+  adapter.createGate = gate;
+  adapter.onCreateStarted = started;
+  const assignment = room.newAssignment(agent.id, "Switch to native Claude", "claude-native");
+  await creationStarted;
+  await room.disconnectProviderAccount("claude-code", CLAUDE_NATIVE_CONNECTION_ID);
+  release();
+  await assert.rejects(assignment, /selected provider disconnected/i);
+  assert.equal(agent.assignmentId, previousAssignmentId);
+  assert.equal(agent.sessionId, previousSession.sessionId);
+  assert.equal(agent.phase, "idle");
+  assert.equal(previousSession.handlers.size, 1);
+  const rejectedSession = [...adapter.sessions.values()].at(-1)!;
+  assert.equal(rejectedSession.handlers.size, 0);
+  assert.equal(rejectedSession.disconnects, 1);
   await room.close();
 });
 

@@ -4,6 +4,7 @@ import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./p
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { CopilotSignIn } from "./copilot-sign-in";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
+import { ClaudeCodeSignIn } from "./claude-code-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
@@ -718,8 +719,10 @@ function LiveOffice() {
   const entryCommit = useRef(false);
   const entrySignInEpoch = useRef<number | null>(null);
   const copilotEntryIntent = useRef<{ attemptId: string; epoch: number } | null>(null);
+  const claudeEntryIntent = useRef<number | null>(null);
   const entryComplete = useRef<(id: string) => void>(() => {});
   const [providerBusy, setProviderBusy] = useState(false);
+  const [claudeStatusRefresh, setClaudeStatusRefresh] = useState(0);
   const [chatgptSignInView, setChatgptSignInView] = useState<SignInView | null>(null);
   const [chatgptSignInReady, setChatgptSignInReady] = useState(false);
   const chatgptSignIn = useRef<ChatGPTSignInSession | null>(null);
@@ -728,8 +731,6 @@ function LiveOffice() {
   const [outcomeEvidence, setOutcomeEvidence] = useState("");
   const [outcomeSpecialty, setOutcomeSpecialty] = useState<Specialty>("Engineering");
   const [outcomeConfirmed, setOutcomeConfirmed] = useState(false);
-  const [claudeTokenDraft, setClaudeTokenDraft] = useState("");
-  const [claudeLabelDraft, setClaudeLabelDraft] = useState("");
   const [chatgptCatalog, setChatgptCatalog] = useState<{
     provider: "chatgpt-plan" | "github-copilot"; accountId: string; attempt: number; status: "loading" | "error" | "ready";
     models: { id: string; name: string }[]; error?: string;
@@ -918,7 +919,8 @@ function LiveOffice() {
     if (!response.ok) throw new Error("Could not load provider connections.");
     setProviderConnections(await response.json() as ProviderConnection[]);
   };
-  const submitEntry = async (accountId: string, model: string, epoch: number, provider: "chatgpt" | "copilot" = "chatgpt") => {
+  const submitEntry = async (accountId: string, model: string, epoch: number,
+    provider: "chatgpt" | "copilot" | "claude" = "chatgpt") => {
     if (entryEpoch.current !== epoch || entryCommit.current) return;
     entryCommit.current = true;
     setEntrySubmitting(true);
@@ -1111,7 +1113,10 @@ function LiveOffice() {
       setChatgptCatalog(null);
       setModelDraft(draft => draft.connectionId === id ? { ...draft, model: "" } : draft);
       const provider = providerConnections.find(item => item.id === id)?.provider;
-      if (provider === "claude") setActionError("Disconnected locally. Revoke the Claude Code setup token from Claude account Settings → Claude Code.");
+      if (provider === "claude") {
+        setClaudeStatusRefresh(value => value + 1);
+        setActionError("Claude agents disconnected from HappyMachines. Claude Code remains signed in on this machine; HappyMachines did not sign it out or revoke access.");
+      }
       else if (result.remoteRevoked === false) setActionError("Disconnected locally. OpenAI could not confirm remote token revocation; you can also remove HappyMachines in ChatGPT Settings.");
       if (provider === "copilot" && result.remoteRevoked === false) {
         setActionError("Disconnected locally. GitHub could not confirm token revocation; remove HappyMachines from your GitHub application authorizations if you want to revoke it remotely.");
@@ -1119,20 +1124,15 @@ function LiveOffice() {
     } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
     finally { setProviderBusy(false); }
   };
-  const connectClaude = async () => {
-    setActionError("");
-    if (providerPolicy !== "ready") { setActionError("Provider sign-in is unavailable. Update the server and try again."); return; }
-    setProviderBusy(true);
-    try {
-      const response = await apiFetch("/api/connections/claude/connect", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: claudeTokenDraft,
-          ...(claudeLabelDraft.trim() ? { label: claudeLabelDraft.trim() } : {}) }) });
-      const result = await response.json() as ProviderConnection | { error?: string };
-      if (!response.ok || !("provider" in result)) throw new Error((result as { error?: string }).error ?? "Could not connect Claude Code.");
-      setClaudeTokenDraft(""); setClaudeLabelDraft("");
-      await refreshProviderConnections();
-    } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
-    finally { setProviderBusy(false); }
+  const onClaudeConnected = async () => {
+    const epoch = claudeEntryIntent.current;
+    if (epoch === null || epoch !== entryEpoch.current || roomRef.current?.providerEntry !== "required") return;
+    void refreshProviderConnections().catch(error =>
+      setActionError(error instanceof Error ? error.message : String(error)));
+    if (claudeEntryIntent.current !== epoch || epoch !== entryEpoch.current ||
+      roomRef.current?.providerEntry !== "required") return;
+    claudeEntryIntent.current = null;
+    await submitEntry("claude-native", "default", epoch, "claude");
   };
   const createAgent = async (deskIndex: number, profile?: { name: string; workingStyle: string; instructions: string;
     project?: { fullName: string; access: "read" | "edit" } }): Promise<boolean> => {
@@ -3865,29 +3865,17 @@ function LiveOffice() {
                   {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline" size="sm"
                     onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
                 </div>}
-                <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
-                  <label>Claude Code setup token
-                    <Input type="password" required value={claudeTokenDraft} autoComplete="off"
-                      placeholder="Paste token from claude setup-token"
-                      onChange={event => setClaudeTokenDraft(event.target.value)} />
-                  </label>
-                  <label>Account label (optional)
-                    <Input maxLength={80} value={claudeLabelDraft} placeholder="Claude Code"
-                      onChange={event => setClaudeLabelDraft(event.target.value)} />
-                  </label>
-                  <AppButton type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim() || providerPolicy !== "ready"}>
-                    <ProviderMark provider="claude-code" />Connect Claude Code
-                  </AppButton>
-                  <small>Anthropic approval may be required for third-party Claude subscription use. Disconnecting removes the account locally; revoke access in Claude account settings too.</small>
-                </form>
+                <ClaudeCodeSignIn fetcher={apiFetch} onConnected={async () => { await refreshProviderConnections(); }}
+                  disabled={providerBusy} refreshToken={claudeStatusRefresh} />
                 {providerConnections.map(item => <div className="activity-row overview-connected-account" key={`${item.provider}:${item.id}`}>
                   <div className="activity-row-heading"><strong>{item.disconnected ? item.label : item.name || item.label}</strong>
                     <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
                       item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" :
-                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected" : "Claude Code connected"}</Badge></div>
+                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected" : "Claude Code CLI identity"}</Badge></div>
                   <div className="overview-actions">
                     {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
-                    {!item.disconnected && <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>}
+                    {!item.disconnected && <AppButton type="button" disabled={providerBusy}
+                      onClick={() => void disconnectChatGPT(item.id)}>{item.provider === "claude" ? "Disconnect from HappyMachines" : "Disconnect"}</AppButton>}
                   </div>
                 </div>)}
               </div>
@@ -3938,7 +3926,8 @@ function LiveOffice() {
                     setModelDraft(draft => newProviderDraft(provider, draft.id))} />
                   {modelDraft.engine && (matchingAccounts.length ?
                     <SelectField label="Signed-in account" value={modelDraft.connectionId}
-                      onValueChange={connectionId => setModelDraft(draft => ({ ...draft, connectionId, model: "" }))}
+                      onValueChange={connectionId => setModelDraft(draft => ({ ...draft, connectionId,
+                        model: draft.engine === "claude-code" ? "default" : "" }))}
                       options={[{ value: "", label: "Choose an account", disabled: true },
                         ...matchingAccounts.map(item => ({ value: item.id, label: item.name || item.label }))]} /> :
                     <p role="status">Connect {modelDraft.engine === "chatgpt-plan" ? "ChatGPT" :
@@ -3967,13 +3956,16 @@ function LiveOffice() {
                     {currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length === 0 &&
                       <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>}
                   </>}
+                  {!missingAccount && modelDraft.engine === "claude-code" && <SelectField label="Model" value={modelDraft.model}
+                    onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
+                    options={[{ value: "default", label: "Claude Code default" }]} />}
                   {!missingAccount && (modelDraft.engine === "chatgpt-plan" || modelDraft.engine === "github-copilot" ?
                     currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length > 0 &&
                     <SelectField label="Model" value={modelDraft.model}
                       onValueChange={model => setModelDraft(draft => ({ ...draft, model }))}
                       options={[{ value: "", label: "Choose a model", disabled: true },
                         ...currentChatgptCatalog.models.map(item => ({ value: item.id, label: item.name }))]} /> :
-                    <label>Model ID <Input required value={modelDraft.model}
+                    !modelDraft.engine && <label>Model ID <Input required value={modelDraft.model}
                       onChange={event => setModelDraft(draft => ({ ...draft, model: event.target.value }))} /></label>)}
                   {!modelDraft.engine && modelDraft.kind !== "copilot" && <label>Endpoint <Input required type="url" value={modelDraft.endpoint}
                     onChange={event => setModelDraft(draft => ({ ...draft, endpoint: event.target.value }))} /></label>}
@@ -4114,21 +4106,21 @@ function LiveOffice() {
         {([
           ["chatgpt", "ChatGPT", "chatgpt-plan"],
           ["copilot", "GitHub Copilot", "copilot"],
-          ["claude", "Claude Agent", "claude-code"]
+          ["claude", "Claude Code", "claude-code"]
         ] as const).map(([id, label, mark]) => <div className="provider-entry-row" key={id}>
           <ProviderMark provider={mark} /><div className="provider-entry-row-label"><strong>{label}</strong>
-            {id === "claude" && <small id="claude-entry-reason">Not available</small>}
           </div>
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
-            aria-describedby={id === "claude" ? "claude-entry-reason" : undefined}
-            disabled={id === "claude" || (id === "chatgpt" && (providerPolicy === "checking" || chatgptSignInView?.cancelling))}
+            disabled={id === "chatgpt" && (providerPolicy === "checking" || chatgptSignInView?.cancelling)}
             onClick={() => {
+              const epoch = ++entryEpoch.current;
+              claudeEntryIntent.current = id === "claude" ? epoch : null;
               setEntryProvider(id);
               setEntryAutoCopilot(id === "copilot");
-              setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : "chatgpt-plan"));
+              setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : id === "claude" ? "claude-code" : "chatgpt-plan"));
               if (id === "chatgpt") void connectChatGPT();
             }}>
-            Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
+            Sign in<span className="provider-entry-arrow" aria-hidden="true">→</span></button>
         </div>)}
       </div>}
       {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
@@ -4222,6 +4214,22 @@ function LiveOffice() {
           </select>
         </label><AppButton type="button" disabled={!entryModel || entrySubmitting || entryWorking}
           onClick={() => void submitEntry(entryAccountId, entryModel, entryEpoch.current)}>Enter office</AppButton></>}
+      </div>}
+      {entryProvider === "claude" && <div className="provider-entry-form">
+        <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {
+          if (entryCommit.current) return;
+          entryEpoch.current++;
+          claudeEntryIntent.current = null;
+          setEntryWorking(false); setEntryIssue(""); setEntryProvider("");
+        }}>← Back to providers</button>
+        <div className="provider-entry-heading"><h2>Connect Claude Code</h2>
+          <p>Sign-in opens in Claude Code's own terminal and returns here automatically.</p></div>
+        <ClaudeCodeSignIn fetcher={apiFetch} autoStart disabled={entrySubmitting}
+          onConnected={onClaudeConnected} />
+        {entryWorking && <p role="status">Preparing your office…</p>}
+        {entryIssue && <p role="alert">{entryIssue}</p>}
+        {entryIssue && <AppButton type="button" disabled={entrySubmitting}
+          onClick={() => void submitEntry("claude-native", "default", ++entryEpoch.current, "claude")}>Retry entering the office</AppButton>}
       </div>}
       {actionError && <p role="alert">{actionError}</p>}
       </div>

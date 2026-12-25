@@ -14,6 +14,7 @@ import { sessionModel, validateProfile } from "../server/providers.js";
 import { readWorktreeDiff } from "../server/repository.js";
 import { RoomController } from "../server/room.js";
 import { restrictToolsDuringMeeting, SdkAdapter } from "../server/sdk.js";
+import { CLAUDE_NATIVE_CONNECTION_ID } from "../server/claude-identity.js";
 import { FileStore } from "../server/storage.js";
 import type { Agent, AgentTask, Meeting } from "../server/types.js";
 import { WebSearch } from "../server/web-search.js";
@@ -48,9 +49,9 @@ test("subscription runtimes refuse to resume from a moved or symlinked workspace
     const alias = join(root, "alias");
     await mkdir(actual);
     await symlink(actual, alias);
-    const adapter = new SdkAdapter(actual, undefined, () => "local-test-token");
+    const adapter = new SdkAdapter(actual);
     const claude = validateProfile({ id: "claude-plan", kind: "anthropic", model: "claude-sonnet",
-      engine: "claude-code", connectionId: "claude-account" });
+      engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID });
     await assert.rejects(adapter.resume("saved-session", alias, async () => ({ kind: "approve" }),
       undefined, undefined, undefined, claude), /became a symlink/);
   } finally {

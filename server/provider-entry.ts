@@ -1,11 +1,13 @@
 import type { ChatGPTSignIn, ConnectionStore } from "./connections.js";
 import type { CopilotSignIn } from "./copilot-auth.js";
+import { CLAUDE_NATIVE_CONNECTION_ID, type ClaudeCodeIdentity } from "./claude-identity.js";
 import { RETIRED_CHATGPT_PLAN_MODELS, validateProfile, type ModelProfile } from "./providers.js";
 import type { RoomController } from "./room.js";
 
 const allowedEntryPosts = new Set(["/api/provider-entry", "/api/connections/chatgpt/start",
   "/api/connections/chatgpt/cancel", "/api/connections/copilot/start", "/api/connections/copilot/poll",
-  "/api/connections/copilot/cancel", "/api/connections/storage-consent", "/api/connections/disconnect"]);
+  "/api/connections/copilot/cancel", "/api/connections/claude/connect", "/api/connections/storage-consent",
+  "/api/connections/disconnect"]);
 
 export function blocksProviderEntryRequest(locked: boolean, method: string | undefined, path: string): boolean {
   return locked && (method === "POST" && !allowedEntryPosts.has(path) || path === "/api/copilot-models");
@@ -37,10 +39,33 @@ export async function selectCopilotProviderEntry(room: Pick<RoomController, "ass
     () => room.completeProviderEntryProfile(profile));
 }
 
+export async function selectClaudeProviderEntry(
+  room: Pick<RoomController, "assertProviderEntryRequired" | "completeProviderEntryProfile">,
+  store: Pick<ConnectionStore, "serialize" | "isClaudeNativeEnabled" | "isDisconnecting">,
+  identity: Pick<ClaudeCodeIdentity, "models">, body: Record<string, unknown>): Promise<void> {
+  room.assertProviderEntryRequired();
+  if (body.provider !== "claude" || body.accountId !== CLAUDE_NATIVE_CONNECTION_ID || body.model !== "default") {
+    throw new Error("Choose the native Claude Code identity and its default model.");
+  }
+  const profile: ModelProfile = { id: CLAUDE_NATIVE_CONNECTION_ID, kind: "anthropic",
+    engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID, model: "default" };
+  await store.serialize(async () => {
+    if (store.isDisconnecting(CLAUDE_NATIVE_CONNECTION_ID)) {
+      throw new Error("The native Claude Code identity is being disconnected.");
+    }
+    if (!store.isClaudeNativeEnabled()) throw new Error("Connect the native Claude Code identity before entering the office.");
+    const models = await identity.models();
+    if (!models.some(model => model.id === profile.model)) throw new Error("Claude Code's default model is unavailable.");
+    room.assertProviderEntryRequired();
+    await room.completeProviderEntryProfile(profile);
+  });
+}
+
 export async function saveModelProfile(room: Pick<RoomController, "addModelProfile">,
-  store: Pick<ConnectionStore, "getClaude" | "getCopilot" | "isDisconnecting" | "serialize">,
+  store: Pick<ConnectionStore, "getCopilot" | "isDisconnecting" | "serialize">,
   signin: Pick<ChatGPTSignIn, "selectModel">, input: unknown, copilotSignIn?: Pick<CopilotSignIn, "selectModel">,
-  copilotModels?: (profile: ModelProfile) => Promise<{ id: string; name: string }[]>): Promise<void> {
+  copilotModels?: (profile: ModelProfile) => Promise<{ id: string; name: string }[]>,
+  claudeModels?: (profile: ModelProfile) => Promise<{ id: string; name: string }[]>): Promise<void> {
   const profile = validateProfile(input);
   if (profile.engine === "chatgpt-plan") {
     if (RETIRED_CHATGPT_PLAN_MODELS.has(profile.model)) throw new Error("This model is no longer available.");
@@ -51,11 +76,13 @@ export async function saveModelProfile(room: Pick<RoomController, "addModelProfi
   }
   if (profile.engine === "claude-code") {
     const { connectionId } = profile;
-    if (!connectionId) throw new Error("Subscription-backed profiles must name a connected local account.");
+    if (connectionId !== CLAUDE_NATIVE_CONNECTION_ID || !claudeModels) {
+      throw new Error("Claude Code profiles must use the single native CLI identity.");
+    }
     await store.serialize(async () => {
-      if (store.isDisconnecting(connectionId) || !store.getClaude(connectionId)) {
-        throw new Error("Selected Claude Code account is disconnected.");
-      }
+      if (store.isDisconnecting(connectionId)) throw new Error("The native Claude Code identity is being disconnected.");
+      const models = await claudeModels(profile);
+      if (!models.some(model => model.id === profile.model)) throw new Error("Claude Code's default model is unavailable.");
       await room.addModelProfile(profile);
     });
     return;

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ChatGPTSignIn, ConnectionStore } from "../server/connections.js";
 import { CopilotSignIn } from "../server/copilot-auth.js";
-import { OUTPUT_REDACTION_UNAVAILABLE } from "../server/output-redaction.js";
 
 const chat = (id: string) => ({ id, provider: "chatgpt" as const, clientId: "client", subject: id,
   idToken: `${id}-id-canary`, accessToken: `${id}-access-canary`, refreshToken: `${id}-refresh-canary`,
@@ -14,7 +13,7 @@ const copilot = (id: string) => ({ id, provider: "copilot" as const, clientId: "
   accessToken: `${id}-access-canary`, refreshToken: `${id}-refresh-canary`,
   expiresAt: 0, refreshExpiresAt: 100_000, updatedAt: 1 });
 
-test("all six secret categories across accounts load privately and retired values survive removal until restart", async () => {
+test("stored ChatGPT and Copilot credentials load privately and retired values survive removal until restart", async () => {
   const root = await mkdtemp(join(tmpdir(), "redaction-store-"));
   try {
     const file = join(root, "connections.json");
@@ -24,11 +23,9 @@ test("all six secret categories across accounts load privately and retired value
     for (const id of ["one", "two"]) {
       const c = chat(`chat-${id}`);
       const p = copilot(`copilot-${id}`);
-      const token = `claude-${id}-canary`;
       await store.save(c, true);
       await store.saveCopilot(p, true);
-      await store.saveClaude(token, "Claude fixture", true);
-      literals.push(c.idToken, c.accessToken, c.refreshToken, p.accessToken, p.refreshToken, token);
+      literals.push(c.idToken, c.accessToken, c.refreshToken, p.accessToken, p.refreshToken);
     }
     const reopened = new ConnectionStore(file);
     await reopened.init();
@@ -79,8 +76,6 @@ test("candidate registration precedes held and failed writes and covers both sid
     await assert.rejects(after.save(chat("after-rename"), true), /durability is unconfirmed/);
     assert.equal(after.get("after-rename")?.accessToken, "after-rename-access-canary");
     assert.equal(after.outputRedactor.redact("after-rename-access-canary/previous-access-canary"), "[redacted]/[redacted]");
-    await assert.rejects(before.saveClaude("failed-claude-canary"), /pre-rename failure/);
-    assert.equal(before.outputRedactor.redact("failed-claude-canary"), "[redacted]");
     await assert.rejects(before.saveCopilot(copilot("failed-copilot")), /pre-rename failure/);
     assert.equal(before.outputRedactor.redact("failed-copilot-refresh-canary"), "[redacted]");
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -110,24 +105,21 @@ test("ChatGPT candidates are registered before a token-bearing verifier can fail
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("over-limit initialization and saves surface a fixed error and never commit the oversized candidate", async () => {
+test("legacy Claude records are preserved and token literals remain redacted without becoming native auth", async () => {
   const root = await mkdtemp(join(tmpdir(), "redaction-capacity-"));
   try {
     const file = join(root, "connections.json");
     const contents = JSON.stringify({ hostId: "fixture", credentials: [], claudeCredentials: [
-      { id: "oversized", provider: "claude", token: "x".repeat(64 * 1024 + 1), updatedAt: 1 },
+      { id: "legacy", provider: "claude", token: "legacy-synthetic-token", updatedAt: 1 },
     ] });
     await writeFile(file, contents);
-    await assert.rejects(new ConnectionStore(file).init(), { message: OUTPUT_REDACTION_UNAVAILABLE });
-    assert.equal(await readFile(file, "utf8"), contents);
-    const freshFile = join(root, "fresh.json");
-    const store = new ConnectionStore(freshFile);
+    const store = new ConnectionStore(file);
     await store.init();
-    await assert.rejects(store.saveClaude("y".repeat(64 * 1024 + 1), undefined, true),
-      { message: OUTPUT_REDACTION_UNAVAILABLE });
+    const preserved = await readFile(file, "utf8");
+    assert.equal(preserved, contents);
     assert.deepEqual(store.list(), []);
-    assert.equal(store.outputRedactor.redact("anything"), OUTPUT_REDACTION_UNAVAILABLE);
-    assert.ok(!(await readFile(freshFile, "utf8")).includes("yyyy"));
+    assert.equal(store.outputRedactor.unavailable, false);
+    assert.equal(store.outputRedactor.redact("legacy-synthetic-token"), "[redacted]");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
