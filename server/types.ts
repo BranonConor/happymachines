@@ -20,7 +20,7 @@ export const MAX_AGENTS = 16;
 /** One manager plus the largest team that can fit in the office. */
 export const MAX_TEAM_DELEGATION_TASKS = MAX_AGENTS - 1;
 /** Latest room state schema; migrations and the saved-state type advance together. */
-export const CURRENT_ROOM_SCHEMA_VERSION = 41 as const;
+export const CURRENT_ROOM_SCHEMA_VERSION = 42 as const;
 export type PersonaMemory = { id: string; text: string; provenance: string; approvedAt: number };
 export type AgentPersona = {
   id: string; name: string; artId: number; appearanceId?: string; characterDefinitionId?: string; createdAt: number; updatedAt: number;
@@ -316,8 +316,10 @@ export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 1
   progression?: ProgressEvent[];
   projects?: ProjectPolicy[];
   modelProfiles?: ModelProfile[]; defaultModelProfileId?: string;
-  /** The historical foundation marker is inert provenance; required and complete enforce explicit entry. */
-  providerEntry?: "pending-entry-foundation" | "required" | "complete";
+  /** App entry gate, not provider credential revocation. The foundation marker is inert provenance. */
+  providerEntry?: "pending-entry-foundation" | "required" | "complete" | "signed-out";
+  /** Incremented on app sign-out so stale sign-in requests cannot reopen the workspace. */
+  providerEntryGeneration?: number;
   agents: Agent[]; error: string | null; connected: boolean; workspace: string; revision: number;
   /** Persisted limit for concurrently running approved team follow-up tasks. */
   teamConcurrency?: number;

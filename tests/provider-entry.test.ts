@@ -14,13 +14,29 @@ test("entry route blocks office mutations without blocking account setup", () =>
     assert.equal(blocksProviderEntryRequest(true, "POST", path), true, path);
     assert.equal(blocksProviderEntryRequest(false, "POST", path), false, path);
   }
-  for (const path of ["/api/provider-entry", "/api/connections/chatgpt/start",
+  for (const path of ["/api/provider-entry", "/api/sign-out", "/api/connections/chatgpt/start", "/api/connections/chatgpt/poll",
     "/api/connections/chatgpt/cancel", "/api/connections/copilot/start", "/api/connections/copilot/poll",
     "/api/connections/copilot/cancel", "/api/connections/disconnect", "/api/connections/storage-consent"]) {
     assert.equal(blocksProviderEntryRequest(true, "POST", path), false, path);
   }
   assert.equal(blocksProviderEntryRequest(true, "GET", "/api/copilot-models"), true);
   assert.equal(blocksProviderEntryRequest(true, "GET", "/api/connections/chatgpt/models"), false);
+});
+
+test("a sign-out during catalog validation rejects stale automatic entry", async () => {
+  let generation = 0;
+  let committed = false;
+  const room = {
+    assertProviderEntryRequired(expected = 0) { if (expected !== generation) throw new Error("The workspace was signed out during sign-in."); },
+    async completeProviderEntry() { committed = true; }
+  };
+  await assert.rejects(selectProviderEntry(room, { async selectEntry(_id, _model, commit) {
+    generation++; await commit();
+  } }, { provider: "chatgpt", accountId: "a", model: "m" }), /signed out during/);
+  assert.equal(committed, false);
+  await assert.rejects(selectProviderEntry(room, { async selectEntry() { committed = true; } },
+    { provider: "chatgpt", accountId: "a", model: "m" }), /signed out during/);
+  assert.equal(committed, false);
 });
 
 test("entry route rejects unsupported and stale selections before account calls", async () => {

@@ -12,10 +12,10 @@ export async function connectionAction(path: string, body: Record<string, unknow
     return signIn.startTracked(`${origin}/auth/openai/callback`, body.browserId, body.connectionId as string | undefined,
       undefined, body.supersedes as string | undefined);
   }
-  if (path === "/api/connections/chatgpt/cancel") {
+  if (path === "/api/connections/chatgpt/cancel" || path === "/api/connections/chatgpt/poll") {
     if (typeof body.browserId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.browserId) ||
       typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/.test(body.attemptId)) throw new Error("Invalid sign-in attempt.");
-    return signIn.cancel(body.browserId, body.attemptId);
+    return path.endsWith("/poll") ? signIn.poll(body.browserId, body.attemptId) : signIn.cancel(body.browserId, body.attemptId);
   }
   if (path === "/api/connections/copilot/start") {
     if (typeof body.browserId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.browserId)) throw new Error("Invalid sign-in client.");

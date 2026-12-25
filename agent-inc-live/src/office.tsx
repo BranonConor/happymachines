@@ -37,7 +37,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
 import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon } from "lucide-react";
+import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Meeting as ServerMeeting, type Room as ServerRoom } from "../../server/types";
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
 import { DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
@@ -289,6 +289,8 @@ function explicitMeetingActionItems(sources: readonly string[], participants: re
 }
 type ProviderConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number;
   planUsage: boolean; storageConsentRequired: boolean; disconnected?: boolean; email?: string; name?: string };
+const needsProviderEntry = (room: Pick<ServerRoom, "providerEntry"> | null | undefined) =>
+  room?.providerEntry === "required" || room?.providerEntry === "signed-out";
 type AgentDiffSnapshot = { available: boolean; reason?: string; repository?: string; branch?: string; taskId?: string; integrationId?: string; contentFingerprint?: string;
   files?: CodeDiffFile[]; truncated?: boolean; fileListTruncated?: boolean; headCommit?: string; workingTreeDirty?: boolean; pullRequestUrl?: string;
   pullRequest?: { url: string; state: "open" | "closed" | "merged"; draft: boolean;
@@ -711,8 +713,8 @@ function LiveOffice() {
   const [entrySubmitting, setEntrySubmitting] = useState(false);
   const [entryWorking, setEntryWorking] = useState(false);
   const [entryAccountId, setEntryAccountId] = useState("");
-  const [entryModels, setEntryModels] = useState<{ id: string; name: string }[]>([]);
-  const [entryModel, setEntryModel] = useState("");
+  const [copilotEntryBusy, setCopilotEntryBusy] = useState(false);
+  const [copilotEntryAttempt, setCopilotEntryAttempt] = useState(0);
   const [entryIssue, setEntryIssue] = useState("");
   const entryEpoch = useRef(0);
   const entryCommit = useRef(false);
@@ -720,6 +722,8 @@ function LiveOffice() {
   const copilotEntryIntent = useRef<{ attemptId: string; epoch: number } | null>(null);
   const entryComplete = useRef<(id: string) => void>(() => {});
   const [providerBusy, setProviderBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutLocked = useRef(false);
   const [chatgptSignInView, setChatgptSignInView] = useState<SignInView | null>(null);
   const [chatgptSignInReady, setChatgptSignInReady] = useState(false);
   const chatgptSignIn = useRef<ChatGPTSignInSession | null>(null);
@@ -884,6 +888,10 @@ function LiveOffice() {
     const previouslySelectedAgent = roomRef.current?.agents.find(agent => agent.sessionId === previousSelected);
     const updatedSelectedAgent = previouslySelectedAgent && next.agents.find(agent => agent.id === previouslySelectedAgent.id);
     roomRef.current = next;
+    if (next.providerEntry === "signed-out" && (current?.providerEntry !== "signed-out" ||
+      current.providerEntryGeneration !== next.providerEntryGeneration)) {
+      entryEpoch.current++; entrySignInEpoch.current = null; copilotEntryIntent.current = null;
+    }
     // A provider may assign its real session ID after the optimistic agent row
     // has already been focused. Keep the same person selected across that swap.
     if (updatedSelectedAgent && updatedSelectedAgent.sessionId !== previousSelected) {
@@ -894,6 +902,7 @@ function LiveOffice() {
     }
     setSdkRoom(next);
     refreshWorld.current?.(next);
+    if (needsProviderEntry(next)) return;
     for (const agent of next.agents) {
       const requestId = agent.review?.id ?? agent.accessRequest?.id;
       if (!agent.archived && requestId && !seenReviews.current.has(requestId)) {
@@ -923,7 +932,8 @@ function LiveOffice() {
     entryCommit.current = true;
     setEntrySubmitting(true);
     try {
-      const entered = await act("provider-entry", { provider, accountId, model });
+      const generation = roomRef.current?.providerEntryGeneration;
+      const entered = await act("provider-entry", { provider, accountId, model, ...(generation !== undefined ? { generation } : {}) });
       if (!entered && entryEpoch.current === epoch) setEntryIssue("Could not enter the office. Retry or choose another account.");
     } finally {
       entryCommit.current = false;
@@ -933,11 +943,9 @@ function LiveOffice() {
   const prepareEntry = async (accountId: string, epoch = ++entryEpoch.current, provider: "chatgpt" | "copilot" = "chatgpt") => {
     if (entryCommit.current || providerPolicy !== "ready") return;
     setEntryAccountId(accountId);
-    setEntryModels([]);
-    setEntryModel("");
     setEntryIssue("");
     setEntryWorking(true);
-    const active = () => epoch === entryEpoch.current && roomRef.current?.providerEntry === "required";
+    const active = () => epoch === entryEpoch.current && needsProviderEntry(roomRef.current);
     try {
       const accountsResponse = await apiFetch("/api/connections", { cache: "no-store" });
       if (!accountsResponse.ok) throw new Error("Could not load connected accounts. Retry.");
@@ -955,11 +963,10 @@ function LiveOffice() {
       if (!active()) return;
       const models = provider === "chatgpt" ? result.filter(item => !retiredChatGPTPlanModels.has(item.id)) : result;
       if (!models.length) throw new Error("No models are available for this account. Retry or reconnect.");
-      if (models.length === 1) {
-        await submitEntry(accountId, models[0].id, epoch, provider);
-      } else {
-        setEntryModels(models);
-      }
+      const previous = roomRef.current?.modelProfiles?.find(item => item.id === roomRef.current?.defaultModelProfileId);
+      const model = previous?.connectionId === accountId && models.some(item => item.id === previous.model)
+        ? previous.model : models[0].id;
+      await submitEntry(accountId, model, epoch, provider);
     } catch (error) {
       if (active()) setEntryIssue(error instanceof Error ? error.message : String(error));
     } finally {
@@ -972,6 +979,14 @@ function LiveOffice() {
     if (epoch !== null && epoch === entryEpoch.current) void prepareEntry(id, epoch);
   };
   useEffect(() => () => { entryEpoch.current++; entrySignInEpoch.current = null; }, []);
+  useEffect(() => {
+    if (sdkRoom?.providerEntry !== "signed-out") return;
+    entryEpoch.current++; entrySignInEpoch.current = null; copilotEntryIntent.current = null;
+    void chatgptSignIn.current?.cancel();
+    setEntryProvider(""); setEntryWorking(false); setEntryAccountId(""); setEntryIssue("");
+    setSelected(""); selectedRef.current = "";
+    setSettingsOpen(false); setPanelOpen(false); setLeftMenuOpen(false); setCanvasOpen(false);
+  }, [sdkRoom?.providerEntryGeneration, sdkRoom?.providerEntry]);
   useEffect(() => {
     const controller = new AbortController();
     setProviderPolicy("checking");
@@ -1039,7 +1054,7 @@ function LiveOffice() {
       setActionError(error instanceof Error ? error.message : String(error)));
   }, [selected, leftMenuOpen]);
   useEffect(() => {
-    if (sdkRoom?.providerEntry === "required") void refreshProviderConnections().catch(error =>
+    if (needsProviderEntry(sdkRoom)) void refreshProviderConnections().catch(error =>
       setActionError(error instanceof Error ? error.message : String(error)));
   }, [sdkRoom?.providerEntry]);
   useEffect(() => {
@@ -1072,7 +1087,7 @@ function LiveOffice() {
   const connectChatGPT = async (connectionId?: string) => {
     if (chatgptStartLocked.current) return;
     if (providerPolicy !== "ready") {
-      if (roomRef.current?.providerEntry !== "required") setActionError("Provider sign-in is unavailable. Update the server and try again.");
+      if (!needsProviderEntry(roomRef.current)) setActionError("Provider sign-in is unavailable. Update the server and try again.");
       return;
     }
     const session = chatgptSignIn.current;
@@ -1087,18 +1102,35 @@ function LiveOffice() {
       return;
     }
     if (!popup) { chatgptStartLocked.current = false; setActionError("Allow pop-ups to connect a ChatGPT account."); return; }
-    if (roomRef.current?.providerEntry === "required") {
+    if (needsProviderEntry(roomRef.current)) {
       entrySignInEpoch.current = ++entryEpoch.current;
-      setEntryAccountId(""); setEntryModels([]); setEntryIssue("");
+      setEntryAccountId(""); setEntryIssue("");
     }
     try {
-      const pending = session.start(popup, connectionId);
+      const previous = roomRef.current?.modelProfiles?.find(item => item.id === roomRef.current?.defaultModelProfileId);
+      const accountId = connectionId ?? (needsProviderEntry(roomRef.current) && previous?.engine === "chatgpt-plan"
+        ? previous.connectionId : undefined);
+      const pending = session.start(popup, accountId);
       await pending;
     } catch (error) {
       popup.close();
       chatgptStartLocked.current = false;
       setActionError(error instanceof Error ? error.message : String(error));
     }
+  };
+  const signOut = async () => {
+    if (signOutLocked.current || providerBusy || chatgptStartLocked.current) return;
+    signOutLocked.current = true;
+    setSigningOut(true);
+    entryEpoch.current++; entrySignInEpoch.current = null; copilotEntryIntent.current = null;
+    try {
+      if (await act("sign-out", {})) {
+        setEntryProvider(""); setEntryWorking(false); setEntryAccountId(""); setEntryIssue("");
+        setChatgptSignInView(null);
+        setSelected(""); selectedRef.current = "";
+        setSettingsOpen(false); setPanelOpen(false); setLeftMenuOpen(false); setCanvasOpen(false);
+      }
+    } finally { signOutLocked.current = false; setSigningOut(false); }
   };
   const disconnectChatGPT = async (id: string) => {
     setProviderBusy(true);
@@ -1112,7 +1144,7 @@ function LiveOffice() {
       setModelDraft(draft => draft.connectionId === id ? { ...draft, model: "" } : draft);
       const provider = providerConnections.find(item => item.id === id)?.provider;
       if (provider === "claude") setActionError("Disconnected locally. Revoke the Claude Code setup token from Claude account Settings → Claude Code.");
-      else if (result.remoteRevoked === false) setActionError("Disconnected locally. OpenAI could not confirm remote token revocation; you can also remove HappyMachines in ChatGPT Settings.");
+      else if (provider === "chatgpt" && result.remoteRevoked === false) setActionError("Disconnected locally. OpenAI could not confirm remote token revocation; you can also remove HappyMachines in ChatGPT Settings.");
       if (provider === "copilot" && result.remoteRevoked === false) {
         setActionError("Disconnected locally. GitHub could not confirm token revocation; remove HappyMachines from your GitHub application authorizations if you want to revoke it remotely.");
       }
@@ -3580,7 +3612,24 @@ function LiveOffice() {
 
   const overviewContent = (
             <section className="activity-view overview-list" aria-label="Office overview">
-              <div className="activity-row activity-row-first overview-office">
+              <section className="activity-row activity-row-first" aria-label="Profile and account">
+                <div className="activity-row-heading"><strong className="flex items-center gap-2">
+                  <UserCircleIcon className="size-5" aria-hidden="true" />Profile and account</strong></div>
+                <p>Your HappyMachines workspace</p>
+                {providerConnections.filter(item => !item.disconnected).map(item => <div key={item.id}
+                  className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0 flex-1"><strong className="block break-words">{item.name || item.email || item.label}</strong>
+                    <span className="text-muted-foreground">{item.provider === "chatgpt" ? "ChatGPT" :
+                      item.provider === "copilot" ? "GitHub Copilot" : "Claude Code"} connected</span></div>
+                  <Button type="button" size="sm" variant="outline" disabled={providerBusy || signingOut}
+                    aria-label={`Disconnect ${item.label}`} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</Button>
+                </div>)}
+                <p className="text-muted-foreground">Sign out returns to login and keeps saved accounts, your team and workspaces.
+                  Disconnect removes only that account locally and attempts remote revocation where supported.</p>
+                <Button type="button" disabled={signingOut || providerBusy} onClick={() => void signOut()}>
+                  <LogOutIcon data-icon="inline-start" aria-hidden="true" />{signingOut ? "Signing out..." : "Sign out of HappyMachines"}</Button>
+              </section>
+              <div className="activity-row overview-office">
                 <div className="overview-metrics">
                   <div><strong>{activeAgents.length}</strong><span>At desks</span></div>
                   <div><strong>{deskCount - activeAgents.length}</strong><span>Open</span></div>
@@ -4101,16 +4150,17 @@ function LiveOffice() {
 
   if (!sdkRoom) return <main className="provider-entry"><h1>HappyMachines</h1>
     <p role="status">{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Loading your office…"}</p></main>;
-  if (sdkRoom.providerEntry === "required") return <main className="provider-entry">
+  if (needsProviderEntry(sdkRoom)) return <main className="provider-entry">
     <ProviderEntryDither />
     <section className="provider-entry-content" aria-labelledby="provider-entry-title">
       <div className="provider-entry-workspace">
       <header className="provider-entry-intro">
         <HappyMachinesFace />
         <h1 id="provider-entry-title">Choose your machines.</h1>
-        <p>Connect a provider to bring your team to work.</p>
+        <p>{sdkRoom.providerEntry === "signed-out" ? "Signed out of HappyMachines. Your team, workspaces and saved accounts are kept." :
+          "Connect a provider to bring your team to work."}</p>
       </header>
-      {!entryProvider && <div className="provider-entry-providers" aria-label="Choose a provider">
+      <div className="provider-entry-providers" aria-label="Choose a provider">
         {([
           ["chatgpt", "ChatGPT", "chatgpt-plan"],
           ["copilot", "GitHub Copilot", "copilot"],
@@ -4121,110 +4171,47 @@ function LiveOffice() {
           </div>
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
             aria-describedby={id === "claude" ? "claude-entry-reason" : undefined}
-            disabled={id === "claude" || (id === "chatgpt" && (providerPolicy === "checking" || chatgptSignInView?.cancelling))}
+            disabled={id === "claude" || entrySubmitting || entryWorking || providerBusy || copilotEntryBusy ||
+              (id === "chatgpt" && providerPolicy === "checking")}
             onClick={() => {
+              if (entryCommit.current || chatgptStartLocked.current || copilotEntryBusy || entryWorking) return;
+              if (id === "copilot") setActionError("");
+              setEntryIssue("");
               setEntryProvider(id);
               setEntryAutoCopilot(id === "copilot");
+              if (id === "copilot") setCopilotEntryAttempt(value => value + 1);
               setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : "chatgpt-plan"));
               if (id === "chatgpt") void connectChatGPT();
             }}>
             Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
         </div>)}
-      </div>}
-      {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
-        <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
-      {entryProvider === "copilot" && <div className="provider-entry-form">
-        <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {
-          if (entryCommit.current) return;
-          entryEpoch.current++; copilotEntryIntent.current = null;
-          setEntryWorking(false); setEntryAccountId(""); setEntryModels([]); setEntryIssue("");
-          setEntryProvider("");
-        }}>← Back to providers</button>
-        <div className="provider-entry-heading"><h2>Connect GitHub</h2><p>Sign in to enter your office.</p></div>
-        <details>
-          <summary>Use a connected account</summary>
-          {!providerConnections.some(item => item.provider === "copilot" && !item.disconnected) && <p>No connected GitHub accounts found.</p>}
-          <label>Account
-            <select aria-label="Account" value={entryAccountId} disabled={entryWorking || entrySubmitting || providerBusy}
-              onChange={event => { setEntryAutoCopilot(false); entryEpoch.current++; copilotEntryIntent.current = null; setEntryAccountId(event.target.value); setEntryModels([]); setEntryIssue(""); }}>
-              <option value="">Choose an account</option>
-              {providerConnections.filter(item => item.provider === "copilot" && !item.disconnected).map(item =>
-                <option value={item.id} key={item.id}>{item.name || item.label}</option>)}
-            </select>
-          </label>
-          <AppButton type="button" variant="outline" disabled={!entryAccountId || entryWorking || entrySubmitting || providerBusy || providerPolicy !== "ready"}
-            onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, "copilot")}>Use account</AppButton>
-        </details>
-        <CopilotSignIn entry autoStart={entryAutoCopilot} fetcher={apiFetch} onConnected={onCopilotConnected}
+      </div>
+      {entryProvider === "copilot" && <>
+        <CopilotSignIn key={copilotEntryAttempt} entry autoStart={entryAutoCopilot} fetcher={apiFetch} onConnected={onCopilotConnected}
+          onPendingChange={setCopilotEntryBusy}
+          onExit={() => {
+            if (entryCommit.current) return;
+            entryEpoch.current++; copilotEntryIntent.current = null;
+            setEntryWorking(false); setEntryAccountId(""); setEntryIssue(""); setEntryProvider("");
+          }}
           onStart={attemptId => { copilotEntryIntent.current = { attemptId, epoch: ++entryEpoch.current }; }}
           onCancel={() => { entryEpoch.current++; copilotEntryIntent.current = null; }}
           disabled={providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"} />
-        {entryWorking && <p role="status">Preparing your office…</p>}
-        {entryIssue && <div><p role="alert">{entryIssue}</p>
-          <AppButton type="button" disabled={entryWorking || entrySubmitting}
-            onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, "copilot")}>Retry</AppButton></div>}
-        {entryModels.length > 1 && <><label>Choose a model
-          <select aria-label="Model" value={entryModel} disabled={entrySubmitting || entryWorking}
-            onChange={event => { entryEpoch.current++; copilotEntryIntent.current = null; setEntryModel(event.target.value); }}>
-            <option value="">Choose a model</option>
-            {entryModels.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-          </select>
-        </label><AppButton type="button" disabled={!entryModel || entrySubmitting || entryWorking}
-          onClick={() => {
-            copilotEntryIntent.current = null;
-            void submitEntry(entryAccountId, entryModel, ++entryEpoch.current, "copilot");
-          }}>Enter office</AppButton></>}
-      </div>}
-      {entryProvider === "chatgpt" && <div className="provider-entry-form">
-        <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {
-          if (entryCommit.current) return;
-          entryEpoch.current++; entrySignInEpoch.current = null;
-          void chatgptSignIn.current?.cancel();
-          setEntryWorking(false); setEntryAccountId(""); setEntryModels([]); setEntryIssue("");
-          setEntryProvider("");
-        }}>← Back to providers</button>
-        <div className="provider-entry-heading"><h2>Connect ChatGPT</h2><p>Sign in to enter your office.</p></div>
-        <details>
-          <summary>Use a connected account</summary>
-          <AppButton type="button" variant="outline" disabled={providerBusy || entryWorking || entrySubmitting}
-            onClick={() => void refreshProviderConnections().catch(error =>
-              setActionError(error instanceof Error ? error.message : String(error)))}>Refresh accounts</AppButton>
-          {!providerConnections.some(item => item.provider === "chatgpt") && <p>No connected ChatGPT accounts found.</p>}
-          <label>Account
-            <select aria-label="Account" value={entryAccountId} disabled={entryWorking || entrySubmitting || providerBusy}
-              onChange={event => { entryEpoch.current++; setEntryAccountId(event.target.value); setEntryModels([]); setEntryIssue(""); }}>
-              <option value="">Choose an account</option>
-              {providerConnections.filter(item => item.provider === "chatgpt").map(item =>
-                <option value={item.id} key={item.id}>{item.name || item.label}{item.disconnected ? " (disconnected)" : !item.planUsage ? " (sign-in only)" : ""}</option>)}
-            </select>
-          </label>
-          <AppButton type="button" variant="outline" disabled={!entryAccountId || entryWorking || entrySubmitting || providerBusy || providerPolicy !== "ready"}
-            onClick={() => void prepareEntry(entryAccountId)}>Use account</AppButton>
-          <AppButton type="button" variant="outline" disabled={!entryAccountId || providerPolicy !== "ready" || providerBusy || chatgptSignInView?.busy || entryWorking || entrySubmitting}
-            onClick={() => void connectChatGPT(entryAccountId)}>Reconnect account</AppButton>
-        </details>
-        <AppButton type="button" size="lg" className="min-h-11 px-5" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || entryWorking || entrySubmitting || providerPolicy !== "ready"}
-          onClick={() => void connectChatGPT()}>Continue with ChatGPT</AppButton>
-        {chatgptSignInView && <div>
-          <p role="status">{chatgptSignInView.message}</p>
-          {chatgptSignInView.canCancel && <AppButton type="button" variant="outline"
-            onClick={() => { entryEpoch.current++; entrySignInEpoch.current = null; void chatgptSignIn.current?.cancel(); }}>Check or cancel sign-in</AppButton>}
-          {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline"
-            onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
-        </div>}
-        {entryWorking && <p role="status">Preparing your office…</p>}
-        {entryIssue && <div><p role="alert">{entryIssue}</p>
-          <AppButton type="button" disabled={entryWorking || entrySubmitting} onClick={() => void prepareEntry(entryAccountId)}>Retry</AppButton></div>}
-        {entryModels.length > 1 && <><label>Choose a model
-          <select aria-label="Model" value={entryModel} onChange={event => setEntryModel(event.target.value)}>
-            <option value="">Choose a model</option>
-            {entryModels.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-          </select>
-        </label><AppButton type="button" disabled={!entryModel || entrySubmitting || entryWorking}
-          onClick={() => void submitEntry(entryAccountId, entryModel, entryEpoch.current)}>Enter office</AppButton></>}
-      </div>}
-      {actionError && <p role="alert">{actionError}</p>}
+      </>}
       </div>
+      {(providerPolicy === "unavailable" || actionError || entryIssue || (entryProvider !== "copilot" && chatgptSignInView?.issue)) &&
+        <div className="provider-entry-banner" role="alert">
+          <span>{providerPolicy === "unavailable" ? "Provider sign-in is unavailable. Update the server and try again." :
+            actionError || entryIssue || chatgptSignInView?.message}</span>
+          {providerPolicy === "unavailable" ? <AppButton type="button" variant="outline"
+            onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton> :
+            entryIssue ? <AppButton type="button" variant="outline" disabled={entryWorking || entrySubmitting}
+              onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, entryProvider === "copilot" ? "copilot" : "chatgpt")}>Retry</AppButton> :
+            chatgptSignInView?.canAcknowledgeUnknown ? <AppButton type="button" variant="outline"
+              onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton> : null}
+          {!providerBusy && !entryWorking && !entrySubmitting && <AppButton type="button" variant="ghost" aria-label="Dismiss sign-in notice"
+            onClick={() => { setActionError(""); setEntryIssue(""); setChatgptSignInView(view => view ? { ...view, issue: false } : null); }}>Dismiss</AppButton>}
+        </div>}
     </section>
   </main>;
 

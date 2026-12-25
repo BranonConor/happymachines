@@ -105,6 +105,34 @@ hints; adding another account is a separate action. Keep registrations distinct
 even when their email labels match, since one person may have multiple account or
 workspace registrations.
 
+### Direct entry and local sign-out
+
+The entry button reserves its popup synchronously, before any network await.
+It keeps the provider picker visible with inline status/error/cancel controls.
+The callback completes PKCE exchange and identity verification in the provider
+adapter, then attempts to close its window; closure is not proof of authorization.
+An owner-scoped `/api/connections/chatgpt/poll` reads pending/exchanging/terminal
+attempt state without cancelling it. Clean completion triggers a fresh account
+and catalog read and the server's existing serialized account/model validation.
+Multiple ChatGPT models do not introduce a second click: entry prefers the
+previous offered model for that account, otherwise the first non-retired
+catalog entry. Failed/unknown/unconfirmed outcomes cannot select a profile.
+
+Schema 42 adds `providerEntry: "signed-out"` separately from a fresh room's
+`required` state, which still cannot contain agents or profiles. `/api/sign-out`
+durably closes the entry gate without deleting accounts or room data. It refuses
+active work and in-flight changes, closes idle sessions, and gates background
+reconnection and queue dispatch. A saved signed-out room remains gated on restart.
+The local loopback access cookie and readable room history remain; this is not
+a multi-user authentication boundary or remote provider logout.
+
+Each sign-out advances `providerEntryGeneration`. Entry validates the generation
+again at the serialized commit boundary so a delayed catalog response cannot
+reopen a newly signed-out workspace. Re-entry reuses an identical saved profile
+or appends a uniquely named one, never replacing profiles held by existing
+assignments. Only the default for new assignments changes. Ambiguous saves lock
+mutations until restart rather than overwriting an uncertain disk result.
+
 The current ChatGPT plan runtime uses the documented Codex app-server configuration:
 the account token is supplied as `ACCESS_TOKEN`, the model provider uses Responses,
 and the CLI owns the local coding loop. When a new Codex thread starts, HappyMachines

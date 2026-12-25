@@ -245,6 +245,75 @@ test("fresh rooms require explicit provider entry across restart", async () => {
   await entered.close();
 });
 
+test("app sign-out preserves the room across restart and keeps immutable model assignments", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  const agent = await createReady(room, 0);
+  const assignments = structuredClone(room.state.assignments);
+  const profiles = structuredClone(room.state.modelProfiles);
+  const personas = structuredClone(room.state.personas);
+  await room.signOut();
+  assert.equal(room.state.providerEntry, "signed-out");
+  assert.equal(room.providerEntryLocked(), true);
+  assert.deepEqual(room.state.assignments, assignments);
+  assert.deepEqual(room.state.modelProfiles, profiles);
+  assert.deepEqual(room.state.personas, personas);
+  await assert.rejects(room.create(1), /before entering/);
+  assert.throws(() => room.retryAgent(agent.id), /before entering/);
+  await room.close();
+  const restarted = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    assert.equal(restarted.state.providerEntry, "signed-out");
+    const resumes = adapter.resumed.length;
+    await restarted.connect();
+    assert.equal(adapter.resumed.length, resumes);
+    await restarted.completeProviderEntry("account", "model");
+    assert.equal(restarted.state.providerEntry, "complete");
+    assert.deepEqual(restarted.state.assignments, assignments);
+    assert.deepEqual(restarted.state.modelProfiles?.slice(0, profiles?.length), profiles);
+    await restarted.signOut();
+    await restarted.completeProviderEntry("other", "other-model");
+    assert.deepEqual(restarted.state.assignments, assignments);
+    assert.equal(restarted.state.modelProfiles?.length, (profiles?.length ?? 0) + 2);
+  } finally { await restarted.close(); }
+});
+
+test("app sign-out refuses active work and locks on uncertain persistence", async () => {
+  const store = new MemoryStore();
+  const room = await openReturningRoom(new MockAdapter(), store, "/dedicated");
+  const agent = await createReady(room, 0);
+  agent.phase = "working";
+  await assert.rejects(room.signOut(), /Stop active work/);
+  assert.notEqual(room.state.providerEntry, "signed-out");
+  agent.phase = "idle";
+  store.failNextWrite = true;
+  await assert.rejects(room.signOut(), /could not be confirmed/);
+  assert.equal(room.providerEntryLocked(), true);
+  await assert.rejects(room.signOut(), /uncertain/);
+  await assert.rejects(room.close(), /test persistence failure/);
+});
+
+test("failed provider cleanup after app sign-out requires restart and retries cleanup on shutdown", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  const agent = await createReady(room, 0);
+  const session = adapter.sessions.get(agent.sessionId)!;
+  let closes = 0;
+  session.disconnect = async () => { if (++closes === 1) throw new Error("Fixture cleanup failed"); };
+  await assert.rejects(room.signOut(), /some provider sessions could not close/);
+  assert.equal(room.state.providerEntry, "signed-out");
+  await assert.rejects(room.completeProviderEntry("a", "m"), /restart the local server/);
+  await room.close();
+  assert.equal(closes, 2);
+  const restarted = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    assert.equal(restarted.state.providerEntry, "signed-out");
+    await restarted.completeProviderEntry("a", "m");
+  } finally { await restarted.close(); }
+});
+
 test("legacy empty rooms with and without the foundation marker remain returning", async () => {
   for (const marker of [undefined, "pending-entry-foundation"] as const) {
     const store = new MemoryStore();

@@ -122,6 +122,35 @@ test("supersession is limited to the same browser and selected account", async (
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("ChatGPT polling is owner-scoped and does not cancel pending or exchanging authorization", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happymachines-poll-oauth-"));
+  try {
+    const store = new ConnectionStore(join(root, "connections.json"));
+    await store.init();
+    let release!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const exchanging = new Promise<void>(resolve => { entered = resolve; });
+    const signin = new ChatGPTSignIn(store, "test", async () => {
+      entered(); await waiting;
+      return Response.json({ access_token: "fake-access", refresh_token: "fake-refresh", id_token: "fake-id" });
+    }, async () => ({ sub: "subject" }));
+    const start = await signin.startTracked("http://127.0.0.1/callback", "client-a");
+    assert.deepEqual(await signin.poll("client-a", start.attemptId), { status: "pending" });
+    await assert.rejects(signin.poll("client-b", start.attemptId), /not found/);
+    const callback = signin.complete(new URLSearchParams({ state: new URL(start.authorizeUrl).searchParams.get("state")!,
+      code: "fake", client_id: "client" }));
+    await exchanging;
+    assert.deepEqual(await signin.poll("client-a", start.attemptId), { status: "exchanging" });
+    release(); await callback;
+    const status = await signin.poll("client-a", start.attemptId);
+    assert.equal(status.status, "completed");
+    assert.equal(status.connectionId, store.list()[0].id);
+    assert.doesNotMatch(JSON.stringify(status), /fake-access|fake-refresh|fake-id/);
+    assert.deepEqual(await signin.poll("client-a", "missing"), { status: "unknown" });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("a server restart reports an unknown attempt without modifying existing records", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-oauth-restart-"));
   try {
@@ -383,7 +412,7 @@ test("server startup and OAuth callback do not select a default model profile", 
   const callback = source.slice(source.indexOf('if (url.pathname === "/auth/openai/callback"'),
     source.indexOf('if (url.pathname === "/" && request.method === "GET")'));
   assert.ok(callback.includes("await chatGPTSignIn.complete(url.searchParams)"));
-  assert.match(callback, /Return to HappyMachines to finish setup\./);
+  assert.match(callback, /Sign-in checks continue automatically in HappyMachines/);
   assert.doesNotMatch(callback, /select it as an agent engine/);
   for (const section of [startup, callback]) {
     assert.doesNotMatch(section, /chooseDefaultModelProfile|addModelProfile|useFirstChatGPTAccountForNewAgents|adapter\.probe/);
