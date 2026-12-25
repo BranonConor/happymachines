@@ -5,6 +5,8 @@ description: Use when changing HappyMachines HUD, chat, code review canvas, prov
 
 # HappyMachines Engineering
 
+For UI work, use the approved system colors and typography and finish surfaces with clear hierarchy, spacing, containment, responsive layouts, and accessible hover, focus, active, and disabled states. Adapt local components rather than leaving bare browser-default controls. Follow explicit user design direction; use `frontend-design` and, when available, `impeccable` for relevant visual work.
+
 ## Start with the right layer
 
 - Main client composition: `agent-inc-live/src/office.tsx`.
@@ -24,7 +26,7 @@ description: Use when changing HappyMachines HUD, chat, code review canvas, prov
 
 ## UI implementation
 
-- Reuse local shadcn primitives and their default variants first. Use `frontend-design` for composition, but keep this product's explicit shadcn-first direction and avoid unrelated visual redesign.
+- Reuse local shadcn/Base UI primitives for dependable behavior. Adapt their styles or variants for the approved product design rather than treating defaults as a visual mandate; preserve accessibility and avoid unrelated redesign.
 - Shared drawers use `@base-ui/react/drawer` through `src/components/ui/drawer.tsx`. The app HUD drawers are intentionally non-modal: preserve `modal={false}`, the drawer's inset, and its rounded shell. Put app content inside `DrawerContent`; scope necessary sizing to the popup.
 - Keep agent messages as separate message rows while grouping consecutive same-speaker turns for a single author/avatar label. Keep the composer anchored to the bottom of the panel and the transcript as the flexible scroll region.
 - Keep code review diffs in the code canvas, with branch selection and file navigation attached to that canvas rather than agent settings.

@@ -38,4 +38,6 @@ The wordmark is artwork. The Overview header follows the existing system-monospa
 
 Use the shared spacing steps (4, 8, 12, 16, 24, 32 px), restrained corner radii, modest borders, and low-contrast shadows. Buttons, panel navigation, inputs, popovers, and status indicators should share the same semantic surface and interaction tokens. Primary actions use charcoal and cream in light mode and invert in dark mode. Use color for operational meaning rather than decoration.
 
-Keep keyboard focus visible, preserve disabled states, and honor reduced motion. UI changes should not change provider behavior, workflows, or the rendered game scene.
+Adapt shared component styles and variants as needed to achieve a finished surface within this system. Give controls, including accordions, intentional spacing, containment, hierarchy, and hover, active, focus, and disabled states rather than leaving browser-default presentation.
+
+Keep keyboard focus visible, preserve disabled states, and honor reduced motion. Support narrow and wide layouts and both themes. UI changes should not change provider behavior, workflows, or the rendered game scene.
