@@ -707,9 +707,7 @@ function LiveOffice() {
   const [providerPolicy, setProviderPolicy] = useState<"checking" | "ready" | "unavailable">("checking");
   const [providerPolicyAttempt, setProviderPolicyAttempt] = useState(0);
   const [entryProvider, setEntryProvider] = useState<"chatgpt" | "copilot" | "claude" | "">("");
-  const [entryCopilotConfigured, setEntryCopilotConfigured] = useState<boolean | null>(null);
-  const [entryCopilotStatusError, setEntryCopilotStatusError] = useState("");
-  const [entryCopilotStatusAttempt, setEntryCopilotStatusAttempt] = useState(0);
+  const [entryAutoCopilot, setEntryAutoCopilot] = useState(false);
   const [entrySubmitting, setEntrySubmitting] = useState(false);
   const [entryWorking, setEntryWorking] = useState(false);
   const [entryAccountId, setEntryAccountId] = useState("");
@@ -1004,26 +1002,6 @@ function LiveOffice() {
     if (id) setModelDraft(draft => draft.engine === "github-copilot" ? { ...draft, connectionId: id, model: "" } : draft);
   };
   useEffect(() => {
-    if (sdkRoom?.providerEntry !== "required") return;
-    const controller = new AbortController();
-    void apiFetch("/api/connections/copilot/status", { cache: "no-store", signal: controller.signal })
-      .then(async response => {
-        if (!response.ok) throw new Error("Could not check GitHub sign-in setup.");
-        const status = await response.json() as { configured?: boolean };
-        if (typeof status.configured !== "boolean") throw new Error("GitHub sign-in setup returned an invalid status.");
-        if (!controller.signal.aborted) {
-          setEntryCopilotConfigured(status.configured);
-          setEntryCopilotStatusError("");
-        }
-      }).catch(error => {
-        if (!controller.signal.aborted) {
-          setEntryCopilotConfigured(null);
-          setEntryCopilotStatusError(error instanceof Error ? error.message : String(error));
-        }
-      });
-    return () => controller.abort();
-  }, [sdkRoom?.providerEntry, entryCopilotStatusAttempt]);
-  useEffect(() => {
     const browserKey = "happymachines.chatgpt.browser";
     const attemptKey = "happymachines.chatgpt.attempt";
     let session: ChatGPTSignInSession;
@@ -1093,10 +1071,13 @@ function LiveOffice() {
   }, [modelDraft.engine, modelDraft.connectionId, missingAccount, chatgptCatalogAttempt]);
   const connectChatGPT = async (connectionId?: string) => {
     if (chatgptStartLocked.current) return;
-    setActionError("");
-    if (providerPolicy !== "ready") { setActionError("Provider sign-in is unavailable. Update the server and try again."); return; }
+    if (providerPolicy !== "ready") {
+      if (roomRef.current?.providerEntry !== "required") setActionError("Provider sign-in is unavailable. Update the server and try again.");
+      return;
+    }
     const session = chatgptSignIn.current;
-    if (!session) { setActionError("ChatGPT sign-in is unavailable. Reload the app and try again."); return; }
+    if (!session) { setActionError(current => current || "ChatGPT sign-in is unavailable. Reload the app and try again."); return; }
+    setActionError("");
     chatgptStartLocked.current = true;
     let popup: Window | null;
     try { popup = window.open("about:blank", "happymachines-chatgpt-auth", "popup,width=520,height=720"); }
@@ -4137,19 +4118,18 @@ function LiveOffice() {
         ] as const).map(([id, label, mark]) => <div className="provider-entry-row" key={id}>
           <ProviderMark provider={mark} /><div className="provider-entry-row-label"><strong>{label}</strong>
             {id === "claude" && <small id="claude-entry-reason">Not available</small>}
-            {id === "copilot" && entryCopilotConfigured === false && !providerConnections.some(item => item.provider === "copilot" && !item.disconnected) && <small id="copilot-entry-reason">Not available</small>}
-            {id === "copilot" && entryCopilotConfigured === null && <small id="copilot-entry-reason">{entryCopilotStatusError ? "Setup check failed" : "Checking setup"}</small>}
           </div>
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
-            aria-describedby={id === "claude" ? "claude-entry-reason" : id === "copilot" && entryCopilotConfigured !== true && !providerConnections.some(item => item.provider === "copilot" && !item.disconnected) ? "copilot-entry-reason" : undefined}
-            disabled={id === "claude" || (id === "copilot" && entryCopilotConfigured !== true && !providerConnections.some(item => item.provider === "copilot" && !item.disconnected))}
-            onClick={() => { setEntryProvider(id); setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : "chatgpt-plan")); }}>
+            aria-describedby={id === "claude" ? "claude-entry-reason" : undefined}
+            disabled={id === "claude" || (id === "chatgpt" && (providerPolicy === "checking" || chatgptSignInView?.cancelling))}
+            onClick={() => {
+              setEntryProvider(id);
+              setEntryAutoCopilot(id === "copilot");
+              setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : "chatgpt-plan"));
+              if (id === "chatgpt") void connectChatGPT();
+            }}>
             Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
         </div>)}
-      </div>}
-      {!entryProvider && entryCopilotStatusError && <div>
-        <p role="alert">{entryCopilotStatusError}</p>
-        <AppButton type="button" variant="outline" onClick={() => setEntryCopilotStatusAttempt(attempt => attempt + 1)}>Retry GitHub sign-in setup check</AppButton>
       </div>}
       {providerPolicy === "unavailable" && <div role="alert">Provider sign-in is unavailable. Update the server and try again.
         <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton></div>}
@@ -4166,7 +4146,7 @@ function LiveOffice() {
           {!providerConnections.some(item => item.provider === "copilot" && !item.disconnected) && <p>No connected GitHub accounts found.</p>}
           <label>Account
             <select aria-label="Account" value={entryAccountId} disabled={entryWorking || entrySubmitting || providerBusy}
-              onChange={event => { entryEpoch.current++; copilotEntryIntent.current = null; setEntryAccountId(event.target.value); setEntryModels([]); setEntryIssue(""); }}>
+              onChange={event => { setEntryAutoCopilot(false); entryEpoch.current++; copilotEntryIntent.current = null; setEntryAccountId(event.target.value); setEntryModels([]); setEntryIssue(""); }}>
               <option value="">Choose an account</option>
               {providerConnections.filter(item => item.provider === "copilot" && !item.disconnected).map(item =>
                 <option value={item.id} key={item.id}>{item.name || item.label}</option>)}
@@ -4175,7 +4155,7 @@ function LiveOffice() {
           <AppButton type="button" variant="outline" disabled={!entryAccountId || entryWorking || entrySubmitting || providerBusy || providerPolicy !== "ready"}
             onClick={() => void prepareEntry(entryAccountId, ++entryEpoch.current, "copilot")}>Use account</AppButton>
         </details>
-        <CopilotSignIn entry fetcher={apiFetch} onConnected={onCopilotConnected}
+        <CopilotSignIn entry autoStart={entryAutoCopilot} fetcher={apiFetch} onConnected={onCopilotConnected}
           onStart={attemptId => { copilotEntryIntent.current = { attemptId, epoch: ++entryEpoch.current }; }}
           onCancel={() => { entryEpoch.current++; copilotEntryIntent.current = null; }}
           disabled={providerBusy || entryWorking || entrySubmitting || providerPolicy !== "ready"} />

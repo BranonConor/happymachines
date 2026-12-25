@@ -27,7 +27,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
       let oldRequested!: () => void;
       const oldStarted = new Promise<void>(resolve => { oldRequested = resolve; });
       page.on("pageerror", error => errors.push(error.message));
-      await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
+      await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} }; window.open = () => null;
         let n = 0; if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-" + String(++n).padStart(12, "0");`);
       await context.route("http://office.test/**", async route => {
         const url = new URL(route.request().url());
@@ -86,10 +86,8 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
           `Only local connection metadata may load before provider selection: ${requests.join(", ")}`);
         assert.equal(await page.locator("canvas").count(), 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isDisabled(), true);
+        assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isEnabled(), true);
         assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).isDisabled(), true);
-        assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).getAttribute("aria-describedby"), "copilot-entry-reason");
-        assert.equal(await page.locator("#copilot-entry-reason").textContent(), "Not available");
         assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).getAttribute("aria-describedby"), "claude-entry-reason");
         assert.equal(await page.locator("#claude-entry-reason").textContent(), "Not available");
         assert.equal(await page.getByText("Set up GitHub sign-in", { exact: true }).count(), 0);
@@ -209,10 +207,12 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
-    for (const scenario of ["single", "multiple", "empty", "catalog-error", "ineligible"] as const) {
+    for (const scenario of ["single", "multiple", "empty", "catalog-error", "ineligible", "cancel-reselect"] as const) {
       const context = await browser.newContext();
       const page = await context.newPage();
       let modelRequests = 0;
+      let releaseCancellation!: () => void;
+      const cancellationGate = new Promise<void>(resolve => { releaseCancellation = resolve; });
       const entries: unknown[] = [];
       await page.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
         if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
@@ -230,7 +230,13 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
           assert.equal("storageConsent" in route.request().postDataJSON(), false);
           return route.fulfill({ json: { attemptId: "attempt", authorizeUrl: "https://example.test/authorize" } });
         }
-        if (path === "/api/connections/chatgpt/cancel") return route.fulfill({ json: { status: "completed", connectionId: "verified" } });
+        if (path === "/api/connections/chatgpt/cancel") {
+          if (scenario === "cancel-reselect") {
+            await cancellationGate;
+            return route.fulfill({ json: { status: "cancelled" } });
+          }
+          return route.fulfill({ json: { status: "completed", connectionId: "verified" } });
+        }
         if (path === "/api/connections/chatgpt/models") {
           modelRequests++;
           if (scenario === "catalog-error" && modelRequests === 1) return route.fulfill({ status: 503, json: { error: "Synthetic catalog unavailable" } });
@@ -254,8 +260,18 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
         assert.equal(modelRequests, 0);
         assert.deepEqual(entries, []);
+        if (scenario === "cancel-reselect") {
+          await page.waitForFunction(() => !!(window as Window & { fixturePopup?: { location: { href: string } } }).fixturePopup?.location.href);
+          await page.getByRole("button", { name: "Back to providers" }).click();
+          const provider = page.getByRole("button", { name: "Sign in with ChatGPT" });
+          assert.equal(await provider.isDisabled(), true);
+          releaseCancellation();
+          await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('[aria-label="Sign in with ChatGPT"]')?.disabled);
+          await provider.click();
+          await page.waitForFunction(() => (window as Window & { fixtureOpenCount: number }).fixtureOpenCount === 2);
+          continue;
+        }
         await page.getByText("Use a connected account").click();
-        await page.getByLabel("Account", { exact: true }).selectOption("verified");
         await page.evaluate(() => {
           const buttons = Array.from(document.querySelectorAll("button"));
           const start = buttons.find(button => button.textContent === "Continue with ChatGPT")!;
@@ -289,7 +305,7 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         }
         await page.getByRole("heading", { name: "Choose your machines." }).waitFor({ state: "hidden" });
         assert.deepEqual(entries, [{ provider: "chatgpt", accountId: "verified", model: scenario === "multiple" ? "two" : "one" }]);
-      } finally { await context.close(); }
+      } finally { releaseCancellation(); await context.close(); }
     }
   } finally { await browser.close(); await rm(output, { recursive: true, force: true }); }
 });
