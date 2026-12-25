@@ -48,7 +48,7 @@ test("subscription runtimes refuse to resume from a moved or symlinked workspace
     const alias = join(root, "alias");
     await mkdir(actual);
     await symlink(actual, alias);
-    const adapter = new SdkAdapter(actual, undefined, () => "local-test-token");
+    const adapter = new SdkAdapter(actual);
     const claude = validateProfile({ id: "claude-plan", kind: "anthropic", model: "claude-sonnet",
       engine: "claude-code", connectionId: "claude-account" });
     await assert.rejects(adapter.resume("saved-session", alias, async () => ({ kind: "approve" }),

@@ -1,11 +1,11 @@
 # Provider and agent runtime architecture
 
 **Authentication qualification:** The implementation described here is not
-proof of live provider access. In particular, Anthropic's current third-party
-login policy requires clarification or prior approval before offering the
-Claude subscription route. See the dated [authentication and contract
-findings](provider-auth-contract-findings.md) for provider support, plaintext
-storage, lifecycle gaps, and milestone prerequisites.
+proof of live provider access. Anthropic's published Agent SDK terms and
+authentication guidance leave this product's third-party Claude.ai login route
+unresolved; production release remains gated pending explicit provider
+clarification or applicable approval. See the [authentication and contract
+findings](provider-auth-contract-findings.md).
 
 ## Current state
 
@@ -139,26 +139,54 @@ thread and never needs that worker's repository access.
 
 ## Claude Code / Agent SDK
 
-The existing Claude Code implementation accepts a separate setup token and stores the
-token in an owner-only, **plaintext** local connection file. It does not establish
-that HappyMachines is approved to offer Claude subscription login. HappyMachines
-passes it to the Agent SDK as `CLAUDE_CODE_OAUTH_TOKEN`; it never reads private CLI credential files.
-Tool approval callbacks are evaluated against the room's standing grants;
-unsupported or out-of-scope requests are denied, and managed approval is not
-bypassed. Claude also receives HappyMachines' in-process repository research and access-request
-tools, plus web search when it is configured. Repository research is read-only
-and limited to a matching grant; access requests record a request for the user
-and never grant access themselves. Meeting turns cannot call these tools. When a
-repository assignment changes, HappyMachines closes the idle SDK query and
-resumes its conversation with the newly derived sandbox settings and working
-directory. Codex and Claude still
-have different native tool sets and permission behavior; custom tool parity
-does not make their filesystem sandboxes equivalent.
-Review the Agent SDK's Anthropic Commercial Terms before redistributing the app.
+Claude Code uses exactly one native CLI identity: the identity already signed
+in to the `claude` executable found on the HappyMachines server's `PATH`.
+HappyMachines checks `claude auth status` and retains only its `loggedIn`
+boolean plus a non-secret local enabled flag. It does not read, forward, capture,
+or store CLI codes, tokens, or credential files. The status signal is not an
+account identity, entitlement, model-catalog, or successful-inference check.
+New profiles select Claude Code's `default` model alias; provider/runtime
+failures remain visible instead of implying a particular model is available.
 
-### Synthetic Claude tool-boundary canary
+On macOS, Connect opens the provider-owned `claude auth login` flow in Terminal
+without intercepting its output; users may choose among the methods Claude
+offers. Other platforms receive the exact manual command and a status-refresh
+action because automatic terminal launch is unsupported there. This uses the
+machine's existing CLI identity, not a separate HappyMachines account or
+isolated account. Signing in can replace the machine's current Claude Code login.
+Disconnect stops HappyMachines' Claude sessions and disables its local use of
+that identity; it does not sign out, revoke, or alter the provider's CLI login.
+The ordinary same-user local harness trust model applies. In particular,
+`CLAUDE_CONFIG_DIR` or separate configuration directories do not isolate a
+keyless Console profile and are not represented as account isolation.
 
-On macOS, `npm run test:claude-canary` runs an opt-in, real-adapter regression
+The Agent SDK still owns the query and native agent loop. HappyMachines points
+the SDK at the unmodified user-owned executable using
+`pathToClaudeCodeExecutable` and `spawnClaudeCodeProcess`, while retaining the
+existing MCP tools, command-sandbox configuration, and `canUseTool` permission
+callback. The callback continues to apply repository grants and deny
+unsupported or out-of-scope requests; the app's sandbox and lifecycle behavior
+remain in force. These are distinct layers: the Claude Bash/command sandbox
+does not cover macOS Keychain access or native `Read` tools, and it does not
+confine arbitrary local stdio MCP servers. Claude Code versions before 2.1.341
+also lack the newer default credential-hiding behavior. Do not treat command
+denies as credential isolation or claim protection from the host, native tools,
+MCP processes, or same-user processes.
+
+Anthropic's [legal and compliance
+guidance](https://code.claude.com/docs/en/legal-and-compliance) permits running
+an unmodified Claude Code binary under its stated conditions. Separately, the
+[Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) says
+third-party Claude.ai login or rate-limit use through the SDK requires prior
+approval unless already approved. These statements do not establish blanket
+prohibition or approval for this product. Keep production release gated pending
+explicit provider clarification; do not imply a settled entitlement or terms
+interpretation. See [Claude authentication](https://code.claude.com/docs/en/authentication)
+and the dated [findings](provider-auth-contract-findings.md).
+
+### Historical synthetic Claude tool-boundary canary
+
+The historical macOS `npm run test:claude-canary` is an opt-in, real-adapter regression
 with a disposable Git repository, worktree, synthetic credential files and a
 scripted Messages server bound to loopback. The launcher clears the environment,
 uses temporary homes and an outer Seatbelt profile denying non-loopback outbound
@@ -166,6 +194,9 @@ network; it refuses to run without macOS `sandbox-exec`. The SDK receives only
 a synthetic API key and a loopback endpoint. Do not run the fixture directly:
 its launcher supplies the isolation. It does not use a provider login, real
 credentials, production, or preview. The fixture cleans up its temporary data.
+It executes the SDK's bundled Claude runtime and tests a prior token-based
+adapter; it is not evidence for the current native-executable handoff or an
+instruction to run Claude during this integration's synthetic verification.
 
 The original corrected run on source `187080c7b6018fd1e771f1746f5ab9adbaff2505`
 used Node 22.23.1, Agent SDK 0.3.295 and bundled Claude runtime 2.1.295.
@@ -218,7 +249,7 @@ covered by synthetic tests, not authenticated live-provider verification.
 ## Migration sequence
 
 1. **Implemented foundation:** application-owned runtime events and permission decisions; Copilot translation at the adapter boundary.
-2. **Implemented local connections:** atomic owner-only plaintext credential file; ChatGPT OAuth refresh and attempted remote revoke; Claude setup-token storage and local disconnect. This is not encrypted storage or evidence of provider approval.
+2. **Implemented local connections:** atomic owner-only plaintext credential file for app-managed credentials; ChatGPT OAuth refresh and attempted remote revoke; Claude's single native CLI identity uses no app-owned credential record. This is not encrypted storage or evidence of provider approval.
 3. **Implemented first runtimes:** ChatGPT plan through Codex app-server and Claude through Agent SDK. Copilot, Claude, and new Codex threads expose the same bounded repository research, access-request, and configured web-search tools. Existing Codex threads retain the tools registered when they were created. Continue aligning usage and runtime-specific sandbox semantics across providers.
 4. Keep API keys, Azure, Ollama, and compatible endpoints as explicit model profiles. Consider OpenRouter-style gateways as one option, not the abstraction for subscription sign-in.
 

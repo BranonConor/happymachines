@@ -45,6 +45,15 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
           requests.push(path);
           return route.fulfill({ json: { configured: false } });
         }
+        if (path === "/api/connections/claude/status") {
+          requests.push(path);
+          return route.fulfill({ json: { available: true, authenticated: false, connected: false } });
+        }
+        if (path === "/api/connections/claude/connect") {
+          requests.push("claude-connect");
+          return route.fulfill({ json: { state: "manual",
+            message: "Open your own terminal and run `claude auth login`, then refresh status." } });
+        }
         if (path === "/api/connections/chatgpt/models") {
           const id = url.searchParams.get("id");
           requests.push(`models:${id}`);
@@ -87,11 +96,14 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         assert.equal(await page.locator("canvas").count(), 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.equal(await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).isEnabled(), true);
-        assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).isDisabled(), true);
-        assert.equal(await page.getByRole("button", { name: "Sign in with Claude Agent" }).getAttribute("aria-describedby"), "claude-entry-reason");
-        assert.equal(await page.locator("#claude-entry-reason").textContent(), "Not available");
+        assert.equal(await page.getByRole("button", { name: "Sign in with Claude Code" }).isEnabled(), true);
         assert.equal(await page.getByText("Set up GitHub sign-in", { exact: true }).count(), 0);
         assert.equal(await page.getByText(/HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID/).count(), 0);
+        await page.getByRole("button", { name: "Sign in with Claude Code" }).click();
+        await page.getByRole("heading", { name: "Connect Claude Code" }).waitFor();
+        await page.getByText(/Open your own terminal and run `claude auth login`/).waitFor();
+        assert.ok(requests.includes("claude-connect"), "the provider button itself starts the provider-owned auth handoff");
+        await page.getByRole("button", { name: "Back to providers" }).click();
         const chatgpt = page.getByRole("button", { name: "Sign in with ChatGPT" });
         await chatgpt.focus();
         await page.keyboard.press("Enter");
@@ -194,6 +206,75 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         await context.close();
       }
     }
+  } finally {
+    await browser.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
+
+test("Claude entry refreshes native status and finishes after provider-owned sign-in", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+}, async () => {
+  const output = await mkdtemp(join(tmpdir(), "happymachines-claude-entry-"));
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  try {
+    await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let statusCalls = 0;
+    let connectCalls = 0;
+    let entered = false;
+    const entryRequests: unknown[] = [];
+    await page.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
+      if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";`);
+    await context.route("http://office.test/**", async route => {
+      const url = new URL(route.request().url());
+      const path = url.pathname;
+      if (path === "/api/state") return route.fulfill({ json: { revision: entered ? 2 : 1, workspace: "/fixture",
+        connected: false, error: null, agents: [], providerEntry: entered ? "complete" : "required",
+        modelProfiles: entered ? [{ id: "claude-native", kind: "anthropic", engine: "claude-code",
+          connectionId: "claude-native", model: "default" }] : [] } });
+      if (path === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Fixture" } });
+      if (path === "/api/connections/storage-policy") return route.fulfill({ json: { policy: "automatic-local-v1" } });
+      if (path === "/api/connections") return route.fulfill({ json: [] });
+      if (path === "/api/connections/copilot/status") return route.fulfill({ json: { configured: false } });
+      if (path === "/api/connections/claude/status") {
+        statusCalls++;
+        const authenticated = statusCalls >= 3;
+        return route.fulfill({ json: { available: true, authenticated,
+          connected: authenticated && connectCalls >= 2 } });
+      }
+      if (path === "/api/connections/claude/connect") {
+        connectCalls++;
+        return route.fulfill({ json: connectCalls === 1
+          ? { state: "waiting", message: "Claude Code opened its own Terminal sign-in." }
+          : { state: "connected", message: "Using the Claude Code identity already signed in on this machine." } });
+      }
+      if (path === "/api/provider-entry") {
+        const request = route.request().postDataJSON();
+        entryRequests.push(request);
+        entered = true;
+        return route.fulfill({ json: { revision: 2, workspace: "/fixture", connected: false, error: null,
+          agents: [], providerEntry: "complete", defaultModelProfileId: "claude-native",
+          modelProfiles: [{ id: "claude-native", kind: "anthropic", engine: "claude-code",
+            connectionId: "claude-native", model: "default" }] } });
+      }
+      if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
+      const file = join(output, path === "/" ? "index.html" : path);
+      if (!resolve(file).startsWith(resolve(output) + "/")) return route.abort();
+      const contentType = ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+        ".svg": "image/svg+xml" } as Record<string, string>)[extname(file)] ?? "application/octet-stream";
+      return route.fulfill({ contentType, body: await readFile(file) });
+    });
+    try {
+      await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: "Sign in with Claude Code" }).click();
+      await page.getByRole("button", { name: "Refresh status" }).waitFor();
+      await page.getByRole("heading", { name: "Choose your machines." }).waitFor({ state: "hidden", timeout: 10_000 });
+      assert.equal(connectCalls, 2, "native identity activation follows the provider-owned sign-in");
+      assert.deepEqual(entryRequests, [{ provider: "claude", accountId: "claude-native", model: "default" }]);
+      assert.equal(statusCalls >= 3, true);
+    } finally { await context.close(); }
   } finally {
     await browser.close();
     await rm(output, { recursive: true, force: true });

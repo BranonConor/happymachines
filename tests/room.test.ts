@@ -1190,8 +1190,7 @@ test("protected assistant output withholds every split across room, stream, chec
       accessToken: `github-canary-${id}`, refreshToken: `github-refresh-${id}`, expiresAt: 0, refreshExpiresAt: 0, updatedAt: 1 };
     await credentials.save(c, true);
     await credentials.saveCopilot(p, true);
-    await credentials.saveClaude(`claude-canary-${id}`, "Fixture", true);
-    literals.push(c.idToken, c.accessToken, c.refreshToken, p.accessToken, p.refreshToken, `claude-canary-${id}`);
+    literals.push(c.idToken, c.accessToken, c.refreshToken, p.accessToken, p.refreshToken);
   }
   const room = await openProtectedRoom(adapter, store, credentials.outputRedactor);
   const visible: string[] = [];

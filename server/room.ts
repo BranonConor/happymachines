@@ -3387,7 +3387,8 @@ export class RoomController {
     for (const agent of this.state.agents) {
       if (agent.archived) continue;
       const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
-      if (assignment?.modelProfile?.engine === engine && assignment.modelProfile.connectionId === connectionId) affected.push(agent);
+      if (assignment?.modelProfile?.engine === engine &&
+        (engine === "claude-code" || assignment.modelProfile.connectionId === connectionId)) affected.push(agent);
     }
     for (const agent of affected) {
       this.clearReconnect(agent.id);

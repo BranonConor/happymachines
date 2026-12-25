@@ -342,7 +342,6 @@ test("connection API uses automatic local storage and does not claim failed save
     const copilotSignIn = new CopilotSignIn(store, {});
     const invoke = (path: string, body: Record<string, unknown>) =>
       connectionAction(path, body, store, signIn, copilotSignIn, "http://127.0.0.1:1234");
-    const claude = { token: "fake-claude-token-with-thirty-characters" };
     const before = await readFile(file, "utf8");
     await assert.rejects(invoke("/api/connections/chatgpt/start", {}), /sign-in client/i);
     await assert.rejects(invoke("/api/connections/copilot/start", { browserId: "test-browser" }), /sign-in attempt/i);
@@ -353,12 +352,8 @@ test("connection API uses automatic local storage and does not claim failed save
     await assert.rejects(invoke("/api/connections/copilot/poll", { browserId: "test-browser", attemptId: "bad" }), /sign-in attempt/i);
     assert.equal(await readFile(file, "utf8"), before);
     assert.deepEqual(store.list(), []);
-    const result = await invoke("/api/connections/claude/connect", claude) as { id: string };
-    assert.equal(store.list()[0].storageConsentRequired, false);
-    assert.equal(store.getClaude(result.id)?.storageConsent, undefined);
-    const stored = JSON.parse(await readFile(file, "utf8")) as { claudeCredentials: { token: string; storageConsent?: string }[] };
-    assert.equal(stored.claudeCredentials[0].token, claude.token);
-    assert.equal(stored.claudeCredentials[0].storageConsent, undefined);
+    await assert.rejects(invoke("/api/connections/claude/connect", { token: "synthetic-legacy-token" }), /unknown connection action/i);
+    assert.equal(await readFile(file, "utf8"), before, "the native CLI identity never writes tokens to the app credential file");
     const start = await invoke("/api/connections/chatgpt/start", { browserId: "test-browser" }) as { authorizeUrl: string; attemptId: string };
     assert.equal(new URL(start.authorizeUrl).searchParams.get("redirect_uri"), "http://127.0.0.1:1234/auth/openai/callback");
     await assert.rejects(invoke("/api/connections/chatgpt/cancel", { browserId: "other-browser", attemptId: start.attemptId }), /not found/);
@@ -366,9 +361,9 @@ test("connection API uses automatic local storage and does not claim failed save
     const saved = await readFile(file, "utf8");
     await rename(directory, original);
     await writeFile(directory, "not a directory");
-    await assert.rejects(invoke("/api/connections/storage-consent", { id: result.id, provider: "claude", storageConsent: true }));
+    await assert.rejects(invoke("/api/connections/storage-consent", { id: "claude-native", provider: "claude", storageConsent: true }));
     await assert.rejects(invoke("/api/connections/claude/connect", { token: "another-fake-claude-token-with-thirty-characters", storageConsent: true }));
-    assert.equal(store.list().length, 1);
+    assert.deepEqual(store.list(), []);
     await rm(directory);
     await rename(original, directory);
     assert.equal(await readFile(file, "utf8"), saved);
@@ -396,14 +391,19 @@ test("legacy credentials refresh without fabricating historical consent", async 
   const legacy = { id: "legacy", provider: "chatgpt" as const, clientId: "client", subject: "subject",
     idToken: "fake-id", accessToken: "fake-access", refreshToken: "fake-refresh",
     scopes: ["openid", "chatgpt.tokens.use.direct"], expiresAt: 0, updatedAt: 1 };
-  const claude = { id: "legacy-claude", provider: "claude", token: "fake-claude", label: "Existing Claude", updatedAt: 1 };
-  const contents = JSON.stringify({ hostId: "legacy-host", credentials: [legacy], claudeCredentials: [claude] });
+  const legacyClaudeToken = "fake-claude";
+  const contents = JSON.stringify({ hostId: "legacy-host", credentials: [legacy],
+    claudeCredentials: [{ id: "legacy-claude", provider: "claude", token: legacyClaudeToken, updatedAt: 1 }] });
   try {
     await writeFile(file, contents);
     const store = new ConnectionStore(file);
     await store.init();
-    assert.deepEqual(store.list().map(item => item.storageConsentRequired), [false, false]);
-    assert.equal(await readFile(file, "utf8"), contents);
+    assert.deepEqual(store.list().map(item => item.storageConsentRequired), [false]);
+    assert.doesNotMatch(await readFile(file, "utf8"), /fake-claude|claudeCredentials/);
+    assert.equal(store.isClaudeNativeEnabled(), false);
+    await store.setClaudeNativeEnabled(true);
+    assert.equal(store.isClaudeNativeEnabled(), true);
+    const enabledContents = await readFile(file, "utf8");
     let calls = 0;
     const signin = new ChatGPTSignIn(store, "test", async () => {
       calls++;
@@ -411,22 +411,19 @@ test("legacy credentials refresh without fabricating historical consent", async 
     });
     await assert.rejects(store.allowStorage(legacy.id, "chatgpt", false), /storage consent is required/i);
     await assert.rejects(store.allowStorage("missing", "chatgpt", true), /not found/);
-    assert.equal(await readFile(file, "utf8"), contents);
+    assert.equal(await readFile(file, "utf8"), enabledContents);
     assert.equal(await signin.planAccessToken(legacy.id), "fake-new-access");
     assert.equal(calls, 1);
     const reopened = new ConnectionStore(file);
     await reopened.init();
     assert.equal(reopened.get(legacy.id)?.refreshToken, "fake-new-refresh");
-    assert.equal(reopened.getClaude(claude.id)?.token, claude.token);
-    assert.deepEqual(reopened.list().map(item => item.storageConsentRequired), [false, false]);
+    assert.deepEqual(reopened.list().map(item => item.storageConsentRequired), [false]);
     assert.equal(reopened.get(legacy.id)?.storageConsent, undefined);
-    assert.equal(reopened.getClaude(claude.id)?.storageConsent, undefined);
     assert.doesNotMatch(JSON.stringify(reopened.list()), /fake-(?:new-|claude|id|access|refresh)/);
-    await reopened.allowStorage(claude.id, "claude", true);
     const final = new ConnectionStore(file);
     await final.init();
-    assert.equal(final.getClaude(claude.id)?.token, claude.token);
-    assert.deepEqual(final.list().map(item => item.storageConsentRequired), [false, false]);
+    assert.equal(final.isClaudeNativeEnabled(), true);
+    assert.deepEqual(final.list().map(item => item.storageConsentRequired), [false]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -492,14 +489,14 @@ test("initializing an existing legacy connection file preserves its bytes and ha
       assert.equal((await stat(directory)).mode & 0o777, 0o700);
       assert.equal((await stat(file)).mode & 0o777, 0o600);
     }
-    const claude = await restored.saveClaude("fake-claude-token", undefined, true);
+    await restored.setClaudeNativeEnabled(true);
     const updated = await readFile(file, "utf8");
     const reopened = new ConnectionStore(file);
     await reopened.init();
     assert.equal(await readFile(file, "utf8"), updated);
     assert.equal(reopened.hostId(), "urn:uuid:existing-host");
     assert.equal(reopened.get("legacy-account")?.refreshToken, "fake-refresh");
-    assert.equal(reopened.getClaude(claude.id)?.token, "fake-claude-token");
+    assert.equal(reopened.isClaudeNativeEnabled(), true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -539,22 +536,24 @@ test("initializing an unreadable connection file reports an error without replac
   }
 });
 
-test("provider vault persists credentials privately while exposing only public connection metadata", async () => {
+test("native Claude connection state persists without storing an identity credential", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-connections-"));
   const file = join(root, ".local", "connections.json");
   try {
     const store = new ConnectionStore(file);
     await store.init();
-    const claude = await store.saveClaude("claude-oauth-secret-token-value", undefined, true);
-    assert.equal(claude.provider, "claude");
-    assert.equal(JSON.stringify(store.list()).includes("claude-oauth-secret"), false);
+    await store.setClaudeNativeEnabled(true);
+    const saved = await readFile(file, "utf8");
+    assert.match(saved, /"claudeNativeEnabled":true/);
+    assert.doesNotMatch(saved, /token|oauth|claudeCredentials/i);
+    assert.deepEqual(store.list(), []);
     assert.equal((await stat(file)).mode & 0o777, 0o600);
     assert.equal((await stat(join(root, ".local"))).mode & 0o777, 0o700);
 
     const restored = new ConnectionStore(file);
     await restored.init();
-    assert.equal(restored.getClaude(claude.id)?.token, "claude-oauth-secret-token-value");
-    await restored.remove(claude.id);
+    assert.equal(restored.isClaudeNativeEnabled(), true);
+    await restored.setClaudeNativeEnabled(false);
     assert.deepEqual(restored.list(), []);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -695,19 +694,18 @@ test("failed credential mutations preserve memory and disk and do not poison lat
     const store = new ConnectionStore(file);
     await store.init();
     await store.save(credential, true);
-    const claude = await store.saveClaude("fake-existing-claude-token", undefined, true);
+    await store.setClaudeNativeEnabled(true);
     const before = await readFile(file, "utf8");
     const beforeList = store.list();
     await rename(directory, original);
     await writeFile(directory, "not a directory");
     await assert.rejects(store.save({ ...credential, accessToken: "fake-unsaved" }));
     await assert.rejects(store.save({ ...credential, id: "fake-unsaved-account" }, true));
-    await assert.rejects(store.saveClaude("fake-new-claude-token", undefined, true));
-    await assert.rejects(store.remove(claude.id));
+    await assert.rejects(store.setClaudeNativeEnabled(false));
     await assert.rejects(store.remove(credential.id));
     assert.deepEqual(store.list(), beforeList);
     assert.equal(store.get(credential.id)?.accessToken, "fake-access");
-    assert.equal(store.getClaude(claude.id)?.token, "fake-existing-claude-token");
+    assert.equal(store.isClaudeNativeEnabled(), true);
     await rm(directory);
     await rename(original, directory);
     assert.equal(await readFile(file, "utf8"), before);
@@ -715,7 +713,7 @@ test("failed credential mutations preserve memory and disk and do not poison lat
     const reopened = new ConnectionStore(file);
     await reopened.init();
     assert.equal(reopened.get(credential.id)?.accessToken, "fake-saved");
-    assert.equal(reopened.getClaude(claude.id)?.token, "fake-existing-claude-token");
+    assert.equal(reopened.isClaudeNativeEnabled(), true);
     assert.deepEqual(reopened.list(), store.list());
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -760,17 +758,17 @@ test("queued writes use committed snapshots and report post-rename sync failures
     });
     await store.init();
     const first = store.save(credential, true);
-    const second = store.saveClaude("fake-queued-claude-token", undefined, true);
+    const second = store.setClaudeNativeEnabled(true);
     const third = store.save({ ...credential, id: "second-account" }, true);
     await assert.rejects(first, /file was replaced.*durability is unconfirmed/);
-    const [claude] = await Promise.all([second, third]);
+    await Promise.all([second, third]);
     assert.equal(store.get(credential.id)?.accessToken, "fake-access");
-    assert.equal(store.getClaude(claude.id)?.token, "fake-queued-claude-token");
+    assert.equal(store.isClaudeNativeEnabled(), true);
     assert.equal(store.get("second-account")?.subject, "subject");
     const reopened = new ConnectionStore(file);
     await reopened.init();
     assert.deepEqual(reopened.list(), store.list());
-    assert.equal(reopened.getClaude(claude.id)?.token, "fake-queued-claude-token");
+    assert.equal(reopened.isClaudeNativeEnabled(), true);
     assert.equal(syncs, 3);
   } finally {
     await rm(root, { recursive: true, force: true });

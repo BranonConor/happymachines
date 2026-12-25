@@ -40,9 +40,11 @@ test("manual startup serves a saved errored agent without starting the provider 
     const credentialCanary = "z9k4w7";
     await mkdir(join(root, ".local/provider-credentials"), { recursive: true });
     await writeFile(join(root, ".local/provider-credentials/connections.json"), JSON.stringify({
-      hostId: "fixture", credentials: [], claudeCredentials: [
-        { id: "fixture-claude", provider: "claude", token: credentialCanary, label: "Fixture", updatedAt: 1 },
-      ],
+      hostId: "fixture", credentials: [{
+        id: "fixture-chatgpt", provider: "chatgpt", clientId: "fixture", subject: "fixture",
+        idToken: "fixture-id", accessToken: credentialCanary, refreshToken: "fixture-refresh",
+        scopes: [], expiresAt: 0, updatedAt: 1,
+      }],
     }));
     const listener = createServer();
     listener.listen(0, "127.0.0.1");

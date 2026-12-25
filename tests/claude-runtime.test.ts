@@ -67,10 +67,10 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
   const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-adapter-")));
   const credentials = join(root, "credentials");
   const secret = join(credentials, "connections.json");
-  const seen: { cwd: string; resume?: string; sandbox: unknown; token: string }[] = [];
+  const seen: { cwd: string; resume?: string; sandbox: unknown; executable: string; env: Record<string, string> }[] = [];
   const factory = ((args: { prompt: AsyncIterable<SDKUserMessage>; options: Record<string, any> }) => {
     seen.push({ cwd: args.options.cwd, resume: args.options.resume, sandbox: args.options.sandbox,
-      token: args.options.env.CLAUDE_CODE_OAUTH_TOKEN });
+      executable: args.options.pathToClaudeCodeExecutable, env: args.options.env });
     return {
       initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
       async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
@@ -87,7 +87,8 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
   try {
     await mkdir(credentials);
     await writeFile(secret, "synthetic");
-    const adapter = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-token", undefined, undefined, credentials);
+    const identity = { requireExecutable: async () => "/synthetic/claude", models: async () => [{ id: "default", name: "Default" }] };
+    const adapter = new FixtureAdapter(root, new WebSearch({}), identity, undefined, undefined, credentials);
     const scratch = await adapter.prepareWorkspace(root, "fixture");
     assert.equal(scratch, await realpath(scratch));
     const profile = validateProfile({ id: "fixture", kind: "anthropic", model: "fixture",
@@ -101,10 +102,11 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
     assert.equal(seen.length, 2);
     assert.equal(seen[0].cwd, scratch);
     assert.equal(seen[1].resume, "saved-session");
-    assert.equal(seen[0].token, "synthetic-token");
+    assert.equal(seen[0].executable, "/synthetic/claude");
+    assert.equal("CLAUDE_CODE_OAUTH_TOKEN" in seen[0].env, false);
     for (const launch of seen) assert.deepEqual(launch.sandbox, (await claudeSandboxSettings(scratch, credentials)).sandbox);
     assert.equal(await readFile(secret, "utf8"), "synthetic");
-    const missing = new FixtureAdapter(root, new WebSearch({}), () => "synthetic-token");
+    const missing = new FixtureAdapter(root, new WebSearch({}), identity);
     await assert.rejects(missing.create(scratch, permission, undefined, undefined, undefined, undefined, profile), /credential directory is required/);
     assert.equal(seen.length, 2);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -143,7 +145,7 @@ test("Claude relaunch retains computed credential policy across directory change
       };
     }) as unknown as typeof query;
     const policy = (cwd: string, repository?: RepositoryGrant) => claudeSandboxSettings(cwd, credentials, repository);
-    const session = await ClaudeCodeSession.start({ cwd: scratch, model: "fixture", token: "synthetic",
+    const session = await ClaudeCodeSession.start({ cwd: scratch, model: "fixture", executable: "/synthetic/claude",
       permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: (await policy(scratch)).sandbox, sandboxForDirectory: policy }, factory);
     try {
       await session.setWorkingDirectory(next);
@@ -214,7 +216,7 @@ test("Claude runtime streams replies, gates tools through room permission, and r
       }
     };
   }) as unknown as typeof query;
-  const session = await ClaudeCodeSession.start({ cwd: "/workspace", model: "claude-sonnet", token: "oauth-token",
+  const session = await ClaudeCodeSession.start({ cwd: "/workspace", model: "claude-sonnet", executable: "/synthetic/claude",
     sandbox: { enabled: true, filesystem: { denyRead: ["/private-fixture"] } },
     sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true, filesystem: { denyRead: ["/private-fixture"] } } }),
     permission: async (request, invocation) => {
@@ -222,8 +224,10 @@ test("Claude runtime streams replies, gates tools through room permission, and r
       invocations.push(invocation);
       return request.kind === "shell" ? { kind: "approve" } : { kind: "reject", feedback: "Outside standing grant." };
     } }, factory);
-  assert.equal(optionsSeen[0].env.CLAUDE_CODE_OAUTH_TOKEN, "oauth-token");
-  assert.equal(optionsSeen[0].env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
+  assert.equal(optionsSeen[0].pathToClaudeCodeExecutable, "/synthetic/claude");
+  assert.equal(typeof optionsSeen[0].spawnClaudeCodeProcess, "function");
+  assert.equal(optionsSeen[0].env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+  assert.equal(optionsSeen[0].env.ANTHROPIC_API_KEY, undefined);
   assert.deepEqual(optionsSeen[0].settingSources, []);
 
   const events: { type: string; data: Record<string, unknown> }[] = [];
@@ -272,7 +276,7 @@ test("Claude initialization failure closes its query and never returns a session
       for await (const _message of args.prompt) { /* Wait for cleanup to close the input. */ }
     }
   })) as unknown as typeof query;
-  await assert.rejects(ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", token: "synthetic",
+  await assert.rejects(ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", executable: "/synthetic/claude",
     permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
     sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }) }, factory), /Synthetic initialization failure/);
   assert.equal(closed, 1);
@@ -290,7 +294,7 @@ test("Claude rejects a send if the session closes while its sandbox context is c
       for await (const _message of args.prompt) { /* Wait for cleanup to close the input. */ }
     }
   })) as unknown as typeof query;
-  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", token: "synthetic",
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", executable: "/synthetic/claude",
     permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
     sandboxForDirectory: async cwd => { started(); await wait; return { cwd, sandbox: { enabled: true } }; } }, factory);
   const sending = session.send("not queued");
@@ -313,7 +317,7 @@ test("Claude runtime denies tools during a meeting without requesting user appro
     };
   }) as unknown as typeof query;
   let approvals = 0;
-  const session = await ClaudeCodeSession.start({ cwd: "/workspace", model: "claude-sonnet", token: "oauth-token",
+  const session = await ClaudeCodeSession.start({ cwd: "/workspace", model: "claude-sonnet", executable: "/synthetic/claude",
     sandbox: { enabled: true }, sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }),
     isMeetingTurn: () => true, permission: async () => { approvals++; return { kind: "approve" }; } }, factory);
   assert.deepEqual(await queryOptions!.canUseTool("Bash", { command: "pwd" }, { toolUseID: "tool-2" }), {

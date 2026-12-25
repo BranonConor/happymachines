@@ -20,7 +20,7 @@ export function newProviderDraft(provider: Provider, id = "") {
     provider === "github-copilot" ? "copilot" : provider;
   return {
     id, kind: kind as ModelProfile["kind"], engine: engine as "" | NonNullable<ModelProfile["engine"]>,
-    model: "", connectionId: "", endpoint: kind === "ollama" ? "http://127.0.0.1:11434/v1" : "",
+    model: provider === "claude-code" ? "default" : "", connectionId: "", endpoint: kind === "ollama" ? "http://127.0.0.1:11434/v1" : "",
     credentialEnv: "", wireApi: "completions" as "completions" | "responses", wireModel: "",
     maxPromptTokens: "", maxOutputTokens: "", maxContextWindowTokens: "", azureApiVersion: "",
     supportsVision: false, supportsReasoningEffort: false,
