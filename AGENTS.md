@@ -26,6 +26,8 @@
 
 - Treat HappyMachines as a calm, modern, technical, and quietly luxurious AI work environment. The pixel office makes the product human; work surfaces should feel precise, composed, and trustworthy, like a polished native coding app.
 - Use shadcn and Base UI for accessible behavior and dependable primitives, not as a visual template. Build a distinct system through semantic colors, typography, spacing, surface depth, and clear action priority. Keep light and dark themes equally intentional; use the office's botanical greens as a restrained accent instead of default stark black/white or decorative glass everywhere.
+- Follow the approved system colors, typography, and existing product direction unless the user explicitly requests a different design. Adapt component styling and variants as needed within that system; do not mistake default primitives for finished design.
+- Finish controls and surfaces with intentional spacing, containment, hierarchy, and hover, focus, active, disabled, and responsive states. Avoid bare browser-default or unfinished-looking controls, including accordions. Preserve contrast, reduced motion, and keyboard behavior.
 - Keep visual hierarchy consistent across the HUD, drawers, chat, work canvas, `/design`, and `/workbench`: align panel headers, use clear surface boundaries, keep secondary controls quiet, and give primary actions obvious weight. Avoid turning the office into a generic dashboard.
 - Keep the office scene as the primary way to find and follow coworkers; make the chat, work canvas, and drawers feel as finished and dependable as current coding-agent apps.
 - For drawers, use the shared Base UI drawer primitive. Keep app panels non-modal and do not override its inset, positioning, or rounding with edge-to-edge styles unless explicitly requested.
@@ -35,9 +37,9 @@
 
 ## Relevant local skills
 
-- `shadcn`: component lookup, composition, and styling for this repo's `components.json` setup.
 - `vercel-react-best-practices` and `vercel-composition-patterns`: React implementation and component API reviews.
-- `web-design-guidelines` and `frontend-design`: accessibility and layout review; preserve HappyMachines' product-level visual direction while reusing shadcn/Base UI behavior.
+- `frontend-design`: use for UI design and visual polish, within the approved system and the user's explicit direction. Use `impeccable` for relevant polish work if it is actually available; do not assume it is installed.
+- `web-design-guidelines`: accessibility, responsive behavior, and interaction review.
 - `webapp-testing`: Playwright helpers for user-authorized browser checks; do not launch browser verification unless the user asks for it.
 - `systematic-debugging` and `verification-before-completion`: trace UI/state issues to their source and verify claims with fresh evidence.
 - `subagent-driven-development`: use only when the task and the active coding environment permit delegation.
