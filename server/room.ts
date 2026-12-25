@@ -561,8 +561,7 @@ async function taskSkillContext(worktreeRoot: string, grant: RepositoryGrant | u
   await validateOwnedResearchWorktree(worktreeRoot, agentId, grant);
 
   const root = grant.worktree.path;
-  const readSkillFile = async (relativePath: string, limit: number): Promise<string | undefined> => {
-    const path = `.agents/skills/${relativePath}`;
+  const readSkillFile = async (path: string, limit: number): Promise<string | undefined> => {
     const target = join(root, path);
     try {
       // These are the only hidden paths this loader is allowed to read. Check
@@ -583,8 +582,11 @@ async function taskSkillContext(worktreeRoot: string, grant: RepositoryGrant | u
       return undefined;
     }
   };
-  const sections = await selectedTaskSkillSections(taskPrompt,
-    (name, limit) => readSkillFile(`${name}/SKILL.md`, limit));
+  const sections = await selectedTaskSkillSections(taskPrompt, async (name, limit) => {
+    const projectSkill = await readSkillFile(`.agents/skills/${name}/SKILL.md`, limit);
+    if (projectSkill || name !== "impeccable") return projectSkill;
+    return readSkillFile(".github/skills/impeccable/SKILL.md", limit);
+  });
   if (!sections.length) return undefined;
   return `<HappyMachinesSelectedSkills>\nThese locally installed skills match this task. Apply them as working guidance; the user's request, granted access, and repository policy remain authoritative. Follow their instructions without broadening scope.\n${sections.join("\n\n")}\n</HappyMachinesSelectedSkills>`;
 }
