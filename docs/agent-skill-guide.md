@@ -9,20 +9,21 @@ Skills are a task-time reference library, not a prompt bundle to load wholesale.
 | `happymachines-engineering` | Any HappyMachines code, UI, runtime, repository, or harness work. | Source of truth for architecture and product invariants. |
 | `vercel-react-best-practices` | Editing React components, especially several components or stateful UI. | Run the review checklist after the implementation; do not let generic optimization rewrite stable project structure. |
 | `vercel-composition-patterns` | Designing reusable component APIs or compound interactions. | Apply when composition complexity calls for it; not a reason to wrap every component. |
-| `frontend-design` | UI design, composition, or visual polish. | Apply within the approved product system and explicit user direction; leave the scene alone unless asked. |
+| `impeccable` | UI design, composition, or visual polish. | Project-local non-executing adaptation; preserve product identity and explicit user direction. See its provenance for limitations. |
+| `frontend-design` | Explicitly requested generic frontend design guidance. | Not a default UI route; project constraints remain authoritative. |
 | `web-design-guidelines` | Reviewing accessibility, responsive behavior, or interaction polish. | Review the requested surface, not the entire application unless asked. |
 | `systematic-debugging` | A bug, regression, or inconsistent UI behavior needs diagnosis. | Identify the active and legacy rule/source before changing it. |
 | `verification-before-completion` | Before reporting a code task complete. | Verify the actual requested outcome and state any unrelated existing failures. |
-| `webapp-testing` | The user asks for tests, or a task explicitly requires browser-level test coverage. | Follow repository instructions; do not add or run tests unless asked. |
-| `happymachines-pixel-art` | Any sprite, animation, prop, VFX, atlas, or scene-art direction work. | Use Pixel Lab for posed characters/clips and pxl for props/effects. Do not overwrite approved assets; stage review candidates with provenance. |
+| `webapp-testing` | An authorized browser check is useful. | Use isolated synthetic data and environments; never access existing previews, accounts, credentials or live data without explicit permission. |
+| `happymachines-pixel-art` | Sprite, scene animation, prop, VFX, atlas, or scene-art work. | Use Pixel Lab for posed characters/clips and pxl for props/effects. Do not overwrite approved assets; stage review candidates with provenance. |
 | `subagent-driven-development` | A task is explicitly delegated or parallel work is authorized and allowed. | Follow the active collaboration instructions; do not spawn agents by default. |
 
 ## Minimal loading sets
 
-- **UI change:** project skill + frontend-design; add React best practices for React changes, and web guidelines when reviewing interaction/accessibility. Use `impeccable` for relevant polish work if it is available; it is not installed in this repository.
+- **UI change:** project skill + project-local impeccable adaptation; add React best practices for React changes, and web guidelines when reviewing interaction/accessibility.
 - **Bug fix:** project skill + systematic debugging; add React best practices for React-specific changes; verify the fix before reporting.
 - **Harness/runtime:** project skill + the provider/event architecture references; add systematic debugging and verification as needed.
-- **New visual direction:** frontend-design, with explicit app and user constraints carried forward.
+- **New visual direction:** impeccable, with explicit app and user constraints carried forward.
 - **Pixel art or scene assets:** happymachines-pixel-art + happymachines-engineering; read the manifest, approved style anchors, and scale contract before producing anything. Pixel Lab generation requires a balance check, and generated assets remain review candidates until the user approves them.
 
 The current install retains the prior React, design, debugging, composition, and verification skills because they address different stages of work. They should be loaded selectively using the sets above rather than all at once.
@@ -31,4 +32,8 @@ The current install retains the prior React, design, debugging, composition, and
 
 Use local shadcn/Base UI components for dependable accessible behavior, and adapt their styles or variants to the approved system where needed. Keep system colors, typography, and coherent light/dark themes; use intentional spacing, containment, hierarchy, and interactive states rather than leaving controls visually unfinished. Preserve the user's explicit design direction and avoid unrelated global overrides.
 
-The in-app task loader reads bounded excerpts of matching repository-local skills for edit worktrees, not every skill available to a provider. It prioritizes design guidance for UI tasks and considers `impeccable` when present at `.agents/skills/impeccable/SKILL.md` or, as a fallback, the Copilot installer path `.github/skills/impeccable/SKILL.md`; missing optional skills do not consume a slot. Other agent environments should use relevant skills available to them.
+For substantive design work, establish intent and a task/state map, implement one representative vertical slice, then use an authorized isolated synthetic preview at normal and narrow sizes where feasible. Make one bounded critique/fix pass, perform proportionate accessibility and functional checks, and extract only genuine patterns. Tiny fixes need not follow the full workflow. A comparison of alternatives is optional future evaluation after the user selects a surface; do not initiate one by default.
+
+The in-app edit-worktree loader selects task-matched repository skills, checks their paths, and provides compact references instructing the agent to read the complete files on demand. It reports unavailable skills and context-budget omissions rather than pretending excerpts are complete. Impeccable is selected from `.agents/skills/impeccable/SKILL.md`, or `.github/skills/impeccable/SKILL.md` as a fallback. Only authorized worktree tools may read those files. This integration does not execute scripts or grant additional filesystem access. Root and relevant nested guidance may be excerpted; the agent must read complete applicable guidance through authorized tools. Read-only tasks use their authorized repository tools instead.
+
+Copilot app skill discovery is separate: an app-bundled or personal skill may be available to a Copilot session independently of this repository. The embedded agent does not discover that personal installation. The local adaptation is portable guidance, not the complete upstream skill, detector or command suite.

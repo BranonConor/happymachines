@@ -604,7 +604,7 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
         <TraceLine>
           <TraceIcon><BookOpenIcon /></TraceIcon>
           <TraceTitle>Context used</TraceTitle>
-          <TraceDescription>{task.contextSources?.reduce((total, source) => total + source.references.length, 0) ?? 0} included sources</TraceDescription>
+          <TraceDescription>{task.contextSources?.reduce((total, source) => total + source.references.length, 0) ?? 0} context references</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="conversation-trace-detail">

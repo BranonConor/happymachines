@@ -1,6 +1,6 @@
 # HappyMachines design system
 
-HappyMachines pairs a restrained, precise control surface with the expressive pixel-art office simulation. The interface takes its personality from the exact `>_*` symbol and wordmark, Martian Mono typography, warm cream, and charcoal. Status colors communicate operational state; teal is retained only as a legacy token, not as a default accent.
+HappyMachines pairs an authored control surface with the expressive pixel-art office simulation. The exact `>_*` symbol and wordmark, warm cream, and charcoal establish the identity. Status colors communicate operational state; teal is retained as a legacy token.
 
 ## Brand assets
 
@@ -32,11 +32,11 @@ The rendered office artwork and its lighting remain unchanged. The app surround 
 
 ## Typography
 
-The wordmark is artwork. The Overview header follows the existing system-monospace panel heading; body copy and controls retain the existing system sans stack. Use a readable body size and line height; reserve the monospaced face for hierarchy and compact identifiers.
+The wordmark is artwork. Current font usage is defined in CSS, not this document: `shadcn.css` sets the system sans body stack and Inter/Avenir Next heading stack; individual surfaces override these, including system monospace headings and Martian Mono in `overview.css`. Use the actual target surface and CSS as the source of truth; adjust typography scale within the established identity.
 
 ## Layout and components
 
-Use the shared spacing steps (4, 8, 12, 16, 24, 32 px), restrained corner radii, modest borders, and low-contrast shadows. Buttons, panel navigation, inputs, popovers, and status indicators should share the same semantic surface and interaction tokens. Primary actions use charcoal and cream in light mode and invert in dark mode. Use color for operational meaning rather than decoration.
+Use semantic surface and interaction tokens consistently. Existing spacing, radii, borders, and shadows are starting points, not blanket limits on composition or depth. Preserve contrast and the identity of primary actions in both themes.
 
 Adapt shared component styles and variants as needed to achieve a finished surface within this system. Give controls, including accordions, intentional spacing, containment, hierarchy, and hover, active, focus, and disabled states rather than leaving browser-default presentation.
 
