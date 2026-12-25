@@ -399,11 +399,14 @@ test("legacy credentials refresh without fabricating historical consent", async 
     const store = new ConnectionStore(file);
     await store.init();
     assert.deepEqual(store.list().map(item => item.storageConsentRequired), [false]);
-    assert.doesNotMatch(await readFile(file, "utf8"), /fake-claude|claudeCredentials/);
+    assert.equal(await readFile(file, "utf8"), contents);
     assert.equal(store.isClaudeNativeEnabled(), false);
     await store.setClaudeNativeEnabled(true);
     assert.equal(store.isClaudeNativeEnabled(), true);
     const enabledContents = await readFile(file, "utf8");
+    assert.deepEqual(JSON.parse(enabledContents).claudeCredentials, [
+      { id: "legacy-claude", provider: "claude", token: legacyClaudeToken, updatedAt: 1 }
+    ]);
     let calls = 0;
     const signin = new ChatGPTSignIn(store, "test", async () => {
       calls++;
@@ -420,6 +423,9 @@ test("legacy credentials refresh without fabricating historical consent", async 
     assert.deepEqual(reopened.list().map(item => item.storageConsentRequired), [false]);
     assert.equal(reopened.get(legacy.id)?.storageConsent, undefined);
     assert.doesNotMatch(JSON.stringify(reopened.list()), /fake-(?:new-|claude|id|access|refresh)/);
+    assert.deepEqual(JSON.parse(await readFile(file, "utf8")).claudeCredentials, [
+      { id: "legacy-claude", provider: "claude", token: legacyClaudeToken, updatedAt: 1 }
+    ]);
     const final = new ConnectionStore(file);
     await final.init();
     assert.equal(final.isClaudeNativeEnabled(), true);

@@ -105,7 +105,7 @@ test("ChatGPT candidates are registered before a token-bearing verifier can fail
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("legacy Claude setup tokens are discarded during migration without entering the credential redactor", async () => {
+test("legacy Claude records are preserved without entering the native identity or credential redactor", async () => {
   const root = await mkdtemp(join(tmpdir(), "redaction-capacity-"));
   try {
     const file = join(root, "connections.json");
@@ -115,8 +115,8 @@ test("legacy Claude setup tokens are discarded during migration without entering
     await writeFile(file, contents);
     const store = new ConnectionStore(file);
     await store.init();
-    const migrated = await readFile(file, "utf8");
-    assert.doesNotMatch(migrated, /legacy-synthetic-token|claudeCredentials/);
+    const preserved = await readFile(file, "utf8");
+    assert.equal(preserved, contents);
     assert.deepEqual(store.list(), []);
     assert.equal(store.outputRedactor.unavailable, false);
     assert.equal(store.outputRedactor.redact("legacy-synthetic-token"), "legacy-synthetic-token");

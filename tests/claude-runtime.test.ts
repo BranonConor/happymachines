@@ -7,13 +7,14 @@ import { join } from "node:path";
 import type { SDKMessage, SDKUserMessage, query } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ClaudeCodeSession, claudeSandboxSettings } from "../server/claude.js";
+import { ClaudeCodeSession, claudeSandboxSettings, draftClaudeMeetingPlan, draftClaudeTaskReview } from "../server/claude.js";
 import { createHappyMachinesMcpServer } from "../server/claude-tools.js";
 import { WebSearch } from "../server/web-search.js";
 import type { RepositoryGrant } from "../server/repository.js";
 import type { AgentPermissionRequest } from "../server/types.js";
 import { SdkAdapter } from "../server/sdk.js";
 import { validateProfile } from "../server/providers.js";
+import { CLAUDE_NATIVE_CONNECTION_ID } from "../server/claude-identity.js";
 
 test("Claude MCP tools accept ordered manager plans longer than three tasks", async () => {
   const proposal = { rationale: "Split research from implementation.", tasks: [
@@ -87,12 +88,13 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
   try {
     await mkdir(credentials);
     await writeFile(secret, "synthetic");
-    const identity = { requireExecutable: async () => "/synthetic/claude", models: async () => [{ id: "default", name: "Default" }] };
+    const identity = { requireExecutable: async () => "/synthetic/claude", models: async () => [{ id: "default", name: "Default" }],
+      beginOperation: () => ({ signal: new AbortController().signal, release: () => {} }) };
     const adapter = new FixtureAdapter(root, new WebSearch({}), identity, undefined, undefined, credentials);
     const scratch = await adapter.prepareWorkspace(root, "fixture");
     assert.equal(scratch, await realpath(scratch));
     const profile = validateProfile({ id: "fixture", kind: "anthropic", model: "fixture",
-      engine: "claude-code", connectionId: "fixture-account" });
+      engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID });
     const permission = async () => ({ kind: "approve" as const });
     const created = await adapter.create(scratch, permission, undefined, undefined, undefined, undefined, profile);
     await created.send("synthetic message");
@@ -100,6 +102,13 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
     const resumed = await adapter.resume("saved-session", scratch, permission, undefined, undefined, undefined, profile);
     await resumed.disconnect();
     assert.equal(seen.length, 2);
+    const historicalProfile = validateProfile({ id: "historical", kind: "anthropic", model: "fixture",
+      engine: "claude-code", connectionId: "fixture-account" });
+    await assert.rejects(adapter.create(scratch, permission, undefined, undefined, undefined, undefined, historicalProfile),
+      /single native Claude Code identity/);
+    await assert.rejects(adapter.resume("historical-session", scratch, permission, undefined, undefined, undefined, historicalProfile),
+      /single native Claude Code identity/);
+    assert.equal(seen.length, 2, "historical IDs must not bind to today's native CLI identity");
     assert.equal(seen[0].cwd, scratch);
     assert.equal(seen[1].resume, "saved-session");
     assert.equal(seen[0].executable, "/synthetic/claude");
@@ -109,6 +118,54 @@ test("SdkAdapter routes Claude create and resume through scratch sandbox setting
     const missing = new FixtureAdapter(root, new WebSearch({}), identity);
     await assert.rejects(missing.create(scratch, permission, undefined, undefined, undefined, undefined, profile), /credential directory is required/);
     assert.equal(seen.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("native identity disconnect aborts a pending Claude SDK initialization", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-start-cancel-")));
+  const credentials = join(root, "credentials");
+  const scratch = join(root, "scratch");
+  const operations = new Set<AbortController>();
+  let initializationStarted!: () => void;
+  const started = new Promise<void>(resolve => { initializationStarted = resolve; });
+  let closed = 0;
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage>; options: Record<string, any> }) => ({
+    initializationResult: () => new Promise((_resolve, reject) => {
+      initializationStarted();
+      args.options.abortController.signal.addEventListener("abort", () => reject(new Error("Synthetic SDK abort")), { once: true });
+    }),
+    close: () => { closed++; },
+    interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      for await (const _message of args.prompt) { /* Startup remains pending until cancellation closes input. */ }
+    }
+  })) as unknown as typeof query;
+  const identity = {
+    requireExecutable: async () => "/synthetic/claude",
+    models: async () => [{ id: "default", name: "Default" }],
+    beginOperation: () => {
+      const controller = new AbortController();
+      operations.add(controller);
+      return { signal: controller.signal, release: () => { operations.delete(controller); } };
+    }
+  };
+  class FixtureAdapter extends SdkAdapter {
+    protected override startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]) {
+      return ClaudeCodeSession.start(options, factory);
+    }
+  }
+  try {
+    await Promise.all([mkdir(credentials), mkdir(scratch)]);
+    const adapter = new FixtureAdapter(root, new WebSearch({}), identity, undefined, undefined, credentials);
+    const profile = validateProfile({ id: "claude-native", kind: "anthropic", model: "default",
+      engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID });
+    const starting = adapter.create(scratch, async () => ({ kind: "reject", feedback: "Fixture denial" }),
+      undefined, undefined, undefined, undefined, profile);
+    await started;
+    for (const operation of operations) operation.abort();
+    await assert.rejects(starting, /disconnected during initialization|Synthetic SDK abort/);
+    assert.equal(operations.size, 0);
+    assert.ok(closed >= 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -211,7 +268,8 @@ test("Claude runtime streams replies, gates tools through room permission, and r
             { type: "tool_use", id: "tool-1", name: "Bash", input: { command: "pwd" } },
             { type: "text", text: "Claude reply" }
           ] } } as SDKMessage;
-          yield { type: "result", usage: { input_tokens: 2, output_tokens: 3 } } as SDKMessage;
+          yield { type: "result", subtype: "success", is_error: false, result: "Claude reply",
+            usage: { input_tokens: 2, output_tokens: 3 } } as SDKMessage;
         }
       }
     };
@@ -266,6 +324,136 @@ test("Claude runtime streams replies, gates tools through room permission, and r
   await session.disconnect();
 });
 
+test("Claude error results fail the task and cannot be followed by a late idle", async () => {
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => ({
+    initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "fixture-session" } as SDKMessage;
+      for await (const _message of args.prompt) {
+        yield { type: "result", subtype: "error_during_execution", is_error: true,
+          errors: ["Synthetic provider failure"], usage: { input_tokens: 0, output_tokens: 0 } } as SDKMessage;
+        yield { type: "result", subtype: "success", is_error: false, result: "late success",
+          usage: { input_tokens: 1, output_tokens: 1 } } as SDKMessage;
+      }
+    }
+  })) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "default", executable: "/synthetic/claude",
+    permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }) }, factory);
+  const events: string[] = [];
+  let resolveTerminal!: () => void;
+  const terminal = new Promise<void>(resolve => { resolveTerminal = resolve; });
+  session.onEvent(event => {
+    events.push(event.type === "session.error" ? `error:${event.data.message}` : event.type);
+    if (event.type === "session.error" || event.type === "session.idle") resolveTerminal();
+  });
+  await session.send("fail synthetic turn", "task-failure");
+  await terminal;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ["error:Synthetic provider failure"]);
+  await session.disconnect();
+});
+
+test("Claude success-shaped error results are failures and cannot be followed by idle", async () => {
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => ({
+    initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "fixture-session" } as SDKMessage;
+      for await (const _message of args.prompt) {
+        yield { type: "result", subtype: "success", is_error: true, result: "Synthetic rejected result",
+          usage: { input_tokens: 0, output_tokens: 0 } } as SDKMessage;
+        yield { type: "result", subtype: "success", is_error: false, result: "late success",
+          usage: { input_tokens: 1, output_tokens: 1 } } as SDKMessage;
+      }
+    }
+  })) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "default", executable: "/synthetic/claude",
+    permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }) }, factory);
+  let terminalEvent: string | undefined;
+  let resolveTerminal!: () => void;
+  const terminal = new Promise<void>(resolve => { resolveTerminal = resolve; });
+  session.onEvent(event => {
+    if (event.type === "session.error") terminalEvent = `error:${event.data.message}`;
+    if (event.type === "session.error" || event.type === "session.idle") resolveTerminal();
+  });
+  await session.send("fail synthetic turn");
+  await terminal;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(terminalEvent, "error:Synthetic rejected result");
+  await session.disconnect();
+});
+
+test("unexpected Claude SDK stream termination emits a session error", async () => {
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => ({
+    initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "fixture-session" } as SDKMessage;
+      for await (const _message of args.prompt) {
+        yield { type: "result", subtype: "success", is_error: false, result: "finished",
+          usage: { input_tokens: 0, output_tokens: 0 } } as SDKMessage;
+        return;
+      }
+    }
+  })) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "default", executable: "/synthetic/claude",
+    permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }) }, factory);
+  let message = "";
+  let resolveError!: () => void;
+  const failed = new Promise<void>(resolve => { resolveError = resolve; });
+  const events: string[] = [];
+  session.onEvent(event => {
+    events.push(event.type === "session.error" ? `error:${event.data.message}` : event.type);
+    if (event.type === "session.error") { message = event.data.message ?? ""; resolveError(); }
+  });
+  await session.send("terminate synthetic stream");
+  await failed;
+  assert.equal(message, "Claude Code session ended unexpectedly.");
+  assert.deepEqual(events, ["session.idle", "error:Claude Code session ended unexpectedly."]);
+  await assert.rejects(session.send("session must stay stopped"), /not running/);
+  await session.disconnect();
+});
+
+test("Claude planning and review reject failed turns even after partial assistant JSON", async () => {
+  const factory = ((args: { prompt: string }) => ({
+    close: () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "assistant", message: { content: [{ type: "text",
+        text: args.prompt.includes("draft") ? '{"tasks":[{"agentId":"a","task":"partial","criteria":["partial"],"dependsOn":[]}]}' :
+          '{"outcome":"ready","summary":"partial","criteria":[{"status":"met","note":"partial"}],"findings":[]}' }] } } as SDKMessage;
+      yield { type: "result", subtype: "error_max_turns", is_error: true, errors: ["Synthetic turn limit"],
+        usage: { input_tokens: 1, output_tokens: 1 } } as SDKMessage;
+    }
+  })) as unknown as typeof query;
+  await assert.rejects(draftClaudeMeetingPlan("/fixture", "default", "/synthetic/claude", "draft tasks", factory),
+    /Synthetic turn limit/);
+  await assert.rejects(draftClaudeTaskReview("/fixture", "default", "/synthetic/claude", "review", factory),
+    /Synthetic turn limit/);
+});
+
+test("Claude planning and review stop when the native identity is disconnected", async () => {
+  for (const draft of ["plan", "review"] as const) {
+    let started!: () => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const factory = ((args: { options: Record<string, any> }) => ({
+      close: () => {},
+      async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+        yield { type: "assistant", message: { content: [{ type: "text", text: '{"partial":true}' }] } } as SDKMessage;
+        started();
+        await new Promise<void>(resolve => args.options.abortController.signal.addEventListener("abort", resolve, { once: true }));
+      }
+    })) as unknown as typeof query;
+    const controller = new AbortController();
+    const operation = draft === "plan"
+      ? draftClaudeMeetingPlan("/fixture", "default", "/synthetic/claude", "draft", factory, controller.signal)
+      : draftClaudeTaskReview("/fixture", "default", "/synthetic/claude", "review", factory, controller.signal);
+    await entered;
+    controller.abort();
+    await assert.rejects(operation, /cancelled/);
+  }
+});
+
 test("Claude initialization failure closes its query and never returns a session", async () => {
   let closed = 0;
   const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => ({
@@ -302,6 +490,33 @@ test("Claude rejects a send if the session closes while its sandbox context is c
   await session.disconnect();
   release();
   await assert.rejects(sending, /session changed/);
+});
+
+test("Claude working-directory transition cannot relaunch after disconnect", async () => {
+  let release!: () => void;
+  let started!: () => void;
+  const checking = new Promise<void>(resolve => { started = resolve; });
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let launches = 0;
+  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage> }) => {
+    launches++;
+    return {
+      initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+      async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+        yield { type: "system", subtype: "init", session_id: "fixture-session" } as SDKMessage;
+        for await (const _message of args.prompt) { /* Wait for disconnect to close input. */ }
+      }
+    };
+  }) as unknown as typeof query;
+  const session = await ClaudeCodeSession.start({ cwd: "/fixture", model: "fixture", executable: "/synthetic/claude",
+    permission: async () => ({ kind: "reject", feedback: "Fixture denial" }), sandbox: { enabled: true },
+    sandboxForDirectory: async cwd => { started(); await wait; return { cwd, sandbox: { enabled: true } }; } }, factory);
+  const changing = session.setWorkingDirectory("/next");
+  await checking;
+  await session.disconnect();
+  release();
+  await assert.rejects(changing, /session is disconnected/);
+  assert.equal(launches, 1);
 });
 
 test("Claude runtime denies tools during a meeting without requesting user approval", async () => {

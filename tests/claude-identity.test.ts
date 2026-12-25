@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ClaudeCodeIdentity, CLAUDE_NATIVE_CONNECTION_ID } from "../server/claude-identity.js";
+import { buildMacTerminalLoginCommand, ClaudeCodeIdentity, CLAUDE_NATIVE_CONNECTION_ID } from "../server/claude-identity.js";
 import { ConnectionStore } from "../server/connections.js";
 
 test("native auth status runs a fake CLI with credentials filtered and reports login without entitlement claims", async () => {
@@ -61,12 +61,54 @@ test("native identity connects, selects only CLI default, and disconnects withou
     assert.equal(identity.connection(status)?.id, CLAUDE_NATIVE_CONNECTION_ID);
     assert.equal(identity.connection(status)?.planUsage, false);
     assert.deepEqual(await identity.models(), [{ id: "default", name: "Claude Code default" }]);
+    const operation = identity.beginOperation();
     await identity.disconnect();
+    assert.equal(operation.signal.aborted, true);
+    operation.release();
     assert.deepEqual(await identity.status(), { available: true, authenticated: true, connected: false });
     assert.equal(store.isClaudeNativeEnabled(), false);
     const persisted = await readFile(join(root, "connections.json"), "utf8");
     assert.match(persisted, /"claudeNativeEnabled":false/);
     assert.doesNotMatch(persisted, /token|oauth|claudeCredentials/i);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Terminal login explicitly exports configured Claude config with shell-safe quoting", () => {
+  const command = buildMacTerminalLoginCommand("/synthetic/claude's binary",
+    { CLAUDE_CONFIG_DIR: "/tmp/claude's config; touch /tmp/never-run" });
+  assert.equal(command,
+    "export CLAUDE_CONFIG_DIR='/tmp/claude'\\''s config; touch /tmp/never-run'; '/synthetic/claude'\\''s binary' auth login");
+  assert.equal(buildMacTerminalLoginCommand("/synthetic/claude", {}), "'/synthetic/claude' auth login");
+});
+
+test("disconnect invalidates an executable check already in flight", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hm-claude-native-race-"));
+  const store = new ConnectionStore(join(root, "connections.json"));
+  let release!: () => void;
+  let started!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  let resolutions = 0;
+  try {
+    await store.init();
+    await store.setClaudeNativeEnabled(true);
+    const identity = new ClaudeCodeIdentity(store, {
+      platform: "linux", runStatus: async () => ({ code: 0, stdout: '{"loggedIn":true}' }),
+      resolveExecutable: async () => {
+        resolutions++;
+        if (resolutions === 2) { started(); await blocked; }
+        return "/synthetic/claude";
+      }
+    });
+    const check = identity.requireExecutable();
+    await entered;
+    await store.beginDisconnect(CLAUDE_NATIVE_CONNECTION_ID);
+    const disconnect = identity.disconnect();
+    release();
+    await assert.rejects(check, /disconnected while checking/);
+    await disconnect;
+    await store.endDisconnect(CLAUDE_NATIVE_CONNECTION_ID);
+    assert.equal(store.isClaudeNativeEnabled(), false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -90,6 +132,14 @@ test("missing, malformed and failed CLI status remain actionable and never enabl
     assert.match(malformedStatus.error ?? "", /unsupported authentication status/);
     assert.equal((await malformed.connect()).state, "unavailable");
     assert.equal(store.isClaudeNativeEnabled(), false);
+
+    const unsuccessful = new ClaudeCodeIdentity(store, {
+      platform: "linux", resolveExecutable: async () => "/synthetic/claude",
+      runStatus: async () => ({ code: 1, stdout: '{"loggedIn":true}' })
+    });
+    const unsuccessfulStatus = await unsuccessful.status();
+    assert.equal(unsuccessfulStatus.connected, false);
+    assert.match(unsuccessfulStatus.error ?? "", /exited with code 1/);
 
     const failed = new ClaudeCodeIdentity(store, {
       platform: "linux", resolveExecutable: async () => "/synthetic/claude",

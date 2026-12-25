@@ -77,10 +77,9 @@ export class ConnectionStore {
       try {
         const data = JSON.parse(await readFile(this.file, "utf8")) as CredentialFile & { claudeCredentials?: unknown };
         if (typeof data.hostId === "string" && Array.isArray(data.credentials)) {
-          const { claudeCredentials: _legacyClaudeCredentials, ...current } = data;
-          this.data = { ...current, claudeNativeEnabled: data.claudeNativeEnabled === true,
+          this.data = { ...data, claudeNativeEnabled: data.claudeNativeEnabled === true,
             copilotCredentials: Array.isArray(data.copilotCredentials) ? data.copilotCredentials : [] };
-          needsInitialWrite = Object.hasOwn(data, "claudeCredentials");
+          needsInitialWrite = false;
         } else throw new Error("Invalid provider credential file.");
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Provider credential file is unreadable; refusing to replace it.");

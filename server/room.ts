@@ -1071,6 +1071,8 @@ export class RoomController {
   /** Different review submissions for one task apply in arrival order. */
   private taskReviewQueues = new Map<string, Promise<void>>();
   private lifecycle = new Set<string>();
+  private pendingAssignmentProfiles = new Map<string, ModelProfile>();
+  private cancelledProviderAssignments = new Set<string>();
   /** Agent creation can outlive its request; shutdown must settle it before stopping the provider. */
   private startupOperations = new Set<Promise<unknown>>();
   private reconnectTimers = new Map<string, NodeJS.Timeout>();
@@ -3387,8 +3389,13 @@ export class RoomController {
     for (const agent of this.state.agents) {
       if (agent.archived) continue;
       const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
-      if (assignment?.modelProfile?.engine === engine &&
-        (engine === "claude-code" || assignment.modelProfile.connectionId === connectionId)) affected.push(agent);
+      const currentProfile = assignment?.modelProfile ??
+        (assignment?.modelProfileId ? this.state.modelProfiles?.find(profile => profile.id === assignment.modelProfileId) : undefined);
+      const currentMatches = currentProfile?.engine === engine && currentProfile.connectionId === connectionId;
+      const pending = this.pendingAssignmentProfiles.get(agent.id);
+      const pendingMatches = pending?.engine === engine && pending.connectionId === connectionId;
+      if (pendingMatches) this.cancelledProviderAssignments.add(agent.id);
+      if (currentMatches) affected.push(agent);
     }
     for (const agent of affected) {
       this.clearReconnect(agent.id);
@@ -7986,13 +7993,21 @@ export class RoomController {
     const epoch = randomUUID();
     const previousEpoch = this.permissionEpochs.get(agentId);
     this.permissionEpochs.set(agentId, epoch);
+    this.pendingAssignmentProfiles.set(agentId, profile);
     try {
       const workspace = await this.adapter.prepareWorkspace(this.state.workspace, assignmentId);
+      if (this.cancelledProviderAssignments.has(agentId) || this.permissionEpochs.get(agentId) !== epoch) {
+        throw new Error("The selected provider disconnected before the new assignment was ready.");
+      }
       const session = await this.adapter.create(workspace,
         (request, invocation) => this.permission(agentId, request, assignmentId, invocation, epoch),
         undefined, undefined, intent => this.requestAccessForAssignment(agentId, assignmentId, intent),
         fullName => this.researchGrant(agentId, assignmentId, fullName), profile,
         () => this.meetingTurns.has(agentId), guidance, this.teamProposalHandler(agentId, assignmentId, epoch));
+      if (this.cancelledProviderAssignments.has(agentId) || this.permissionEpochs.get(agentId) !== epoch) {
+        await session.disconnect();
+        throw new Error("The selected provider disconnected before the new assignment was ready.");
+      }
       if (this.state.assignments!.some(item => item.sessionId === session.sessionId)) {
         throw new Error("SDK returned an existing session identity; assignment was not changed.");
       }
@@ -8003,6 +8018,20 @@ export class RoomController {
           await session.disconnect();
           throw error;
         }
+      }
+      if (this.cancelledProviderAssignments.has(agentId) || this.permissionEpochs.get(agentId) !== epoch) {
+        await session.disconnect();
+        if (previousSession) {
+          this.unsubscribers.get(agentId)?.();
+          this.unsubscribers.delete(agentId);
+          this.sessions.delete(agentId);
+          agent.phase = "error";
+          agent.sessionConnection = "failed";
+          agent.activity = "The new provider disconnected during assignment change; reconnect the current assignment to resume.";
+          agent.updatedAt = Date.now();
+          await this.publish();
+        }
+        throw new Error("The selected provider disconnected before the new assignment was ready.");
       }
       this.unsubscribers.get(agentId)?.();
       this.sessions.delete(agentId);
@@ -8033,9 +8062,13 @@ export class RoomController {
       await this.publish();
     } finally {
       if (agent.assignmentId !== assignmentId) {
-        if (previousEpoch) this.permissionEpochs.set(agentId, previousEpoch);
-        else this.permissionEpochs.delete(agentId);
+        if (this.permissionEpochs.get(agentId) === epoch) {
+          if (previousEpoch) this.permissionEpochs.set(agentId, previousEpoch);
+          else this.permissionEpochs.delete(agentId);
+        }
       }
+      if (this.pendingAssignmentProfiles.get(agentId) === profile) this.pendingAssignmentProfiles.delete(agentId);
+      this.cancelledProviderAssignments.delete(agentId);
       this.lifecycle.delete(agentId);
     }
     this.wakeQueuedTeamWork("agent assignment changed");

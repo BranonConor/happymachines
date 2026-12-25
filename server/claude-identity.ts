@@ -89,8 +89,14 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+export function buildMacTerminalLoginCommand(executable: string, env: NodeJS.ProcessEnv): string {
+  const configDirectory = env.CLAUDE_CONFIG_DIR;
+  const config = configDirectory ? `export CLAUDE_CONFIG_DIR=${shellQuote(configDirectory)}; ` : "";
+  return `${config}${shellQuote(executable)} auth login`;
+}
+
 function openMacTerminal(executable: string, env: NodeJS.ProcessEnv): Promise<void> {
-  const command = `${shellQuote(executable)} auth login`;
+  const command = buildMacTerminalLoginCommand(executable, env);
   const script = `tell application "Terminal" to do script ${JSON.stringify(command)}`;
   return new Promise((resolve, reject) => {
     const child = spawn("osascript", ["-e", script], { env: claudeEnvironment(env), stdio: "ignore" });
@@ -106,6 +112,7 @@ export class ClaudeCodeIdentity {
   private readonly resolveExecutable: NonNullable<IdentityOptions["resolveExecutable"]>;
   private readonly runStatus: NonNullable<IdentityOptions["runStatus"]>;
   private readonly openTerminal: NonNullable<IdentityOptions["openTerminal"]>;
+  private readonly activeOperations = new Set<AbortController>();
 
   constructor(private readonly store: NativeClaudeStore, options: IdentityOptions = {}) {
     this.env = options.env ?? process.env;
@@ -123,6 +130,9 @@ export class ClaudeCodeIdentity {
     }
     try {
       const result = await this.runStatus(executable, this.env);
+      if (result.code !== 0) {
+        throw new Error(`Claude Code authentication status exited with code ${result.code ?? "unknown"}. Run \`claude auth status\` in Claude Code's own terminal and retry.`);
+      }
       let parsed: unknown;
       try { parsed = JSON.parse(result.stdout); }
       catch { throw new Error("Claude Code did not return valid JSON from `claude auth status`. Update Claude Code and retry."); }
@@ -165,7 +175,20 @@ export class ClaudeCodeIdentity {
   }
 
   async disconnect(): Promise<void> {
+    for (const operation of this.activeOperations) operation.abort();
     await this.store.setClaudeNativeEnabled(false);
+  }
+
+  beginOperation(): { signal: AbortSignal; release(): void } {
+    if (this.store.isDisconnecting(CLAUDE_NATIVE_CONNECTION_ID) || !this.store.isClaudeNativeEnabled()) {
+      throw new Error("The native Claude Code identity is being disconnected or is not connected.");
+    }
+    const operation = new AbortController();
+    this.activeOperations.add(operation);
+    return {
+      signal: operation.signal,
+      release: () => { this.activeOperations.delete(operation); }
+    };
   }
 
   async requireExecutable(): Promise<string> {
@@ -179,6 +202,9 @@ export class ClaudeCodeIdentity {
       : "Claude Code is not signed in. Run `claude auth login` in Claude Code's own terminal, then reconnect it in HappyMachines.");
     const executable = await this.resolveExecutable(this.env, this.platform);
     if (!executable) throw new Error("Claude Code CLI is no longer available on the HappyMachines server PATH.");
+    if (this.store.isDisconnecting(CLAUDE_NATIVE_CONNECTION_ID) || !this.store.isClaudeNativeEnabled()) {
+      throw new Error("The native Claude Code identity was disconnected while checking the CLI.");
+    }
     return executable;
   }
 

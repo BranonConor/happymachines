@@ -29,32 +29,36 @@ export function ClaudeCodeSignIn({ fetcher, onConnected, disabled = false, autoS
   const started = useRef(false);
   const notified = useRef(false);
   const mounted = useRef(false);
+  const lifecycle = useRef(0);
   const timer = useRef<number | undefined>(undefined);
   const callback = useRef(onConnected);
 
   useEffect(() => { callback.current = onConnected; }, [onConnected]);
 
-  const refresh = async (notify = false): Promise<Status | undefined> => {
+  const refresh = async (notify = false, generation = lifecycle.current): Promise<Status | undefined> => {
     try {
       const current = await loadStatus(fetcher);
-      if (mounted.current) {
+      if (mounted.current && lifecycle.current === generation) {
         setStatus(current);
         setError(current.error ?? "");
         if (current.connected) setWaiting(false);
       }
-      if (current.connected && notify && !notified.current) {
+      if (current.connected && notify && mounted.current && lifecycle.current === generation && !notified.current) {
         notified.current = true;
         await callback.current();
       }
       return current;
     } catch (reason) {
-      if (mounted.current) setError(reason instanceof Error ? reason.message : "Could not check Claude Code status.");
+      if (mounted.current && lifecycle.current === generation) {
+        setError(reason instanceof Error ? reason.message : "Could not check Claude Code status.");
+      }
       return undefined;
     }
   };
 
   const start = async () => {
     if (started.current || disabled) return;
+    const generation = lifecycle.current;
     started.current = true;
     notified.current = false;
     setBusy(true);
@@ -63,26 +67,28 @@ export function ClaudeCodeSignIn({ fetcher, onConnected, disabled = false, autoS
       const response = await fetcher("/api/connections/claude/connect", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: "{}" });
       const result = await response.json() as ConnectResult;
+      if (!mounted.current || lifecycle.current !== generation) return;
       if (!response.ok || !result.state || !result.message) {
         throw new Error(result.error ?? "Could not connect the native Claude Code identity.");
       }
       setMessage(result.message);
-      const current = await refresh(true);
+      const current = await refresh(true, generation);
+      if (!mounted.current || lifecycle.current !== generation) return;
       if (current?.connected) return;
       if (result.state === "waiting") {
         setWaiting(true);
         const deadline = Date.now() + 5 * 60_000;
         const check = async () => {
-          if (!mounted.current || Date.now() >= deadline) {
-            if (mounted.current) {
+          if (!mounted.current || lifecycle.current !== generation || Date.now() >= deadline) {
+            if (mounted.current && lifecycle.current === generation) {
               setWaiting(false);
               setMessage("Still waiting for Claude Code sign-in. Complete it in the provider's Terminal window, then refresh status.");
             }
             return;
           }
           timer.current = window.setTimeout(async () => {
-            const next = await refresh(true);
-            if (next?.connected || !mounted.current) return;
+            const next = await refresh(true, generation);
+            if (next?.connected || !mounted.current || lifecycle.current !== generation) return;
             if (!next?.error) void check();
             else setWaiting(false);
           }, 1500);
@@ -90,16 +96,20 @@ export function ClaudeCodeSignIn({ fetcher, onConnected, disabled = false, autoS
         void check();
       }
     } catch (reason) {
-      started.current = false;
-      setError(reason instanceof Error ? reason.message : "Could not connect the native Claude Code identity.");
-    } finally { if (mounted.current) setBusy(false); }
+      if (mounted.current && lifecycle.current === generation) {
+        started.current = false;
+        setError(reason instanceof Error ? reason.message : "Could not connect the native Claude Code identity.");
+      }
+    } finally { if (mounted.current && lifecycle.current === generation) setBusy(false); }
   };
 
   useEffect(() => {
     mounted.current = true;
-    void refresh(autoStart);
+    const generation = ++lifecycle.current;
+    void refresh(autoStart, generation);
     return () => {
       mounted.current = false;
+      lifecycle.current++;
       if (timer.current !== undefined) window.clearTimeout(timer.current);
     };
   }, [fetcher, refreshToken]);

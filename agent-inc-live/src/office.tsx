@@ -719,6 +719,7 @@ function LiveOffice() {
   const entryCommit = useRef(false);
   const entrySignInEpoch = useRef<number | null>(null);
   const copilotEntryIntent = useRef<{ attemptId: string; epoch: number } | null>(null);
+  const claudeEntryIntent = useRef<number | null>(null);
   const entryComplete = useRef<(id: string) => void>(() => {});
   const [providerBusy, setProviderBusy] = useState(false);
   const [claudeStatusRefresh, setClaudeStatusRefresh] = useState(0);
@@ -1124,11 +1125,14 @@ function LiveOffice() {
     finally { setProviderBusy(false); }
   };
   const onClaudeConnected = async () => {
+    const epoch = claudeEntryIntent.current;
+    if (epoch === null || epoch !== entryEpoch.current || roomRef.current?.providerEntry !== "required") return;
     void refreshProviderConnections().catch(error =>
       setActionError(error instanceof Error ? error.message : String(error)));
-    if (roomRef.current?.providerEntry === "required" && entryProvider === "claude") {
-      await submitEntry("claude-native", "default", ++entryEpoch.current, "claude");
-    }
+    if (claudeEntryIntent.current !== epoch || epoch !== entryEpoch.current ||
+      roomRef.current?.providerEntry !== "required") return;
+    claudeEntryIntent.current = null;
+    await submitEntry("claude-native", "default", epoch, "claude");
   };
   const createAgent = async (deskIndex: number, profile?: { name: string; workingStyle: string; instructions: string;
     project?: { fullName: string; access: "read" | "edit" } }): Promise<boolean> => {
@@ -4109,6 +4113,8 @@ function LiveOffice() {
           <button type="button" className="provider-entry-signin" aria-label={`Sign in with ${label}`}
             disabled={id === "chatgpt" && (providerPolicy === "checking" || chatgptSignInView?.cancelling)}
             onClick={() => {
+              const epoch = ++entryEpoch.current;
+              claudeEntryIntent.current = id === "claude" ? epoch : null;
               setEntryProvider(id);
               setEntryAutoCopilot(id === "copilot");
               setModelDraft(newProviderDraft(id === "copilot" ? "github-copilot" : id === "claude" ? "claude-code" : "chatgpt-plan"));
@@ -4213,6 +4219,7 @@ function LiveOffice() {
         <button type="button" className="provider-entry-back" autoFocus disabled={entrySubmitting} onClick={() => {
           if (entryCommit.current) return;
           entryEpoch.current++;
+          claudeEntryIntent.current = null;
           setEntryWorking(false); setEntryIssue(""); setEntryProvider("");
         }}>← Back to providers</button>
         <div className="provider-entry-heading"><h2>Connect Claude Code</h2>

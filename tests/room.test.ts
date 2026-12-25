@@ -24,6 +24,7 @@ import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-chara
 import { DEFAULT_CHARACTER_DEFINITION_ID } from "../agent-inc/game/character-definition-catalog.js";
 import { characterAppearanceFor } from "../agent-inc/game/character-appearance-content.js";
 import { ConnectionStore } from "../server/connections.js";
+import { CLAUDE_NATIVE_CONNECTION_ID } from "../server/claude-identity.js";
 import { ASSISTANT_BUFFER_EXCEEDED, ASSISTANT_BUFFER_LIMIT, CredentialOutputRedactor, INCOMPLETE_CREDENTIAL,
   INTERRUPTED_OUTPUT, OUTPUT_REDACTION_UNAVAILABLE, type OutputRedactor } from "../server/output-redaction.js";
 
@@ -7094,6 +7095,35 @@ test("disconnecting an account during setup retry does not attach a late session
   assert.equal(agent.sessionStartup, undefined);
   assert.equal(agent.phase, "idle");
   assert.equal([...adapter.sessions.values()].at(-1)?.handlers.size, 1);
+  await room.close();
+});
+
+test("disconnecting the pending new provider cancels assignment without rebinding the current session", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  await room.addModelProfile({ id: "claude-native", kind: "anthropic", model: "default",
+    engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID });
+  const agent = await createReady(room, 0);
+  const previousAssignmentId = agent.assignmentId;
+  const previousSession = adapter.sessions.get(agent.sessionId)!;
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const creationStarted = new Promise<void>(resolve => { started = resolve; });
+  adapter.createGate = gate;
+  adapter.onCreateStarted = started;
+  const assignment = room.newAssignment(agent.id, "Switch to native Claude", "claude-native");
+  await creationStarted;
+  await room.disconnectProviderAccount("claude-code", CLAUDE_NATIVE_CONNECTION_ID);
+  release();
+  await assert.rejects(assignment, /selected provider disconnected/i);
+  assert.equal(agent.assignmentId, previousAssignmentId);
+  assert.equal(agent.sessionId, previousSession.sessionId);
+  assert.equal(agent.phase, "idle");
+  assert.equal(previousSession.handlers.size, 1);
+  const rejectedSession = [...adapter.sessions.values()].at(-1)!;
+  assert.equal(rejectedSession.handlers.size, 0);
+  assert.equal(rejectedSession.disconnects, 1);
   await room.close();
 });
 

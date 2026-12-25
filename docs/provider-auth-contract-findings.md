@@ -472,7 +472,8 @@ privileged processes, backups, or every filesystem/platform. The
 `automatic-local-v1` policy permits sign-in and refresh without a separate
 storage-consent step. Existing records are retained without inferring
 historical consent. The Claude native CLI identity is not stored in this file;
-the migration removes legacy Claude setup-token records without signing out
+an existing `claudeCredentials` field is preserved as opaque data, but is not
+loaded, used, redacted, or treated as a native identity. This does not sign out
 the CLI. ChatGPT and Copilot credentials continue to use their existing
 app-managed flows.
 Loading a valid existing connection file hardens its permissions without

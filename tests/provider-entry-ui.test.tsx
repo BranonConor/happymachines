@@ -13,7 +13,74 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
   skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-entry-ui-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await chromium.launch({ executablePath: chrome, headless: true   });
+
+  test("a deferred Claude connection cannot enter after Back or a provider switch", {
+    skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+  }, async () => {
+    const output = await mkdtemp(join(tmpdir(), "happymachines-claude-entry-race-"));
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    let releaseConnect!: () => void;
+    let startedConnect!: () => void;
+    const heldConnect = new Promise<void>(resolve => { releaseConnect = resolve; });
+    const connectStarted = new Promise<void>(resolve => { startedConnect = resolve; });
+    let entryRequests = 0;
+    let statusCalls = 0;
+    try {
+      await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+      const context = await browser.newContext({ viewport: { width: 900, height: 800 } });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
+        window.open = () => null;
+        if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";`);
+      await context.route("http://office.test/**", async route => {
+        const url = new URL(route.request().url());
+        const path = url.pathname;
+        if (path === "/api/state") return route.fulfill({ json: { revision: 1, workspace: "/fixture",
+          connected: false, error: null, agents: [], providerEntry: "required", modelProfiles: [] } });
+        if (path === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Fixture" } });
+        if (path === "/api/connections/storage-policy") return route.fulfill({ json: { policy: "automatic-local-v1" } });
+        if (path === "/api/connections") return route.fulfill({ json: [] });
+        if (path === "/api/connections/copilot/status") return route.fulfill({ json: { configured: false } });
+        if (path === "/api/connections/claude/status") {
+          statusCalls++;
+          return route.fulfill({ json: { available: true, authenticated: statusCalls > 1, connected: statusCalls > 1 } });
+        }
+        if (path === "/api/connections/claude/connect") {
+          startedConnect();
+          await heldConnect;
+          return route.fulfill({ json: { state: "waiting", message: "Synthetic terminal sign-in completed." } });
+        }
+        if (path === "/api/provider-entry") {
+          entryRequests++;
+          return route.fulfill({ status: 500, json: { error: "Unexpected provider entry" } });
+        }
+        if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
+        const file = join(output, path === "/" ? "index.html" : path);
+        if (!resolve(file).startsWith(resolve(output) + "/")) return route.abort();
+        const contentType = ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+          ".svg": "image/svg+xml" } as Record<string, string>)[extname(file)] ?? "application/octet-stream";
+        return route.fulfill({ contentType, body: await readFile(file) });
+      });
+      try {
+        await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
+        await page.getByRole("button", { name: "Sign in with Claude Code" }).click();
+        await connectStarted;
+        await page.getByRole("button", { name: "Back to providers" }).click();
+        await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+        releaseConnect();
+        await page.waitForTimeout(500);
+        assert.equal(entryRequests, 0);
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    } finally {
+      releaseConnect();
+      await browser.close();
+      await rm(output, { recursive: true, force: true });
+    }
+  });
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
     for (const width of [320, 1280]) {
