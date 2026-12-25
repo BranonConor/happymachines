@@ -1071,6 +1071,7 @@ export class RoomController {
   /** Different review submissions for one task apply in arrival order. */
   private taskReviewQueues = new Map<string, Promise<void>>();
   private lifecycle = new Set<string>();
+  private providerDisconnectEpochs = new Map<string, number>();
   /** Agent creation can outlive its request; shutdown must settle it before stopping the provider. */
   private startupOperations = new Set<Promise<unknown>>();
   private reconnectTimers = new Map<string, NodeJS.Timeout>();
@@ -3383,6 +3384,8 @@ export class RoomController {
   }
 
   async disconnectProviderAccount(engine: "chatgpt-plan" | "claude-code" | "github-copilot", connectionId: string): Promise<void> {
+    const key = JSON.stringify([engine, connectionId]);
+    this.providerDisconnectEpochs.set(key, (this.providerDisconnectEpochs.get(key) ?? 0) + 1);
     const affected: Agent[] = [];
     for (const agent of this.state.agents) {
       if (agent.archived) continue;
@@ -7976,6 +7979,9 @@ export class RoomController {
       throw new Error("Complete this persona's setup before starting another assignment.");
     }
     const profile = this.profile(modelProfileId ?? previous.modelProfileId!);
+    const providerKey = profile.connectionId ? JSON.stringify([profile.engine, profile.connectionId]) : undefined;
+    const providerEpoch = providerKey ? this.providerDisconnectEpochs.get(providerKey) ?? 0 : 0;
+    const providerChanged = () => !!providerKey && (this.providerDisconnectEpochs.get(providerKey) ?? 0) !== providerEpoch;
     const guidance = personaGuidance(this.persona(agent.personaId!));
     if (guidance.length > MAX_GUIDANCE_LENGTH) throw new Error("Persona guidance exceeds the assignment limit.");
     sessionModel(profile);
@@ -7992,6 +7998,10 @@ export class RoomController {
         undefined, undefined, intent => this.requestAccessForAssignment(agentId, assignmentId, intent),
         fullName => this.researchGrant(agentId, assignmentId, fullName), profile,
         () => this.meetingTurns.has(agentId), guidance, this.teamProposalHandler(agentId, assignmentId, epoch));
+      if (providerChanged()) {
+        await session.disconnect();
+        throw new Error("The selected provider account disconnected while starting the assignment. Reconnect and try again.");
+      }
       if (this.state.assignments!.some(item => item.sessionId === session.sessionId)) {
         throw new Error("SDK returned an existing session identity; assignment was not changed.");
       }
@@ -8002,6 +8012,17 @@ export class RoomController {
           await session.disconnect();
           throw error;
         }
+      }
+      if (providerChanged()) {
+        await session.disconnect();
+        this.unsubscribers.get(agentId)?.();
+        this.sessions.delete(agentId);
+        this.unsubscribers.delete(agentId);
+        agent.phase = "error";
+        agent.sessionConnection = "failed";
+        agent.activity = "Assignment change interrupted · reconnect to resume";
+        await this.publish();
+        throw new Error("The selected provider account disconnected while starting the assignment. Reconnect and try again.");
       }
       this.unsubscribers.get(agentId)?.();
       this.sessions.delete(agentId);
@@ -8303,6 +8324,9 @@ export class RoomController {
       }
       switchedDirectory = true;
       await session.setWorkingDirectory(next.worktree!.path, "edit", next);
+      if (this.sessions.get(agentId) !== session || controller.signal.aborted) {
+        throw new Error("Provider session changed while preparing the code workspace.");
+      }
       agent.repository = next;
       const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
       if (assignment) assignment.repository = next;
@@ -8313,14 +8337,14 @@ export class RoomController {
       return next;
     } catch (error) {
       agent.repository = previous;
-      if (!this.stopping.has(agentId) && !this.stopped.has(agentId)) {
+      if (this.sessions.get(agentId) === session && !this.stopping.has(agentId) && !this.stopped.has(agentId)) {
         agent.activity = "Could not set up code workspace";
         agent.updatedAt = Date.now();
         await this.publish().catch(() => {});
       }
       throw error;
     } finally {
-      if (switchedDirectory && !committed) {
+      if (switchedDirectory && !committed && this.sessions.get(agentId) === session) {
         await session.setWorkingDirectory(previous?.worktree?.path ?? previous?.path ?? agent.workspace,
           previous?.scope === "edit" && previous.worktree ? "edit" : "read", previous).catch(error =>
           this.quarantineSession(agent, session, `Could not restore the prior working directory: ${String(error)}`));
@@ -9612,6 +9636,7 @@ ${delegationTeam}
         break;
       }
       case "session.idle":
+        if (agent.phase === "error" && !this.activeTask(agentId)) break;
         // Providers can end a turn without sending a final assistant.message
         // after streaming deltas. Keep the partial text, but don't leave the
         // transcript looking as if generation is still in progress.

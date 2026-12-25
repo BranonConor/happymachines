@@ -544,7 +544,7 @@ test("unsigned SDK manager delegates two scoped edits that can be reviewed and c
           // Copilot sends this internal context notice when a task switches
           // between an agent workspace and its task worktree. Acknowledge it
           // without treating it as another user task.
-          streamModelReply(response, model, { content: "" });
+          streamModelReply(response, model, { content: "Working directory updated." });
           return;
         }
         if (prompt.startsWith(TEAM_FOLLOWUP_PROMPT)) {

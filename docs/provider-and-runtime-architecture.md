@@ -93,7 +93,7 @@ The user experience can offer one provider picker while invoking the provider's 
 
 Present a single **Connect an agent provider** action with options such as **ChatGPT / Codex**, **Claude Code**, **GitHub Copilot**, **API key or gateway**, and **Local model**. Keep the interaction consistent: identify what will be used, launch the provider's supported sign-in or key entry, show the connected account and subscription/API billing mode, then select an available engine/model for new assignments. The provider-specific OAuth screens and scopes stay vendor-owned; HappyMachines standardizes the surrounding setup, status, disconnect, and assignment-selection experience.
 
-Do not collapse these options into one misleading model list. A subscription-backed coding engine (Codex or Claude Code) is a runtime choice; an API key is a model connection used by a HappyMachines-managed runtime. The picker should make that distinction clear in everyday language.
+Do not collapse these options into one misleading model list. ChatGPT plan usage and Anthropic API-key billing are distinct choices, even when both use native agent runtimes.
 
 ## ChatGPT plan access
 
@@ -139,10 +139,19 @@ thread and never needs that worker's repository access.
 
 ## Claude Code / Agent SDK
 
-The existing Claude Code implementation accepts a separate setup token and stores the
-token in an owner-only, **plaintext** local connection file. It does not establish
-that HappyMachines is approved to offer Claude subscription login. HappyMachines
-passes it to the Agent SDK as `CLAUDE_CODE_OAUTH_TOKEN`; it never reads private CLI credential files.
+Claude Agent uses a user-supplied Anthropic Console API key, stored in the
+owner-only, **plaintext** local connection file. HappyMachines checks the
+authenticated model catalog and passes the key to the Agent SDK as
+`ANTHROPIC_API_KEY`. Catalog access does not prove a successful inference or
+available billing. This route has not been live-verified. Existing setup-token
+records are preserved for local disconnection but are not used for new execution
+or new profiles. Anthropic requires prior approval to offer third-party Claude
+subscription login; see its [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview).
+HappyMachines never reads private CLI credential files.
+The adapter requests the SDK's subprocess environment scrubbing for credentials;
+the isolated macOS canary verifies sandboxed file permissions but does not prove
+API-key scrubbing inside a Bash subprocess. In that outer sandbox, nested
+`sandbox-exec` fails before Bash starts.
 Tool approval callbacks are evaluated against the room's standing grants;
 unsupported or out-of-scope requests are denied, and managed approval is not
 bypassed. Claude also receives HappyMachines' in-process repository research and access-request
@@ -218,7 +227,7 @@ covered by synthetic tests, not authenticated live-provider verification.
 ## Migration sequence
 
 1. **Implemented foundation:** application-owned runtime events and permission decisions; Copilot translation at the adapter boundary.
-2. **Implemented local connections:** atomic owner-only plaintext credential file; ChatGPT OAuth refresh and attempted remote revoke; Claude setup-token storage and local disconnect. This is not encrypted storage or evidence of provider approval.
+2. **Implemented local connections:** atomic owner-only plaintext credential file; ChatGPT OAuth refresh and attempted remote revoke; Anthropic API-key storage and local disconnect. Legacy Claude setup tokens are retained for removal, not used for new execution. This is not encrypted storage or evidence of provider approval.
 3. **Implemented first runtimes:** ChatGPT plan through Codex app-server and Claude through Agent SDK. Copilot, Claude, and new Codex threads expose the same bounded repository research, access-request, and configured web-search tools. Existing Codex threads retain the tools registered when they were created. Continue aligning usage and runtime-specific sandbox semantics across providers.
 4. Keep API keys, Azure, Ollama, and compatible endpoints as explicit model profiles. Consider OpenRouter-style gateways as one option, not the abstraction for subscription sign-in.
 

@@ -1065,6 +1065,59 @@ test("disconnecting one subscription account aborts only matching agent sessions
   await room.close();
 });
 
+test("disconnect invalidates an in-flight target provider assignment without replacing the old session", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const agent = await createReady(room, 0);
+    const oldAssignment = agent.assignmentId;
+    const oldSession = adapter.sessions.get(agent.sessionId)!;
+    await room.addModelProfile({ id: "target-claude", kind: "anthropic", model: "fixture",
+      engine: "claude-code", connectionId: "target-account" });
+    let release!: () => void;
+    let started!: () => void;
+    adapter.createGate = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Promise<void>(resolve => { started = resolve; });
+    adapter.onCreateStarted = started;
+    const changing = room.newAssignment(agent.id, "", "target-claude");
+    await waiting;
+    await room.disconnectProviderAccount("claude-code", "target-account");
+    release();
+    await assert.rejects(changing, /disconnected while starting/);
+    const late = [...adapter.sessions.values()].find(session => session !== oldSession)!;
+    assert.equal(late.disconnects, 1);
+    assert.equal(oldSession.disconnects, 0);
+    assert.equal(agent.assignmentId, oldAssignment);
+    assert.equal(agent.phase, "idle");
+  } finally { await room.close(); }
+});
+
+test("disconnect during previous session shutdown cannot attach the new target session", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const agent = await createReady(room, 0);
+    const oldAssignment = agent.assignmentId;
+    const oldSession = adapter.sessions.get(agent.sessionId)!;
+    await room.addModelProfile({ id: "target-claude", kind: "anthropic", model: "fixture",
+      engine: "claude-code", connectionId: "target-account" });
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Promise<void>(resolve => { started = resolve; });
+    oldSession.disconnect = async () => { oldSession.disconnects++; started(); await gate; };
+    const changing = room.newAssignment(agent.id, "", "target-claude");
+    await waiting;
+    await room.disconnectProviderAccount("claude-code", "target-account");
+    release();
+    await assert.rejects(changing, /disconnected while starting/);
+    const late = [...adapter.sessions.values()].find(session => session !== oldSession)!;
+    assert.equal(late.disconnects, 1);
+    assert.equal(agent.assignmentId, oldAssignment);
+    assert.equal(agent.phase, "error");
+  } finally { await room.close(); }
+});
+
 test("Copilot model-list failures surface and provider credential is never recorded in a message", async () => {
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
@@ -1349,6 +1402,21 @@ test("a crash checkpoint recovers the protected placeholder as an explicit withh
     await restarted?.close();
     await room.close();
   }
+});
+
+test("provider failure keeps the room task failed despite a subsequent idle event", async () => {
+  const adapter = new MockAdapter();
+  const room = await openProtectedRoom(adapter, new MemoryStore(), new CredentialOutputRedactor());
+  try {
+    const agent = await createReady(room, 0);
+    await room.send(agent.id, "Run a synthetic failed request.");
+    const task = room.state.tasks!.at(-1)!;
+    const session = adapter.sessions.get(agent.sessionId)!;
+    session.emit(event("session.error", { message: "Claude could not complete this request. Check the account and try again." }));
+    session.emit(event("session.idle"));
+    assert.equal(task.status, "failed");
+    assert.equal(agent.phase, "error");
+  } finally { await room.close(); }
 });
 
 test("protected output bounds fail explicitly, preserve terminal control, and permit a fresh safe turn", async () => {

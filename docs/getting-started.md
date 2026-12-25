@@ -32,20 +32,20 @@ prove that the sandbox contains every attempted escape; use the release
 scenarios for that. The doctor reports issues without changing your workspace
 or agent state; it never removes branches or files.
 
-For a genuinely new office, entry currently requires a ChatGPT account with
-plan usage enabled and an offered model. Running agents also requires the Codex
-CLI app-server (`codex` on `PATH`, or set `HAPPYMACHINES_CODEX_PATH`). Copilot
-interactive sign-in is not validated for new-office entry; third-party Claude
-subscription use may require Anthropic approval and is not an entry option.
-These routes have not been live-verified in the bounded beta.
+For a genuinely new office, choose a connected provider and an offered model.
+ChatGPT requires plan usage and the Codex CLI app-server (`codex` on `PATH`, or
+set `HAPPYMACHINES_CODEX_PATH`). GitHub Copilot requires a configured sign-in
+service and an eligible account. Claude Agent requires an Anthropic Console API
+key and API billing, not a Claude subscription. These entry routes have not
+been live-verified in the bounded beta.
 
 Existing offices retain their profiles and can use
 [Copilot authentication recovery](#copilot-authentication-recovery) when needed.
 The SDK includes its runtime; a separate `copilot` executable on `PATH` is not
 required to start it. Existing offices can also configure BYOM profiles, whose
 endpoints must support the model's streaming and tool calls. The existing
-Claude Code profile uses Anthropic's Agent SDK and a `claude setup-token`, but
-its presence does not establish approval for third-party subscription use.
+Claude Agent profile uses Anthropic's Agent SDK and an Anthropic API key.
+Previously saved setup-token profiles must be replaced with API-key profiles.
 For private GitHub repositories
 and authenticated merged-PR verification, sign in separately with `gh auth login`.
 
@@ -127,9 +127,9 @@ screen; choose an account with plan usage enabled, then add a **ChatGPT**
 profile and select one of that account's offered models. If the list fails or
 is empty, check the selected account's connection and use **Retry model list**.
 The profile cannot be saved until an offered model is selected; retrying the
-list does not sign in or change existing assignments. The existing settings
-also expose a Claude setup-token profile, but that implementation is not proof
-that the subscription route is authorized for this product. Both
+list does not sign in or change existing assignments. Claude Agent requires
+an Anthropic Console API key, entered in the local connection form, and an
+available API model. Anthropic API charges apply. Both
 profile kinds can be selected for new agents or a new assignment on an existing
 persona. Copilot sign-in, API-key endpoints, and subscription accounts are
 separate choices.
@@ -209,7 +209,7 @@ queries to 200 characters, five results, one request per two seconds, and
   disconnected. There is no permanent Overview "Connection" section.
 - For Copilot, check sign-in in the server's environment; for ChatGPT plan use,
   check `codex` availability and that OAuth granted plan usage; for Claude Code,
-  reconnect with a fresh `claude setup-token`. For BYOM, check endpoint reachability,
+  connect an Anthropic API key and select an available model. For BYOM, check endpoint reachability,
   credentials, streaming, and tool-call support.
 - Copilot sign-in must be available to the HappyMachines server process. If it
   runs with an isolated home directory or environment, a login in your normal

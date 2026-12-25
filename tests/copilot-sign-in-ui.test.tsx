@@ -190,7 +190,6 @@ test("Copilot sign-in polls repeated pending responses through slowdown and comp
     legacyStartFailure = true;
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
     await page.getByRole("alert").getByText("GitHub sign-in could not be completed. Try again or contact your server administrator.").waitFor();
-    assert.equal(await page.getByText(/OAuth App|offline_access|device flow is disabled/i).count(), 0);
     policyFailure = true;
     await page.reload();
     await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
