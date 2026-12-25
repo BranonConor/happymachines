@@ -3,7 +3,7 @@ import type { CopilotSignIn } from "./copilot-auth.js";
 import { RETIRED_CHATGPT_PLAN_MODELS, validateProfile, type ModelProfile } from "./providers.js";
 import type { RoomController } from "./room.js";
 
-const allowedEntryPosts = new Set(["/api/provider-entry", "/api/connections/chatgpt/start",
+const allowedEntryPosts = new Set(["/api/provider-entry", "/api/sign-out", "/api/connections/chatgpt/start", "/api/connections/chatgpt/poll",
   "/api/connections/chatgpt/cancel", "/api/connections/copilot/start", "/api/connections/copilot/poll",
   "/api/connections/copilot/cancel", "/api/connections/storage-consent", "/api/connections/disconnect"]);
 
@@ -14,19 +14,26 @@ export function blocksProviderEntryRequest(locked: boolean, method: string | und
 export async function selectProviderEntry(room: Pick<RoomController, "assertProviderEntryRequired" | "completeProviderEntry">,
   signin: Pick<ChatGPTSignIn, "selectEntry">,
   body: Record<string, unknown>): Promise<void> {
-  room.assertProviderEntryRequired();
+  const generation = body.generation ?? 0;
+  if (typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 0) throw new Error("Invalid office sign-in generation.");
+  room.assertProviderEntryRequired(generation);
   if (body.provider !== "chatgpt" || typeof body.accountId !== "string" || typeof body.model !== "string" ||
     !/^[a-zA-Z0-9_-]{1,64}$/.test(body.accountId) || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(body.model)) {
     throw new Error("Choose a supported provider, connected account and model.");
   }
   const { accountId, model } = body;
-  await signin.selectEntry(accountId, model, () => room.completeProviderEntry(accountId, model));
+  await signin.selectEntry(accountId, model, () => {
+    room.assertProviderEntryRequired(generation);
+    return room.completeProviderEntry(accountId, model);
+  });
 }
 
 export async function selectCopilotProviderEntry(room: Pick<RoomController, "assertProviderEntryRequired" | "completeProviderEntryProfile">,
   signIn: Pick<CopilotSignIn, "selectModel">, listModels: (profile: ModelProfile) => Promise<{ id: string; name: string }[]>,
   body: Record<string, unknown>): Promise<void> {
-  room.assertProviderEntryRequired();
+  const generation = body.generation ?? 0;
+  if (typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 0) throw new Error("Invalid office sign-in generation.");
+  room.assertProviderEntryRequired(generation);
   if (body.provider !== "copilot" || typeof body.accountId !== "string" || typeof body.model !== "string" ||
     !/^[a-zA-Z0-9_-]{1,64}$/.test(body.accountId) || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(body.model)) {
     throw new Error("Choose a supported provider, connected account and model.");
@@ -34,7 +41,10 @@ export async function selectCopilotProviderEntry(room: Pick<RoomController, "ass
   const profile = validateProfile({ id: "copilot-account", kind: "copilot", engine: "github-copilot",
     connectionId: body.accountId, model: body.model });
   await signIn.selectModel(body.accountId, body.model, () => listModels(profile),
-    () => room.completeProviderEntryProfile(profile));
+    () => {
+      room.assertProviderEntryRequired(generation);
+      return room.completeProviderEntryProfile(profile);
+    });
 }
 
 export async function saveModelProfile(room: Pick<RoomController, "addModelProfile">,

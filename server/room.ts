@@ -1059,6 +1059,8 @@ export class RoomController {
   private access = new Map<string, PendingAccess>();
   private saving: Promise<void> = Promise.resolve();
   private entrySaveUncertain = false;
+  private entryTransition = false;
+  private entryCleanupFailed = false;
   /** Keep reservation changes and room snapshots ordered through durable save or rollback. */
   private characterIdentityQueue: Promise<void> = Promise.resolve();
   private characterIdentitySave?: Promise<void>;
@@ -1171,9 +1173,14 @@ export class RoomController {
           providerEntry: "required" };
     if (state.providerEntry !== undefined && state.providerEntry !== "pending-entry-foundation" &&
       !(saved && "schemaVersion" in saved && typeof saved.schemaVersion === "number" && saved.schemaVersion >= 41 &&
-        (state.providerEntry === "required" || state.providerEntry === "complete")) &&
+        (state.providerEntry === "required" || state.providerEntry === "complete" ||
+          saved.schemaVersion >= 42 && state.providerEntry === "signed-out")) &&
       !(saved === null && state.providerEntry === "required")) {
       throw new Error("Saved provider entry state is invalid; state was not changed.");
+    }
+    if (state.providerEntryGeneration !== undefined && (!Number.isSafeInteger(state.providerEntryGeneration) ||
+      state.providerEntryGeneration < 0 || (state.schemaVersion ?? 0) < 42)) {
+      throw new Error("Saved provider entry generation is invalid; state was not changed.");
     }
     const savedWithObjectiveBudgets = (state.schemaVersion ?? 0) >= 38;
     const savedWithVerifiedObjectives = (state.schemaVersion ?? 0) >= 39;
@@ -1272,7 +1279,7 @@ export class RoomController {
     for (const agent of [...room.state.agents].sort((a, b) => Number(a.archived) - Number(b.archived) || (a.deskIndex ?? a.lastDeskIndex ?? 0) - (b.deskIndex ?? b.lastDeskIndex ?? 0))) {
       // A saved "ready" value describes the previous server process. Never
       // present it as a live connection until this process has restored it.
-      agent.sessionConnection = agent.archived ? undefined : manualProviderStartup ? "paused" :
+      agent.sessionConnection = agent.archived ? undefined : manualProviderStartup || state.providerEntry === "signed-out" ? "paused" :
         agent.sessionStartup === "failed" || agent.providerReconnect || agent.phase === "error" ? "failed" : "starting";
       const savedReconnect = agent.providerReconnect;
       if (!savedReconnect || savedReconnect.assignmentId !== agent.assignmentId || agent.archived || agent.phase !== "error") {
@@ -3003,7 +3010,7 @@ export class RoomController {
 
   private scheduleTransientReconnect(agent: Agent, message: string, restoreSavedDeadline = false): void {
     const delays = PROVIDER_RECONNECT_DELAYS[this.state.providerReconnectPreset ?? "steady"];
-    if (this.shuttingDown || agent.sessionConnection === "paused" || agent.phase !== "error" || !this.isTransientProviderError(message) || agent.archived || this.lifecycle.has(agent.id) ||
+    if (this.shuttingDown || this.providerEntryLocked() || agent.sessionConnection === "paused" || agent.phase !== "error" || !this.isTransientProviderError(message) || agent.archived || this.lifecycle.has(agent.id) ||
       agent.activity.startsWith("Provider disconnected")) return;
     const assignmentId = agent.assignmentId;
     if (!assignmentId) return;
@@ -3023,7 +3030,7 @@ export class RoomController {
       this.reconnectTimers.delete(agent.id);
       // The retry record is durable. If shutdown starts first, leave it intact
       // so the next process can resume at the same bounded backoff deadline.
-      if (this.shuttingDown) return;
+      if (this.shuttingDown || this.providerEntryLocked()) return;
       const current = this.state.agents.find(item => item.id === agent.id);
       if (!current || current.phase !== "error" || current.archived || current.assignmentId !== assignmentId || this.lifecycle.has(agent.id) ||
         current.activity.startsWith("Provider disconnected")) {
@@ -3081,7 +3088,7 @@ export class RoomController {
   }
 
   connect(forceProbe = false): Promise<void> {
-    if (this.state.providerEntry === "required" || this.entrySaveUncertain) {
+    if (this.providerEntryLocked()) {
       return forceProbe ? Promise.reject(new Error("Choose a provider, account and model before entering the office.")) : Promise.resolve();
     }
     if (this.startupRestorationPaused && !forceProbe) return Promise.resolve();
@@ -3217,6 +3224,7 @@ export class RoomController {
   }
 
   retryAgent(agentId: string): Promise<void> {
+    this.requireEnteredOffice();
     const inFlight = this.retryAgentOperations.get(agentId);
     if (inFlight) return inFlight;
     const agent = this.agent(agentId);
@@ -3318,17 +3326,73 @@ export class RoomController {
   }
 
   private requireEnteredOffice(): void {
+    if (this.entryCleanupFailed) throw new Error("Provider sessions could not close after sign-out; restart the local server before signing in.");
     if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
-    if (this.state.providerEntry === "required") throw new Error("Choose a provider, account and model before entering the office.");
+    if (this.providerEntryLocked()) throw new Error("Choose a provider, account and model before entering the office.");
   }
 
   providerEntryLocked(): boolean {
-    return this.state.providerEntry === "required" || this.entrySaveUncertain;
+    return this.state.providerEntry === "required" || this.state.providerEntry === "signed-out" ||
+      this.entrySaveUncertain || this.entryTransition || this.entryCleanupFailed;
   }
 
-  assertProviderEntryRequired(): void {
+  assertProviderEntryRequired(generation = 0): void {
+    if (this.entryCleanupFailed) throw new Error("Provider sessions could not close after sign-out; restart the local server before signing in.");
     if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
-    if (this.state.providerEntry !== "required") throw new Error("Office entry has already been completed or is not required.");
+    if (this.entryTransition) throw new Error("Office sign-out is still being saved. Wait before signing in.");
+    if (generation !== (this.state.providerEntryGeneration ?? 0)) {
+      throw new Error("The workspace was signed out during sign-in. Start sign-in again.");
+    }
+    if (this.state.providerEntry !== "required" && this.state.providerEntry !== "signed-out") {
+      throw new Error("Office entry has already been completed or is not required.");
+    }
+  }
+
+  async signOut(): Promise<void> {
+    await this.withCharacterIdentitySave(async () => {
+      if (this.entryCleanupFailed) throw new Error("Provider sessions could not close after sign-out; restart the local server before signing in.");
+      if (this.entrySaveUncertain) throw new Error("Office entry save outcome is uncertain; restart before making changes.");
+      if (this.state.providerEntry === "signed-out" || this.state.providerEntry === "required") return;
+      if (this.shuttingDown || this.connecting || this.lifecycle.size || this.sendReservations.size ||
+        this.startupOperations.size || this.reconnectOperations.size || this.objectiveStops.size ||
+        this.objectiveCancellations.size || this.objectiveVerifications.size || this.objectiveControlSaves.size ||
+        this.taskReviewOperations.size || this.stopping.size || this.orchestrationStopOperations.size ||
+        this.taskDiffRefreshOperations.size || this.clones.size || this.lookups.size || this.meetingTurns.size ||
+        this.cancellingMeetings.size || this.meetingPlanDrafts.size || this.automatedTaskReviews.size ||
+        this.meetingIntegrationCreates.size || this.meetingIntegrationPublishes.size ||
+        this.queuedPromptDispatches.size || this.dispatchingMeetingFollowUps.size ||
+        this.state.agents.some(agent => ["thinking", "working", "permission"].includes(agent.phase) || agent.sessionStartup === "starting") ||
+        this.state.workItems?.some(item => item.objective?.status === "running")) {
+        throw new Error("Stop active work and objectives, and wait for provider connections to finish before signing out. Your workspace was not changed.");
+      }
+      this.entryTransition = true;
+      try {
+        const snapshot = structuredClone(this.state);
+        snapshot.providerEntry = "signed-out";
+        snapshot.providerEntryGeneration = (snapshot.providerEntryGeneration ?? 0) + 1;
+        snapshot.connected = false;
+        snapshot.error = null;
+        for (const agent of snapshot.agents) {
+          if (!agent.archived) agent.sessionConnection = "paused";
+        }
+        await this.saveProviderEntrySnapshot(snapshot);
+        for (const agent of this.state.agents) this.clearReconnect(agent.id, false);
+        for (const unsubscribe of this.unsubscribers.values()) unsubscribe();
+        this.unsubscribers.clear();
+        const sessions = [...this.sessions.entries()];
+        this.sessions.clear();
+        const results = await Promise.allSettled(sessions.map(([, session]) => session.disconnect()));
+        const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+        if (failures.length) {
+          this.entryCleanupFailed = true;
+          results.forEach((result, index) => {
+            if (result.status === "rejected") this.sessions.set(...sessions[index]);
+          });
+          for (const failure of failures) console.error("Provider session cleanup after app sign-out failed:", this.redact(failure.reason));
+          throw new Error("Signed out of HappyMachines, but some provider sessions could not close. Restart the local server before signing in again. Accounts and workspace were kept.");
+        }
+      } finally { this.entryTransition = false; }
+    });
   }
 
   async completeProviderEntry(connectionId: string, model: string): Promise<void> {
@@ -3337,32 +3401,46 @@ export class RoomController {
   }
 
   async completeProviderEntryProfile(input: unknown): Promise<void> {
+    const generation = this.state.providerEntryGeneration ?? 0;
     const profile = validateProfile(input);
     if (profile.engine === "chatgpt-plan" && RETIRED_CHATGPT_PLAN_MODELS.has(profile.model)) {
       throw new Error("This model is no longer available.");
     }
     await this.withCharacterIdentitySave(async () => {
-      this.assertProviderEntryRequired();
+      this.assertProviderEntryRequired(generation);
       const snapshot = structuredClone(this.state);
-      snapshot.modelProfiles = [profile];
-      snapshot.defaultModelProfileId = profile.id;
+      const profiles = snapshot.modelProfiles ?? [];
+      const same = profiles.find(item => item.kind === profile.kind && item.engine === profile.engine &&
+        item.connectionId === profile.connectionId && item.model === profile.model);
+      const selected = same ?? { ...profile, id: profiles.some(item => item.id === profile.id)
+        ? `${profile.id}-${randomUUID().slice(0, 8)}` : profile.id };
+      snapshot.modelProfiles = same ? profiles : [...profiles, selected];
+      snapshot.defaultModelProfileId = selected.id;
       snapshot.providerEntry = "complete";
-      snapshot.revision++;
-      const persisted = structuredClone(snapshot);
-      prepareRoomForStorage(persisted);
-      this.saving = this.saving.catch(error => { console.error("Previous room save failed:", error); })
-        .then(() => this.store.write(persisted));
-      try { await this.saving; }
-      catch (error) {
-        this.entrySaveUncertain = true;
-        throw new Error("Office entry could not be confirmed. Restart to check the saved state before trying again.", { cause: error });
+      for (const agent of snapshot.agents) {
+        if (agent.sessionConnection === "paused") agent.sessionConnection = "failed";
       }
-      Object.assign(this.state, snapshot);
-      for (const listener of this.listeners) {
-        try { listener(snapshot); }
-        catch (error) { console.error("Room update subscriber failed after state was saved:", error); }
-      }
+      await this.saveProviderEntrySnapshot(snapshot);
+      this.startupRestorationPaused = false;
     });
+  }
+
+  private async saveProviderEntrySnapshot(snapshot: Room): Promise<void> {
+    snapshot.revision++;
+    const persisted = structuredClone(snapshot);
+    prepareRoomForStorage(persisted);
+    this.saving = this.saving.catch(error => { console.error("Previous room save failed:", error); })
+      .then(() => this.store.write(persisted));
+    try { await this.saving; }
+    catch (error) {
+      this.entrySaveUncertain = true;
+      throw new Error("Office entry could not be confirmed. Restart to check the saved state before trying again.", { cause: error });
+    }
+    Object.assign(this.state, snapshot);
+    for (const listener of this.listeners) {
+      try { listener(snapshot); }
+      catch (error) { console.error("Room update subscriber failed after state was saved:", error); }
+    }
   }
 
   async addModelProfile(input: unknown): Promise<void> {
@@ -3655,7 +3733,7 @@ export class RoomController {
   }
 
   private async dispatchQueuedPrompt(agentId: string): Promise<void> {
-    if (this.shuttingDown || this.queuedPromptDispatches.has(agentId) || this.sendReservations.has(agentId)) return;
+    if (this.shuttingDown || this.providerEntryLocked() || this.queuedPromptDispatches.has(agentId) || this.sendReservations.has(agentId)) return;
     const agent = this.state.agents.find(item => item.id === agentId);
     if (!agent || agent.archived || agent.sessionStartup || agent.sessionConnection !== "ready" ||
       !this.sessions.has(agentId) || agent.phase !== "idle" || this.lifecycle.has(agentId)) return;
@@ -6903,7 +6981,7 @@ export class RoomController {
 
   private dispatchReadyMeetingFollowUps(): Promise<void> {
     const pass = this.meetingFollowUpScheduler.then(async () => {
-      if (this.startupRestorationPaused) return;
+      if (this.startupRestorationPaused || this.providerEntryLocked()) return;
       await this.startReadyAutomaticTeamRevisions();
       await this.runReadyMeetingFollowUps();
       await this.prepareReadyMeetingIntegrations();

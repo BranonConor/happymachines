@@ -429,6 +429,16 @@ export class ChatGPTSignIn {
     });
   }
 
+  async poll(owner: string, id: string): Promise<{ status: AttemptStatus | "unknown"; error?: string; connectionId?: string }> {
+    return this.store.serialize(() => {
+      const attempt = this.attempts.get(id);
+      if (!attempt) return { status: "unknown" as const };
+      if (attempt.owner !== owner) throw new Error("Sign-in attempt not found for this client.");
+      return { status: attempt.status, ...(attempt.error ? { error: attempt.error } : {}),
+        ...(attempt.status === "completed" && attempt.completedConnectionId ? { connectionId: attempt.completedConnectionId } : {}) };
+    });
+  }
+
   async cancel(owner: string, id: string): Promise<{ status: "cancelled" | "completed" | "failed" | "unknown"; error?: string; connectionId?: string }> {
     return this.store.serialize(() => {
       const attempt = this.attempts.get(id);

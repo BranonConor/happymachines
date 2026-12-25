@@ -159,6 +159,37 @@ the configured OAuth application, and runtime sandbox support. A successful
 real account catalog and inference have not been verified by the synthetic
 tests; no claim of token isolation or universal configuration security is made.
 
+#### Browser authorization feasibility (2026-12-25)
+
+GitHub's official [OAuth App authorization
+guide](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
+supports both browser authorization-code and device flows. Its web-flow token
+exchange explicitly requires `client_secret`, even when PKCE is used; PKCE
+does not make that exchange a secret-free public desktop-client flow.
+The [Copilot SDK authentication
+guide](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate)
+supports OAuth user tokens, so a browser flow can in principle supply the
+same account-bound SDK token path.
+
+The current `server/copilot-auth.ts` implements device authorization only.
+`@github/copilot-sdk` remains pinned at 1.0.34; `server/sdk.ts` already supplies
+account tokens through `gitHubTokenProvider`. Documentation support is not
+proof of a configured browser callback or live entitlement. No provider
+configuration, credentials or Copilot authentication flow was changed for
+the direct ChatGPT/login/logout work.
+
+A safe browser option requires either an operator-owned confidential server
+that holds that operator's OAuth App secret, or a deliberately designed hosted
+OAuth broker for a distributed local app. The latter needs a registered HTTPS
+callback, state/PKCE binding to the local initiating instance, single-use
+short-lived handoff, verified GitHub identity and entitlement, token refresh
+and revocation ownership, and a threat/privacy review of token delivery. Never
+embed a shared client secret in a distributed browser or local-app build.
+A self-hosted operator can configure its own server-held secret, but the
+callback and exchange implementation still need to be built and tested.
+Until that architecture is approved and live-validated, retain GitHub's
+supported device-code interaction rather than promise a code-free window.
+
 ### ChatGPT plan through Codex app-server
 
 OpenAI documents [Sign in with ChatGPT for open-source/local
@@ -523,6 +554,15 @@ still requires operator OAuth App
 configuration and has not been live-validated. Third-party Claude subscription
 use may require Anthropic approval. Local credential storage is not provider
 authorization or tool approval.
+
+The December 25 direct-entry change keeps the ChatGPT picker visible while
+opening its popup synchronously from **Sign in**. It polls owner-scoped
+server attempt status instead of waiting for a second click or manual popup
+closure, and enters after account/catalog/commit validation. Schema 42 adds a
+persisted local `signed-out` gate that retains existing accounts and room
+history; it is not remote provider logout. Fresh `required` rooms retain their
+empty-room invariant. Fixture browser tests exercise native popup opening and
+repeat sign-out/sign-in, not real provider authorization or inference.
 
 The locally testable **40** continuity path now validates ChatGPT model profiles
 against the selected account's current catalog at the server write boundary;

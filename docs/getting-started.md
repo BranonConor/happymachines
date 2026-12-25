@@ -32,10 +32,11 @@ prove that the sandbox contains every attempted escape; use the release
 scenarios for that. The doctor reports issues without changing your workspace
 or agent state; it never removes branches or files.
 
-For a genuinely new office, entry currently requires a ChatGPT account with
-plan usage enabled and an offered model. Running agents also requires the Codex
-CLI app-server (`codex` on `PATH`, or set `HAPPYMACHINES_CODEX_PATH`). Copilot
-interactive sign-in is not validated for new-office entry; third-party Claude
+For a genuinely new office, entry supports a ChatGPT account with
+plan usage enabled and an offered model, or a configured GitHub Copilot account.
+Running ChatGPT agents also requires the Codex CLI app-server (`codex` on `PATH`,
+or set `HAPPYMACHINES_CODEX_PATH`). Copilot interactive sign-in requires an
+operator-configured OAuth App and is not live-validated; third-party Claude
 subscription use may require Anthropic approval and is not an entry option.
 These routes have not been live-verified in the bounded beta.
 
@@ -88,18 +89,55 @@ never removed to satisfy that limit.
 
 ## Enter a new office
 
-When no saved room exists, choose **ChatGPT** and complete sign-in or select an
-existing connected account.
-The existing entry UI may still request storage confirmation until the
-separately developed provider-entry update is installed.
-Select an account with plan usage enabled and one of its offered models, then
-select **Enter office**. You can cancel sign-in or review an unknown outcome
-before trying again. A failed or empty model list can be retried.
+When no saved room exists, **ChatGPT → Sign in** opens the provider window from
+that click. There is no second HappyMachines connect screen or sign-in click.
+Allow pop-ups if the browser blocks the window, then click **Sign in** again.
+Successful authorization is checked against the server-owned attempt, even if
+the provider window stays open. HappyMachines verifies plan eligibility and
+loads the real account catalog, then enters automatically using the previous
+model for that account when it is still offered, or the first current
+non-retired model. You can change the default model later in Overview.
 
-Copilot and Claude are shown with their current limitations but cannot be used
-to enter a new office. API-key and local-model profiles are also not available
+**Use a connected account** is a separate, optional way to enter without new
+authorization. **Sign in** always starts provider authorization; when a saved
+ChatGPT default exists it reuses that registration, not its authorization result.
+The provider owns its account picker, consent and browser session, so it may
+reuse a provider-side login. **Reconnect account** targets a selected saved
+registration; the server checks its identity.
+
+**Check or cancel sign-in** stops the pending attempt without removing existing
+accounts. A denied, failed, empty or unavailable catalog has an inline recovery
+message and retry; it does not require an intermediate screen. After a server
+restart, an unknown attempt requires account review and explicit acknowledgement
+before another attempt. Unknown or unconfirmed authorization never counts as
+successful entry.
+
+GitHub Copilot uses its supported device flow and may require a model choice.
+Claude is shown as unavailable for entry. API-key and local-model profiles are also not available
 until after entry. Existing rooms, including empty rooms and rooms created
 before entry enforcement, open normally and retain their default and agents.
+
+## Sign out or disconnect an account
+
+Open **Overview → Profile and account → Sign out of HappyMachines** to return
+to login. This is a local workspace entry gate shared by tabs on that server,
+not a separate user-security boundary: it does not clear the server's loopback
+access cookie, revoke account tokens or log out of the provider's website.
+Saved accounts, personas, conversations, assignments, repository grants and
+workspaces remain intact. Idle provider sessions close, new work is gated, and
+restarting the server keeps the office signed out. Stop active work/objectives
+and wait for in-flight connections or office actions to finish before signing
+out; refusal leaves the workspace unchanged. An uncertain save requires a
+server restart to inspect the saved outcome.
+
+**Disconnect** is separate: it removes only that account's local credentials,
+stops matching sessions, and attempts remote token revocation for ChatGPT and
+GitHub where supported. The UI reports unconfirmed revocation honestly; use
+the provider's application-authorizations settings to revoke access remotely.
+Claude setup-token revocation is manual in Claude account settings. Unrelated
+accounts and all assignment/workspace history remain. Disconnect does not
+claim to clear provider browser cookies; use **Sign out of HappyMachines**
+when you want to return to login.
 
 ## Configure models after entry
 

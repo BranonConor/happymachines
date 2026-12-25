@@ -95,9 +95,14 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         const chatgpt = page.getByRole("button", { name: "Sign in with ChatGPT" });
         await chatgpt.focus();
         await page.keyboard.press("Enter");
-        const connect = page.getByRole("button", { name: "Continue with ChatGPT" });
+        const connect = chatgpt;
         await connect.waitFor({ state: "visible" });
-        await page.waitForFunction(() => !Array.from(document.querySelectorAll("button")).find(item => item.textContent === "Continue with ChatGPT")?.disabled);
+        await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('[aria-label="Sign in with ChatGPT"]')?.disabled);
+        assert.equal(await page.getByRole("heading", { name: "Connect ChatGPT" }).count(), 0);
+        assert.equal(await page.getByRole("button", { name: "Continue with ChatGPT" }).count(), 0);
+        await page.getByRole("alert").getByText("Allow pop-ups to connect a ChatGPT account.").waitFor();
+        await page.getByText("Use a connected account").click();
+        await page.getByLabel("Account", { exact: true }).selectOption("a");
         assert.equal(await page.getByRole("checkbox").count(), 0);
         assert.equal(await page.getByText(/plaintext|unencrypted|storage consent/i).count(), 0);
         if (process.env.HM_ENTRY_SCREENSHOTS) {
@@ -114,16 +119,16 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
           await page.waitForFunction(() => window.scrollY > 0);
           await cdp.detach();
           await page.waitForTimeout(500);
-          await page.getByRole("button", { name: "Back to providers" }).focus();
           await connect.focus();
+          await page.getByRole("button", { name: "Use account", exact: true }).focus();
           assert.ok(await page.evaluate(() => window.scrollY > 0), "keyboard focus must scroll the page to the entry action");
-          const account = await connect.boundingBox();
+          const account = await page.getByRole("button", { name: "Use account", exact: true }).boundingBox();
           assert.ok(account && account.y >= 0 && account.y + account.height <= 420, "focused account control must be visible");
         }
-        await page.getByText("Use a connected account").click();
         await page.getByLabel("Account", { exact: true }).selectOption("a");
         await page.getByRole("button", { name: "Use account" }).click();
         await oldStarted;
+        await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
         await page.getByRole("button", { name: "Back to providers" }).click();
         await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
         await page.getByText("Use a connected account").click();
@@ -156,7 +161,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         await unavailable.getByRole("button", { name: "Sign in with ChatGPT" }).click();
         assert.equal(await unavailable.locator(".provider-entry-choice small").count(), 0);
         await unavailable.getByRole("alert").getByText(/ChatGPT sign-in is unavailable: Synthetic storage failure/).waitFor();
-        assert.equal(await unavailable.getByRole("button", { name: "Continue with ChatGPT" }).isDisabled(), true);
+        assert.equal(await unavailable.getByRole("button", { name: "Continue with ChatGPT" }).count(), 0);
         await unavailable.close();
         if (width === 1280) {
           for (const failure of ["missing", "malformed", "unknown", "failed"] as const) {
@@ -176,7 +181,7 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
             await blocked.goto("http://office.test/", { waitUntil: "domcontentloaded" });
             await blocked.getByRole("button", { name: "Sign in with ChatGPT" }).click();
             await blocked.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor();
-            assert.equal(await blocked.getByRole("button", { name: "Continue with ChatGPT" }).isDisabled(), true);
+            assert.equal(await blocked.getByRole("button", { name: "Continue with ChatGPT" }).count(), 0);
             await blocked.getByText("Use a connected account").click();
             await blocked.getByLabel("Account", { exact: true }).selectOption("a");
             assert.equal(await blocked.getByRole("button", { name: "Use account" }).isDisabled(), true);
@@ -255,6 +260,7 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         return route.fulfill({ contentType: ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
           ".svg": "image/svg+xml", ".ttf": "font/ttf" } as Record<string, string>)[extname(file)] ?? "application/octet-stream", body: await readFile(file) });
       });
+
       try {
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
         await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
@@ -262,7 +268,7 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         assert.deepEqual(entries, []);
         if (scenario === "cancel-reselect") {
           await page.waitForFunction(() => !!(window as Window & { fixturePopup?: { location: { href: string } } }).fixturePopup?.location.href);
-          await page.getByRole("button", { name: "Back to providers" }).click();
+          await page.getByRole("button", { name: "Check or cancel sign-in" }).click();
           const provider = page.getByRole("button", { name: "Sign in with ChatGPT" });
           assert.equal(await provider.isDisabled(), true);
           releaseCancellation();
@@ -274,21 +280,18 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         await page.getByText("Use a connected account").click();
         await page.evaluate(() => {
           const buttons = Array.from(document.querySelectorAll("button"));
-          const start = buttons.find(button => button.textContent === "Continue with ChatGPT")!;
+          const start = buttons.find(button => button.getAttribute("aria-label") === "Sign in with ChatGPT")!;
           const reconnect = buttons.find(button => button.textContent === "Reconnect account")!;
           start.click(); reconnect.click(); start.click();
         });
         await page.waitForFunction(() => !!(window as Window & { fixturePopup?: { location: { href: string } } }).fixturePopup?.location.href);
         assert.equal(await page.evaluate(() => (window as Window & { fixtureOpenCount: number }).fixtureOpenCount), 1);
         assert.equal(await page.evaluate(() => (window as Window & { fixturePopup: { closed: boolean } }).fixturePopup.closed), false);
-        assert.equal(await page.getByRole("button", { name: "Continue with ChatGPT" }).isDisabled(), true);
+        assert.equal(await page.getByRole("button", { name: "Sign in with ChatGPT" }).isDisabled(), true);
         assert.equal(await page.getByRole("button", { name: "Reconnect account" }).isDisabled(), true);
         await page.evaluate(() => { (window as Window & { fixturePopup: { closed: boolean } }).fixturePopup.closed = true; });
         if (scenario === "multiple") {
-          await page.getByLabel("Model", { exact: true }).waitFor();
-          assert.deepEqual(entries, []);
-          await page.getByLabel("Model", { exact: true }).selectOption("two");
-          await page.getByRole("button", { name: "Enter office" }).click();
+          assert.equal(await page.getByLabel("Model", { exact: true }).count(), 0);
         } else if (scenario === "empty") {
           await page.getByText(/No models are available/).waitFor();
           assert.deepEqual(entries, []);
@@ -304,8 +307,127 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
           continue;
         }
         await page.getByRole("heading", { name: "Choose your machines." }).waitFor({ state: "hidden" });
-        assert.deepEqual(entries, [{ provider: "chatgpt", accountId: "verified", model: scenario === "multiple" ? "two" : "one" }]);
+        assert.deepEqual(entries, [{ provider: "chatgpt", accountId: "verified", model: "one" }]);
       } finally { releaseCancellation(); await context.close(); }
     }
   } finally { await browser.close(); await rm(output, { recursive: true, force: true }); }
+});
+
+test("profile sign-out returns to login and the same click opens a native provider popup", {
+        skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+      }, async () => {
+        const output = await mkdtemp(join(tmpdir(), "happymachines-account-ui-"));
+        const browser = await chromium.launch({ executablePath: chrome, headless: true });
+        try {
+          await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+          for (const width of [320, 1280]) {
+            const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+            const page = await context.newPage();
+            let state = { revision: 1, workspace: "/fixture", connected: false, error: null, agents: [],
+              providerEntry: "complete", providerEntryGeneration: 0, defaultModelProfileId: "saved-chatgpt",
+              modelProfiles: [{ id: "saved-chatgpt", kind: "openai", engine: "chatgpt-plan", connectionId: "account-a", model: "chosen" }] };
+            let accounts = [{ id: "account-a", provider: "chatgpt", label: "Fixture ChatGPT", name: "Fixture User",
+              connectedAt: 1, planUsage: true, storageConsentRequired: false },
+              { id: "account-b", provider: "copilot", label: "Other GitHub", name: "Other User",
+                connectedAt: 1, planUsage: true, storageConsentRequired: false }];
+            const mutations: string[] = [];
+            let authorized = false;
+            let logoutAttempts = 0;
+            let starts = 0;
+            const errors: string[] = [];
+            page.on("pageerror", error => errors.push(error.message));
+            await page.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
+              if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";`);
+            await context.route("**/*", async route => {
+              const url = new URL(route.request().url());
+              const path = url.pathname;
+              if (url.hostname === "provider.test") {
+                authorized = true;
+                return route.fulfill({ contentType: "text/html", body: "<title>Fixture provider</title><h1>Fixture authorization completed</h1>" });
+              }
+              if (url.hostname !== "office.test") return route.abort();
+              if (route.request().method() === "POST") mutations.push(path);
+              if (path === "/api/state") return route.fulfill({ json: state });
+              if (path === "/api/connections") return route.fulfill({ json: accounts });
+              if (path === "/api/connections/storage-policy") return route.fulfill({ json: { policy: "automatic-local-v1" } });
+              if (path === "/api/connections/copilot/status") return route.fulfill({ json: { configured: false } });
+              if (path === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Fixture" } });
+              if (path === "/api/sign-out") {
+                if (++logoutAttempts === 1) return route.fulfill({ status: 409, json: { error: "Stop active work before signing out." } });
+                state = { ...state, revision: state.revision + 1, providerEntry: "signed-out",
+                  providerEntryGeneration: state.providerEntryGeneration + 1 };
+                return route.fulfill({ json: state });
+              }
+              if (path === "/api/connections/chatgpt/start") {
+                starts++;
+                assert.equal(route.request().postDataJSON().connectionId, "account-a", "saved account is reauthorized, not silently reused");
+                authorized = false;
+                return route.fulfill({ json: { attemptId: "12345678-1234-4234-8234-123456789012",
+                  authorizeUrl: "http://provider.test/authorize" } });
+              }
+              if (path === "/api/connections/chatgpt/poll") return route.fulfill({ json: authorized
+                ? { status: "completed", connectionId: "account-a" } : { status: "pending" } });
+              if (path === "/api/connections/chatgpt/cancel") return route.fulfill({ json: authorized
+                ? { status: "completed", connectionId: "account-a" } : { status: "cancelled" } });
+              if (path === "/api/connections/chatgpt/models") return route.fulfill({ json: [{ id: "first", name: "First" }, { id: "chosen", name: "Chosen" }] });
+              if (path === "/api/provider-entry") {
+                assert.deepEqual(route.request().postDataJSON(), { provider: "chatgpt", accountId: "account-a", model: "chosen",
+                  generation: state.providerEntryGeneration });
+                state = { ...state, revision: state.revision + 1, providerEntry: "complete" };
+                return route.fulfill({ json: state });
+              }
+              if (path === "/api/connections/disconnect") {
+                assert.equal(route.request().postDataJSON().id, "account-b");
+                accounts = accounts.filter(item => item.id !== "account-b");
+                return route.fulfill({ json: { connections: accounts, remoteRevoked: false } });
+              }
+              if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
+              const file = join(output, path === "/" ? "index.html" : path);
+              if (!resolve(file).startsWith(resolve(output) + "/")) return route.abort();
+              return route.fulfill({ contentType: ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+                ".svg": "image/svg+xml", ".ttf": "font/ttf" } as Record<string, string>)[extname(file)] ?? "application/octet-stream",
+                body: await readFile(file) });
+            });
+            try {
+              await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
+              await page.getByRole("button", { name: "Open Overview", exact: true }).click();
+              const profile = page.getByRole("region", { name: "Profile and account" });
+              await profile.waitFor({ state: "visible" });
+              await profile.getByText("Fixture User", { exact: true }).waitFor();
+              const signOut = profile.getByRole("button", { name: "Sign out of HappyMachines" });
+              await signOut.focus();
+              await page.keyboard.press("Enter");
+              await page.getByRole("alert").getByText("Stop active work before signing out.").waitFor();
+              assert.equal(await page.getByRole("heading", { name: "Choose your machines." }).count(), 0);
+              if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `account-${width}.png`) });
+              await signOut.click();
+              await page.getByRole("heading", { name: "Choose your machines." }).waitFor();
+              await page.getByText(/Signed out of HappyMachines/).waitFor();
+              assert.deepEqual(mutations, ["/api/sign-out", "/api/sign-out"], "app sign-out does not remove or revoke accounts");
+              assert.equal(accounts.length, 2);
+              assert.equal(state.modelProfiles[0].model, "chosen");
+              assert.equal(await page.getByRole("button", { name: "Continue with ChatGPT" }).count(), 0);
+              const popupOpened = page.waitForEvent("popup");
+              await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+              const popup = await popupOpened;
+              await popup.waitForEvent("close");
+              await page.getByRole("button", { name: "Open Overview", exact: true }).waitFor();
+              assert.equal(starts, 1);
+              assert.equal(await page.getByRole("heading", { name: "Connect ChatGPT" }).count(), 0);
+              await page.getByRole("button", { name: "Open Overview", exact: true }).click();
+              await profile.getByRole("button", { name: "Disconnect Other GitHub" }).click();
+              await page.getByRole("alert").getByText(/GitHub could not confirm token revocation/).waitFor();
+              assert.equal(accounts[0].id, "account-a");
+              assert.equal(await page.getByText(/OpenAI could not confirm/).count(), 0);
+              await signOut.click();
+              await page.getByRole("heading", { name: "Choose your machines." }).waitFor();
+              await page.reload({ waitUntil: "domcontentloaded" });
+              await page.getByRole("heading", { name: "Choose your machines." }).waitFor();
+              assert.equal(starts, 1, "reloading signed-out state never initiates authorization");
+              assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+              assert.deepEqual(errors, []);
+              if (process.env.HM_ENTRY_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `signed-out-${width}.png`) });
+            } finally { await context.close(); }
+          }
+        } finally { await browser.close(); await rm(output, { recursive: true, force: true }); }
 });

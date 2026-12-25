@@ -180,6 +180,8 @@ const mime: Record<string, string> = {
 const environmentPacksDir = resolve(root, "../agent-inc/game/environments");
 const environmentManifestPath = resolve(root, "../agent-inc/game/world-content-manifest.json");
 const eventStreams = new Set<ServerResponse>();
+const officeMutations = new Set<ServerResponse>();
+let signingOut = false;
 async function readEnvironmentPackSources(): Promise<EnvironmentPackSource[]> {
   const names = (await readdir(environmentPacksDir)).filter(name => name.endsWith(".json")).sort();
   return Promise.all(names.map(async fileName => ({ fileName, content: await readFile(join(environmentPacksDir, fileName), "utf8") })));
@@ -193,7 +195,7 @@ const server = createServer(async (request, response) => {
       try {
         await chatGPTSignIn.complete(url.searchParams);
         response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-        response.end('<!doctype html><title>ChatGPT connected</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT connected</h1><p>Your ChatGPT account is connected to HappyMachines. Return to HappyMachines to finish setup.</p><button onclick="window.close()">Close this window</button></main>');
+        response.end('<!doctype html><title>ChatGPT connected</title><main style="font:16px system-ui;max-width:36rem;margin:15vh auto"><h1>ChatGPT connected</h1><p>Your ChatGPT account is connected. Sign-in checks continue automatically in HappyMachines. You can close this window.</p><button onclick="window.close()">Close this window</button></main><script>window.close()</script>');
       } catch (error) {
         response.writeHead(400, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         const detail = String(error instanceof Error ? error.message : error).replace(/[&<>"']/g, char =>
@@ -209,9 +211,19 @@ const server = createServer(async (request, response) => {
       const cookies = request.headers.cookie?.split(";").map(item => item.trim()) ?? [];
       if (!cookies.includes(`deskbound=${token}`)) return json(response, 403, { error: "Open the app at the printed URL first." });
       if (request.method === "POST" && request.headers.origin !== origin) return json(response, 403, { error: "Invalid request origin." });
-      if (blocksProviderEntryRequest(room.providerEntryLocked(), request.method, url.pathname)) {
+      if (blocksProviderEntryRequest(room.providerEntryLocked() || signingOut, request.method, url.pathname)) {
         return json(response, 409, { error: "Choose a provider, account and model before entering the office." });
       }
+      if (url.pathname === "/api/sign-out" && request.method === "POST") {
+        if (signingOut || officeMutations.size) return json(response, 409, {
+          error: "Wait for the current office action to finish before signing out. Your workspace was not changed." });
+        signingOut = true;
+        try {
+          await room.signOut();
+          return json(response, 200, room.state);
+        } finally { signingOut = false; }
+      }
+      if (request.method === "POST" && !url.pathname.startsWith("/api/connections/")) officeMutations.add(response);
       if (url.pathname === "/api/provider-entry" && request.method === "POST") {
         const body = await payload(request);
         if (body.provider === "copilot") {
@@ -576,7 +588,7 @@ const server = createServer(async (request, response) => {
       if (url.pathname === "/api/connections/copilot/status" && request.method === "GET") {
         return json(response, 200, { configured: copilotSignIn.configured() });
       }
-      if (request.method === "POST" && ["/api/connections/chatgpt/start", "/api/connections/chatgpt/cancel", "/api/connections/storage-consent",
+      if (request.method === "POST" && ["/api/connections/chatgpt/start", "/api/connections/chatgpt/poll", "/api/connections/chatgpt/cancel", "/api/connections/storage-consent",
         "/api/connections/copilot/start", "/api/connections/copilot/poll", "/api/connections/copilot/cancel",
         "/api/connections/claude/connect"].includes(url.pathname)) {
         return json(response, 200, await connectionAction(url.pathname, await payload(request), connectionStore,
@@ -1109,7 +1121,7 @@ const server = createServer(async (request, response) => {
       process.exitCode = 1;
       void shutdown();
     }
-  }
+  } finally { officeMutations.delete(response); }
 });
 let shutdownOperation: Promise<void> | undefined;
 function shutdown(): Promise<void> {

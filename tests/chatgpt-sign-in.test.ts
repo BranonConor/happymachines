@@ -135,6 +135,51 @@ test("a remount reconciles a saved attempt before another sign-in", async () => 
   next.dispose();
 });
 
+test("polling a verified completion enters without waiting for the provider window to close", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const views: SignInView[] = [];
+  const completed: string[] = [];
+  let checks = 0;
+  const request: typeof fetch = async input => {
+    if (input === "/api/connections/chatgpt/start") return json({ attemptId: "attempt", authorizeUrl: "https://example.test/authorize" });
+    if (input === "/api/connections/chatgpt/poll" && checks++ === 0) return json({ status: "exchanging" });
+    return json({ status: "completed", connectionId: "verified" });
+  };
+  const session = new ChatGPTSignInSession("browser", request, view => views.push(view), async () => {}, Date.now, 120_000,
+    { save() {}, clear() {} }, id => completed.push(id));
+  const window = popup();
+  await session.start(window);
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(window.closed, false);
+  assert.deepEqual(completed, []);
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(window.closed, true);
+  assert.deepEqual(completed, ["verified"]);
+  assert.equal(views.at(-1)?.busy, false);
+  session.dispose();
+});
+
+test("late polling cannot auto-enter after the user cancels", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let release!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { release = resolve; });
+  const completed: string[] = [];
+  const request: typeof fetch = async input => input === "/api/connections/chatgpt/start"
+    ? json({ attemptId: "attempt", authorizeUrl: "https://example.test/authorize" })
+    : input === "/api/connections/chatgpt/poll" ? pending : json({ status: "cancelled" });
+  const session = new ChatGPTSignInSession("browser", request, () => {}, async () => {}, Date.now, 120_000,
+    { save() {}, clear() {} }, id => completed.push(id));
+  await session.start(popup());
+  t.mock.timers.tick(1000);
+  await session.cancel();
+  release(json({ status: "completed", connectionId: "verified" }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(completed, []);
+  session.dispose();
+});
+
 test("unknown server outcome requires explicit acknowledgment and account refresh before local recovery", async () => {
   let saved: string | null = "attempt";
   let refreshes = 0;
