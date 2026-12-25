@@ -105,8 +105,8 @@ The provider owns its account picker, consent and browser session, so it may
 reuse a provider-side login. Saved accounts remain accessible in
 **Overview → Profile and account** after entry.
 
-**Cancel** in the ChatGPT provider row stops the pending attempt without removing
-existing accounts. Errors and recovery actions appear only in an accessible
+Closing the ChatGPT provider window reconciles the pending attempt without
+removing existing accounts. Errors and recovery actions appear only in an accessible
 bottom banner; sign-in can be retried from the provider button. A catalog failure
 has a banner retry without restarting authorization. After a server
 restart, an unknown attempt requires account review and explicit acknowledgement

@@ -240,7 +240,8 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         if (scenario === "cancel-reselect") {
           await page.waitForFunction(() => !!(window as Window & { fixturePopup?: { location: { href: string } } }).fixturePopup?.location.href);
           assert.equal(await page.locator(".provider-entry-banner, .provider-entry-form, details, select, [role=status]").count(), 0);
-          await page.getByRole("button", { name: "Cancel ChatGPT sign-in" }).click();
+          assert.equal(await page.getByRole("button", { name: "Cancel ChatGPT sign-in" }).count(), 0);
+          await page.evaluate(() => { (window as Window & { fixturePopup: { closed: boolean } }).fixturePopup.closed = true; });
           const provider = page.getByRole("button", { name: "Sign in with ChatGPT" });
           assert.equal(await provider.isDisabled(), true);
           releaseCancellation();

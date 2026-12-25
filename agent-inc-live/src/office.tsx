@@ -4184,10 +4184,6 @@ function LiveOffice() {
               if (id === "chatgpt") void connectChatGPT();
             }}>
             Sign in{id !== "claude" && <span className="provider-entry-arrow" aria-hidden="true">→</span>}</button>
-          {id === "chatgpt" && chatgptSignInView?.canCancel && <button type="button" className="provider-entry-cancel"
-            aria-label="Cancel ChatGPT sign-in" onClick={() => {
-              entryEpoch.current++; entrySignInEpoch.current = null; void chatgptSignIn.current?.cancel();
-            }}>Cancel</button>}
         </div>)}
       </div>
       {entryProvider === "copilot" && <>
