@@ -14,7 +14,8 @@ import type { RepositoryGrant } from "../server/repository.js";
 import type { AgentPermissionRequest } from "../server/types.js";
 import { SdkAdapter } from "../server/sdk.js";
 import { validateProfile } from "../server/providers.js";
-import { CLAUDE_NATIVE_CONNECTION_ID } from "../server/claude-identity.js";
+import { CLAUDE_NATIVE_CONNECTION_ID, ClaudeCodeIdentity } from "../server/claude-identity.js";
+import { ConnectionStore } from "../server/connections.js";
 
 test("Claude MCP tools accept ordered manager plans longer than three tasks", async () => {
   const proposal = { rationale: "Split research from implementation.", tasks: [
@@ -162,6 +163,98 @@ test("native adapter retains operation tracking until the SDK pump actually sett
     } finally { releaseStream(); }
     await session.disconnect();
     assert.equal(operations.size, 0, "tracking is released after the provider pump settles");
+  } finally { releaseStream(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("native adapter releases identity tracking when SDK query construction throws synchronously", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-query-construction-")));
+  const credentials = join(root, "credentials");
+  const scratch = join(root, "scratch");
+  const operations = new Set<AbortController>();
+  const factory = (() => { throw new Error("Synthetic query construction failure"); }) as unknown as typeof query;
+  class FixtureAdapter extends SdkAdapter {
+    protected override startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]) {
+      return ClaudeCodeSession.start(options, factory);
+    }
+  }
+  try {
+    await Promise.all([mkdir(credentials), mkdir(scratch)]);
+    const identity = {
+      requireExecutable: async () => "/synthetic/claude",
+      models: async () => [{ id: "default", name: "Default" }],
+      beginOperation: () => {
+        const controller = new AbortController();
+        operations.add(controller);
+        return { signal: controller.signal, release: () => { operations.delete(controller); } };
+      }
+    };
+    const adapter = new FixtureAdapter(root, new WebSearch({}), identity, undefined, undefined, credentials);
+    const profile = validateProfile({ id: "claude-native", kind: "anthropic", model: "default",
+      engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID });
+    await assert.rejects(adapter.create(scratch, async () => ({ kind: "reject", feedback: "Fixture denial" }),
+      undefined, undefined, undefined, undefined, profile), /Synthetic query construction failure/);
+    assert.equal(operations.size, 0, "a construction failure before a pump exists must release identity tracking");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("disabled native identity permits shutdown retry after the SDK stream later settles", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "hm-claude-shutdown-retry-")));
+  const credentials = join(root, "credentials");
+  const scratch = join(root, "scratch");
+  const store = new ConnectionStore(join(root, "connections.json"));
+  const active = new Set<{ signal: AbortSignal; release(): void }>();
+  let releaseStream!: () => void;
+  const blockedStream = new Promise<void>(resolve => { releaseStream = resolve; });
+  const factory = (() => ({
+    initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
+    async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "retry-shutdown-session" } as SDKMessage;
+      await blockedStream;
+    }
+  })) as unknown as typeof query;
+  class FixtureAdapter extends SdkAdapter {
+    protected override startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]) {
+      return ClaudeCodeSession.start(options, factory);
+    }
+  }
+  try {
+    await Promise.all([mkdir(credentials), mkdir(scratch), store.init()]);
+    await store.setClaudeNativeEnabled(true);
+    const nativeIdentity = new ClaudeCodeIdentity(store, {
+      platform: "linux", resolveExecutable: async () => "/synthetic/claude",
+      runStatus: async () => ({ code: 0, stdout: '{"loggedIn":true}' })
+    });
+    const identity = {
+      requireExecutable: nativeIdentity.requireExecutable.bind(nativeIdentity),
+      models: nativeIdentity.models.bind(nativeIdentity),
+      beginOperation: () => {
+        const operation = nativeIdentity.beginOperation();
+        active.add(operation);
+        return { signal: operation.signal, release: () => { operation.release(); active.delete(operation); } };
+      }
+    };
+    const adapter = new FixtureAdapter(root, new WebSearch({}), identity, undefined, undefined, credentials);
+    const profile = validateProfile({ id: "claude-native", kind: "anthropic", model: "default",
+      engine: "claude-code", connectionId: CLAUDE_NATIVE_CONNECTION_ID });
+    const session = await adapter.create(scratch, async () => ({ kind: "reject", feedback: "Fixture denial" }),
+      undefined, undefined, undefined, undefined, profile);
+    await store.beginDisconnect(CLAUDE_NATIVE_CONNECTION_ID);
+    try {
+      await nativeIdentity.disconnect();
+      await assert.rejects(session.disconnect(), /shutdown could not be confirmed/);
+      assert.equal(store.isClaudeNativeEnabled(), false);
+      assert.equal(active.size, 1, "an unsettled SDK stream remains tracked");
+    } finally { await store.endDisconnect(CLAUDE_NATIVE_CONNECTION_ID); }
+    releaseStream();
+    await session.disconnect();
+    assert.equal(active.size, 0);
+    await store.beginDisconnect(CLAUDE_NATIVE_CONNECTION_ID);
+    try {
+      await nativeIdentity.disconnect();
+      await session.disconnect();
+    } finally { await store.endDisconnect(CLAUDE_NATIVE_CONNECTION_ID); }
+    assert.equal(store.isClaudeNativeEnabled(), false, "retry must never re-enable the native identity");
+    assert.throws(() => nativeIdentity.beginOperation(), /disconnected or is not connected/);
   } finally { releaseStream(); await rm(root, { recursive: true, force: true }); }
 });
 

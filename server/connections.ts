@@ -263,7 +263,7 @@ export class ConnectionStore {
   beginDisconnect(id: string): Promise<void> {
     return this.serialize(() => {
       if (this.disconnecting.has(id)) throw new Error("This account is already being disconnected.");
-      if (id === CLAUDE_NATIVE_CONNECTION_ID ? !this.isClaudeNativeEnabled() : !this.get(id) && !this.getCopilot(id)) {
+      if (id !== CLAUDE_NATIVE_CONNECTION_ID && !this.get(id) && !this.getCopilot(id)) {
         throw new Error("Selected account was not found.");
       }
       this.disconnecting.add(id);

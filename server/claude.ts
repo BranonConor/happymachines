@@ -311,7 +311,7 @@ export class ClaudeCodeSession {
       let terminated = false;
       input = new MessageQueue();
       queryAbortController = new AbortController();
-      processQuery = queryFactory({ prompt: input, options: {
+      const createQuery = () => queryFactory({ prompt: input, options: {
         cwd, ...(options.model !== "default" ? { model: options.model } : {}),
         pathToClaudeCodeExecutable: options.executable, spawnClaudeCodeProcess: spawnNativeClaude,
         ...(resume ? { resume } : {}),
@@ -358,9 +358,20 @@ export class ClaudeCodeSession {
             { behavior: "deny" as const, message: decision.kind === "reject" ? decision.feedback : "User is unavailable." };
         }
       } });
+      try {
+        processQuery = createQuery();
+      } catch (error) {
+        running = false;
+        input.close();
+        queryAbortController.abort(error);
+        if (initial) {
+          disposed = true;
+          options.onShutdownConfirmed?.();
+        }
+        throw error;
+      }
       let resolveSessionId!: (id: string) => void;
       const sessionIdReady = new Promise<string>(resolve => { resolveSessionId = resolve; });
-      const init = processQuery.initializationResult();
       pump = (async () => {
         try {
           for await (const message of processQuery) {
@@ -492,6 +503,7 @@ export class ClaudeCodeSession {
         ? abortPromise(options.signal, "Claude Code session was disconnected during initialization.")
         : undefined;
       try {
+        const init = processQuery.initializationResult();
         await Promise.race([init, timeout, ...(cancelled ? [cancelled.promise] : [])]);
         currentSessionId = await Promise.race([sessionIdReady, timeout, ...(cancelled ? [cancelled.promise] : [])]);
         if (disposed || options.signal?.aborted) throw new Error("Claude Code session was disconnected during initialization.");
