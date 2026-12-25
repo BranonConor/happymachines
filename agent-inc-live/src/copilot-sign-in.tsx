@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AppButton } from "./controls";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
 
 type DeviceAttempt = {
   attemptId: string; userCode: string; verificationUri: string; expiresAt: number;
@@ -21,11 +22,13 @@ async function request(fetcher: typeof fetch, path: string, body?: Record<string
     body: JSON.stringify(body), keepalive } : { cache: "no-store" });
 }
 
-export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disabled = false, entry = false, autoStart = false }: {
+export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, onPendingChange, onExit, disabled = false, entry = false, autoStart = false }: {
   fetcher: typeof fetch;
   onConnected: (id?: string, freshAttemptId?: string) => void | Promise<void>;
   onStart?: (attemptId: string) => void;
   onCancel?: () => void;
+  onPendingChange?: (pending: boolean) => void;
+  onExit?: () => void;
   disabled?: boolean;
   entry?: boolean;
   autoStart?: boolean;
@@ -40,6 +43,8 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
   const [unknownReviewed, setUnknownReviewed] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const copyButton = useRef<HTMLButtonElement | null>(null);
   const onConnectedRef = useRef(onConnected);
   const mounted = useRef(false);
   const ownerRef = useRef("");
@@ -49,6 +54,10 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
   const autoStartHandled = useRef(false);
 
   useEffect(() => { onConnectedRef.current = onConnected; }, [onConnected]);
+  useEffect(() => {
+    onPendingChange?.(busy || !!attemptId || configured === null);
+  }, [busy, attemptId, configured, onPendingChange]);
+  useEffect(() => () => { onPendingChange?.(false); }, [onPendingChange]);
 
   const clearReference = () => {
     if (sessionStorage.getItem(attemptKey) === attemptRef.current) sessionStorage.removeItem(attemptKey);
@@ -86,6 +95,7 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
       if (!mounted.current) return;
       if (result.status === "completed") {
         setMessage(`${connectedMessage}${result.error ? ` ${signInError(result.error, "")}` : ""}`);
+        if (result.error) setError(signInError(result.error, "GitHub sign-in could not be confirmed."));
         try { await onConnectedRef.current(result.connectionId); }
         catch (reason) {
           if (mounted.current) setError(`GitHub account connected.${result.error ? ` ${signInError(result.error, "")}` : ""} The account list could not be refreshed: ${reason instanceof Error ? reason.message : String(reason)}`);
@@ -162,6 +172,7 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
           } else if (result.status === "completed" && result.connectionId) {
             clearReference();
             setMessage(`${connectedMessage}${result.error ? ` ${signInError(result.error, "")}` : ""}`);
+            if (result.error) setError(`${connectedMessage} ${signInError(result.error, "")}`);
             try { await onConnectedRef.current(result.connectionId, result.error ? undefined : attempt.attemptId); }
             catch (reason) {
               if (active) setError(`GitHub account connected.${result.error ? ` ${signInError(result.error, "")}` : ""} The account list could not be refreshed: ${reason instanceof Error ? reason.message : String(reason)}`);
@@ -186,6 +197,7 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
     if (attemptRef.current || !browserId || disabled || configured !== true) return;
     setError("");
     setMessage("");
+    setCopyStatus("idle");
     setBusy(true);
     let id = "";
     let retained = false;
@@ -231,6 +243,54 @@ export function CopilotSignIn({ fetcher, onConnected, onStart, onCancel, disable
     }
   };
 
+  const notice = statusError || error || (unknownReviewed || message.includes("cancelled") ? message : "") ||
+    (configured === false ? "GitHub sign-in is unavailable. Try again or contact your server administrator." : "");
+  if (entry) return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
+    <Dialog open={!!attempt} onOpenChange={(open, details) => {
+      if (!open) {
+        if (busy || disabled) { details.cancel(); return; }
+        void cancel();
+      }
+    }}>
+      <DialogContent initialFocus={copyButton} finalFocus={() =>
+        document.querySelector<HTMLButtonElement>('[aria-label="Sign in with GitHub Copilot"]')} showCloseButton={false}
+        className="copilot-entry-dialog motion-reduce:animate-none">
+        <DialogTitle>Sign in to GitHub</DialogTitle>
+        <DialogDescription>Copy this one-time code, then enter it on GitHub.</DialogDescription>
+        {attempt && <>
+          <div className="copilot-entry-code-control">
+            <code className="copilot-entry-code" tabIndex={0} aria-label="GitHub one-time code">{attempt.userCode}</code>
+            <AppButton ref={copyButton} type="button" variant="outline" onClick={() => {
+              void (async () => {
+                try {
+                  await navigator.clipboard.writeText(attempt.userCode);
+                  if (mounted.current && attemptRef.current === attempt.attemptId) setCopyStatus("copied");
+                } catch {
+                  if (mounted.current && attemptRef.current === attempt.attemptId) setCopyStatus("failed");
+                }
+              })();
+            }}>{copyStatus === "copied" ? "Copied" : "Copy code"}</AppButton>
+          </div>
+          {copyStatus === "failed" && <p role="alert">Could not copy. Select the code and copy it manually.</p>}
+          {copyStatus === "copied" && <span className="sr-only" role="status">Code copied.</span>}
+          <a className="copilot-entry-open" href={attempt.verificationUri} target="_blank" rel="noopener noreferrer">Open GitHub</a>
+          <AppButton type="button" variant="ghost" disabled={busy || disabled} onClick={() => void cancel()}>Cancel sign-in</AppButton>
+        </>}
+      </DialogContent>
+    </Dialog>
+    {notice && <div className="provider-entry-banner" role="alert">
+      <span>{notice}</span>
+      {statusError ? <AppButton type="button" variant="outline" onClick={() => {
+        setStatusError(""); setConfigured(null); setStatusAttempt(value => value + 1);
+      }}>Retry GitHub sign-in check</AppButton> :
+        attemptId ? <AppButton type="button" variant="outline" disabled={busy || disabled}
+          onClick={() => unknownReviewed ? acknowledgeUnknown() : void cancel()}>
+          {unknownReviewed ? "Acknowledge unknown outcome" : "Check sign-in outcome"}</AppButton> :
+          <AppButton type="button" variant="outline" disabled={configured !== true || busy || disabled || !browserId}
+            onClick={() => void start()}>Continue with GitHub</AppButton>}
+      <button type="button" className="provider-entry-back" disabled={disabled} onClick={onExit}>Back to providers</button>
+    </div>}
+  </section>;
   return <section className="copilot-device-signin" aria-label="GitHub Copilot account sign-in">
     {configured === false && !attemptId ? <>
       <p id={entry ? "copilot-setup-reason" : undefined}>GitHub sign-in is unavailable. Try again or contact your server administrator.</p>

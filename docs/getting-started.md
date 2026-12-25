@@ -98,21 +98,26 @@ loads the real account catalog, then enters automatically using the previous
 model for that account when it is still offered, or the first current
 non-retired model. You can change the default model later in Overview.
 
-**Use a connected account** is a separate, optional way to enter without new
-authorization. **Sign in** always starts provider authorization; when a saved
+The provider selector renders no account expander, loading text or second
+connect screen. **Sign in** starts provider authorization; when a saved
 ChatGPT default exists it reuses that registration, not its authorization result.
 The provider owns its account picker, consent and browser session, so it may
-reuse a provider-side login. **Reconnect account** targets a selected saved
-registration; the server checks its identity.
+reuse a provider-side login. Saved accounts remain accessible in
+**Overview → Profile and account** after entry.
 
-**Check or cancel sign-in** stops the pending attempt without removing existing
-accounts. A denied, failed, empty or unavailable catalog has an inline recovery
-message and retry; it does not require an intermediate screen. After a server
+**Cancel** in the ChatGPT provider row stops the pending attempt without removing
+existing accounts. Errors and recovery actions appear only in an accessible
+bottom banner; sign-in can be retried from the provider button. A catalog failure
+has a banner retry without restarting authorization. After a server
 restart, an unknown attempt requires account review and explicit acknowledgement
 before another attempt. Unknown or unconfirmed authorization never counts as
 successful entry.
 
-GitHub Copilot uses its supported device flow and may require a model choice.
+GitHub Copilot uses its supported device flow in a small modal with **Copy code**
+and **Open GitHub**. If copying fails, the code remains selectable for manual
+copying. Escape or **Cancel sign-in** cancels the attempt. Verified authorization
+automatically enters using the previous still-offered model for that account,
+or the first offered model; no extra model-selection screen is required.
 Claude is shown as unavailable for entry. API-key and local-model profiles are also not available
 until after entry. Existing rooms, including empty rooms and rooms created
 before entry enforcement, open normally and retain their default and agents.

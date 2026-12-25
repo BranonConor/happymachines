@@ -101,8 +101,9 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         assert.equal(await page.getByRole("heading", { name: "Connect ChatGPT" }).count(), 0);
         assert.equal(await page.getByRole("button", { name: "Continue with ChatGPT" }).count(), 0);
         await page.getByRole("alert").getByText("Allow pop-ups to connect a ChatGPT account.").waitFor();
-        await page.getByText("Use a connected account").click();
-        await page.getByLabel("Account", { exact: true }).selectOption("a");
+        assert.equal(await page.locator(".provider-entry-workspace > :not(header):not(.provider-entry-providers)").count(), 0);
+        assert.equal(await page.locator(".provider-entry-form, details, select").count(), 0);
+        assert.equal(await page.locator(".provider-entry-banner").getAttribute("role"), "alert");
         assert.equal(await page.getByRole("checkbox").count(), 0);
         assert.equal(await page.getByText(/plaintext|unencrypted|storage consent/i).count(), 0);
         if (process.env.HM_ENTRY_SCREENSHOTS) {
@@ -111,49 +112,22 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
         }
         if (width === 320) {
           await page.evaluate(() => window.scrollTo(0, 0));
-          await page.mouse.wheel(0, 600);
-          await page.waitForFunction(() => window.scrollY > 0);
-          await page.evaluate(() => window.scrollTo(0, 0));
-          const cdp = await context.newCDPSession(page);
-          await cdp.send("Input.synthesizeScrollGesture", { x: 160, y: 300, yDistance: -450, gestureSourceType: "touch" });
-          await page.waitForFunction(() => window.scrollY > 0);
-          await cdp.detach();
-          await page.waitForTimeout(500);
-          await connect.focus();
-          await page.getByRole("button", { name: "Use account", exact: true }).focus();
-          assert.ok(await page.evaluate(() => window.scrollY > 0), "keyboard focus must scroll the page to the entry action");
-          const account = await page.getByRole("button", { name: "Use account", exact: true }).boundingBox();
-          assert.ok(account && account.y >= 0 && account.y + account.height <= 420, "focused account control must be visible");
+          const banner = await page.locator(".provider-entry-banner").boundingBox();
+          assert.ok(banner && banner.y >= 0 && banner.y + banner.height <= 420, "error banner must stay visible at the bottom");
         }
-        await page.getByLabel("Account", { exact: true }).selectOption("a");
-        await page.getByRole("button", { name: "Use account" }).click();
-        await oldStarted;
-        await page.getByRole("button", { name: "Sign in with GitHub Copilot" }).click();
-        await page.getByRole("button", { name: "Back to providers" }).click();
-        await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
-        await page.getByText("Use a connected account").click();
-        await page.getByLabel("Account", { exact: true }).selectOption("b");
-        await page.getByRole("button", { name: "Use account" }).click();
-        await page.getByRole("alert").getByText("Account changed. Review it and retry.").waitFor();
-        releaseOld();
-        if (process.env.HM_ENTRY_SCREENSHOTS) {
-          await page.getByRole("button", { name: "Retry", exact: true }).scrollIntoViewIfNeeded();
-          await page.screenshot({ path: join(process.env.HM_ENTRY_SCREENSHOTS, `entry-${width}-bottom.png`) });
-        }
+        assert.equal(entryAttempts, 0);
         if (width === 1280) {
           await page.evaluate(() => { document.body.style.zoom = "2"; });
-          await page.getByRole("button", { name: "Retry", exact: true }).focus();
-          const box = await page.getByRole("button", { name: "Retry", exact: true }).boundingBox();
+          await page.getByRole("button", { name: "Dismiss sign-in notice" }).focus();
+          const box = await page.getByRole("button", { name: "Dismiss sign-in notice" }).boundingBox();
           assert.ok(box && box.y >= 0 && box.y + box.height <= 900, "zoomed entry action must be visible");
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
           await page.evaluate(() => { document.body.style.zoom = ""; });
         }
-        assert.ok(requests.includes(JSON.stringify({ provider: "chatgpt", accountId: "b", model: "model-b" })));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(errors, []);
-        await page.getByRole("button", { name: "Retry", exact: true }).click();
-        await page.getByRole("heading", { name: "Choose your machines." }).waitFor({ state: "hidden" });
-        assert.equal(entryAttempts, 2);
+        await page.getByRole("button", { name: "Dismiss sign-in notice" }).click();
+        assert.equal(await page.locator(".provider-entry-banner").count(), 0);
         const unavailable = await context.newPage();
         await unavailable.addInitScript(`window.EventSource = class { addEventListener() {} close() {} };
           Object.defineProperty(window, "sessionStorage", { get() { throw new Error("Synthetic storage failure"); } });`);
@@ -182,15 +156,12 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
             await blocked.getByRole("button", { name: "Sign in with ChatGPT" }).click();
             await blocked.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor();
             assert.equal(await blocked.getByRole("button", { name: "Continue with ChatGPT" }).count(), 0);
-            await blocked.getByText("Use a connected account").click();
-            await blocked.getByLabel("Account", { exact: true }).selectOption("a");
-            assert.equal(await blocked.getByRole("button", { name: "Use account" }).isDisabled(), true);
+            assert.equal(await blocked.locator("details, select").count(), 0);
             assert.deepEqual(mutations, [], `${failure} policy must not allow credential or entry mutations`);
             retry = true;
             await blocked.getByRole("button", { name: "Retry", exact: true }).click();
             await blocked.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor({ state: "hidden" });
-            await blocked.getByRole("button", { name: "Use account" }).waitFor({ state: "visible" });
-            assert.equal(await blocked.getByRole("button", { name: "Use account" }).isEnabled(), true, `${failure} retry must enable account entry`);
+            assert.equal(await blocked.getByRole("button", { name: "Sign in with ChatGPT" }).isEnabled(), true, `${failure} retry must enable sign-in`);
             await blocked.close();
           }
         }
@@ -268,7 +239,8 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
         assert.deepEqual(entries, []);
         if (scenario === "cancel-reselect") {
           await page.waitForFunction(() => !!(window as Window & { fixturePopup?: { location: { href: string } } }).fixturePopup?.location.href);
-          await page.getByRole("button", { name: "Check or cancel sign-in" }).click();
+          assert.equal(await page.locator(".provider-entry-banner, .provider-entry-form, details, select, [role=status]").count(), 0);
+          await page.getByRole("button", { name: "Cancel ChatGPT sign-in" }).click();
           const provider = page.getByRole("button", { name: "Sign in with ChatGPT" });
           assert.equal(await provider.isDisabled(), true);
           releaseCancellation();
@@ -277,18 +249,16 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
           await page.waitForFunction(() => (window as Window & { fixtureOpenCount: number }).fixtureOpenCount === 2);
           continue;
         }
-        await page.getByText("Use a connected account").click();
         await page.evaluate(() => {
           const buttons = Array.from(document.querySelectorAll("button"));
           const start = buttons.find(button => button.getAttribute("aria-label") === "Sign in with ChatGPT")!;
-          const reconnect = buttons.find(button => button.textContent === "Reconnect account")!;
-          start.click(); reconnect.click(); start.click();
+          start.click(); start.click();
         });
         await page.waitForFunction(() => !!(window as Window & { fixturePopup?: { location: { href: string } } }).fixturePopup?.location.href);
         assert.equal(await page.evaluate(() => (window as Window & { fixtureOpenCount: number }).fixtureOpenCount), 1);
         assert.equal(await page.evaluate(() => (window as Window & { fixturePopup: { closed: boolean } }).fixturePopup.closed), false);
         assert.equal(await page.getByRole("button", { name: "Sign in with ChatGPT" }).isDisabled(), true);
-        assert.equal(await page.getByRole("button", { name: "Reconnect account" }).isDisabled(), true);
+        assert.equal(await page.locator(".provider-entry-banner, .provider-entry-form, details, select, [role=status]").count(), 0);
         await page.evaluate(() => { (window as Window & { fixturePopup: { closed: boolean } }).fixturePopup.closed = true; });
         if (scenario === "multiple") {
           assert.equal(await page.getByLabel("Model", { exact: true }).count(), 0);

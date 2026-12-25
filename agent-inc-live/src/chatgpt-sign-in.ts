@@ -1,7 +1,7 @@
 type Popup = Pick<Window, "closed" | "close" | "location">;
 type Attempt = { popup?: Popup; id?: string; timer?: ReturnType<typeof setInterval>; startedAt: number;
   cancelRequested: boolean; cancelling: boolean; checking?: boolean; unknownReviewed?: boolean };
-export type SignInView = { busy: boolean; cancelling: boolean; message: string; canCancel: boolean; canAcknowledgeUnknown?: boolean };
+export type SignInView = { busy: boolean; cancelling: boolean; message: string; canCancel: boolean; canAcknowledgeUnknown?: boolean; issue?: boolean };
 type AttemptStorage = { save(id: string): void; clear(): void };
 
 export class ChatGPTSignInSession {
@@ -50,7 +50,7 @@ export class ChatGPTSignInSession {
         this.attempt = null;
         const message = `Could not start ChatGPT sign-in: ${error instanceof Error ? error.message : String(error)}`;
         if (this.disposed) console.error(message);
-        this.show({ busy: false, cancelling: false, canCancel: false, message });
+        this.show({ busy: false, cancelling: false, canCancel: false, message, issue: true });
       }
     }
   }
@@ -69,7 +69,7 @@ export class ChatGPTSignInSession {
       if (this.attempt !== attempt || attempt.cancelRequested || this.disposed) return;
       if (result.status !== "pending" && result.status !== "exchanging") await this.cancel(false, "", true);
     } catch (error) {
-      if (this.attempt === attempt && !attempt.cancelRequested) this.show({ busy: true, cancelling: false, canCancel: true,
+      if (this.attempt === attempt && !attempt.cancelRequested) this.show({ busy: true, cancelling: false, canCancel: true, issue: true,
         message: `Could not check ChatGPT sign-in: ${error instanceof Error ? error.message : String(error)}. Retrying automatically; you can also check or cancel.` });
     } finally { attempt.checking = false; }
   }
@@ -108,7 +108,7 @@ export class ChatGPTSignInSession {
         await this.refresh();
         attempt.cancelling = false;
         attempt.unknownReviewed = true;
-        this.show({ busy: true, cancelling: false, canCancel: false, canAcknowledgeUnknown: true,
+        this.show({ busy: true, cancelling: false, canCancel: false, canAcknowledgeUnknown: true, issue: true,
           message: "The sign-in outcome is unknown because the server no longer has this attempt. Review your connected accounts, then acknowledge the unknown outcome to start again. This only clears the local sign-in reference." });
         return;
       }
@@ -122,13 +122,14 @@ export class ChatGPTSignInSession {
         try { await this.refresh(); }
         catch (error) {
           this.attempt = null;
-          this.show({ busy: false, cancelling: false, canCancel: false,
+          this.show({ busy: false, cancelling: false, canCancel: false, issue: true,
             message: `${message} Could not refresh accounts: ${error instanceof Error ? error.message : String(error)}` });
           return;
         }
       }
       this.attempt = null;
-      this.show({ busy: false, cancelling: false, canCancel: false, message });
+      this.show({ busy: false, cancelling: false, canCancel: false, message,
+        issue: result.status !== "completed" || !!result.error || !result.connectionId || !!reason });
       if (result.status === "completed" && !result.error && result.connectionId && enterIfCompleted && !this.disposed) {
         this.completed(result.connectionId);
       }
@@ -139,7 +140,7 @@ export class ChatGPTSignInSession {
         ? `The sign-in outcome is unknown. Could not refresh connected accounts: ${detail}. Retry the check before continuing.`
         : `${reason ? `${reason} ` : ""}Could not confirm cancellation or clear its saved reference: ${detail}. Check the outcome before retrying sign-in.`;
       if (this.disposed) console.error(message);
-      this.show({ busy: true, cancelling: false, canCancel: true, message });
+      this.show({ busy: true, cancelling: false, canCancel: true, message, issue: true });
     }
   }
 
@@ -149,10 +150,10 @@ export class ChatGPTSignInSession {
     try {
       this.storage.clear();
       this.attempt = null;
-      this.show({ busy: false, cancelling: false, canCancel: false,
+      this.show({ busy: false, cancelling: false, canCancel: false, issue: true,
         message: "The previous sign-in outcome remains unknown. Its local reference was cleared; connected accounts were not changed." });
     } catch (error) {
-      this.show({ busy: true, cancelling: false, canCancel: false, canAcknowledgeUnknown: true,
+      this.show({ busy: true, cancelling: false, canCancel: false, canAcknowledgeUnknown: true, issue: true,
         message: `The sign-in outcome remains unknown. Could not clear its local reference: ${error instanceof Error ? error.message : String(error)}.` });
     }
   }
