@@ -9,7 +9,6 @@ type Options = {
   requestAccess?: (intent: AccessIntent) => Promise<string>;
   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>;
   search: WebSearch;
-  isMeetingTurn?: () => boolean;
   proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>;
 };
 
@@ -22,8 +21,7 @@ function resultText(value: unknown, isError = false) {
   return { content: [{ type: "text" as const, text: text.slice(0, 80_000) }], ...(isError ? { isError: true } : {}) };
 }
 
-async function callTool(handler: (args: unknown) => Promise<unknown>, args: unknown, isMeetingTurn?: () => boolean) {
-  if (isMeetingTurn?.()) return resultText("Meeting handoffs cannot use tools. Start an ordinary agent turn instead.", true);
+async function callTool(handler: (args: unknown) => Promise<unknown>, args: unknown) {
   try { return resultText(await handler(args)); }
   catch (error) { return resultText(error instanceof Error ? error.message : String(error), true); }
 }
@@ -52,7 +50,7 @@ export function createHappyMachinesMcpServer(options: Options) {
       }, args => callTool(async value => {
         if (!research.handler) throw new Error("Repository research is unavailable in this session.");
         return research.handler(value, invocation("research_attached_repository", value));
-      }, args, options.isMeetingTurn)),
+      }, args)),
       tool("request_repository_access", requestAccess.description ?? "Check existing repository access.", {
         repoHint: z.string().min(1).max(150),
         purpose: z.string().min(1).max(500),
@@ -60,17 +58,17 @@ export function createHappyMachinesMcpServer(options: Options) {
       }, args => callTool(async value => {
         if (!requestAccess.handler) throw new Error("Repository access requests are unavailable in this session.");
         return requestAccess.handler(value, invocation("request_repository_access", value));
-      }, args, options.isMeetingTurn)),
+      }, args)),
       ...(options.proposeTeamWork ? [tool("propose_team_work", `Assign up to ${MAX_TEAM_DELEGATION_TASKS} independent workstreams to teammates as part of this task. Give a concise, user-facing rationale and brief tasks. Add successCriteria when you can state a clear deliverable or check (up to 8 per task). Use dependsOn only when a task needs another result, with one-based positions in the tasks array. For repository work, set repositoryAccess to read for research or edit for changes. Omit it to inherit the current task's access. Suggested owners are hints. HappyMachines queues eligible tasks automatically when your current turn finishes. Delegation does not need routine user approval. Each teammate keeps their own repository access, and safe scheduling can queue work until a teammate is available or bundle ordered steps when fewer teammates are available.`, {
         rationale: z.string().min(1).max(500),
         tasks: z.array(z.object({ brief: z.string().min(1).max(500), suggestedAgentId: z.string().max(80).optional(),
           successCriteria: z.array(z.string().min(1).max(500)).min(1).max(8).optional(),
           repositoryAccess: z.enum(["read", "edit"]).optional(),
           dependsOn: z.array(z.number().int().min(1).max(MAX_TEAM_DELEGATION_TASKS)).max(MAX_TEAM_DELEGATION_TASKS - 1).optional() })).min(1).max(MAX_TEAM_DELEGATION_TASKS),
-      }, args => callTool(async value => options.proposeTeamWork!(value as AgentDelegationProposalInput), args, options.isMeetingTurn))] : []),
+      }, args => callTool(async value => options.proposeTeamWork!(value as AgentDelegationProposalInput), args))] : []),
       ...(search?.handler ? [tool("search_web", search.description ?? "Search the public web.", {
         query: z.string().min(1).max(200),
-      }, args => callTool(async value => search.handler!(value, invocation("search_web", value)), args, options.isMeetingTurn))] : []),
+      }, args => callTool(async value => search.handler!(value, invocation("search_web", value)), args))] : []),
     ],
   });
 }

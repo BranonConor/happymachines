@@ -381,7 +381,6 @@ export interface LiveSession {
 export interface Adapter {
   probe(profile?: ModelProfile): Promise<void>;
   /** Drafts from the supplied bounded context in a separate, tool-free session. Results are unapproved suggestions. */
-  draftMeetingPlan?(profile: ModelProfile, context: string): Promise<{ agentId: string; task: string; criteria: string[]; dependsOn: string[] }[]>;
   /** Advisory review in a new tool-free session; never changes the human review decision. */
   reviewTaskDiff?(profile: ModelProfile, context: string): Promise<Omit<AgentTaskAutomatedReview,
     "codeFingerprint" | "criteriaFingerprint" | "verificationSequence" | "reviewer" | "reviewedAt">>;
@@ -390,12 +389,12 @@ export interface Adapter {
   create(workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
-    isMeetingTurn?: () => boolean, personaGuidance?: string,
+    personaGuidance?: string,
     proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession>;
   resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
-    isMeetingTurn?: () => boolean, personaGuidance?: string,
+    personaGuidance?: string,
     proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession>;
   deleteSession(id: string, profile?: ModelProfile): Promise<void>;
   stop(): Promise<void>;

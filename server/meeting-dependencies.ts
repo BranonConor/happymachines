@@ -7,8 +7,6 @@ type MeetingDependencyOwner = {
   outcome?: { review?: { decision?: string } };
 };
 
-type MeetingPlanOwner = { agentId: string; task: string; dependsOn?: readonly string[] };
-
 export function validPrerequisiteCode(value: unknown): value is PrerequisiteCodeVersion[] {
   return Array.isArray(value) && value.length > 0 && value.length <= 3 &&
     value.every(entry => entry && typeof entry.agentId === "string" && entry.agentId.length > 0 &&
@@ -31,22 +29,6 @@ export function usedEarlierPrerequisiteCode(meeting: Meeting, owner: Meeting["ow
     const latest = currentCommits?.get(source.taskId) ?? sourceTask?.diffSnapshot?.headCommit ?? source.outcome?.diff?.headCommit;
     return !!latest && latest.toLowerCase() !== commit.toLowerCase();
   }) ?? false;
-}
-
-/** Compare a retried handoff submission without depending on form array order. */
-export function sameMeetingPlan(
-  leftSummary: string,
-  leftOwners: readonly MeetingPlanOwner[],
-  rightSummary: string,
-  rightOwners: readonly MeetingPlanOwner[],
-): boolean {
-  const fingerprint = (summary: string, owners: readonly MeetingPlanOwner[]) => JSON.stringify({
-    summary: summary.trim(),
-    owners: owners.map(owner => ({ agentId: owner.agentId, task: owner.task.trim(),
-      dependsOn: [...(owner.dependsOn ?? [])].sort() }))
-      .sort((left, right) => left.agentId.localeCompare(right.agentId)),
-  });
-  return fingerprint(leftSummary, leftOwners) === fingerprint(rightSummary, rightOwners);
 }
 
 /** Check that a handoff has one owner per agent and forms a valid dependency DAG. */

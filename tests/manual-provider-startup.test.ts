@@ -87,6 +87,17 @@ test("manual startup serves a saved errored agent without starting the provider 
     });
     assert.equal(state.agents[0].sessionConnection, "paused");
     assert.equal(state.agents[0].activity, "Saved provider error");
+    for (const route of ["meeting-create", "meeting-advance", "meeting-cancel", "meeting-draft-plan",
+      "meeting-draft-save", "meeting-finish", "meeting-start-followups"]) {
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const post = request(`http://127.0.0.1:${port}/api/${route}`, {
+          method: "POST", headers: { cookie, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" },
+        }, response => { response.resume(); response.on("end", () => resolve(response.statusCode)); });
+        post.on("error", reject);
+        post.end("{}");
+      });
+      assert.equal(status, 404, `${route} must no longer be accessible`);
+    }
     const failure = await new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
       const post = request(`http://127.0.0.1:${port}/api/model-default`, {
         method: "POST", headers: { cookie, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" },

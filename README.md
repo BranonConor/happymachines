@@ -17,7 +17,6 @@ agents already running in provider apps or CLIs.
 | **Desks & chats** | Hire up to 16 agents, chat at their desks, and move or swap seats. Conversations stay with each agent. New agents get a random unused authored character: three of the 16 styles have walking animation; the rest are standing-only. |
 | **Projects & assignments** | Give an agent Read or Edit access to a verified GitHub repo. Edit lets HappyMachines manage the code branch and routine work steps behind the scenes. |
 | **Manager-led teams** | Give a manager a team and an outcome. It can split the work across eligible teammates, track their progress, and bring their results back for your review. |
-| **Meetings & reviews** | Hand selected agents an agenda and excerpts, approving each turn yourself. Record decisions and follow-ups. |
 | **A little progress** | Confirm outcomes or verified merged PRs to earn career XP and office credits; spend credits on decor. |
 | **Your choice of engine** | Existing offices can configure Copilot, ChatGPT plan through Codex app-server, Claude Code, or API/local model profiles, subject to provider approval and availability. Optional Brave-powered web search is opt-in. |
 
@@ -60,7 +59,7 @@ covers alternate paths, ports, and credentials.
 2. Add teammates and give each the project access it needs. Adding someone to a team does not grant repository access.
 3. In the manager's conversation, open **Agent settings & more options**, choose **Delegation team**, select **Entire office** or **Selected teammates**, and save.
 4. Ask the manager for an outcome. It can assign suitable follow-up work on its own. Watch **Team update** for progress, waits, and results; open a teammate only when you want more detail.
-5. Review the result. When the team changed code, inspect the combined changes before you choose to publish. For a user-led, turn-by-turn handoff instead, use **Manage agents → Meetings**.
+5. Review the result. When the team changed code, inspect the combined changes before you choose to publish.
 6. Click a desk label in the scene to move or swap an agent, or click its computer to open that agent's chat and code view.
 
 **Before granting access:** This is a **local, single-user, loopback-only** app,
@@ -76,7 +75,7 @@ chat. [Read the safety and recovery guide](docs/safety-and-data.md).
 
 - [Design system](docs/design-system.md) — brand assets, color and type tokens, themes, and UI guidance.
 - [Setup, sign-in & model profiles](docs/getting-started.md) — CLI vs BYOM, ports, and optional Brave search.
-- [Office & project workflows](docs/office-guide.md) — agents, grants, worktrees, meetings, rewards, and limits.
+- [Office & project workflows](docs/office-guide.md) — agents, grants, worktrees, rewards, and limits.
 - [Safety, state & recovery](docs/safety-and-data.md) — permissions, privacy, backups, and the real boundaries.
 - [Technical reference](docs/technical-reference.md) — exact behavior, limits, and implementation notes.
 - [Bounded beta readiness](docs/beta-readiness.md) — current CI evidence, live-provider blockers, and operator checklist.

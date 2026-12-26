@@ -200,23 +200,9 @@ available to your computer account. Removing Edit access prevents new work from
 using that grant.
 [Full grant and cache semantics](technical-reference.md#install-and-run).
 
-## Meetings, careers, and the Store
+## Careers and the Store
 
-**Manage agents → Meetings** lets you select 2–4 active agents, set an agenda,
-and provide an excerpt or diff (required for reviews). Approve each turn
-with **Approve next turn**; the cap is 1–8 turns. Only material you explicitly
-enter for a turn is forwarded. Repository material requires effective read
-access for every participant and never confers tool permission. Meeting turns
-deny tool requests. **This is not a clean-room review:** agents keep private
-context from earlier work in their own sessions. Finish with a decision
-summary and owner tasks, or cancel the handoff. When you ask a manager to plan
-a request with coworkers, suggested participants follow that manager's saved
-team: **Entire office** uses available coworkers, while **Selected teammates**
-uses only that roster. An empty selected roster starts with no suggestions, but
-you can still choose coworkers manually. Review and change participants before
-creating the handoff.
-
-You can explicitly confirm an assignment outcome, a recorded manual review, or an
+You can explicitly confirm an assignment outcome, an eligible historical review, or an
 attributed merged GitHub PR to earn XP and credits; an assignment gets its
 outcome *or* PR reward, not both. Merged PRs need authenticated GitHub
 verification. An assignment prompt and response are eligibility checks, not

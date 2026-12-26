@@ -46,6 +46,27 @@ async function openReturningRoom(...args: Parameters<typeof RoomController.open>
   }
   return RoomController.open(...args);
 }
+function seedLegacyHandoff(room: RoomController, participants: Agent[], input: {
+  kind?: "meeting" | "review"; status?: Meeting["status"]; agenda?: string; sharedText?: string;
+  repository?: string; owners?: { agentId: string; task: string }[];
+} = {}): Meeting {
+  const now = Date.now();
+  const meeting: Meeting = {
+    id: randomUUID(), kind: input.kind ?? "meeting", status: input.status ?? "completed",
+    participantIds: participants.map(agent => agent.id), agenda: input.agenda ?? "Legacy handoff",
+    sharedText: input.sharedText ?? "", repository: input.repository, maxTurns: 1, nextIndex: 0,
+    turns: [], summary: "Saved legacy outcome", createdAt: now, updatedAt: now,
+    owners: (input.owners ?? []).map(owner => ({
+      ...owner, assignmentId: participants.find(agent => agent.id === owner.agentId)!.assignmentId!,
+      status: "queued", startApproved: true, queuedAt: now,
+    })),
+  };
+  room.state.meetings!.push(meeting);
+  return meeting;
+}
+async function dispatchSeededHandoff(room: RoomController): Promise<void> {
+  await (room as unknown as { dispatchReadyMeetingFollowUps(): Promise<void> }).dispatchReadyMeetingFollowUps();
+}
 async function setCharacterDefinition(room: RoomController, personaId: string, characterDefinitionId: string, appearanceId?: string): Promise<void> {
   const persona = room.state.personas!.find(item => item.id === personaId)!;
   await room.editPersona(personaId, {
@@ -142,7 +163,7 @@ class MockAdapter implements Adapter {
   async create(workspace: string, permission: (request: AgentPermissionRequest,
     invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, sessionId?: string, repository?: RepositoryGrant,
     _requestAccess?: unknown, getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE,
-    _isMeetingTurn?: () => boolean, personaGuidance = "",
+    personaGuidance = "",
     proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
     const createGate = this.createGate;
     if (createGate) {
@@ -167,7 +188,7 @@ class MockAdapter implements Adapter {
   async resume(id: string, workspace: string, permission: (request: AgentPermissionRequest,
     invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, repository?: RepositoryGrant,
     _requestAccess?: unknown, getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE,
-    _isMeetingTurn?: () => boolean, personaGuidance = "",
+    personaGuidance = "",
     proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
     this.resumed.push(id);
     if (this.resumeGate) {
@@ -531,94 +552,6 @@ test("contractor observations recover under their owner without inventing a runn
   }
 });
 
-test("explicit meeting handoffs are bounded, private, and link decisions to assignments", async () => {
-  const store = new MemoryStore();
-  const adapter = new MockAdapter();
-  const room = await openReturningRoom(adapter, store, "/dedicated");
-  const a = await createReady(room, 0);
-  const b = await createReady(room, 1);
-  const c = await createReady(room, 2);
-  await assert.rejects(room.createMeeting({ kind: "review", participantIds: [a.id, b.id], agenda: "Review",
-    sharedText: "", maxTurns: 2 }), /explicit review material/);
-  await assert.rejects(room.createMeeting({ kind: "meeting", participantIds: [a.id, a.id], agenda: "Review",
-    sharedText: "diff", maxTurns: 2 }), /2–4 agents/);
-  await assert.rejects(room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id], agenda: "Review",
-    sharedText: "diff", maxTurns: 9 }), /1–8 turns/);
-  const meeting = await room.createMeeting({ kind: "review", participantIds: [a.id, b.id], agenda: "Assess patch",
-    sharedText: "+ fixed boundary", maxTurns: 2 });
-  await room.advanceMeeting(meeting.id);
-  assert.equal(meeting.status, "running");
-  await assert.rejects(room.send(a.id, "Unapproved competing turn"), /meeting turn in progress/);
-  assert.equal(adapter.sessions.get(a.sessionId)!.sent.length, 1);
-  assert.ok(adapter.sessions.get(a.sessionId)!.sent[0].includes("+ fixed boundary"));
-  assert.ok(!adapter.sessions.get(a.sessionId)!.sent[0].includes("hidden author message"));
-  assert.deepEqual(await adapter.permissions.get(a.sessionId)!(request), {
-    kind: "reject", feedback: "Meeting handoffs are limited to shared material; tools require a separate ordinary turn."
-  });
-  const aAttempt = room.state.tasks!.find(task => task.agentId === a.id && task.status === "running");
-  assert.ok(aAttempt);
-  adapter.sessions.get(a.sessionId)!.emit({ ...event("assistant.message", { content: "Consider boundary test" }), taskId: aAttempt.id });
-  adapter.sessions.get(a.sessionId)!.emit({ ...event("session.idle"), taskId: aAttempt.id });
-  assert.equal(meeting.nextIndex, 1);
-  assert.equal(meeting.turns[0].response, "Consider boundary test");
-  await room.advanceMeeting(meeting.id, "Only share: add boundary test");
-  assert.equal(adapter.sessions.get(b.sessionId)!.sent.length, 1);
-  assert.ok(adapter.sessions.get(b.sessionId)!.sent[0].includes("Only share: add boundary test"));
-  assert.ok(!adapter.sessions.get(b.sessionId)!.sent[0].includes("Consider boundary test"));
-  const bAttempt = room.state.tasks!.find(task => task.agentId === b.id && task.status === "running");
-  assert.ok(bAttempt);
-  adapter.sessions.get(b.sessionId)!.emit({ ...event("assistant.message", { content: "Approved with test" }), taskId: bAttempt.id });
-  adapter.sessions.get(b.sessionId)!.emit({ ...event("session.idle"), taskId: bAttempt.id });
-  await assert.rejects(room.advanceMeeting(meeting.id), /no approved turns/);
-  await assert.rejects(room.finishMeeting(meeting.id, "Ship after test", [{ agentId: c.id, task: "test" }]),
-    /Add a decision summary/);
-  await room.finishMeeting(meeting.id, "Ship after test", [{ agentId: b.id, task: "Add boundary test" }]);
-  assert.equal(meeting.status, "completed");
-  assert.equal(meeting.owners[0].assignmentId, b.assignmentId);
-  assert.deepEqual(room.state.assignments!.find(item => item.id === b.assignmentId)!.followUps,
-    [{ meetingId: meeting.id, task: "Add boundary test" }]);
-  assert.equal((store.saved as Room).schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
-  await room.close();
-});
-
-test("meeting cancellation, failure, restart and archived participants preserve partial results", async () => {
-  const store = new MemoryStore();
-  const adapter = new MockAdapter();
-  const room = await openReturningRoom(adapter, store, "/dedicated");
-  const a = await createReady(room, 0);
-  const b = await createReady(room, 1);
-  const meeting = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-    agenda: "Decide", sharedText: "short excerpt", maxTurns: 3 });
-  await room.advanceMeeting(meeting.id);
-  await room.cancelMeeting(meeting.id);
-  assert.equal(adapter.sessions.get(a.sessionId)!.aborts, 1);
-  assert.equal(meeting.status, "cancelled");
-  assert.equal(meeting.turns.length, 0);
-  adapter.sessions.get(a.sessionId)!.emit(event("session.idle"));
-  assert.equal(meeting.status, "cancelled");
-  const second = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-    agenda: "Decide", sharedText: "", maxTurns: 2 });
-  await room.advanceMeeting(second.id);
-  adapter.sessions.get(a.sessionId)!.emit(event("assistant.message", { content: "Partial decision" }));
-  adapter.sessions.get(a.sessionId)!.emit(event("session.idle"));
-  await room.advanceMeeting(second.id, "Partial decision");
-  adapter.sessions.get(b.sessionId)!.emit(event("session.error", { message: "Provider unavailable" }));
-  assert.equal(second.status, "interrupted");
-  assert.equal(second.turns.length, 1);
-  await room.finishMeeting(second.id, "Keep the partial decision", []);
-  assert.equal(second.status, "completed");
-  await room.close();
-  const recovered = await openReturningRoom(adapter, store, "/dedicated");
-  assert.equal(recovered.state.meetings?.[1].turns[0].response, "Partial decision");
-  await recovered.connect();
-  const third = await recovered.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-    agenda: "Next", sharedText: "", maxTurns: 2 });
-  await recovered.archive(b.id);
-  assert.equal(third.status, "interrupted");
-  await assert.rejects(recovered.advanceMeeting(third.id), /no approved turns/);
-  await recovered.close();
-});
-
 test("combined branch preview records conflict presence once without retaining file paths", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
@@ -626,9 +559,8 @@ test("combined branch preview records conflict presence once without retaining f
   try {
     const manager = await createReady(room, 0);
     const teammate = await createReady(room, 1);
-    const meeting = await room.createMeeting({ kind: "review", participantIds: [manager.id, teammate.id],
-      agenda: "Review the team result", sharedText: "A small change", maxTurns: 1 });
-    meeting.status = "completed";
+    const meeting = seedLegacyHandoff(room, [manager, teammate], {
+      kind: "review", agenda: "Review the team result", sharedText: "A small change" });
     type StubPreview = { grant?: unknown; status: "clean" | "conflicts" | "uncommitted" | "unavailable";
       conflicts?: string[] };
     const previewStates: StubPreview[] = [
@@ -669,16 +601,49 @@ test("v3 state is backed up during migration and running meetings interrupt on r
     assert.deepEqual(JSON.parse(await readFile(`${file}.v3.bak`, "utf8")), original);
     const a = await createReady(room, 0);
     const b = await createReady(room, 1);
-    const meeting = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-      agenda: "Check", sharedText: "", maxTurns: 2 });
-    await room.advanceMeeting(meeting.id);
+    const active = seedLegacyHandoff(room, [a, b], { status: "running",
+      agenda: "Check", sharedText: "Persisted manual context" });
+    const open = seedLegacyHandoff(room, [a, b], { status: "open", agenda: "Saved draft" });
+    open.draftPlan = { revision: 1, summary: "Keep this draft", updatedAt: Date.now(),
+      owners: [{ agentId: b.id, task: "Unapproved draft work" }] };
+    const savedDraft = structuredClone(open.draftPlan);
+    await writeFile(file, JSON.stringify(room.state));
+    const sentBeforeRecovery = [...adapter.sessions.values()].reduce((total, session) => total + session.sendCalls, 0);
     const recovered = await openReturningRoom(adapter, store, "/dedicated");
-    assert.equal(recovered.state.meetings?.[0].status, "interrupted");
-    assert.equal(recovered.state.meetings?.[0].nextIndex, 0);
-    assert.match(recovered.state.meetings![0].error!, /restart/);
+    const recoveredActive = recovered.state.meetings!.find(item => item.id === active.id)!;
+    const recoveredOpen = recovered.state.meetings!.find(item => item.id === open.id)!;
+    assert.equal(recoveredActive.status, "interrupted");
+    assert.equal(recoveredActive.nextIndex, 0);
+    assert.equal(recoveredActive.sharedText, "Persisted manual context");
+    assert.match(recoveredActive.error!, /restart/);
+    assert.equal(recoveredOpen.status, "open");
+    assert.deepEqual(recoveredOpen.draftPlan, savedDraft);
+    await recovered.connect();
+    assert.equal([...adapter.sessions.values()].reduce((total, session) => total + session.sendCalls, 0),
+      sentBeforeRecovery, "recovering a manual meeting must not start another agent turn");
     await recovered.close();
     await room.close();
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("legacy unapproved work cannot be newly approved while approved work remains retryable", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const worker = await createReady(room, 1);
+    const handoff = seedLegacyHandoff(room, [manager, worker], { owners: [{ agentId: worker.id, task: "Legacy work" }] });
+    await assert.rejects(room.send(worker.id, "Legacy manual turn", handoff.id), /no longer supported/);
+    const owner = handoff.owners[0];
+    owner.startApproved = false;
+    await assert.rejects(room.startMeetingFollowUps(handoff.id, "unapproved"), /unapproved legacy/i);
+    owner.status = "interrupted";
+    await assert.rejects(room.startMeetingFollowUps(handoff.id, { agentId: worker.id, taskId: null }), /unapproved legacy/i);
+    assert.equal(adapter.sessions.get(worker.sessionId)!.sendCalls, 0);
+    owner.startApproved = true;
+    await room.startMeetingFollowUps(handoff.id, { agentId: worker.id, taskId: null });
+    assert.equal(adapter.sessions.get(worker.sessionId)!.sendCalls, 1);
+  } finally { await room.close(); }
 });
 
 test("v4 state receives a private backup and empty ledger without changing agents", async () => {
@@ -799,15 +764,13 @@ test("completed review rewards only a responding participant after explicit appr
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
   const a = await createReady(room, 0);
   const b = await createReady(room, 1);
-  const review = await room.createMeeting({ kind: "review", participantIds: [a.id, b.id],
-    agenda: "Check boundary", sharedText: "Diff with boundary test", maxTurns: 1 });
+  const review = seedLegacyHandoff(room, [a, b], { kind: "review", status: "interrupted",
+    agenda: "Check boundary", sharedText: "Diff with boundary test" });
   const input = { source: "review" as const, sourceId: review.id, personaId: a.id,
     evidence: "Reviewer examined the diff and requested coverage.", specialty: "Review" as const, confirmed: true };
   await assert.rejects(room.confirmOutcome(input), /completed review/);
-  await room.advanceMeeting(review.id);
-  adapter.sessions.get(a.sessionId)!.emit(event("assistant.message", { content: "Add a regression test." }));
-  adapter.sessions.get(a.sessionId)!.emit(event("session.idle"));
-  await room.finishMeeting(review.id, "Add regression coverage", []);
+  review.turns.push({ agentId: a.id, handoffText: "", response: "Add a regression test.", at: Date.now() });
+  review.status = "completed";
   await assert.rejects(room.confirmOutcome({ ...input, personaId: b.id }), /completed review/);
   await room.confirmOutcome(input);
   assert.equal(room.state.progression![0].kind, "reward");
@@ -881,77 +844,6 @@ test("expired task grants remain historical attribution without restoring effect
     unsubscribe();
     await room.close();
   } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("meeting source requires every participant's effective grant and checks revocations again", async () => {
-  const adapter = new MockAdapter();
-  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated", undefined,
-    new FixtureSource("/unused-cache"));
-  const a = await createReady(room, 0);
-  const b = await createReady(room, 1);
-  const source = { fullName: "Fixture/review", url: canonicalGitHubUrl("Fixture/review"),
-    defaultBranch: "main", privacy: "public" as const, sizeKiB: 4 };
-  await room.addProject(source, false);
-  await room.setPersonaProject(a.id, source.fullName, "read");
-  const input = { kind: "review" as const, participantIds: [a.id, b.id],
-    agenda: "Assess diff", sharedText: "+ private-source line", repository: source.fullName, maxTurns: 2 };
-  await assert.rejects(room.createMeeting(input), /cannot read/);
-  assert.equal(room.state.meetings?.length, 0);
-  await room.setPersonaProject(b.id, source.fullName, "read");
-  const meeting = await room.createMeeting(input);
-  await room.setPersonaProject(b.id, source.fullName, "exclude");
-  await assert.rejects(room.advanceMeeting(meeting.id), /cannot read|lost repository access/);
-  assert.equal(adapter.sessions.get(a.sessionId)!.sent.length, 0);
-  await room.cancelMeeting(meeting.id);
-  await room.close();
-});
-
-test("failed dispatch and failed abort do not advance a meeting or claim cancellation", async () => {
-  const adapter = new MockAdapter();
-  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
-  const a = await createReady(room, 0);
-  const b = await createReady(room, 1);
-  const meeting = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-    agenda: "Plan", sharedText: "", maxTurns: 1 });
-  adapter.sessions.get(a.sessionId)!.sendError = new Error("provider disconnected");
-  await assert.rejects(room.advanceMeeting(meeting.id), /provider disconnected/);
-  assert.equal(meeting.status, "interrupted");
-  assert.equal(meeting.nextIndex, 0);
-  await room.finishMeeting(meeting.id, "No decision, provider unavailable", []);
-  const next = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-    agenda: "Plan", sharedText: "", maxTurns: 1 }).catch(error => {
-    assert.match(String(error), /not available/);
-    return null;
-  });
-  assert.equal(next, null);
-  await room.connect();
-  const retried = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-    agenda: "Plan", sharedText: "", maxTurns: 1 });
-  adapter.sessions.get(a.sessionId)!.sendError = null;
-  adapter.sessions.get(a.sessionId)!.abortError = new Error("abort unavailable");
-  await room.advanceMeeting(retried.id);
-  await assert.rejects(room.cancelMeeting(retried.id), /abort unavailable/);
-  assert.equal(retried.status, "interrupted");
-  assert.match(retried.error!, /could not confirm cancellation/i);
-  await room.close();
-});
-
-test("meeting timeout aborts its SDK turn and keeps an explicit partial result", async () => {
-  const adapter = new MockAdapter();
-  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated", undefined, undefined, 15);
-  const a = await createReady(room, 0);
-  const b = await createReady(room, 1);
-  const meeting = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-    agenda: "Bounded review", sharedText: "A small excerpt", maxTurns: 2 });
-  await room.advanceMeeting(meeting.id);
-  for (let i = 0; i < 50 && meeting.status === "running"; i++) {
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
-  assert.equal(adapter.sessions.get(a.sessionId)!.aborts, 1);
-  assert.equal(meeting.status, "interrupted");
-  assert.equal(meeting.nextIndex, 0);
-  assert.match(meeting.error!, /stopped/);
-  await room.close();
 });
 
 test("the default model and assigned model provenance survive restart and assignment switch", async () => {
@@ -1635,36 +1527,6 @@ test("scan-work failures block objectives once, retain terminal failure and keep
       assert.equal(objective.status, "blocked");
     } finally { await room.close(); }
   }
-});
-
-test("tool-free meeting suggestions redact provider task and criteria text while preserving dependency IDs", async () => {
-  const redactor = new CredentialOutputRedactor();
-  redactor.register(["planning-secret-canary"]);
-  class PlanningAdapter extends MockAdapter {
-    suggestions: { agentId: string; task: string; criteria: string[]; dependsOn: string[] }[] = [];
-    async draftMeetingPlan(): Promise<typeof this.suggestions> { return this.suggestions; }
-  }
-  const adapter = new PlanningAdapter();
-  const room = await openProtectedRoom(adapter, new MemoryStore(), redactor);
-  try {
-    const a = await createReady(room, 0);
-    const b = await createReady(room, 1);
-    const meeting = await room.createMeeting({ kind: "meeting", participantIds: [a.id, b.id],
-      agenda: "Prepare fixture suggestions", sharedText: "", maxTurns: 2 });
-    adapter.suggestions = [
-      { agentId: a.id, task: "Inspect planning-secret-canary", criteria: ["Protect planning-secret-canary"], dependsOn: [] },
-      { agentId: b.id, task: "Review safe results", criteria: ["Keep criteria unchanged"], dependsOn: [a.id] },
-    ];
-    const suggestions = await room.draftMeetingPlan(meeting.id);
-    assert.deepEqual(suggestions, [
-      { agentId: a.id, task: "Inspect [redacted]", criteria: ["Protect [redacted]"], dependsOn: [] },
-      { agentId: b.id, task: "Review safe results", criteria: ["Keep criteria unchanged"], dependsOn: [a.id] },
-    ]);
-    adapter.suggestions[0]!.task = "x".repeat(ASSISTANT_BUFFER_LIMIT);
-    await assert.rejects(room.draftMeetingPlan(meeting.id), { message: OUTPUT_REDACTION_UNAVAILABLE });
-    assert.equal(redactor.unavailable, true, "oversized provider suggestions must reject, not return a notice as a task");
-    await assert.rejects(room.draftMeetingPlan(meeting.id), { message: OUTPUT_REDACTION_UNAVAILABLE });
-  } finally { await room.close(); }
 });
 
 test("tool-free advisory review redacts every display field before room persistence", async () => {
@@ -6402,12 +6264,12 @@ test("the combined review shows both saved branches and requires current team ac
     await room.addProject(project, true, true);
     const writer = await createReady(room, 0);
     const editor = await createReady(room, 1);
-    const meeting = await room.createMeeting({ kind: "meeting", participantIds: [writer.id, editor.id],
-      agenda: "Improve the guide and index", sharedText: "", repository: project.fullName, maxTurns: 1 });
-    await room.finishMeeting(meeting.id, "Make two independent documentation edits.", [
+    const meeting = seedLegacyHandoff(room, [writer, editor], {
+      agenda: "Improve the guide and index", repository: project.fullName, owners: [
       { agentId: writer.id, task: "Edit guide.md with the new introduction." },
       { agentId: editor.id, task: "Edit index.md with the new index." },
-    ]);
+    ] });
+    await dispatchSeededHandoff(room);
     const savedBranches: { branch: string; commit: string }[] = [];
     const worktreePaths = new Map<string, string>();
     for (const [agent, file] of [[writer, "guide.md"], [editor, "index.md"]] as const) {
@@ -6658,12 +6520,10 @@ test("team restart keeps interrupted teammates stopped and resumes only the sele
     await room.connect();
     const session = adapter.sessions.get(worker.sessionId)!;
     const reviewerSession = adapter.sessions.get(reviewer.sessionId)!;
-    const meeting = await room.createMeeting({ kind: "meeting", participantIds: [lead.id, worker.id, reviewer.id],
-      agenda: "Draft the team update", sharedText: "", maxTurns: 1 });
     const owners = [{ agentId: worker.id, task: "Draft a short team update" },
       { agentId: reviewer.id, task: "Gather independent feedback" }];
-    const summary = "The team drafts the update and gathers feedback.";
-    await room.finishMeeting(meeting.id, summary, owners);
+    const meeting = seedLegacyHandoff(room, [lead, worker, reviewer], { agenda: "Draft the team update", owners });
+    await dispatchSeededHandoff(room);
     const attemptId = meeting.owners[0].taskId;
     assert.ok(attemptId);
     assert.equal(meeting.owners[0].status, "running");
@@ -6680,7 +6540,6 @@ test("team restart keeps interrupted teammates stopped and resumes only the sele
     assert.equal(room.state.meetings![0].owners[0].status, "interrupted");
     assert.equal(room.state.meetings![0].owners[1].status, "interrupted");
     await room.connect();
-    await room.finishMeeting(meeting.id, summary, owners);
     assert.equal(session.sent.length, 1);
 
     // The operator explicitly retries, but a live chat occupies the worker.
@@ -6691,16 +6550,18 @@ test("team restart keeps interrupted teammates stopped and resumes only the sele
     const interruptedOwner = room.state.meetings!.find(item => item.id === meeting.id)!.owners[0]!;
     interruptedOwner.taskId = attemptId;
     interruptedOwner.status = "interrupted";
+    interruptedOwner.startApproved = false;
     const otherOwner = room.state.meetings!.find(item => item.id === meeting.id)!.owners[1]!;
     const otherStatus = otherOwner.status;
     otherOwner.status = "completed";
     interruptedAttempt.recoveryAction = "fresh-worktree";
-    await assert.rejects(room.startMeetingFollowUps(meeting.id), /needs a fresh workspace/);
+    await assert.rejects(room.startMeetingFollowUps(meeting.id, retryTarget), /needs a fresh workspace/);
     otherOwner.status = otherStatus;
     delete interruptedAttempt.recoveryAction;
     await assert.rejects(room.startMeetingFollowUps(meeting.id, { ...retryTarget, taskId: null }), /handoff has changed/);
     await room.startMeetingFollowUps(meeting.id, retryTarget);
     assert.equal(room.state.meetings![0].owners[0].status, "queued");
+    assert.equal(room.state.meetings![0].owners[0].startApproved, true);
     assert.equal(room.state.meetings![0].owners[0].taskId, attemptId);
     const queuedAt = room.state.meetings![0].owners[0].queuedAt;
     await delay(5);
@@ -6723,14 +6584,13 @@ test("team restart keeps interrupted teammates stopped and resumes only the sele
     assert.equal(room.state.meetings![0].owners[0].taskId, attemptId);
 
     await room.connect();
-    await room.finishMeeting(meeting.id, summary, owners);
     const owner = room.state.meetings![0].owners[0];
+    for (let attempt = 0; attempt < 100 && session.sent.length < 3; attempt++) await delay(10);
     const retry = room.state.tasks!.find(task => task.id === owner.taskId);
     assert.equal(owner.status, "running");
     assert.equal(retry?.retryOfTaskId, attemptId);
     assert.equal(session.sent.length, 3, "one original, one intervening chat and one retry");
     await assert.rejects(room.startMeetingFollowUps(meeting.id, retryTarget), /handoff has changed/);
-    await room.finishMeeting(meeting.id, summary, owners);
     assert.equal(session.sent.length, 3);
     assert.equal(room.state.meetings![0].owners[1].status, "interrupted");
     assert.equal(reviewerSession.sent.length, 1);
@@ -7592,10 +7452,7 @@ test("stop ignores SDK idle during abort and rejects callbacks from the stopped 
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
   const first = await createReady(room, 0);
-  const second = await createReady(room, 1);
-  const meeting = await room.createMeeting({ kind: "review", participantIds: [first.id, second.id],
-    agenda: "Review change", sharedText: "Patch excerpt", maxTurns: 1 });
-  await room.advanceMeeting(meeting.id);
+  await room.send(first.id, "Review the change.");
   const session = adapter.sessions.get(first.sessionId)!;
   session.emit(event("assistant.message", { content: "Partial review" }));
   session.abort = async () => {
@@ -7603,8 +7460,6 @@ test("stop ignores SDK idle during abort and rejects callbacks from the stopped 
     session.aborts++;
   };
   await room.stop(first.id);
-  assert.equal(meeting.status, "interrupted");
-  assert.equal(meeting.turns.length, 0);
   assert.deepEqual(await adapter.permissions.get(first.sessionId)!(request),
     { kind: "reject", feedback: "This agent turn was stopped." });
   session.emit(event("session.error", { message: "Late error from stopped turn" }));
@@ -8308,7 +8163,7 @@ test("unattended publication is bound to the running task, grant and objective",
     unownedGrant.worktree!.path = repo;
     assert.equal(await original(agent.id, unownedGrant, { ...publish, path: repo }), false);
     for (const mutation of ["remote", "ref", "path", "branch", "task", "task-branch", "task-repository", "replacement", "assignment",
-      "registry", "session", "epoch", "write", "stop", "meeting", "lifecycle"] as const) {
+      "registry", "session", "epoch", "write", "stop", "lifecycle"] as const) {
       let entered!: () => void, release!: () => void;
       const begun = new Promise<void>(resolve => { entered = resolve; });
       const gate = new Promise<void>(resolve => { release = resolve; });
@@ -8331,7 +8186,6 @@ test("unattended publication is bound to the running task, grant and objective",
       const savedAssignment = agent.assignmentId;
       const tasks = room.state.tasks!;
       const stop = Reflect.get(room, "stopping") as Set<string>;
-      const meeting = Reflect.get(room, "meetingTurns") as Map<string, unknown>;
       const lifecycle = Reflect.get(room, "lifecycle") as Set<string>;
       if (mutation === "remote") grant.remote!.fullName = "Fixture/other";
       if (mutation === "ref") grant.remote!.ref = "other";
@@ -8347,7 +8201,6 @@ test("unattended publication is bound to the running task, grant and objective",
       if (mutation === "epoch") epochs.set(agent.id, "replacement");
       if (mutation === "write") project.sharedWrite = false;
       if (mutation === "stop") stop.add(agent.id);
-      if (mutation === "meeting") meeting.set(agent.id, {});
       if (mutation === "lifecycle") lifecycle.add(agent.id);
       release();
       assert.equal((await pending).kind, "reject", mutation);
@@ -8360,7 +8213,6 @@ test("unattended publication is bound to the running task, grant and objective",
       project.sharedWrite = sharedWrite;
       agent.assignmentId = savedAssignment;
       stop.delete(agent.id);
-      meeting.delete(agent.id);
       lifecycle.delete(agent.id);
     }
     Object.defineProperty(room, "isAuthorizedPublishOperation", { configurable: true, value: original });

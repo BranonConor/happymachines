@@ -511,7 +511,7 @@ for await (const line of rl) {
       permissionCalls++;
       return { kind: "reject", feedback: "No approval expected." };
     },
-      undefined, undefined, undefined, undefined, profile, undefined, "", async proposalValue => {
+      undefined, undefined, undefined, undefined, profile, "", async proposalValue => {
         received.push(proposalValue);
         return "Saved and queued two follow-up tasks.";
       });

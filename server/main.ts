@@ -703,59 +703,6 @@ const server = createServer(async (request, response) => {
         await room.retryQueuedPrompt(body.agentId, body.requestId);
         return json(response, 200, room.state);
       }
-      if (url.pathname === "/api/meeting-create" && request.method === "POST") {
-        const body = await payload(request);
-        await room.createMeeting(body as Parameters<typeof room.createMeeting>[0]);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-advance" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string" || body.handoffText !== undefined && typeof body.handoffText !== "string" ||
-          typeof body.requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.requestId)) {
-          throw new Error("Choose a meeting and an optional approved excerpt.");
-        }
-        await room.advanceMeeting(body.meetingId, body.handoffText as string | undefined, body.requestId);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-cancel" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string") throw new Error("Choose a meeting to cancel.");
-        await room.cancelMeeting(body.meetingId);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-draft-plan" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string") throw new Error("Choose a completed team conversation.");
-        const tasks = await room.draftMeetingPlan(body.meetingId);
-        return json(response, 200, { tasks });
-      }
-      if (url.pathname === "/api/meeting-draft-save" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string" || typeof body.revision !== "number" ||
-          typeof body.summary !== "string" || !Array.isArray(body.owners)) {
-          throw new Error("Provide a handoff draft and revision.");
-        }
-        await room.saveMeetingDraft(body.meetingId, body.revision, body.summary,
-          body.owners as { agentId: string; task: string; dependsOn?: string[] }[]);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-finish" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string" || typeof body.summary !== "string" ||
-          !Array.isArray(body.owners)) throw new Error("Provide a meeting decision and owners.");
-        await room.finishMeeting(body.meetingId, body.summary,
-          body.owners as { agentId: string; task: string; dependsOn?: string[] }[]);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-start-followups" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string" ||
-          (body.onlyUnapproved !== undefined && typeof body.onlyUnapproved !== "boolean")) {
-          throw new Error("Choose a completed handoff and a valid start option.");
-        }
-        await room.startMeetingFollowUps(body.meetingId, body.onlyUnapproved === true ? "unapproved" : undefined);
-        return json(response, 200, room.state);
-      }
       if (url.pathname === "/api/meeting-followup-retry" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.meetingId !== "string" || typeof body.agentId !== "string" ||

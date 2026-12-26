@@ -28,8 +28,7 @@ test("Claude MCP tools accept ordered manager plans longer than three tasks", as
     searchCalls++;
     return Response.json({ web: { results: [] } });
   }, () => 10_000);
-  let meeting = false;
-  const server = createHappyMachinesMcpServer({ search, isMeetingTurn: () => meeting,
+  const server = createHappyMachinesMcpServer({ search,
     proposeTeamWork: async value => { received.push(value); return "Saved and queued two follow-up tasks."; } });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "happymachines-test", version: "1.0.0" });
@@ -51,12 +50,6 @@ test("Claude MCP tools accept ordered manager plans longer than three tasks", as
     const deniedResearch = await client.callTool({ name: "research_attached_repository",
       arguments: { repository: "Fixture/fixture", action: "read", path: "README.md" } });
     assert.equal(deniedResearch.isError, true, "registered research still checks repository grants");
-    meeting = true;
-    const denied = await client.callTool({ name: "propose_team_work", arguments: proposal });
-    assert.equal(denied.isError, true);
-    assert.equal(received.length, 1, "Meeting turns cannot trigger ordinary team delegation.");
-    assert.equal((await client.callTool({ name: "search_web", arguments: { query: "second" } })).isError, true);
-    assert.equal(searchCalls, 1);
   } finally {
     await client.close();
     await server.instance.close();
@@ -298,29 +291,6 @@ test("Claude rejects a send if the session closes while its sandbox context is c
   await session.disconnect();
   release();
   await assert.rejects(sending, /session changed/);
-});
-
-test("Claude runtime denies tools during a meeting without requesting user approval", async () => {
-  let queryOptions: Record<string, any> | undefined;
-  const factory = ((args: { prompt: AsyncIterable<SDKUserMessage>; options: Record<string, any> }) => {
-    queryOptions = args.options;
-    return {
-      initializationResult: async () => ({}), close: () => {}, interrupt: async () => {},
-      async *[Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
-        yield { type: "system", subtype: "init", session_id: "meeting-session" } as SDKMessage;
-        for await (const _message of args.prompt) { /* Keep the query open until disconnect closes its input. */ }
-      }
-    };
-  }) as unknown as typeof query;
-  let approvals = 0;
-  const session = await ClaudeCodeSession.start({ cwd: "/workspace", model: "claude-sonnet", token: "oauth-token",
-    sandbox: { enabled: true }, sandboxForDirectory: async cwd => ({ cwd, sandbox: { enabled: true } }),
-    isMeetingTurn: () => true, permission: async () => { approvals++; return { kind: "approve" }; } }, factory);
-  assert.deepEqual(await queryOptions!.canUseTool("Bash", { command: "pwd" }, { toolUseID: "tool-2" }), {
-    behavior: "deny", message: "Meeting handoffs cannot use tools."
-  });
-  assert.equal(approvals, 0);
-  await session.disconnect();
 });
 
 test("Claude sandbox config retains credential denies for scratch, repository and worktree contexts", async () => {

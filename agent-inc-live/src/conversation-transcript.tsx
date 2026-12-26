@@ -58,10 +58,6 @@ type Props = {
   onRunAutomatedReview: (taskId: string, reviewerProfileId: string) => Promise<boolean>;
   onSaveTaskReview: (taskId: string, decision: "accepted" | "changes-requested", criteria: ("met" | "needs-work" | "not-checked")[], note: string, requestId: string) => Promise<boolean>;
   onStartTaskRevision: (taskId: string, requestId: string) => Promise<boolean>;
-  canPlanTeam?: boolean;
-  shouldSuggestTeam?: (request: string) => boolean;
-  plannedTeamTaskIds?: ReadonlySet<string>;
-  onPlanTeam?: (request: string, sourceTask?: AgentTask) => void;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
 };
@@ -69,7 +65,7 @@ type Props = {
 export const ConversationTranscript = memo(function ConversationTranscript({
   sessionId, messages, name, artId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
   onReviewTask, onRunAutomatedReview, onSaveTaskReview, onStartTaskRevision,
-  canPlanTeam = false, shouldSuggestTeam, plannedTeamTaskIds = new Set<string>(), onPlanTeam, onDismissDelegationProposal, onOpenTeammate,
+  onDismissDelegationProposal, onOpenTeammate,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -198,14 +194,6 @@ export const ConversationTranscript = memo(function ConversationTranscript({
           </MessageContent>
         </ShadcnMessage>;
       })}
-      {canPlanTeam && onPlanTeam && run.role === "user" && run.messages.some(message => message.id === latestUserMessageId) && (() => {
-        const request = run.messages.find(message => message.id === latestUserMessageId)?.content;
-        return request?.trim() && !taskByUserMessage.has(latestUserMessageId!) && (!shouldSuggestTeam || shouldSuggestTeam(request)) ? <div className="conversation-team-plan-action">
-          <AppButton type="button" variant="outline" size="sm" onClick={() => onPlanTeam(request)}>
-            <ListChecksIcon aria-hidden="true" /> Plan this request with a team
-          </AppButton>
-        </div> : null;
-      })()}
       </MessageGroup>
       {run.task && <TaskProgress task={run.task} agentName={name} onRunAutomatedReview={onRunAutomatedReview}
         hasLiveActivity={run === traceAnchorRun && (!!visibleTrace || thinkingWithoutMessage)}
@@ -214,8 +202,6 @@ export const ConversationTranscript = memo(function ConversationTranscript({
         attemptCount={attemptsByWorkItem.get(run.task.workItemId ?? run.task.runGroupId ?? run.task.id) ?? 1}
         relatedTasks={relatedTasks} relatedMeetings={relatedMeetings} relatedTaskNames={relatedTaskNames}
         onOpenTeammate={onOpenTeammate}
-        canPlanTeam={canPlanTeam && !plannedTeamTaskIds.has(run.task.id) && (!shouldSuggestTeam || shouldSuggestTeam(run.task.goal))}
-        onPlanTeam={onPlanTeam}
         onDismissDelegationProposal={onDismissDelegationProposal}
         onRetry={onRetryTask} onReview={onReviewTask} onSaveReview={onSaveTaskReview} onStartRevision={onStartTaskRevision} />}
       {run === traceAnchorRun && visibleTrace && <LiveActivityTrace step={visibleTrace} />}
@@ -256,7 +242,7 @@ function LiveActivityTrace({ step }: { step: AgentTraceStep }) {
   </Trace>;
 }
 
-function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeetings, relatedTaskNames, reviewProfiles, defaultReviewerProfileId, hasLiveActivity, canPlanTeam, onPlanTeam, onDismissDelegationProposal, onOpenTeammate, onRetry, onReview, onRunAutomatedReview, onSaveReview, onStartRevision }: {
+function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeetings, relatedTaskNames, reviewProfiles, defaultReviewerProfileId, hasLiveActivity, onDismissDelegationProposal, onOpenTeammate, onRetry, onReview, onRunAutomatedReview, onSaveReview, onStartRevision }: {
   task: AgentTask;
   agentName: string;
   attemptCount: number;
@@ -266,8 +252,6 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
   reviewProfiles: readonly ModelProfile[];
   defaultReviewerProfileId: string;
   hasLiveActivity: boolean;
-  canPlanTeam: boolean;
-  onPlanTeam?: (request: string, sourceTask?: AgentTask) => void;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
   onRetry: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
@@ -452,7 +436,7 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
   const hasWorkDetails = !!(teamOwners.length || activityEvents.length || task.contextSources?.length ||
     task.omittedContextSources?.length || task.delegationProposals?.length || task.publishedPlan ||
     task.verifications?.length || task.diffSnapshot || overlappingTasks.length || task.error ||
-    canReviewResult || task.status === "completed" && canPlanTeam && onPlanTeam);
+    canReviewResult);
   const showStatus = task.status === "running" ? !hasLiveActivity : task.status !== "completed" || attemptCount > 1;
   const hasOutcome = diffFiles.length > 0 || !!latestHarnessCheck || !!latestAgentCheck ||
     teamOwners.length > 0 || pendingTeamDelegations.length > 0;
@@ -788,11 +772,6 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
       <TraceDescription title={event.paths?.join(", ")}>{event.paths?.slice(0, 3).join(", ") || "Additional files changed"}
         {(event.paths?.length ?? 0) > 3 ? ` +${event.paths!.length - 3} more` : ""}</TraceDescription>
     </TraceLine>)}
-    {task.status === "completed" && canPlanTeam && onPlanTeam && <div className="conversation-team-plan-action">
-      <AppButton type="button" variant="outline" size="sm" onClick={() => onPlanTeam(task.goal, task)}>
-        <ListChecksIcon aria-hidden="true" /> Continue with a team
-      </AppButton>
-    </div>}
     {overlappingTasks.map(overlap => <TraceLine key={`${overlap.taskId}:${overlap.files.join("|")}`} className="conversation-task-conflict"
       aria-label={overlap.scopeUnknown
         ? `Possible repository overlap with ${overlap.agentName ?? (overlap.status === "running" ? "another active task" : overlap.status === "partial" ? "a partial task" : "another task")}`

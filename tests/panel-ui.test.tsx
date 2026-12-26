@@ -8,6 +8,11 @@ import { UPGRADES } from "../server/progression.js";
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   : chromium.executablePath();
+const fixtureStyles = () => (existsSync("dist/assets")
+  ? readdirSync("dist/assets").filter(path => path.endsWith(".css")).map(path => `dist/assets/${path}`)
+  : ["agent-inc/app/styles.css", "agent-inc-live/live.css", "agent-inc-live/sdk-chat.css",
+    "agent-inc-live/overview.css", "agent-inc-live/controls.css"])
+  .map(file => readFileSync(file, "utf8")).join("\n");
 
 async function checkDeskChooser() {
     const bundle = await build({
@@ -544,7 +549,8 @@ test("closing combined team changes returns to the manager's Team update with th
         createdAt: now, commit: "d".repeat(40) },
     }],
   };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await chromium.launch({ executablePath: chrome, headless: true,
+    args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     const errors: string[] = [];
@@ -568,11 +574,9 @@ test("closing combined team changes returns to the manager's Team update with th
       return route.fulfill({ status: 404, body: url.pathname });
     });
     await page.goto("http://office.test/");
-    await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
-      "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css"]
-      .map(file => readFileSync(file, "utf8")).join("\n") });
+    await page.addStyleTag({ content: fixtureStyles() });
     await page.getByRole("button", { name: /Manage agents/ }).click();
-    await page.getByRole("tab", { name: "Agents", exact: true }).click();
+    await page.getByRole("button", { name: /People/ }).click();
     await page.getByRole("button", { name: /Open Avery conversation/ }).click();
     const draft = "Please check the combined implementation before publishing.";
     await page.locator("#chat-prompt").fill(draft);
@@ -617,7 +621,8 @@ test("organization chart supports editing delegation teams", {
   };
   const savedTeams: unknown[] = [];
   let failNextSave = true;
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await chromium.launch({ executablePath: chrome, headless: true,
+    args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     const errors: string[] = [];
@@ -661,8 +666,6 @@ test("organization chart supports editing delegation teams", {
       "agent-inc-live/design-system.css", "agent-inc-live/src/organization.css"];
     await page.addStyleTag({ content: styles.map(file => readFileSync(file, "utf8")).join("\n") });
     await page.getByRole("button", { name: /Manage agents/ }).click();
-    await page.getByRole("tab", { name: "Agents", exact: true }).click();
-
     const chart = page.getByRole("region", { name: "Organization chart" });
     assert.equal(await chart.locator(".org-team").count(), 1);
     assert.ok(await chart.getByText("No teammates selected. New automatic assignments are paused.", { exact: true }).count());
@@ -688,7 +691,7 @@ test("organization chart supports editing delegation teams", {
     await chart.getByRole("button", { name: "Configure Casey's team" }).click();
     await page.getByRole("combobox", { name: "Who can receive assignments" }).focus();
     await page.keyboard.press("Space");
-    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
     await page.keyboard.press("Enter");
     const newReport = page.getByRole("checkbox", { name: /Blair/ });
     await newReport.focus();
@@ -716,7 +719,6 @@ test("organization chart supports editing delegation teams", {
     fixture.revision++;
     await page.reload();
     await page.getByRole("button", { name: /Manage agents/ }).click();
-    await page.getByRole("tab", { name: "Agents", exact: true }).click();
     assert.ok(await chart.getByText("Some saved teammates are no longer active. Edit this team to review them.").count());
     await chart.getByRole("button", { name: "Edit Avery's team" }).click();
     assert.equal(await page.getByRole("checkbox", { name: /Drew/ }).getAttribute("aria-checked"), "true");
@@ -726,7 +728,7 @@ test("organization chart supports editing delegation teams", {
   }
 });
 
-test("team continuation recommends the selected manager's roster and keeps a task-linked editable handoff", {
+test("conversations do not offer manual team planning", {
   skip: !existsSync(chrome) && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
@@ -761,104 +763,14 @@ test("team continuation recommends the selected manager's roster and keeps a tas
     ],
     assignments: [], progression: [], projects: [], meetings: [], worktrees: [], tasks: [task],
   };
-  const createRequests: { participantIds: string[]; sourceTaskId?: string }[] = [];
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const manualRequests: string[] = [];
+  const browser = await chromium.launch({ executablePath: chrome, headless: true,
+    args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
-    const errors: string[] = [];
-    page.on("pageerror", error => errors.push(error.message));
-    await page.addInitScript({ content: `window.EventSource = class {
-      onmessage = null; addEventListener() {} close() {}
-    };` });
-    await page.route("http://office.test/**", route => {
-      const { pathname } = new URL(route.request().url());
-      if (pathname === "/") return route.fulfill({
-        contentType: "text/html", body: '<link rel="icon" href="data:,"><div id="root"></div><script src="/office.js"></script>',
-      });
-      if (pathname === "/office.js") return route.fulfill({
-        contentType: "text/javascript", body: bundle.outputFiles[0].text,
-      });
-      if (pathname === "/api/state") return route.fulfill({ json: fixture });
-      if (pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Search off" } });
-      if (pathname === "/api/meeting-create") {
-        const request = route.request().postDataJSON() as { participantIds: string[]; sourceTaskId?: string;
-          kind: "meeting" | "review"; agenda: string; sharedText: string; maxTurns: number };
-        createRequests.push({ participantIds: request.participantIds, sourceTaskId: request.sourceTaskId });
-        fixture.meetings.push({ ...request, id: "linked-meeting", status: "open", sourceAgentId: "manager",
-          nextIndex: 0, turns: [], summary: "", owners: [], createdAt: now, updatedAt: now });
-        fixture.revision++;
-        return route.fulfill({ json: fixture });
-      }
-      if (pathname === "/api/meeting-draft-plan") return route.fulfill({ json: { tasks: [
-        { agentId: "writer", task: "Complete the guide", criteria: ["Ground it in the existing code."], dependsOn: [] },
-      ] } });
-      if (pathname === "/api/meeting-draft-save") return route.fulfill({ json: fixture });
-      return route.fulfill({ status: 404, body: pathname });
+    page.on("request", request => {
+      if (new URL(request.url()).pathname.startsWith("/api/meeting-create")) manualRequests.push(request.url());
     });
-    await page.goto("http://office.test/");
-    await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
-      "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css"]
-      .map(file => readFileSync(file, "utf8")).join("\n") });
-    await page.getByRole("button", { name: /Manage agents/ }).click();
-    await page.getByRole("tab", { name: "Agents", exact: true }).click();
-    await page.getByRole("button", { name: "People", exact: true }).click();
-    await page.getByRole("button", { name: /Open Avery conversation/ }).click();
-    await page.getByRole("button", { name: "Show work details" }).click();
-    await page.getByRole("button", { name: "Continue with a team" }).click();
-
-    const writer = page.getByRole("checkbox", { name: /Blair/ });
-    const reviewer = page.getByRole("checkbox", { name: /Casey/ });
-    assert.equal(await writer.getAttribute("aria-checked"), "true");
-    assert.equal(await reviewer.getAttribute("aria-checked"), "false",
-      "a ready reviewer outside the manager's saved team must not be suggested");
-    await page.getByText("Casey · idle", { exact: true }).click();
-    assert.equal(await reviewer.getAttribute("aria-checked"), "true",
-      "the person creating a manual handoff can still choose an office coworker explicitly");
-
-    await page.getByRole("button", { name: "Create team plan" }).click();
-    await page.getByRole("heading", { name: "Meeting · Continue the completed task with a team" }).waitFor();
-    assert.deepEqual(createRequests, [{
-      participantIds: ["manager", "writer", "reviewer"], sourceTaskId: "source-task",
-    }]);
-    assert.equal(fixture.meetings.length, 1, "one approved creation request produces one durable meeting record");
-    assert.equal(fixture.meetings[0].sourceTaskId, task.id,
-      "the meeting remains linked to the completed task whose continuation it plans");
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
-});
-
-test("an explicitly empty manager team starts without meeting recommendations", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
-}, async () => {
-  const bundle = await build({
-    entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
-    platform: "browser", format: "iife", loader: { ".css": "empty" },
-    define: { "process.env.NODE_ENV": '"production"' },
-  });
-  const now = Date.now();
-  const fixture = {
-    revision: 1, schemaVersion: 6, connected: true, error: null, workspace: "/tmp/fixture",
-    agents: ["manager", "writer", "reviewer"].map((id, deskIndex) => ({
-      id, personaId: id, sessionId: id, assignmentId: id, deskIndex, archived: false,
-      workspace: "/tmp/fixture", workspaceKind: "scratch", phase: "idle", activity: "Ready",
-      createdAt: now, updatedAt: now, messages: [],
-    })),
-    personas: [
-      { id: "manager", name: "Avery", artId: 0, createdAt: now, updatedAt: now, setupCompleted: true,
-        teamMemberIds: [], profile: { instructions: "", workingStyle: "", specialties: [],
-          title: "Engineering lead", rank: "" }, memories: [] },
-      { id: "writer", name: "Blair", artId: 1, createdAt: now, updatedAt: now, setupCompleted: true,
-        profile: { instructions: "", workingStyle: "", specialties: [], title: "Software engineer", rank: "" }, memories: [] },
-      { id: "reviewer", name: "Casey", artId: 2, createdAt: now, updatedAt: now, setupCompleted: true,
-        profile: { instructions: "", workingStyle: "", specialties: [], title: "Quality reviewer", rank: "" }, memories: [] },
-    ],
-    assignments: [], progression: [], projects: [], meetings: [], worktrees: [], tasks: [],
-  };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
-  try {
-    const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript({ content: `window.EventSource = class {
@@ -877,21 +789,14 @@ test("an explicitly empty manager team starts without meeting recommendations", 
       return route.fulfill({ status: 404, body: pathname });
     });
     await page.goto("http://office.test/");
-    await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
-      "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css"]
-      .map(file => readFileSync(file, "utf8")).join("\n") });
+    await page.addStyleTag({ content: fixtureStyles() });
     await page.getByRole("button", { name: /Manage agents/ }).click();
-    await page.getByRole("tab", { name: "Agents", exact: true }).click();
-    await page.getByRole("button", { name: "People", exact: true }).click();
+    await page.getByRole("button", { name: /People/ }).click();
     await page.getByRole("button", { name: /Open Avery conversation/ }).click();
-    await page.locator("#chat-prompt").fill("Review code and document a guide");
-    await page.getByRole("button", { name: "Choose coworkers" }).click();
-
-    assert.equal(await page.getByRole("checkbox", { name: /Blair/ }).getAttribute("aria-checked"), "false");
-    assert.equal(await page.getByRole("checkbox", { name: /Casey/ }).getAttribute("aria-checked"), "false");
-    await page.getByText("Blair · idle", { exact: true }).click();
-    assert.equal(await page.getByRole("checkbox", { name: /Blair/ }).getAttribute("aria-checked"), "true",
-      "an empty roster suppresses suggestions without preventing an explicit manual choice");
+    assert.equal(await page.getByRole("button", { name: "Continue with a team" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Plan this request with a team" }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "Meetings" }).count(), 0);
+    assert.deepEqual(manualRequests, []);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

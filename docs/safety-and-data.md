@@ -165,11 +165,6 @@ Disconnecting Claude Code clears the setup token from the local vault. Revoke
 that token separately in Claude account Settings → Claude Code; this app does
 not have a remote revocation endpoint for Claude setup tokens.
 
-Meetings only forward excerpts you explicitly supply for each turn; prior
-replies and complete transcripts are not automatically forwarded. However,
-the participants' existing sessions retain previously seen private context.
-**A meeting is a human-approved handoff, not an isolated clean room.**
-
 ### Bounded application-output credential redaction
 
 The server keeps a private, process-only literal registry for all connected
@@ -184,9 +179,9 @@ restart, only credentials still in the connection file are known.
 New provider display text is redacted before it enters room state, live chat
 events or room persistence. The covered fields are assistant replies, published
 plan titles, displayed tool names and supported argument/result/error summaries,
-session errors, and their derived task traces, summaries, checkpoints and meeting
-responses. Tool results still retain only typed execution metadata, not raw
-stdout/stderr. Tool-free meeting suggestions redact task/criteria text; advisory
+session errors, and their derived task traces, summaries and checkpoints.
+Tool results still retain only typed execution metadata, not raw
+stdout/stderr. Advisory
 reviews redact summary, criteria notes, finding titles/details and paths. The
 main HTTP request-error response and its corresponding log message use the same
 redactor. Existing configured environment-secret matching is included.
@@ -387,12 +382,10 @@ belong to the approved repository. If either check fails, the agent stays
 disconnected with an error and the files are left in place for inspection; the
 app does not silently reuse, move, or delete them.
 
-Meeting follow-up tasks stay as an editable draft until you finish the handoff.
-Finishing it is the explicit approval: ready tasks then start automatically,
-subject to the team concurrency limit, dependencies, repository access, and
-file-overlap scheduler. Busy or disconnected agents remain queued until they
-are ready. Older saved follow-ups migrate as unapproved and do not start just
-because an older room was opened; they can be started from the handoff record.
+Legacy meeting records remain in saved state. Interrupted manual turns are not
+restarted, and unapproved legacy follow-ups cannot be newly approved. Previously
+approved queued work remains subject to concurrency, dependencies, access, and
+the file-overlap scheduler.
 
 For exact limits, migration behavior, and provenance, see the
 [technical reference](technical-reference.md#safety-and-recovery).

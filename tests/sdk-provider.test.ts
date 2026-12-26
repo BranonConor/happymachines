@@ -13,7 +13,7 @@ import { canonicalGitHubUrl, type RemoteRepository, type RepositorySource } from
 import { sessionModel, validateProfile } from "../server/providers.js";
 import { readWorktreeDiff } from "../server/repository.js";
 import { RoomController } from "../server/room.js";
-import { restrictToolsDuringMeeting, SdkAdapter } from "../server/sdk.js";
+import { SdkAdapter } from "../server/sdk.js";
 import { FileStore } from "../server/storage.js";
 import type { Agent, AgentTask, Meeting } from "../server/types.js";
 import { WebSearch } from "../server/web-search.js";
@@ -25,21 +25,6 @@ async function openReturningRoom(...args: Parameters<typeof RoomController.open>
   if (!await store.read()) await store.write({ workspace, agents: [], connected: false, error: null, revision: 0 });
   return RoomController.open(...args);
 }
-
-test("meeting guard blocks even permission-free custom tools before external calls", async () => {
-  let called = 0;
-  let meeting = true;
-  const tool: Tool = { name: "search_web", description: "External web search", skipPermission: true,
-    parameters: { type: "object", properties: {} },
-    handler: async () => { called++; return "result"; } };
-  const guarded = restrictToolsDuringMeeting([tool], () => meeting)[0];
-  const invoke = () => guarded.handler!({}, {} as Parameters<NonNullable<Tool["handler"]>>[1]);
-  await assert.rejects(async () => await invoke(), /cannot use tools/);
-  assert.equal(called, 0);
-  meeting = false;
-  assert.equal(await invoke(), "result");
-  assert.equal(called, 1);
-});
 
 test("subscription runtimes refuse to resume from a moved or symlinked workspace", async () => {
   const root = await mkdtemp(join(tmpdir(), "happymachines-runtime-path-"));
@@ -206,7 +191,7 @@ test("Copilot create and resume honor SDK authentication status and propagate pr
     const permission = async () => ({ kind: "approve" as const });
     try {
       const created = await adapter.create(workspace, permission, undefined, undefined, undefined, undefined,
-        undefined, undefined, "", async () => "Queued.");
+        undefined, "", async () => "Queued.");
       const toolByName = (name: string) => configuredTools.find(tool => tool.name === name);
       assert.equal(toolByName("propose_team_work")?.skipPermission, true);
       assert.equal(toolByName("search_web")?.skipPermission, true);

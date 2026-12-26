@@ -65,7 +65,6 @@ import { failedMeetingDependency } from "../../server/meeting-dependencies";
 import { TEAM_RECAP_PROMPT } from "../../shared/team-recap";
 import { acceptedHandoffHistory } from "../../shared/achievement-history";
 import { delegationTeamOptions, hasAvailableTeamDelegate, teamSuccessCheckLabel, teamSuccessCheckSummary } from "../../shared/team-delegation";
-import { meetingRecommendationCandidates } from "./meeting-recommendations";
 import { isTaskReviewVersion, pullRequestEvidenceScope, taskHasReviewableChanges, taskReviewHasLaterCodeChanges, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
 import { subscribeToOfficeRoom, type OfficeFeedStatus } from "./office-room-feed";
 import { TaskCheckSession, taskCheckFreshness } from "./task-check-session";
@@ -227,67 +226,6 @@ type MeetingIntegrationPreview = { repository: string; branches: string[];
 type MeetingIntegrationWorktree = NonNullable<Meeting["integrationWorktree"]>;
 type SdkRoom = ServerRoom & { agents: SdkAgent[]; personas?: AgentPersona[]; assignments?: Assignment[];
   projects?: ProjectPolicy[]; meetings?: Meeting[] };
-function createsMeetingDependencyCycle(
-  dependencies: Readonly<Record<string, readonly string[]>>,
-  taskAgentId: string,
-  prerequisiteAgentId: string,
-): boolean {
-  const visited = new Set<string>();
-  const reachesTask = (agentId: string): boolean => {
-    if (agentId === taskAgentId) return true;
-    if (visited.has(agentId)) return false;
-    visited.add(agentId);
-    return (dependencies[agentId] ?? []).some(reachesTask);
-  };
-  return reachesTask(prerequisiteAgentId);
-}
-function explicitMeetingActionItems(sources: readonly string[], participants: readonly { id: string; name: string }[]) {
-  const items: { task: string; agentId?: string; dependsOnAgentId?: string }[] = [];
-  const seen = new Set<string>();
-  for (const source of sources) {
-    let inActionSection = false;
-    for (const line of source.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      const heading = trimmed.replace(/^#{1,4}\s*/, "").replace(/:$/, "").trim();
-      if (/^(?:action items?|next steps?|follow[- ]?ups?|proposed tasks?|task plan|work plan|assignments?)$/i.test(heading)) {
-        inActionSection = true;
-        continue;
-      }
-      if (/^(?:acceptance criteria|done when|definition of done|review criteria|verification|checks?|test plan|risks?|notes?)$/i.test(heading)) {
-        inActionSection = false;
-        continue;
-      }
-      const match = trimmed.match(/^(?:[-*•]\s+|\d+[.)]\s+|\[[ xX]\]\s+)(.+)$/);
-      // Owner-labeled lines are explicit even when they are not formatted as
-      // Markdown bullets (for example, "Nadia West: Update the status page").
-      const candidate = (match?.[1] ?? trimmed).trim();
-      if (!candidate) continue;
-      const label = candidate.match(/^@?\[([^\]]+)\]\s*(?::|—|-)\s*(.+)$/) ??
-        candidate.match(/^@?(.+?)\s*(?::|—|-)\s+(.+)$/);
-      const ownerName = label?.[1]?.trim().replace(/^@/, "").toLocaleLowerCase();
-      const namedOwner = ownerName && participants.find(participant =>
-        participant.name.toLocaleLowerCase() === ownerName);
-      // Generic bullets are task candidates only in an explicit action section.
-      // This avoids treating acceptance checks, risks, or meeting notes as jobs.
-      if (!inActionSection && !namedOwner) continue;
-      const taskText = (namedOwner && label ? label[2] : candidate).trim();
-      // Only create dependency links from an explicit, recognizable participant
-      // name. Natural-language implications are left for the user to review.
-      const dependencyLabel = taskText.match(/\s+\((?:after|depends on)\s*:?\s*([^)]+)\)\s*$/i);
-      const dependencyName = dependencyLabel?.[1]?.trim().toLocaleLowerCase();
-      const dependencyOwner = dependencyName && participants.find(participant =>
-        participant.name.toLocaleLowerCase() === dependencyName);
-      const task = (dependencyOwner && dependencyLabel ? taskText.slice(0, dependencyLabel.index).trim() : taskText).slice(0, 500);
-      const key = task.toLocaleLowerCase().replace(/\s+/g, " ");
-      if (!task || seen.has(key)) continue;
-      seen.add(key);
-      items.push({ task, ...(namedOwner ? { agentId: namedOwner.id } : {}),
-        ...(dependencyOwner ? { dependsOnAgentId: dependencyOwner.id } : {}) });
-      if (items.length >= 12) return items;
-    }
-  }
-  return items;
-}
 type ProviderConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number;
   planUsage: boolean; storageConsentRequired: boolean; disconnected?: boolean; email?: string; name?: string };
 const needsProviderEntry = (room: Pick<ServerRoom, "providerEntry"> | null | undefined) =>
@@ -622,32 +560,8 @@ function LiveOffice() {
   const [teamResultsSeen, setTeamResultsSeen] = useState(readTeamResultsSeen);
   const teamResultsSeenRef = useRef(teamResultsSeen);
   const [agentSearch, setAgentSearch] = useState("");
-  const [meetingKind, setMeetingKind] = useState<Meeting["kind"]>("meeting");
-  const [meetingParticipants, setMeetingParticipants] = useState<string[]>([]);
-  const preparedMeetingDraftRef = useRef(false);
-  const preparedMeetingSourceTaskIdRef = useRef<string | undefined>(undefined);
-  const [meetingAgenda, setMeetingAgenda] = useState("");
-  const [meetingSharedText, setMeetingSharedText] = useState("");
-  const [meetingRepository, setMeetingRepository] = useState("");
-  const [meetingMaxTurns, setMeetingMaxTurns] = useState(4);
-  const [meetingId, setMeetingId] = useState("");
-  const [meetingHandoffs, setMeetingHandoffs] = useState<Record<string, string>>({});
-  const [meetingSummary, setMeetingSummary] = useState("");
-  const [meetingOwners, setMeetingOwners] = useState<Record<string, string>>({});
-  const [meetingDependencies, setMeetingDependencies] = useState<Record<string, string[]>>({});
-  const meetingDraftValues = useRef({ meetingId: "", summary: "", owners: {} as Record<string, string>,
-    dependencies: {} as Record<string, string[]> });
-  const meetingDraftSaveTimers = useRef(new Map<string, number>());
-  const meetingDraftRevisions = useRef(new Map<string, number>());
-  const hydratedMeetingDraft = useRef("");
-  const [meetingDraftNotice, setMeetingDraftNotice] = useState("");
-  const [meetingDraftSave, setMeetingDraftSave] = useState<{
-    meetingId: string; status: "saving" | "saved" | "error";
-  } | null>(null);
   const [meetingBusy, setMeetingBusy] = useState(false);
   const [retryingTeamOwner, setRetryingTeamOwner] = useState<string | null>(null);
-  const [meetingActionPending, setMeetingActionPending] = useState<string | null>(null);
-  const [meetingPlanBusy, setMeetingPlanBusy] = useState(false);
   const [meetingPreviewBusy, setMeetingPreviewBusy] = useState(false);
   const [meetingIntegrationBusy, setMeetingIntegrationBusy] = useState(false);
   const [meetingIntegrationPublishBusy, setMeetingIntegrationPublishBusy] = useState(false);
@@ -693,7 +607,6 @@ function LiveOffice() {
   const legacyQueueMigration = useRef(false);
   const createRequestRef = useRef<{ fingerprint: string; id: string } | null>(null);
   const sendRequestIds = useRef(new Map<string, string>());
-  const meetingTurnRequestIds = useRef(new Map<string, string>());
   const workRetryRequestIds = useRef(new Map<string, string>());
   const stopRequestIds = useRef(new Map<string, string>());
   const [repoHint, setRepoHint] = useState("");
@@ -1242,7 +1155,6 @@ function LiveOffice() {
   };
   const meetingAction = async (path: string, body: Record<string, unknown>): Promise<SdkRoom | null> => {
     setMeetingBusy(true);
-    setMeetingActionPending(path);
     try {
       setActionError("");
       const next = await post(path, body);
@@ -1253,7 +1165,6 @@ function LiveOffice() {
       return null;
     } finally {
       setMeetingBusy(false);
-      setMeetingActionPending(null);
     }
   };
   const previewMeetingBranches = async () => {
@@ -2789,7 +2700,7 @@ function LiveOffice() {
   const canStartAssignment = (agent: SdkAgent) => !agent.archived && agent.phase === "idle" && !lifecycleBusy(agent);
   const meetings = [...(sdkRoom?.meetings ?? [])].sort((a, b) => b.createdAt - a.createdAt);
   const focusedHandoff = meetings.find(item => item.id === handoffRoute?.meetingId);
-  const currentMeeting = focusedHandoff ?? meetings.find(item => item.id === meetingId) ?? meetings[0];
+  const currentMeeting = focusedHandoff;
   const handoffManager = sdkRoom?.agents.find(agent => agent.id === handoffRoute?.managerId && !agent.archived);
   const viewingHandoff = !selected && tab === "meetings" && !!focusedHandoff;
   useLayoutEffect(() => {
@@ -2810,214 +2721,16 @@ function LiveOffice() {
       sdkRoom?.tasks?.some(task => task.id === owner.taskId && !!task.branch)
     ));
   const singleBranchReview = (meetingPreview?.branches.length ?? currentMeeting?.integrationWorktree?.branchCommits.length) === 1;
-  useEffect(() => {
-    meetingDraftValues.current = { meetingId: currentMeeting?.id ?? "", summary: meetingSummary,
-      owners: meetingOwners, dependencies: meetingDependencies };
-  }, [currentMeeting?.id, meetingSummary, meetingOwners, meetingDependencies]);
-  const queueMeetingDraftSave = (meeting: ServerMeeting, summary: string,
-    ownerDrafts: Record<string, string>, dependencyDrafts: Record<string, string[]>) => {
-    const previousTimer = meetingDraftSaveTimers.current.get(meeting.id);
-    if (previousTimer !== undefined) window.clearTimeout(previousTimer);
-    const serverRevision = meeting.draftPlan?.revision ?? 0;
-    const revision = Math.max(meetingDraftRevisions.current.get(meeting.id) ?? 0, serverRevision) + 1;
-    meetingDraftRevisions.current.set(meeting.id, revision);
-    const owners = meeting.participantIds.flatMap(agentId => {
-      const task = ownerDrafts[agentId]?.trim();
-      if (!task) return [];
-      const dependsOn = (dependencyDrafts[agentId] ?? []).filter(id => id !== agentId &&
-        !!ownerDrafts[id]?.trim());
-      return [{ agentId, task, ...(dependsOn.length ? { dependsOn } : {}) }];
-    });
-    setMeetingDraftSave({ meetingId: meeting.id, status: "saving" });
-    const timer = window.setTimeout(() => {
-      meetingDraftSaveTimers.current.delete(meeting.id);
-      void post("meeting-draft-save", { meetingId: meeting.id, revision, summary, owners })
-        .then(() => {
-          if (meetingDraftRevisions.current.get(meeting.id) === revision) {
-            setMeetingDraftSave({ meetingId: meeting.id, status: "saved" });
-          }
-        })
-        .catch(error => {
-          if (meetingDraftRevisions.current.get(meeting.id) === revision) {
-            setMeetingDraftSave({ meetingId: meeting.id, status: "error" });
-            setActionError(error instanceof Error ? error.message : String(error));
-          }
-        });
-    }, 350);
-    meetingDraftSaveTimers.current.set(meeting.id, timer);
-  };
-  useEffect(() => () => {
-    for (const timer of meetingDraftSaveTimers.current.values()) window.clearTimeout(timer);
-    meetingDraftSaveTimers.current.clear();
-  }, []);
-  useEffect(() => {
-    const draft = currentMeeting?.draftPlan;
-    if (!currentMeeting || !draft || hydratedMeetingDraft.current === currentMeeting.id) return;
-    hydratedMeetingDraft.current = currentMeeting.id;
-    meetingDraftRevisions.current.set(currentMeeting.id, draft.revision);
-    setMeetingDraftSave({ meetingId: currentMeeting.id, status: "saved" });
-    setMeetingSummary(draft.summary);
-    setMeetingOwners(Object.fromEntries(draft.owners.map(owner => [owner.agentId, owner.task])));
-    setMeetingDependencies(Object.fromEntries(draft.owners.map(owner => [owner.agentId, owner.dependsOn ?? []])));
-  }, [currentMeeting?.id, currentMeeting?.draftPlan]);
   const meetingName = (id: string) => sdkRoom?.personas?.find(persona => persona.id === id)?.name ??
     agentName(sdkRoom, sdkRoom?.agents.find(agent => agent.id === id));
   const meetingReady = (agent: SdkAgent) => isActive(agent) && canStartAssignment(agent);
-  const selectedMeetingAgents = meetingParticipants.map(id => sdkRoom?.agents.find(agent => agent.id === id));
-  const canCreateMeeting = connected && !meetingBusy && !meetingPlanBusy &&
-    !meetings.some(meeting => meeting.status === "open" || meeting.status === "running") &&
-    (meetingKind !== "review" || !!meetingSharedText.trim()) &&
-    meetingAgenda.trim().length <= 1000 && meetingSharedText.length <= 6000 &&
-    meetingParticipants.length >= 2 &&
-    meetingParticipants.length <= 4 && selectedMeetingAgents.every(agent => agent && meetingReady(agent)) &&
-    !!meetingAgenda.trim() && Number.isInteger(meetingMaxTurns) && meetingMaxTurns >= 1 && meetingMaxTurns <= 8;
-  const meetingTurnPending = currentMeeting?.status === "running";
-  const handoffKey = currentMeeting ? `${currentMeeting.id}:${currentMeeting.nextIndex}` : "";
-  const handoffText = meetingHandoffs[handoffKey]?.trim() ?? "";
-  const nextMeetingAgent = currentMeeting?.participantIds[currentMeeting.nextIndex % currentMeeting.participantIds.length];
-  const nextMeetingParticipant = sdkRoom?.agents.find(agent => agent.id === nextMeetingAgent);
-  const canAdvanceMeeting = connected && !meetingBusy && currentMeeting?.status === "open" &&
-    currentMeeting.nextIndex < currentMeeting.maxTurns &&
-    (currentMeeting.turns.length === 0 || !!handoffText) &&
-    !!nextMeetingParticipant && meetingReady(nextMeetingParticipant);
-  const sceneMeeting = meetings.find(item => item.status === "open" || item.status === "running");
-  const canPlanCurrentRequestWithTeam = !meetingPlanBusy && !!selectedAgent && !selectedAgent.archived &&
-    meetingReady(selectedAgent) && !sceneMeeting && activeAgents.filter(meetingReady).length >= 2;
   const selectedTeam = sdkRoom?.personas?.find(persona => persona.id === selectedAgent?.personaId)?.teamMemberIds;
   const hasAutomaticDelegates = !!selectedAgent && hasAvailableTeamDelegate(selectedAgent.id, selectedTeam,
     activeAgents.filter(meetingReady).map(agent => agent.id));
-  const recommendTeamMates = (request: string) => {
-    if (!sdkRoom || !selectedAgent) return [];
-    const workstreams = requestedWorkstreams(request);
-    const personaFor = (agent: SdkAgent) => sdkRoom.personas?.find(item => item.id === agent.personaId);
-    const selectedPersona = personaFor(selectedAgent);
-    const selectedRole = [selectedPersona?.profile.title, ...(selectedPersona?.profile.specialties ?? [])]
-      .filter(Boolean).join(" ");
-    const uncoveredWorkstreams = workstreams.filter(stream => !stream.fit.test(selectedRole));
-    const available = meetingRecommendationCandidates(activeAgents.filter(meetingReady), selectedAgent.id, selectedTeam)
-      .map(agent => {
-        const persona = personaFor(agent);
-        const role = [persona?.profile.title, ...(persona?.profile.specialties ?? [])].filter(Boolean).join(" ");
-        const matches = workstreams.filter(stream => stream.fit.test(role));
-        return { agent, role, matches };
-      });
-    const recommended: { agent: SdkAgent; match?: typeof teamWorkstreams[number] }[] = [];
-    const targetCount = Math.min(3, Math.max(1, uncoveredWorkstreams.length));
-    for (const workstream of uncoveredWorkstreams) {
-      const candidateIndex = available
-        .map((candidate, index) => ({ candidate, index }))
-        .filter(({ candidate }) => candidate.matches.some(match => match.label === workstream.label))
-        // Prefer a focused specialist for this area so broad generalists remain
-        // available to cover another uncovered workstream.
-        .sort((left, right) => left.candidate.matches.length - right.candidate.matches.length ||
-          (left.candidate.agent.deskIndex ?? 0) - (right.candidate.agent.deskIndex ?? 0))[0]?.index;
-      if (candidateIndex === undefined || recommended.length >= targetCount) continue;
-      const [candidate] = available.splice(candidateIndex, 1);
-      recommended.push({ agent: candidate.agent, match: workstream });
-    }
-    while (recommended.length < targetCount && available.length) {
-      const candidate = available
-        .map((item, index) => ({ item, index }))
-        .sort((left, right) => right.item.matches.length - left.item.matches.length ||
-          (left.item.agent.deskIndex ?? 0) - (right.item.agent.deskIndex ?? 0))[0];
-      if (!candidate) break;
-      const [item] = available.splice(candidate.index, 1);
-      recommended.push({ agent: item.agent, match: item.matches[0] });
-    }
-    return recommended;
-  };
-  const planCurrentRequestWithTeam = (request: string, sourceTask?: AgentTask) => {
-    if (!canPlanCurrentRequestWithTeam || !selectedAgent) return;
-    const recommended = recommendTeamMates(request);
-    const participantIds = [selectedAgent.id, ...recommended.map(item => item.agent.id)];
-    preparedMeetingDraftRef.current = true;
-    preparedMeetingSourceTaskIdRef.current = sourceTask?.id;
-    const continuation = "Continue from the saved branch and checkpoint. Do not repeat completed work; identify and handle only remaining work.";
-    const evidence = sourceTask ? [
-      `Original request: ${sourceTask.goal.slice(0, 3000)}`,
-      sourceTask.checkpoint?.summary && `Completed work checkpoint: ${sourceTask.checkpoint.summary.slice(0, 700)}`,
-      sourceTask.branch && `Working branch: ${sourceTask.branch}`,
-      sourceTask.diffSnapshot?.files.length && `Changes already made: ${sourceTask.diffSnapshot.files.slice(0, 16).map(file =>
-        `${file.status} ${file.path} (+${file.additions}/−${file.deletions})`).join(", ")}`,
-      sourceTask.verifications?.length && `Checks already run: ${sourceTask.verifications.slice(0, 3).map(check =>
-        `${check.result}: ${check.summary.slice(0, 250)}`).join("; ")}`,
-    ].filter(Boolean).join("\n") : request;
-    const continuationContext = sourceTask ? `${evidence.slice(0, 6000 - continuation.length - 2).trimEnd()}\n\n${continuation}` : evidence.slice(0, 6000);
-    const contextWasShortened = sourceTask
-      ? sourceTask.goal.length > 3000 || (sourceTask.diffSnapshot?.files.length ?? 0) > 16 ||
-        (sourceTask.verifications?.length ?? 0) > 3 || evidence.length + continuation.length + 2 > 6000
-      : request.length > 6000;
-    const sharedExcerpt = continuationContext;
-    setMeetingKind("meeting");
-    setMeetingParticipants(participantIds);
-    setMeetingAgenda(sourceTask ? "Continue the completed task with a team" : "Work together on this request");
-    setMeetingSharedText(sharedExcerpt);
-    setMeetingSummary(sourceTask ? "Continue from the completed agent's saved work and plan the remaining work." : "Plan based on the user's request.");
-    setMeetingRepository("");
-    setMeetingId("");
-    setMeetingDraftNotice(contextWasShortened
-      ? "The task context was shortened to fit the sharing limit. Its continuation instructions and key evidence are included. Review it before creating the handoff; nothing has been sent to the team yet."
-      : recommended.length
-        ? `${recommended.map(item => meetingName(item.agent.id)).join(", ")} ${recommended.length === 1 ? "is" : "are"} suggested${recommended.some(item => item.match) ? ` for ${recommended.filter(item => item.match).map(item => `${meetingName(item.agent.id)} · ${item.match!.label}`).join(", ")}` : " as available teammates"}. Review the team and shared request, then create a plan. Nothing starts until you finish the handoff.`
-        : "Only this request is prefilled for sharing. Review or edit it, choose teammates, then create a plan. You can edit the suggested tasks before any work starts.");
-    unfocusActor();
-    setTab("meetings");
-    setPanelOpen(true);
-  };
-  const createMeeting = async () => {
-    if (!canCreateMeeting) return;
-    const keepPreparedRequestSummary = preparedMeetingDraftRef.current;
-    const existing = new Set((sdkRoom?.meetings ?? []).map(item => item.id));
-    const next = await meetingAction("meeting-create", {
-      kind: meetingKind, participantIds: meetingParticipants, agenda: meetingAgenda.trim(),
-      sharedText: meetingSharedText.trim(), ...(meetingRepository.trim() ? { repository: meetingRepository.trim() } : {}),
-      maxTurns: meetingMaxTurns, ...(preparedMeetingSourceTaskIdRef.current ? { sourceTaskId: preparedMeetingSourceTaskIdRef.current } : {}),
-    });
-    if (next) {
-      const created = next.meetings?.find(item => !existing.has(item.id));
-      if (created) {
-        setMeetingId(created.id);
-        // The form state below is authoritative until the first saved-draft
-        // event returns; don't hydrate it from that echo and clobber typing.
-        hydratedMeetingDraft.current = created.id;
-        queueMeetingDraftSave(created, keepPreparedRequestSummary ? meetingSummary : "", {}, {});
-        if (keepPreparedRequestSummary) void suggestMeetingPlan(created, true);
-      }
-      setMeetingParticipants([]);
-      setMeetingAgenda("");
-      setMeetingSharedText("");
-      setMeetingRepository("");
-      if (!keepPreparedRequestSummary) setMeetingSummary("");
-      preparedMeetingDraftRef.current = false;
-      preparedMeetingSourceTaskIdRef.current = undefined;
-      setMeetingOwners({});
-      setMeetingDependencies({});
-      setMeetingDraftNotice(keepPreparedRequestSummary && created
-        ? "Team selected. Preparing an editable plan from the request; no work starts until you finish the handoff."
-        : "");
-    }
-  };
-  const selectMeeting = (meeting: Meeting) => {
-    // Plan suggestions update the currently displayed owner/dependency draft.
-    // Keep that draft attached to its handoff until the request settles; otherwise
-    // a late response could be merged into a different handoff's form.
-    if (meetingPlanBusy) return;
-    setMeetingId(meeting.id);
-    setMeetingPreview(current => current?.meetingId === meeting.id ? current : null);
-    const owners = meeting.draftPlan?.owners ?? meeting.owners;
-    setMeetingSummary(meeting.draftPlan?.summary ?? meeting.summary);
-    setMeetingOwners(Object.fromEntries(owners.map(owner => [owner.agentId, owner.task])));
-    setMeetingDependencies(Object.fromEntries(owners.map(owner => [owner.agentId, owner.dependsOn ?? []])));
-    hydratedMeetingDraft.current = meeting.id;
-    if (meeting.draftPlan) meetingDraftRevisions.current.set(meeting.id, meeting.draftPlan.revision);
-    setMeetingDraftSave(meeting.draftPlan ? { meetingId: meeting.id, status: "saved" } : null);
-    setMeetingDraftNotice("");
-  };
   const openTeamHandoff = (meeting: Meeting, managerId?: string) => {
-    if (meetingPlanBusy) return;
     closeCanvasImmediately();
     unfocusActor();
-    if (meetingId !== meeting.id) selectMeeting(meeting);
+    setMeetingPreview(current => current?.meetingId === meeting.id ? current : null);
     setHandoffRoute({ meetingId: meeting.id, managerId });
     setTab("meetings");
     setPanelOpen(true);
@@ -3042,160 +2755,6 @@ function LiveOffice() {
     }
     if (owner.id !== managerId) setTeamDrilldown({ managerId, teammateId: owner.id });
   };
-  const draftMeetingTasks = () => {
-    if (!currentMeeting) return;
-    const participants = currentMeeting.participantIds.map(id => ({
-      id, name: meetingName(id),
-    }));
-    const items = explicitMeetingActionItems([
-      meetingSummary,
-      ...currentMeeting.turns.map(turn => turn.response),
-    ], participants);
-    const availableOwners = participants.map(participant => participant.id)
-      .filter(agentId => !meetingOwners[agentId]?.trim());
-    if (!items.length) {
-      setMeetingDraftNotice("Add a Next steps or Action items section, or label an item with an agent’s name, then draft again.");
-      return;
-    }
-    const drafts = new Map<string, string[]>();
-    const draftedDependencies = new Map<string, Set<string>>();
-    for (const item of items) {
-      const agentId = item.agentId
-        ? item.agentId
-        : availableOwners.find(candidate => !meetingOwners[candidate]?.trim() && !drafts.has(candidate));
-      if (!agentId) continue;
-      const assigned = drafts.get(agentId) ?? [];
-      if (!assigned.some(task => task.toLocaleLowerCase() === item.task.toLocaleLowerCase())) assigned.push(item.task);
-      drafts.set(agentId, assigned);
-      if (item.dependsOnAgentId && item.dependsOnAgentId !== agentId) {
-        const dependencies = draftedDependencies.get(agentId) ?? new Set<string>();
-        dependencies.add(item.dependsOnAgentId);
-        draftedDependencies.set(agentId, dependencies);
-      }
-    }
-    const nextOwners = { ...meetingOwners };
-    for (const [agentId, tasks] of drafts) {
-      const existing = nextOwners[agentId]?.trim() ?? "";
-      const additions = tasks.filter(task => !existing.toLocaleLowerCase().includes(task.toLocaleLowerCase()));
-      if (additions.length) nextOwners[agentId] = [existing, ...additions.map(task => `- ${task}`)].filter(Boolean).join("\n");
-    }
-    setMeetingOwners(nextOwners);
-    let ignoredDependencyCount = 0;
-    if (draftedDependencies.size) {
-      const next = Object.fromEntries(Object.entries(meetingDependencies).map(([agentId, values]) =>
-        [agentId, [...values]]));
-      for (const [agentId, dependencies] of draftedDependencies) {
-        const current = [...(next[agentId] ?? [])];
-        for (const dependencyId of dependencies) {
-          if (current.includes(dependencyId)) continue;
-          if (createsMeetingDependencyCycle(next, agentId, dependencyId)) {
-            ignoredDependencyCount++;
-            continue;
-          }
-          current.push(dependencyId);
-        }
-        next[agentId] = current;
-      }
-      setMeetingDependencies(next);
-      queueMeetingDraftSave(currentMeeting, meetingSummary, nextOwners, next);
-    } else {
-      queueMeetingDraftSave(currentMeeting, meetingSummary, nextOwners, meetingDependencies);
-    }
-    const draftedCount = [...drafts.values()].reduce((count, tasks) => count + tasks.length, 0);
-    setMeetingDraftNotice(`Drafted ${draftedCount} action item${draftedCount === 1 ? "" : "s"} across ${drafts.size} agent${drafts.size === 1 ? "" : "s"}. Review the briefs and set any dependencies before starting.` +
-      (draftedCount < items.length ? ` ${items.length - draftedCount} item${items.length - draftedCount === 1 ? "" : "s"} could not be assigned; add another participant or assign it manually.` : "") +
-      (ignoredDependencyCount ? ` ${ignoredDependencyCount} dependency link${ignoredDependencyCount === 1 ? " was" : "s were"} skipped because it would create a cycle.` : ""));
-  };
-  const suggestMeetingPlan = async (targetMeeting = currentMeeting, creatingPlan = false) => {
-    if (!targetMeeting || meetingPlanBusy) return;
-    setMeetingPlanBusy(true);
-    setMeetingDraftNotice(creatingPlan
-      ? "Preparing an editable plan from the shared request. No work starts until you finish the handoff."
-      : "");
-    setActionError("");
-    try {
-      const response = await apiFetch("/api/meeting-draft-plan", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ meetingId: targetMeeting.id }),
-      });
-      const data = await response.json() as { tasks?: { agentId: string; task: string; criteria: string[]; dependsOn: string[] }[]; error?: string };
-      if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
-      const participantIds = new Set(targetMeeting.participantIds);
-      const tasks = (data.tasks ?? []).filter(item => participantIds.has(item.agentId) && item.task.trim());
-      if (!tasks.length) throw new Error("The model returned no usable tasks. Try drafting from action items instead.");
-      const byOwner = new Map<string, string[]>();
-      const dependencies = new Map<string, Set<string>>();
-      for (const item of tasks) {
-        const brief = [item.task.trim(), ...item.criteria.map(check => check.trim()).filter(Boolean).map(check => `- [ ] ${check}`)].join("\n");
-        const current = byOwner.get(item.agentId) ?? [];
-        current.push(brief);
-        byOwner.set(item.agentId, current);
-        for (const dependencyId of item.dependsOn) {
-          if (participantIds.has(dependencyId) && dependencyId !== item.agentId) {
-            const currentDependencies = dependencies.get(item.agentId) ?? new Set<string>();
-            currentDependencies.add(dependencyId);
-            dependencies.set(item.agentId, currentDependencies);
-          }
-        }
-      }
-      const latestDraft = meetingDraftValues.current;
-      if (latestDraft.meetingId !== targetMeeting.id) {
-        throw new Error("The selected handoff changed while the plan was being prepared. Draft again from the current handoff.");
-      }
-      const nextOwners = { ...latestDraft.owners };
-      for (const [agentId, briefs] of byOwner) {
-        const existing = nextOwners[agentId]?.trim() ?? "";
-        const additions = briefs.filter(brief => !existing.toLocaleLowerCase().includes(brief.toLocaleLowerCase()));
-        if (additions.length) nextOwners[agentId] = [existing, ...additions].filter(Boolean).join("\n\n");
-      }
-      setMeetingOwners(nextOwners);
-      let skippedDependencies = 0;
-      const nextDependencies = Object.fromEntries(Object.entries(latestDraft.dependencies).map(([agentId, values]) =>
-        [agentId, [...values]]));
-      for (const [agentId, proposed] of dependencies) {
-        const values = nextDependencies[agentId] ?? [];
-        for (const dependencyId of proposed) {
-          if (values.includes(dependencyId)) continue;
-          if (createsMeetingDependencyCycle(nextDependencies, agentId, dependencyId)) { skippedDependencies++; continue; }
-          values.push(dependencyId);
-        }
-        nextDependencies[agentId] = values;
-      }
-      setMeetingDependencies(nextDependencies);
-      queueMeetingDraftSave(targetMeeting, latestDraft.summary, nextOwners, nextDependencies);
-      const ownersCount = byOwner.size;
-      setMeetingDraftNotice(`Suggested ${tasks.length} task${tasks.length === 1 ? "" : "s"} for ${ownersCount} agent${ownersCount === 1 ? "" : "s"}. Review and edit every brief before finishing the handoff; nothing has started.` +
-        (skippedDependencies ? ` ${skippedDependencies} dependency link${skippedDependencies === 1 ? " was" : "s were"} skipped because it would create a cycle.` : ""));
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      // A late request should never write an error into a different handoff's form.
-      if (meetingDraftValues.current.meetingId === targetMeeting.id) {
-        setMeetingDraftNotice(`Couldn’t suggest a plan: ${reason} You can retry, or draft tasks from written action items instead.`);
-      }
-    } finally {
-      setMeetingPlanBusy(false);
-    }
-  };
-  const finishMeeting = async () => {
-    if (!currentMeeting || !meetingSummary.trim()) return;
-    const pendingSave = meetingDraftSaveTimers.current.get(currentMeeting.id);
-    if (pendingSave !== undefined) window.clearTimeout(pendingSave);
-    meetingDraftSaveTimers.current.delete(currentMeeting.id);
-    await meetingAction("meeting-finish", {
-      meetingId: currentMeeting.id, summary: meetingSummary.trim(),
-      owners: currentMeeting.participantIds.flatMap(agentId => {
-        const task = meetingOwners[agentId]?.trim();
-        if (!task) return [];
-        const dependsOn = (meetingDependencies[agentId] ?? []).filter(dependencyId =>
-          !!meetingOwners[dependencyId]?.trim());
-        return [{ agentId, task, ...(dependsOn.length ? { dependsOn } : {}) }];
-      }),
-    });
-  };
-  const startMeetingFollowUps = async () => {
-    if (!currentMeeting || meetingBusy) return;
-    await meetingAction("meeting-start-followups", { meetingId: currentMeeting.id, onlyUnapproved: true });
-  };
   const retryTeamOwner = async (meetingId: string, agentId: string, taskId: string | null) => {
     if (meetingBusy || !connected) return;
     setRetryingTeamOwner(`${meetingId}:${agentId}`);
@@ -3207,27 +2766,6 @@ function LiveOffice() {
     setRecoveryRetryingId(agentId);
     try { await act("retry", { agentId }); }
     finally { setRecoveryRetryingId(null); }
-  };
-  const advanceMeeting = async () => {
-    if (!currentMeeting || !canAdvanceMeeting) return;
-    const id = currentMeeting.id;
-    const key = handoffKey;
-    const storageKey = `happymachines:meeting-turn:${key}`;
-    let requestId = meetingTurnRequestIds.current.get(key);
-    if (!requestId) {
-      try { requestId = sessionStorage.getItem(storageKey) ?? undefined; } catch { /* private browsing may block storage */ }
-    }
-    requestId ??= crypto.randomUUID();
-    meetingTurnRequestIds.current.set(key, requestId);
-    try { sessionStorage.setItem(storageKey, requestId); } catch { /* in-memory retry remains available */ }
-    const next = await meetingAction("meeting-advance", {
-      meetingId: id, requestId, ...(handoffText ? { handoffText } : {}),
-    });
-    if (next) {
-      meetingTurnRequestIds.current.delete(key);
-      try { sessionStorage.removeItem(storageKey); } catch { /* storage is optional */ }
-      setMeetingHandoffs(handoffs => ({ ...handoffs, [key]: "" }));
-    }
   };
   const startProfileEdit = (persona: AgentPersona) => {
     if (selectedAgent?.personaId === persona.id && !settingsOpen) {
@@ -4287,30 +3825,10 @@ function LiveOffice() {
         .outcome-dialog textarea, .outcome-dialog select { width: 100%; }
         .meeting-panel { display: grid; gap: 0; padding: 0 0 32px; }
         .meeting-panel h3 { margin: 0; }
-        .meeting-intro h3 { margin: 6px 0 8px; }
         .meeting-panel p { margin: 0; }
-        .meeting-panel form, .meeting-detail { display: grid; gap: 16px; }
-        .meeting-panel label { display: grid; gap: 5px; }
-        .meeting-panel input:not([type="checkbox"]), .meeting-panel textarea {
-          width: 100%; min-width: 0; }
-        .meeting-panel textarea { resize: vertical; }
-        .meeting-panel fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
-        .meeting-panel fieldset legend { padding: 0 4px; font-weight: 600; }
-        .meeting-panel fieldset label { display: flex; min-height: 32px; align-items: center; gap: 8px; }
-        .meeting-panel fieldset input { flex: none; }
-        .meeting-panel .meeting-owners label { display: grid; }
-        .meeting-panel .meeting-owner-plan { display: grid; gap: 7px; padding: 9px 0; border-bottom: 1px solid var(--border); }
-        .meeting-panel .meeting-task-draft { display: grid; justify-items: start; gap: 6px; }
-        .meeting-panel .meeting-task-draft small { color: var(--muted-foreground); }
-        .meeting-panel .meeting-dependency-options { display: flex; flex-wrap: wrap; gap: 7px 14px; }
-        .meeting-panel .meeting-owners .meeting-dependency-choice { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: .9em; }
+        .meeting-detail { display: grid; gap: 16px; }
         .meeting-panel button { cursor: pointer; }
         .meeting-panel button:disabled { opacity: .55; cursor: not-allowed; }
-        .meeting-panel .meeting-list { display: grid; gap: 6px; margin-top: 12px; }
-        .meeting-panel .meeting-list button { display: grid; height: auto; min-height: 56px; justify-items: start; gap: 3px; padding: 10px 12px; white-space: normal; text-align: left; }
-        .meeting-panel .meeting-list button[aria-current="true"] { border-color: var(--foreground); background: var(--secondary); }
-        .meeting-panel .meeting-list button strong { overflow-wrap: anywhere; }
-        .meeting-panel .meeting-list button small { color: var(--muted-foreground); }
         .meeting-panel .meeting-owner-work { display: grid; gap: 7px; padding: 10px 0; border-bottom: 1px solid var(--border); }
         .meeting-panel .meeting-integration-preview { display: grid; gap: 8px; margin: 12px 0 18px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
         .meeting-panel .meeting-integration-results { display: grid; gap: 8px; margin-top: 4px; }
@@ -4343,13 +3861,6 @@ function LiveOffice() {
         .meeting-panel .meeting-owner-review { display: grid; justify-items: start; gap: 5px; }
         .meeting-panel .meeting-owner-review small { color: var(--muted-foreground); overflow-wrap: anywhere; }
         .meeting-panel .meeting-owner-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .meeting-panel .meeting-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-        .meeting-panel .meeting-turn { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow-wrap: anywhere; }
-        .meeting-panel .meeting-turn > strong { color: var(--muted-foreground); font-size: .75rem; }
-        .meeting-panel .meeting-status { width: fit-content; padding: 6px 9px; }
-        .meeting-options-panel { display: grid; gap: 11px; padding: 10px 0; }
-        .meeting-options-panel[hidden] { display: none; }
-        .live-shell .keyboard-agent-target[data-meeting-participant="true"]::after { position: absolute; right: -3px; top: -3px; }
       `}</style>
       <header className="topbar">
         <div className="identity">
@@ -4575,7 +4086,6 @@ function LiveOffice() {
             </div>
             {activeAgents.map(agent => {
               const actor = actors.find(item => item.key === agent.sessionId);
-              const inMeeting = sceneMeeting?.participantIds.includes(agent.id) ?? false;
               const teamStatus = teamCoordinationByAgent.get(agent.id);
               return <div key={agent.id} hidden className="keyboard-agent-actions" ref={target => {
                 if (target) agentFocusTargets.current.set(agent.deskIndex, target);
@@ -4583,14 +4093,13 @@ function LiveOffice() {
               }}>
                 <button type="button" className="keyboard-agent-target"
                   data-agent-desk={agent.deskIndex}
-                  data-meeting-participant={inMeeting || undefined}
-                  aria-label={`Chat with ${actor?.name ?? "agent"} at desk ${agent.deskIndex + 1}${inMeeting ? `; in ${sceneMeeting?.kind}` : ""}`}
+                  aria-label={`Chat with ${actor?.name ?? "agent"} at desk ${agent.deskIndex + 1}`}
                   onFocus={() => {
                     try {
                       const point = worldRef.current?.projectAgent(agent.deskIndex);
                       hoverDeskRef.current = agent.deskIndex;
                       if (point && actor) setHover({ sessionId: actor.key,
-                        name: `${actor.name}${inMeeting ? ` · ${sceneMeeting?.kind}` : ""}`, ...point });
+                        name: `${actor.name}`, ...point });
                     } catch (error) { reportSceneFailure.current?.(error); }
                   }}
                   onBlur={() => {
@@ -4608,12 +4117,6 @@ function LiveOffice() {
                   </Button>}
               </div>;
             })}
-            {sceneMeeting && <div className="world-callout live-callout" role="status" aria-live="polite">
-              <AppButton variant="ghost" type="button" className="office-status-link"
-                onClick={() => openTeamHandoff(sceneMeeting)}>
-                {sceneMeeting.kind === "review" ? "Review" : "Meeting"} · {sceneMeeting.participantIds.length} agents
-              </AppButton>
-            </div>}
           </div>
         </section>
         <DrawerContent id="system-panel" container={drawerPortalContainer}
@@ -4637,7 +4140,7 @@ function LiveOffice() {
             "--hm-chat-column-width": `min(${preferredChatWidth}px, calc(100vw - 24px))` } as React.CSSProperties}
           role="complementary"
           aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${setupOpen ? "profile setup" : settingsOpen ? "settings" : "conversation"}` :
-            tab === "store" ? "Store" : tab === "meetings" ? focusedHandoff ? "Handoff" : "Meetings" : "Agents"}
+            tab === "store" ? "Store" : tab === "meetings" ? "Handoff" : "Agents"}
           aria-hidden={!panelOpen} inert={!panelOpen}>
           <ResizablePanelGroup groupRef={canvasGroupRef} id="agent-panel-split" orientation="horizontal"
             defaultLayout={{ codeCanvas: 0, conversation: 100 }} className="agent-panel-split">
@@ -4922,16 +4425,16 @@ function LiveOffice() {
                     focusedHandoff ? "Back to handoff" :
                       returnManager ? `Back to ${agentName(sdkRoom, returnManager)}` : "Back to agents"}><ArrowLeftIcon aria-hidden="true" /></IconButton> :
                 tab === "meetings" && focusedHandoff ? <IconButton type="button" className="chat-back"
-                  aria-label={handoffManager ? `Back to ${agentName(sdkRoom, handoffManager)}’s team update` : "Back to meetings"}
+                  aria-label={handoffManager ? `Back to ${agentName(sdkRoom, handoffManager)}’s team update` : "Back to agents"}
                   onClick={() => {
                     if (handoffManager) selectActor(handoffManager.sessionId, { openTeamUpdate: true });
-                    else setHandoffRoute(null);
+                    else backToActivity();
                   }}><ArrowLeftIcon aria-hidden="true" /></IconButton> : (tab === "store" || newHireOpen) &&
                 <IconButton ref={storeBack} type="button" className="chat-back"
                   onClick={() => { if (newHireOpen) { setNewHireOpen(false); setActionError(""); } else backToOverview(); }}
                   aria-label={newHireOpen ? "Back to agents" : "Back to Overview"}><ArrowLeftIcon aria-hidden="true" /></IconButton>}
               <h2>{newHireOpen ? "Add agent" : selectedAgent ? settingsOpen ? "Agent settings" : setupOpen && selectedPersona?.setupCompleted !== false ?
-                "Edit agent" : selectedActor?.name : tab === "store" ? "Store" : tab === "meetings" ? focusedHandoff ? "Handoff" : "Meetings" : "Agents"}</h2>
+                "Edit agent" : selectedActor?.name : tab === "store" ? "Store" : tab === "meetings" ? "Handoff" : "Agents"}</h2>
               {selectedAgent && !(showTeamUpdate && selectedAgent.phase === "idle") &&
                 <Badge variant="secondary" className={`activity-tag chat-status status-${selectedActor?.status}`}>
                   {selectedAgent.archived ? "Archived" :
@@ -5236,7 +4739,7 @@ function LiveOffice() {
                         </div>}
                         {meeting && <Button type="button" variant="ghost" size="xs" className="self-start"
                           aria-label={`Open handoff for ${update.goal}`}
-                          disabled={meetingPlanBusy} onClick={() => {
+                          onClick={() => {
                             markTeamResultsSeen(selectedAgent.id, selectedTeamStatus.newestUnseenResult);
                             openTeamHandoff(meeting, selectedAgent.id);
                           }}>
@@ -5269,13 +4772,6 @@ function LiveOffice() {
               </DrawerClose>
             </div>
           </div>
-          {!selectedAgent && !focusedHandoff && !newHireOpen && tab !== "store" && <Tabs className="activity-tabs-shell" value={tab}
-            onValueChange={value => { if (value === "agents" || value === "meetings") setTab(value); }}>
-            <TabsList aria-label="Manage views" className="activity-tabs-list">
-              <TabsTrigger value="agents" className="activity-tab"><UsersIcon aria-hidden="true" />Agents</TabsTrigger>
-              <TabsTrigger value="meetings" className="activity-tab"><Clock3Icon aria-hidden="true" />Meetings</TabsTrigger>
-            </TabsList>
-          </Tabs>}
           {activeTaskReview ? <section id="computer-task-review" aria-labelledby="computer-task-review-heading"
             className="min-h-0 flex-1 overflow-y-auto p-4">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -5379,193 +4875,11 @@ function LiveOffice() {
               </section>
             )}
             {!selectedAgent && tab === "meetings" && (
-              <section className="activity-view meeting-panel" aria-label={focusedHandoff ? "Team handoff" : "Manual meetings and reviews"}>
-                {!focusedHandoff && <div className="meeting-intro panel-section">
-                  <span className="overview-group-label">Collaborate</span>
-                  <h3>Meetings & reviews</h3>
-                  <p>Choose 2–4 available agents. You decide what to share and approve each turn.
-                    Chats and repository permissions are never shared automatically.</p>
-                </div>}
-                {!focusedHandoff && <form className="panel-section" onSubmit={event => { event.preventDefault(); void createMeeting(); }}>
-                  <h3>New handoff</h3>
-                  <SelectField label="Format" value={meetingKind} disabled={meetingBusy}
-                    onValueChange={setMeetingKind} options={[
-                      { value: "meeting", label: "Meeting" }, { value: "review", label: "Review" },
-                    ]} />
-                  <fieldset>
-                    <legend>Participants · select 2–4 active, idle agents</legend>
-                    {activeAgents.length === 0 && <small>No agents at desks yet. Add an agent in the Agents tab to begin.</small>}
-                    {activeAgents.map(agent => {
-                      const checked = meetingParticipants.includes(agent.id);
-                      return <label key={agent.id}>
-                        <Checkbox checked={checked}
-                          disabled={meetingBusy || !connected || (!checked && (!meetingReady(agent) || meetingParticipants.length >= 4))}
-                          onCheckedChange={() => setMeetingParticipants(ids => checked ?
-                            ids.filter(id => id !== agent.id) : [...ids, agent.id])} />
-                        {agentName(sdkRoom, agent)} · {agent.phase}{!meetingReady(agent) ? " (unavailable)" : ""}
-                      </label>;
-                    })}
-                    <small>{meetingParticipants.length}/4 selected. Participants must be idle when created.</small>
-                  </fieldset>
-                  <label>Agenda
-                    <Textarea required rows={2} maxLength={1000} value={meetingAgenda}
-                      onChange={event => setMeetingAgenda(event.target.value)} placeholder="What should the agents discuss or review?" />
-                  </label>
-                  <label>Excerpts to share explicitly {meetingKind === "review" ? "(required for review)" : "(optional)"}
-                    <Textarea rows={3} maxLength={6000} required={meetingKind === "review"} value={meetingSharedText}
-                      onChange={event => setMeetingSharedText(event.target.value)}
-                      placeholder="Paste only the facts or snippets these agents should see." />
-                  </label>
-                  {meetingDraftNotice && <small className="meeting-draft-notice" role="status">{meetingDraftNotice}</small>}
-                  <Disclosure.Root className="meeting-options">
-                    <Disclosure.Trigger className="overview-disclosure">More options</Disclosure.Trigger>
-                    <Disclosure.Panel className="ui-disclosure-panel meeting-options-panel">
-                      <label>Repository context (optional; does not grant access)
-                        <Input type="text" maxLength={240} value={meetingRepository}
-                          onChange={event => setMeetingRepository(event.target.value)} placeholder="owner/repo" />
-                      </label>
-                      <SelectField label="Maximum approved turns" value={meetingMaxTurns}
-                        onValueChange={setMeetingMaxTurns}
-                        options={Array.from({ length: 8 }, (_, index) => ({
-                          value: index + 1, label: String(index + 1),
-                        }))} />
-                    </Disclosure.Panel>
-                  </Disclosure.Root>
-                  <AppButton type="submit" className="meeting-primary" disabled={!canCreateMeeting}>
-                    {meetingBusy ? "Saving…" : preparedMeetingDraftRef.current ? "Create team plan" : "Create handoff"}</AppButton>
-                </form>}
-                {!focusedHandoff && meetings.length > 0 && <div className="panel-section meeting-records">
-                  <h3>Handoffs</h3>
-                  <div className="meeting-list" aria-label="Recorded handoffs">
-                    {meetings.map(meeting => <AppButton type="button" variant="outline" key={meeting.id}
-                      disabled={meetingPlanBusy}
-                      aria-current={currentMeeting?.id === meeting.id}
-                      onClick={() => selectMeeting(meeting)}>
-                      <strong>{meeting.agenda}</strong>
-                      <small>{meeting.kind === "review" ? "Review" : "Meeting"} · {meeting.status} · {meeting.turns.length}/{meeting.maxTurns} turns</small>
-                    </AppButton>)}
-                  </div>
-                </div>}
-                {currentMeeting && <div className="meeting-detail panel-section" key={currentMeeting.id}>
+              <section className="activity-view meeting-panel" aria-label="Team handoff">
+                {focusedHandoff && currentMeeting && <div className="meeting-detail panel-section" key={currentMeeting.id}>
                   <h3 ref={handoffHeading} tabIndex={focusedHandoff ? -1 : undefined}>
-                    {focusedHandoff ? currentMeeting.agenda : `${currentMeeting.kind === "review" ? "Review" : "Meeting"} · ${currentMeeting.agenda}`}
+                    {currentMeeting.agenda}
                   </h3>
-                  <p className={`meeting-status meeting-status-${currentMeeting.status}`} role="status">{currentMeeting.status}
-                    {meetingTurnPending && " · turn in progress"}
-                    {" · "}{currentMeeting.turns.length}/{currentMeeting.maxTurns} turns completed
-                  </p>
-                  <p>Participants: {currentMeeting.participantIds.map(meetingName).join(" · ")}</p>
-                  {currentMeeting.repository && <p>Repository context: <code>{currentMeeting.repository}</code> (no access granted)</p>}
-                  {currentMeeting.sharedText && <Disclosure.Root>
-                    <Disclosure.Trigger>Explicitly shared excerpts</Disclosure.Trigger>
-                    <Disclosure.Panel className="ui-disclosure-panel">
-                      <div className="message-markdown"><SafeMarkdown content={currentMeeting.sharedText} /></div>
-                    </Disclosure.Panel>
-                  </Disclosure.Root>}
-                  {currentMeeting.error && <p role="alert">Partial result · {currentMeeting.error}</p>}
-                  {currentMeeting.turns.map((turn, index) => <div className="meeting-turn" key={`${index}-${turn.at}`}>
-                    <strong>Turn {index + 1} · {meetingName(turn.agentId)} · {new Date(turn.at).toLocaleString()}</strong>
-                    <div className="message-markdown"><SafeMarkdown content={turn.response} /></div>
-                  </div>)}
-                  {!currentMeeting.turns.length && <p>No turns yet. Creating a handoff does not send a turn.</p>}
-                  {(currentMeeting.status === "open" || currentMeeting.status === "running") && <>
-                    <p>{meetingTurnPending ? "Waiting for this turn to finish before another approval." :
-                      currentMeeting.nextIndex >= currentMeeting.maxTurns ? "Turn limit reached. Record the outcome or cancel." :
-                        `Next: ${meetingName(nextMeetingAgent ?? "")}. Approve only when ready.`}</p>
-                    {currentMeeting.status === "open" && currentMeeting.turns.length > 0 && <>
-                      <label>Curated handoff excerpt for the next agent (required)
-                        <Textarea rows={3} maxLength={4000} value={meetingHandoffs[handoffKey] ?? ""}
-                          onChange={event => setMeetingHandoffs(handoffs =>
-                            ({ ...handoffs, [handoffKey]: event.target.value }))}
-                          placeholder="Write or paste only what the next agent should receive." />
-                      </label>
-                      <small>The previous response is displayed above for review, but is not automatically shared.
-                        Select only the relevant excerpt yourself before approving the next turn.</small>
-                    </>}
-                    <div className="meeting-actions">
-                      <AppButton type="button" className="meeting-primary" disabled={!canAdvanceMeeting}
-                        onClick={() => void advanceMeeting()}>
-                        Approve one next turn
-                      </AppButton>
-                      <AppButton type="button" disabled={meetingBusy}
-                        onClick={() => void meetingAction("meeting-cancel", { meetingId: currentMeeting.id })}>
-                        {meetingActionPending === "meeting-cancel" ? "Cancelling…" : "Cancel handoff"}
-                      </AppButton>
-                    </div>
-                  </>}
-                  {(currentMeeting.status === "open" || currentMeeting.status === "interrupted") && <>
-                      <label>Outcome summary
-                        <Textarea rows={3} maxLength={4000} value={meetingSummary}
-                          onChange={event => {
-                            const summary = event.target.value;
-                            setMeetingSummary(summary);
-                            setMeetingDraftNotice("");
-                            queueMeetingDraftSave(currentMeeting, summary, meetingOwners, meetingDependencies);
-                          }}
-                          placeholder="Record the decision, findings, or next steps." />
-                      </label>
-                      {meetingDraftSave?.meetingId === currentMeeting.id &&
-                        <small className={`meeting-draft-save meeting-draft-save-${meetingDraftSave.status}`} role="status" aria-live="polite">
-                          {meetingDraftSave.status === "saving" ? "Saving draft…" :
-                            meetingDraftSave.status === "saved" ? "Draft saved" : "Draft could not be saved"}
-                        </small>}
-                      <div className="meeting-task-draft">
-                        <Button type="button" variant="outline" size="sm" disabled={meetingBusy ||
-                          (!meetingSummary.trim() && !currentMeeting.turns.some(turn => turn.response.trim()))}
-                          onClick={draftMeetingTasks}>Draft tasks from action items</Button>
-                        <Button type="button" variant="outline" size="sm" disabled={meetingBusy || meetingPlanBusy ||
-                          !currentMeeting.agenda.trim()}
-                          onClick={() => void suggestMeetingPlan()}>{meetingPlanBusy ? "Suggesting…" : "Suggest a plan"}</Button>
-                        <small>Draft from written action items, or ask a selected model to suggest owner tasks from the request and visible team notes. Suggestions are editable and never start work; review the briefs and dependencies before finishing.</small>
-                        {meetingDraftNotice && <small className="meeting-draft-notice" role="status" aria-live="polite">{meetingDraftNotice}</small>}
-                      </div>
-                      <fieldset className="meeting-owners"><legend>Assign follow-up work</legend>
-                        <small>When you finish this handoff, ready tasks start automatically. Busy agents start when free, and selected prerequisites run first.</small>
-                        {currentMeeting.participantIds.map(agentId => {
-                          const prerequisites = currentMeeting.participantIds
-                            .filter(dependencyId => dependencyId !== agentId && !!meetingOwners[dependencyId]?.trim());
-                          const selectedDependencies = meetingDependencies[agentId] ?? [];
-                          return <div className="meeting-owner-plan" key={agentId}>
-                            <label>Work brief for {meetingName(agentId)}
-                              <Textarea rows={3} maxLength={4000} value={meetingOwners[agentId] ?? ""}
-                                onChange={event => {
-                                  const owners = { ...meetingOwners, [agentId]: event.target.value };
-                                  setMeetingOwners(owners);
-                                  queueMeetingDraftSave(currentMeeting, meetingSummary, owners, meetingDependencies);
-                                }}
-                                placeholder="What should they do?\n\nDone when:\n- ..." />
-                            </label>
-                            <small>Bulleted lines become this task’s saved review checklist.</small>
-                            {!!prerequisites.length && !!meetingOwners[agentId]?.trim() &&
-                              <div className="meeting-dependency-options" aria-label={`Tasks ${meetingName(agentId)} must wait for`}>
-                                {prerequisites.map(dependencyId => <label className="meeting-dependency-choice" key={dependencyId}>
-                                  <Checkbox checked={selectedDependencies.includes(dependencyId)}
-                                    onCheckedChange={() => {
-                                      const dependencies = meetingDependencies;
-                                      const current = dependencies[agentId] ?? [];
-                                      if (!current.includes(dependencyId) && createsMeetingDependencyCycle(
-                                        dependencies, agentId, dependencyId)) return;
-                                      const next = { ...dependencies, [agentId]: current.includes(dependencyId)
-                                        ? current.filter(id => id !== dependencyId) : [...current, dependencyId] };
-                                      setMeetingDependencies(next);
-                                      queueMeetingDraftSave(currentMeeting, meetingSummary, meetingOwners, next);
-                                    }} />
-                                  Wait for {meetingName(dependencyId)}
-                                </label>)}
-                              </div>}
-                          </div>;
-                        })}
-                      </fieldset>
-                      <AppButton type="button" disabled={meetingBusy || meetingPlanBusy || !meetingSummary.trim()}
-                        onClick={() => void finishMeeting()}>Finish handoff and start work</AppButton>
-                  </>}
-                  {currentMeeting.status === "interrupted" && <div className="meeting-actions">
-                    <AppButton type="button" disabled={meetingBusy}
-                      onClick={() => void meetingAction("meeting-cancel", { meetingId: currentMeeting.id })}>
-                      {meetingActionPending === "meeting-cancel" ? "Cancelling…" : "Cancel handoff"}
-                    </AppButton>
-                    <small>Review the partial result above, then finish with a summary or cancel.</small>
-                  </div>}
                   {(currentMeeting.status === "completed" || currentMeeting.status === "cancelled") && <>
                     {currentMeeting.summary && <div><strong>Summary</strong>
                       <div className="message-markdown"><SafeMarkdown content={currentMeeting.summary} /></div></div>}
@@ -5859,11 +5173,6 @@ function LiveOffice() {
                           </div>
                         </div>;
                       })}
-                      {currentMeeting.owners.some(owner => owner.status === "queued" && !owner.startApproved) &&
-                        <AppButton type="button" disabled={meetingBusy || !connected}
-                          onClick={() => void startMeetingFollowUps()}>
-                          {meetingBusy ? "Starting…" : "Start assigned work"}
-                        </AppButton>}
                     </div>}
                     {!currentMeeting.summary && <p>Handoff ended without a final summary. Completed turns above remain available.</p>}
                   </>}
@@ -6228,10 +5537,6 @@ function LiveOffice() {
                     <ConversationTranscript sessionId={selectedAgent.sessionId} messages={displayedMessages}
                       name={agentName(sdkRoom, selectedAgent)} artId={agentArt(sdkRoom, selectedAgent)}
                       trace={selectedAgent.trace}
-                      canPlanTeam={canPlanCurrentRequestWithTeam}
-                      shouldSuggestTeam={shouldRouteToTeamPlanner}
-                      plannedTeamTaskIds={new Set((sdkRoom?.meetings ?? []).flatMap(meeting => meeting.sourceTaskId ? [meeting.sourceTaskId] : []))}
-                      onPlanTeam={planCurrentRequestWithTeam}
                       onDismissDelegationProposal={async (taskId, proposalId) =>
                         act("delegation-proposal-dismiss", { taskId, proposalId })}
                       tasks={sdkRoom?.tasks?.filter(task => task.assignmentId === selectedAgent.assignmentId)}
@@ -6510,15 +5815,9 @@ function LiveOffice() {
                   ? `Let ${meetingName(selectedAgent.id)} decide whether to bring in the team.`
                   : "This may benefit from a team."}</strong>
                 <span>{hasAutomaticDelegates
-                  ? `Send this as usual; ${meetingName(selectedAgent.id)} can delegate automatically. You can also choose coworkers yourself.`
-                  : `Send this to ${meetingName(selectedAgent.id)} to start, or choose coworkers yourself when more agents are available.`}</span>
+                  ? `Send this as usual; ${meetingName(selectedAgent.id)} can delegate automatically.`
+                  : `Send this to ${meetingName(selectedAgent.id)} to start.`}</span>
               </div>
-              {canPlanCurrentRequestWithTeam && <Button type="button" size="sm" variant="outline" onClick={() => {
-                const prompt = draft.trim();
-                if (!prompt) return;
-                updateChatDraft(selectedAgent.id, "");
-                planCurrentRequestWithTeam(prompt);
-              }}>Choose coworkers</Button>}
             </aside>}
             <div className="conversation-input"><Textarea id="chat-prompt" aria-label="Message" value={draft} onChange={event => updateChatDraft(selectedAgent.id, event.target.value)}
               onKeyDown={event => {

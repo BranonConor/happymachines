@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { acceptedHandoffHistory, MAX_VISIBLE_ACCEPTED_HANDOFFS } from "../shared/achievement-history.js";
-import { meetingRecommendationCandidates } from "../agent-inc-live/src/meeting-recommendations.js";
+import { teamAllowsDelegationTo } from "../shared/team-delegation.js";
 import type { Meeting } from "../server/types.js";
 
 function handoff(id: string, agentId = "worker"): Meeting {
@@ -50,12 +50,11 @@ test("history is deduplicated and bounded without changing teammate eligibility"
   duplicate.id = "duplicate";
   duplicate.owners[0].outcome!.review!.updatedAt = 100;
   meetings.push(duplicate);
-  const candidates = [{ id: "manager" }, { id: "worker" }, { id: "excluded" }];
-  const eligibleBefore = meetingRecommendationCandidates(candidates, "manager", ["worker"]);
+  const eligibleBefore = teamAllowsDelegationTo(["worker"], "worker");
   const history = acceptedHandoffHistory(meetings, "worker");
   assert.equal(history.total, 25);
   assert.equal(history.records.length, MAX_VISIBLE_ACCEPTED_HANDOFFS);
   assert.equal(history.records[0].meetingId, "duplicate");
   assert.equal(history.records.filter(record => record.taskId === "task-24").length, 1);
-  assert.deepEqual(meetingRecommendationCandidates(candidates, "manager", ["worker"]), eligibleBefore);
+  assert.equal(teamAllowsDelegationTo(["worker"], "worker"), eligibleBefore);
 });

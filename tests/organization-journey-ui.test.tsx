@@ -82,6 +82,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await page.waitForFunction(() => !!window.syntheticFeed);
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
       await page.getByRole("button", { name: /Manage agents/ }).click();
+      assert.equal(await page.getByRole("tab", { name: "Meetings" }).count(), 0);
       const roster = page.getByRole("region", { name: "Agents and conversations" });
       await roster.getByText("Your office is ready for its first agent.").waitFor();
       await page.evaluate(() => window.syntheticFeed.listeners.error());

@@ -1140,10 +1140,6 @@
   max-width: none !important;
 }
 .live-shell .conversation-message-group { display: flex; flex-direction: column; gap: var(--conversation-run-gap); margin-bottom: 12px; }
-.live-shell .conversation-team-plan-action { align-self: flex-start; margin-top: 2px; }
-.live-shell .conversation-team-plan-action button { display: inline-flex; align-items: center; gap: 7px; }
-.live-shell .conversation-team-plan-action svg { width: 14px; height: 14px; }
-.live-shell .meeting-draft-notice { display: block; color: var(--muted-foreground); line-height: 1.45; }
 .live-shell .conversation-message { margin: 0 !important; }
 .live-shell .conversation-message-author { display: flex; min-height: 24px; align-items: center; align-self: flex-start; gap: 7px; margin-bottom: var(--conversation-run-gap); color: var(--muted-foreground); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; font-weight: 600; line-height: 1.25; letter-spacing: 0.01em; text-transform: none; }
 .live-shell .conversation-message-author.is-user { align-self: flex-end; }
