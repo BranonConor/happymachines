@@ -37,7 +37,7 @@
 ## Relevant local skills
 
 - `vercel-react-best-practices` and `vercel-composition-patterns`: React implementation and component API reviews.
-- `impeccable`: the project-local non-executing adaptation is the primary creative guide for UI design; its scope and provenance are documented alongside it.
+- `impeccable`: use the Copilot app-bundled skill for UI design when available. Embedded agents have a separate non-executing adaptation in `docs/embedded-design-guidance/`; it is not the full skill.
 - `web-design-guidelines`: accessibility, responsive behavior, and interaction review.
 - `webapp-testing`: isolated synthetic visual checks are appropriate when authorized and feasible. Never access a live authenticated page, credentials, user data, or an existing preview server without explicit permission; respect stricter user limits.
 - `systematic-debugging` and `verification-before-completion`: trace UI/state issues to their source and verify claims with fresh evidence.

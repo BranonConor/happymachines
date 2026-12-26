@@ -8,7 +8,7 @@ The original is available at https://impeccable.style/ and
 https://github.com/pbakaus/impeccable. This identifies the bundled variant,
 not an upstream commit or a claim of equivalence to another release.
 
-`SKILL.md` is substantially rewritten for HappyMachines, omitting executable
+`README.md` is substantially rewritten for HappyMachines, omitting executable
 scripts, upstream commands, playbooks and environment-specific paths. It is
 not a full installation of Impeccable. The included LICENSE and NOTICE.md
 are retained from the bundled distribution. Updates require reviewing the

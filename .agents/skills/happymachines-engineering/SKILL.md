@@ -5,7 +5,7 @@ description: Use when changing HappyMachines HUD, chat, code review canvas, prov
 
 # HappyMachines Engineering
 
-For UI work, follow the product brief in `AGENTS.md` and the project-local `impeccable` adaptation. Preserve accessible interaction states and explicit user direction.
+For UI work, follow the product brief in `AGENTS.md` and use the app-bundled `impeccable` skill when available. Embedded agents use the separate adaptation in `docs/embedded-design-guidance/`. Preserve accessible interaction states and explicit user direction.
 
 ## Start with the right layer
 

@@ -1173,6 +1173,63 @@ class FixtureSource implements RepositorySource {
   }
   async verify(): Promise<void> {}
 }
+
+test("dispatch sends bounded design guidance to edit and read-only mock sessions", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "design-dispatch-")));
+  const repo = join(root, "repo");
+  await mkdir(join(repo, ".agents/skills/happymachines-engineering"), { recursive: true });
+  await mkdir(join(repo, "docs/embedded-design-guidance"), { recursive: true });
+  await writeFile(join(repo, ".agents/skills/happymachines-engineering/SKILL.md"), `EDIT WORKTREE GUIDANCE ${"e".repeat(1_500)}`);
+  for (const skill of ["verification-before-completion", "systematic-debugging", "web-design-guidelines", "vercel-react-best-practices"]) {
+    await mkdir(join(repo, ".agents/skills", skill), { recursive: true });
+    await writeFile(join(repo, ".agents/skills", skill, "SKILL.md"), `${skill} ${"g".repeat(1_500)}`);
+  }
+  await writeFile(join(repo, "docs/embedded-agent-guidance.md"), "PUBLIC FALLBACK GUIDANCE");
+  await writeFile(join(repo, "docs/embedded-design-guidance/README.md"), "COMPLETE DESIGN GUIDANCE");
+  await writeFile(join(repo, "AGENTS.md"), "Project guidance");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  execFileSync("git", ["-C", repo, "add", "."]);
+  execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "Fixture"]);
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), join(root, "workspace"), join(root, "trees"), new FixtureSource(repo));
+  try {
+    const [project] = await room.lookupProject("Fixture/context");
+    await room.addProject(project, false);
+    const editor = await createReady(room, 0);
+    const reader = await createReady(room, 1);
+    await room.setPersonaProject(editor.id, project.fullName, "write");
+    await room.setPersonaProject(reader.id, project.fullName, "read");
+
+    await room.send(editor.id, `Fix an accessible accordion in Fixture/context ${"x".repeat(11_800)}`);
+    const editPrompt = adapter.sessions.get(editor.sessionId)!.sent.at(-1)!;
+    assert.match(editPrompt, /EDIT WORKTREE GUIDANCE/);
+    assert.match(editPrompt, /COMPLETE DESIGN GUIDANCE/);
+    assert.match(editPrompt, /HappyMachinesTask/);
+    assert.ok(editPrompt.length > 16_000, "reserved guidance survives a realistic long prompt");
+    const editTask = room.state.tasks!.find(task => task.agentId === editor.id)!;
+    assert.ok(editTask.contextSources?.some(source => source.label === "Project skills" &&
+      source.references.some(reference => reference.includes("embedded-design-guidance/README.md (included)"))));
+    const worktree = editor.repository!.worktree!.path;
+    const decision = await adapter.permissions.get(editor.sessionId)!({ kind: "read", toolCallId: "read-fixture",
+      path: join(worktree, ".agents/skills/happymachines-engineering/SKILL.md") });
+    assert.deepEqual(decision, { kind: "approve" });
+
+    await room.send(reader.id, "Review the accessible accordion in Fixture/context.");
+    const readPrompt = adapter.sessions.get(reader.sessionId)!.sent.at(-1)!;
+    assert.match(readPrompt, /PUBLIC FALLBACK GUIDANCE/);
+    assert.match(readPrompt, /COMPLETE DESIGN GUIDANCE/);
+    assert.doesNotMatch(readPrompt, /EDIT WORKTREE GUIDANCE/);
+    assert.match(readPrompt, /happymachines-engineering \(unavailable project skill\)/);
+    const readTask = room.state.tasks!.find(task => task.agentId === reader.id)!;
+    assert.equal(readTask.repositoryAccess, "read");
+    assert.ok(readTask.contextSources?.some(source => source.label === "Project skills" &&
+      source.references.some(reference => reference.includes("embedded-agent-guidance.md (included)"))));
+  } finally {
+    await room.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("migrates the existing agent without changing its session, transcript or root workspace", async () => {
   const store = new MemoryStore();
   const originalMessages = Array.from({ length: 15 }, (_, index) => ({
