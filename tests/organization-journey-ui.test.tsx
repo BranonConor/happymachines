@@ -99,8 +99,92 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       assert.equal(await page.evaluate(() => {
         const left = document.querySelector(".identity")!.getBoundingClientRect();
         const right = document.querySelector(".top-stats")!.getBoundingClientRect();
-        return Math.abs(left.top - right.top) < 1 && left.right <= right.left;
+        const children = [...document.querySelectorAll(".identity .navigation-toggle, .identity .brand-logo, .identity .time-preview, .identity .theme-toggle")]
+          .map(element => element.getBoundingClientRect());
+        return Math.abs(left.top - right.top) < 1 && left.right <= right.left &&
+          children.every(rect => rect.left >= left.left && rect.right <= left.right) &&
+          children.every((rect, index) => !index || children[index - 1].right <= rect.left);
       }), true, "HUD controls remain aligned without overlapping");
+      if (width <= 540) {
+        const time = await page.evaluate(() => {
+          const button = document.querySelector(".time-preview")!.getBoundingClientRect();
+          const icon = document.querySelector(".time-icon")!.getBoundingClientRect();
+          const arrow = getComputedStyle(document.querySelector(".time-arrow")!).display;
+          return { button: { left: button.left, right: button.right }, icon: { left: icon.left, right: icon.right }, arrow };
+        });
+        assert.ok(time.icon.left >= time.button.left && time.icon.right <= time.button.right && time.arrow === "none",
+          `Compact time icon stays inside its control: ${JSON.stringify(time)}`);
+      }
+      const hudButtons = [page.locator(".navigation-toggle"), page.locator(".add-agent-button"), page.locator(".system-toggle")];
+      const buttonStyle = (element: Element) => {
+        const style = getComputedStyle(element);
+        const icon = getComputedStyle(element.querySelector("svg")!);
+        return {
+          width: style.width, height: style.height, padding: style.padding, radius: style.borderRadius,
+          background: style.backgroundColor, border: style.border, shadow: style.boxShadow,
+          color: style.color, transform: style.transform, outline: style.outline,
+          iconWidth: icon.width, iconHeight: icon.height, stroke: icon.strokeWidth,
+        };
+      };
+      const groupStyles = await page.evaluate(() => [".identity", ".top-stats"].map(selector => {
+        const style = getComputedStyle(document.querySelector(selector)!);
+        return { background: style.backgroundColor, border: style.border, radius: style.borderRadius,
+          shadow: style.boxShadow, padding: style.padding, height: style.height };
+      }));
+      assert.deepEqual(groupStyles[0], groupStyles[1], "HUD group surfaces match");
+      await page.mouse.move(width / 2, 200);
+      const rest = await Promise.all(hudButtons.map(button => button.evaluate(buttonStyle)));
+      assert.deepEqual(rest[1], rest[0], "Add agent matches the hamburger at rest");
+      assert.deepEqual(rest[2], rest[0], "Manage agents matches the hamburger at rest");
+      if (process.env.HM_HUD_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_HUD_SCREENSHOTS}/hud-${width}-${colorScheme}.png`,
+      });
+      const hover = [];
+      for (const button of hudButtons) {
+        await button.hover();
+        hover.push(await button.evaluate(buttonStyle));
+      }
+      assert.deepEqual(hover[1], hover[0], "Hover styles match");
+      assert.deepEqual(hover[2], hover[0], "Hover styles match");
+      if (process.env.HM_HUD_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_HUD_SCREENSHOTS}/hud-hover-${width}-${colorScheme}.png`,
+      });
+      await page.mouse.move(width / 2, 200);
+      await page.keyboard.press("Tab");
+      const focused = [];
+      for (const button of hudButtons) {
+        await button.focus();
+        assert.equal(await button.evaluate(element => element.matches(":focus-visible")), true);
+        focused.push(await button.evaluate(buttonStyle));
+      }
+      assert.deepEqual(focused[1], focused[0], "Keyboard focus styles match");
+      assert.deepEqual(focused[2], focused[0], "Keyboard focus styles match");
+      if (process.env.HM_HUD_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_HUD_SCREENSHOTS}/hud-focus-${width}-${colorScheme}.png`,
+      });
+      await page.mouse.move(width / 2, 200);
+      const active = [];
+      for (const button of hudButtons) {
+        const rect = await button.boundingBox();
+        assert.ok(rect);
+        await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        await page.mouse.down();
+        active.push(await button.evaluate(buttonStyle));
+        await page.mouse.move(width / 2, 200);
+        await page.mouse.up();
+      }
+      assert.deepEqual(active[1], active[0], "Pressed styles match");
+      assert.deepEqual(active[2], active[0], "Pressed styles match");
+      const disabled = await page.evaluate(() => [".navigation-toggle", ".add-agent-button"].map(selector => {
+        const element = document.querySelector<HTMLButtonElement>(selector)!;
+        element.disabled = true;
+        const style = getComputedStyle(element);
+        const result = { opacity: style.opacity, pointerEvents: style.pointerEvents };
+        element.disabled = false;
+        return result;
+      }));
+      assert.deepEqual(disabled[1], disabled[0], "Disabled styling matches the shared control");
+      assert.equal(disabled[1].pointerEvents, "none");
       await page.getByRole("button", { name: "Open Overview" }).click();
       const overviewTitle = page.locator(".workspace-navigation-header > span");
       await overviewTitle.waitFor();

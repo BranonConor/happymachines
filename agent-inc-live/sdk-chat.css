@@ -89,7 +89,6 @@
   position: relative;
 }
 .live-shell .add-agent-button { margin-right: 0; cursor: pointer; }
-.live-shell .add-agent-button:disabled { opacity: .5; cursor: not-allowed; }
 .live-shell .desk-add { position: absolute; z-index: 3; transform: translate(-50%, -50%); cursor: pointer; }
 .live-shell .keyboard-agent-actions { position: absolute; z-index: 2; pointer-events: none; }
 .live-shell .keyboard-agent-actions:focus-within { z-index: 3; }

@@ -84,7 +84,6 @@
 }
 .live-shell .brand-logo { width: 158px; }
 .live-shell .identity-controls { gap: 5px; }
-.live-shell .top-stats .add-agent-button:disabled { opacity: .58; }
 .live-shell .time-control { position: relative; }
 .live-shell .time-popover {
   position: absolute;
@@ -341,7 +340,6 @@
   padding: 5px;
 }
 .live-shell .identity-controls { gap: 4px; padding-left: 6px; }
-.live-shell .top-stats .add-agent-button:disabled { opacity: .58; }
 .live-shell .sidebar.activity-panel.chat-open {
   width: var(--hm-chat-panel-width);
   overflow: visible;
@@ -1644,28 +1642,27 @@
 .live-shell #system-panel .activity-title-row > .chat-options { margin-left: auto; }
 .live-shell #system-panel .activity-title-row > [data-slot="drawer-close"] { flex: none; }
 .live-shell #workspace-navigation .workspace-navigation-header { display: flex; align-items: center; justify-content: space-between; }
-.live-shell .identity {
+.live-shell .identity,
+.live-shell .top-stats {
   background: var(--hm-anchor-surface);
   border: 1px solid var(--hm-anchor-line);
   border-radius: var(--radius-xl);
   color: var(--hm-anchor-ink);
 }
-.live-shell .navigation-toggle { color: var(--hm-anchor-ink); }
-.live-shell .hud-compact-icon { display: none; }
-@media (max-width: 900px) {
-  .live-shell .navigation-toggle { width: 28px; min-width: 28px; padding-inline: 0; }
-  .live-shell .navigation-toggle-label { display: none; }
-}
+.live-shell .hud-action { color: var(--hm-anchor-ink); }
 @media (max-width: 540px) {
   .live-shell .identity { max-width: calc(100vw - 110px); }
   .live-shell .top-stats {
     top: max(var(--office-inset), env(safe-area-inset-top));
   }
   .live-shell .brand-logo { width: 90px; }
-  .live-shell .time-value, .live-shell .time-arrow, .live-shell .hud-action-label,
-  .live-shell .system-toggle > svg:not(.hud-compact-icon) { display: none; }
-  .live-shell .hud-compact-icon { display: block; }
-  .live-shell .top-stats button { width: 32px; min-width: 32px; padding-inline: 0; }
+  .live-shell .time-preview { width: 32px; min-width: 32px; padding: 0; }
+}
+@layer components {
+  @media (max-width: 540px) {
+    .live-shell .identity .time-preview-content { display: flex !important; }
+    .live-shell .identity .time-value, .live-shell .identity .time-preview .time-arrow { display: none !important; }
+  }
 }
 @media (max-width: 360px) {
   .live-shell .identity-controls { gap: 2px; padding-left: 2px; }

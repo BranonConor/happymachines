@@ -3876,7 +3876,7 @@ function LiveOffice() {
       `}</style>
       <header className="topbar">
         <div className="identity">
-          <DrawerTrigger render={<Button ref={navigationToggle} variant="ghost" size="sm" type="button" className="navigation-toggle" aria-expanded={leftMenuOpen}
+          <DrawerTrigger render={<Button ref={navigationToggle} variant="ghost" size="icon" type="button" className="navigation-toggle hud-action" aria-expanded={leftMenuOpen}
             aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close Overview" : "Open Overview"}
             title={leftMenuOpen ? "Close Overview" : "Open Overview"} /> }>
             <MenuIcon aria-hidden="true" />
@@ -3939,19 +3939,18 @@ function LiveOffice() {
           </div>
         </div>
         <div className="top-stats" aria-hidden={panelOpen} inert={panelOpen}>
-          <Button type="button" size="sm" className="add-agent-button" disabled={firstEmptyDesk === undefined}
+          <Button type="button" variant="ghost" size="icon" className="add-agent-button hud-action" disabled={firstEmptyDesk === undefined}
             aria-label={officeFull ? `${activeEnvironment.name} full (${deskCount} desks)` : "Add agent"}
             title={officeFull ? `All ${deskCount} desks in ${activeEnvironment.name} are occupied` : "Create an agent and open its setup"}
             onClick={openNewHire}>
-            <PlusIcon className="hud-compact-icon" aria-hidden="true" />
-            <span className="hud-action-label">{officeFull ? <>Room full <span className="desk-capacity">({deskCount} desks)</span></> : "+ Add agent"}</span>
+            <PlusIcon aria-hidden="true" />
           </Button>
-          <Button size="sm" ref={activityToggle} type="button" className="system-toggle" aria-expanded={panelOpen} aria-controls="system-panel"
+          <Button variant="ghost" size="icon" ref={activityToggle} type="button" className="system-toggle hud-action" aria-expanded={panelOpen} aria-controls="system-panel"
             aria-label={`Manage agents${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}${!connected ? `; ${signLabel}` : ""}`}
-            onClick={() => setPanelOpen(true)}><UsersIcon className="hud-compact-icon" aria-hidden="true" /><span className="hud-action-label">Manage agents</span>
+            title="Manage agents" onClick={() => setPanelOpen(true)}><UsersIcon aria-hidden="true" />
             {(blocked > 0 || !connected) && <span className={`activity-attention ${!connected ? "connection-attention" : ""}`}
               aria-hidden="true">{blocked || "!"}</span>}
-            <ChevronDownIcon aria-hidden="true" /></Button>
+          </Button>
         </div>
       </header>
       <DrawerContent id="workspace-navigation" container={drawerPortalContainer}
