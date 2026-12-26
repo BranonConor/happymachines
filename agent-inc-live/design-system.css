@@ -1005,8 +1005,11 @@
 .live-shell .activity-title-row h2,
 .live-shell .workspace-navigation-header > span,
 .live-shell .agent-canvas-heading > span {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: "Martian Mono", ui-monospace, monospace;
   font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
 }
 .live-shell .activity-title-row h2 { font-size: 1rem; }
 .live-shell .chat-status[data-team-state="working"],
@@ -1648,16 +1651,21 @@
   color: var(--hm-anchor-ink);
 }
 .live-shell .navigation-toggle { color: var(--hm-anchor-ink); }
+.live-shell .hud-compact-icon { display: none; }
 @media (max-width: 900px) {
   .live-shell .navigation-toggle { width: 28px; min-width: 28px; padding-inline: 0; }
   .live-shell .navigation-toggle-label { display: none; }
 }
 @media (max-width: 540px) {
-  .live-shell .identity { max-width: calc(100vw - 2 * var(--office-inset)); }
+  .live-shell .identity { max-width: calc(100vw - 110px); }
   .live-shell .top-stats {
-    top: calc(max(var(--office-inset), env(safe-area-inset-top)) + 52px);
-    max-width: calc(100vw - 2 * var(--office-inset));
+    top: max(var(--office-inset), env(safe-area-inset-top));
   }
+  .live-shell .brand-logo { width: 90px; }
+  .live-shell .time-value, .live-shell .time-arrow, .live-shell .hud-action-label,
+  .live-shell .system-toggle > svg:not(.hud-compact-icon) { display: none; }
+  .live-shell .hud-compact-icon { display: block; }
+  .live-shell .top-stats button { width: 32px; min-width: 32px; padding-inline: 0; }
 }
 @media (max-width: 360px) {
   .live-shell .identity-controls { gap: 2px; padding-left: 2px; }

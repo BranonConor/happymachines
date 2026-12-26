@@ -98,8 +98,7 @@ test("synthetic chat to code review keeps in-flight checks on their own tasks", 
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
         const openAgent = async (name: string) => {
           await page.getByRole("button", { name: /Manage agents/ }).click();
-          await page.getByRole("tab", { name: "Agents", exact: true }).click();
-          await page.getByRole("button", { name: "People", exact: true }).click();
+          await page.getByRole("tab", { name: "People", exact: true }).click();
           await page.getByRole("button", { name: `Open ${name} conversation` }).click();
         };
         const openComputer = async (name: string) => {

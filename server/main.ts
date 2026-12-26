@@ -871,12 +871,14 @@ const server = createServer(async (request, response) => {
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/persona-delegation-team" && request.method === "POST") {
-        const { personaId, memberIds } = await payload(request);
+        const { personaId, memberIds, expectedMembers } = await payload(request);
         if (typeof personaId !== "string" || memberIds !== null &&
-          (!Array.isArray(memberIds) || !memberIds.every(id => typeof id === "string"))) {
+          (!Array.isArray(memberIds) || !memberIds.every(id => typeof id === "string")) ||
+          expectedMembers !== undefined && expectedMembers !== null &&
+          (!Array.isArray(expectedMembers) || !expectedMembers.every(id => typeof id === "string"))) {
           throw new Error("Choose a manager and a list of teammates.");
         }
-        await room.setDelegationTeam(personaId, memberIds as string[] | null);
+        await room.setDelegationTeam(personaId, memberIds as string[] | null, expectedMembers as string[] | null | undefined);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/persona-guidance" && request.method === "GET") {

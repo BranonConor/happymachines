@@ -24,7 +24,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "./components/u
 import { Banner, BannerStack } from "./components/ui/banner";
 import { Badge } from "./components/ui/badge";
 import { Separator } from "./components/ui/separator";
-import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { Field, FieldGroup, FieldLabel } from "./components/ui/field";
@@ -400,18 +400,23 @@ function saveQueuedPrompts(queued: readonly QueuedPrompt[]): void {
 type TeamDraft = { scope: "office" | "team"; memberIds: string[]; base: string };
 const teamSnapshot = (memberIds: string[] | undefined) => JSON.stringify(memberIds ?? null);
 
-function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, draft, onDraftChange }: {
+function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, draft, onDraftChange, onSavingChange }: {
   manager: AgentPersona;
   coworkers: { id: string; name: string; role?: string; specialties?: string[]; availability: string;
     projectAccess?: string; projectAccessDetail?: string }[];
-  onSave: (memberIds: string[] | null) => Promise<boolean>;
+  onSave: (memberIds: string[] | null, expectedMembers: string[] | null) => Promise<boolean>;
   updatesAvailable: boolean;
   draft?: TeamDraft;
   onDraftChange?: (draft: TeamDraft | null) => void;
+  onSavingChange?: (saving: boolean) => void;
 }) {
   const [scope, setScope] = useState<"office" | "team">(draft?.scope ?? (manager.teamMemberIds === undefined ? "office" : "team"));
   const [memberIds, setMemberIds] = useState(draft?.memberIds ?? manager.teamMemberIds ?? []);
   const [saving, setSaving] = useState(false);
+  const initialSnapshot = useRef(teamSnapshot(manager.teamMemberIds));
+  useEffect(() => {
+    if (draft) { setScope(draft.scope); setMemberIds(draft.memberIds); }
+  }, [draft]);
   const conflict = !!draft && draft.base !== teamSnapshot(manager.teamMemberIds);
   const updateDraft = (nextScope: "office" | "team", nextIds: string[]) => {
     setScope(nextScope);
@@ -423,10 +428,16 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, 
     memberIds.some(id => !manager.teamMemberIds?.includes(id));
   const save = async () => {
     setSaving(true);
+    onSavingChange?.(true);
     try {
-      if (await onSave(scope === "office" ? null : memberIds)) onDraftChange?.(null);
+      if (await onSave(scope === "office" ? null : memberIds,
+        JSON.parse(draft?.base ?? initialSnapshot.current) as string[] | null)) {
+        initialSnapshot.current = teamSnapshot(scope === "office" ? undefined : memberIds);
+        onDraftChange?.(null);
+      }
     } finally {
       setSaving(false);
+      onSavingChange?.(false);
     }
   };
   return <section className="panel-section flex flex-col gap-3" aria-label="Delegation team">
@@ -476,7 +487,7 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, 
     {!updatesAvailable && <p role="status">Team changes can be saved when live office updates reconnect. Your selections remain here.</p>}
     {draft && <p role="status">{conflict ? "This team changed elsewhere. Discard this draft to review the latest team." : "Draft kept in this session until saved or discarded."}</p>}
     {draft && <Button type="button" size="sm" variant="outline" className="self-start" disabled={saving}
-      onClick={() => { onDraftChange?.(null); setScope(manager.teamMemberIds === undefined ? "office" : "team"); setMemberIds(manager.teamMemberIds ?? []); }}>Discard draft</Button>}
+      onClick={() => { onDraftChange?.(null); initialSnapshot.current = teamSnapshot(manager.teamMemberIds); setScope(manager.teamMemberIds === undefined ? "office" : "team"); setMemberIds(manager.teamMemberIds ?? []); }}>Discard draft</Button>}
     <Button type="button" size="sm" className="self-start" disabled={saving || !changed || !updatesAvailable || conflict} onClick={() => void save()}>
       {saving ? "Saving…" : "Save team"}
     </Button>
@@ -547,6 +558,7 @@ function LiveOffice() {
   const [leftMenuOpen, setLeftMenuOpen] = useState(false);
   const [rosterView, setRosterView] = useState<"people" | "organization">("organization");
   const [teamDrafts, setTeamDrafts] = useState<Record<string, TeamDraft>>({});
+  const [teamSaving, setTeamSaving] = useState(false);
   useEffect(() => {
     if (!Object.keys(teamDrafts).length) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
@@ -3868,7 +3880,6 @@ function LiveOffice() {
             aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close Overview" : "Open Overview"}
             title={leftMenuOpen ? "Close Overview" : "Open Overview"} /> }>
             <MenuIcon aria-hidden="true" />
-            <span className="navigation-toggle-label">Overview</span>
           </DrawerTrigger>
           <img className="brand-logo" src={`/brand/happymachines-horizontal-${darkTheme ? "dark" : "light"}.svg`}
             width="460" height="50" alt="HappyMachines" />
@@ -3932,11 +3943,12 @@ function LiveOffice() {
             aria-label={officeFull ? `${activeEnvironment.name} full (${deskCount} desks)` : "Add agent"}
             title={officeFull ? `All ${deskCount} desks in ${activeEnvironment.name} are occupied` : "Create an agent and open its setup"}
             onClick={openNewHire}>
-            {officeFull ? <>Room full <span className="desk-capacity">({deskCount} desks)</span></> : "+ Add agent"}
+            <PlusIcon className="hud-compact-icon" aria-hidden="true" />
+            <span className="hud-action-label">{officeFull ? <>Room full <span className="desk-capacity">({deskCount} desks)</span></> : "+ Add agent"}</span>
           </Button>
           <Button size="sm" ref={activityToggle} type="button" className="system-toggle" aria-expanded={panelOpen} aria-controls="system-panel"
             aria-label={`Manage agents${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}${!connected ? `; ${signLabel}` : ""}`}
-            onClick={() => setPanelOpen(true)}>Manage agents
+            onClick={() => setPanelOpen(true)}><UsersIcon className="hud-compact-icon" aria-hidden="true" /><span className="hud-action-label">Manage agents</span>
             {(blocked > 0 || !connected) && <span className={`activity-attention ${!connected ? "connection-attention" : ""}`}
               aria-hidden="true">{blocked || "!"}</span>}
             <ChevronDownIcon aria-hidden="true" /></Button>
@@ -5190,31 +5202,50 @@ function LiveOffice() {
                   <p>{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Connecting to live office updates…"}
                     {" "}Agent status and team membership may have changed.</p>
                 </div>}
-                {sdkRoom && <div className="org-roster-toggle" aria-label="Roster view">
-                  <Button size="sm" variant={rosterView === "organization" ? "secondary" : "ghost"}
-                    aria-pressed={rosterView === "organization"} onClick={() => setRosterView("organization")}>Organization <span>Map</span></Button>
-                  <Button size="sm" variant={rosterView === "people" ? "secondary" : "ghost"}
-                    aria-pressed={rosterView === "people"} onClick={() => setRosterView("people")}>People <span>Recent</span></Button>
-                </div>}
+                <Tabs className="org-roster-views" value={rosterView} onValueChange={value => {
+                  if (value === "organization" || value === "people") setRosterView(value);
+                }}>
+                {sdkRoom && <TabsList className="org-roster-toggle" variant="line" aria-label="Agent views" activateOnFocus>
+                  <TabsTrigger className="org-roster-tab" value="organization" aria-label="Organization">
+                    <span className="org-roster-tab-label">Organization</span><span className="org-roster-tab-detail" aria-hidden="true">Map</span>
+                  </TabsTrigger>
+                  <TabsTrigger className="org-roster-tab" value="people" aria-label="People">
+                    <span className="org-roster-tab-label">People</span><span className="org-roster-tab-detail" aria-hidden="true">Recent</span>
+                  </TabsTrigger>
+                </TabsList>}
+                <TabsContent className="org-roster-content" value={rosterView}>
                 {rosterView === "organization" && !!sdkRoom?.agents.some(agent => !agent.archived) &&
                   <Organization members={sdkRoom.agents.filter(agent => !agent.archived).map(agent => ({
-                    id: agent.id, sessionId: agent.sessionId, name: agentName(sdkRoom, agent),
+                    id: personaFor(sdkRoom, agent)?.id ?? agent.id, agentId: agent.id, sessionId: agent.sessionId, name: agentName(sdkRoom, agent),
                     title: personaFor(sdkRoom, agent)?.profile.title ?? "", portrait: agentPortrait(agentArt(sdkRoom, agent)),
                     phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds,
-                    contractors: contractorsFor(sdkRoom.tasks ?? [], agent.id)
-                  }))} meetings={sdkRoom.meetings ?? []} open={selectActor}
+                    contractors: contractorsFor(sdkRoom.tasks ?? [], agent.id), editable: !!personaFor(sdkRoom, agent)
+                  }))} meetings={sdkRoom.meetings ?? []} open={selectActor} drafts={teamDrafts}
+                    graphDisabled={teamSaving}
+                    onConnect={(source, target) => setTeamDrafts(current => {
+                      const persona = sdkRoom.personas?.find(item => item.id === source);
+                      if (!persona) return current;
+                      const existing = current[source];
+                      if (existing && existing.base !== teamSnapshot(persona.teamMemberIds)) return current;
+                      const ids = existing?.memberIds ?? persona.teamMemberIds;
+                      if (!ids || existing?.scope === "office") return current;
+                      const nextIds = ids.includes(target) ? ids.filter(id => id !== target) : [...ids, target];
+                      if (nextIds.length >= MAX_AGENTS) return current;
+                      return { ...current, [source]: { scope: "team", memberIds: nextIds,
+                        base: existing?.base ?? teamSnapshot(persona.teamMemberIds) } };
+                    })}
                     renderEditor={agentId => {
-                      const agent = sdkRoom.agents.find(item => item.id === agentId);
+                      const agent = sdkRoom.agents.find(item => (personaFor(sdkRoom, item)?.id ?? item.id) === agentId);
                       const persona = agent && personaFor(sdkRoom, agent);
                       if (!agent || !persona) return <p role="status">Agent profile is unavailable. Reconnect and try again.</p>;
                       return <DelegationTeamSettings key={persona.id} manager={persona}
                         coworkers={teamCoworkers(persona, agent.id)} updatesAvailable={officeFeedStatus.state === "live"}
-                        draft={teamDrafts[persona.id]} onDraftChange={draft => setTeamDrafts(current => {
+                        draft={teamDrafts[persona.id]} onSavingChange={setTeamSaving} onDraftChange={draft => setTeamDrafts(current => {
                           const next = { ...current };
                           if (draft) next[persona.id] = draft; else delete next[persona.id];
                           return next;
                         })}
-                        onSave={memberIds => act("persona-delegation-team", { personaId: persona.id, memberIds })} />;
+                        onSave={(memberIds, expectedMembers) => act("persona-delegation-team", { personaId: persona.id, memberIds, expectedMembers })} />;
                     }} />}
                 {rosterView === "people" && !!sdkRoom?.agents.length && <div className="agent-roster-search">
                   <SearchIcon aria-hidden="true" />
@@ -5363,6 +5394,8 @@ function LiveOffice() {
                       </Disclosure.Panel>
                     </Disclosure.Root>)}
                 </>}
+                </TabsContent>
+                </Tabs>
               </section>
             )}
             {selectedAgent && setupOpen && selectedPersona && (
@@ -5474,7 +5507,7 @@ function LiveOffice() {
                       key={selectedPersona.id} manager={selectedPersona}
                       coworkers={teamCoworkers(selectedPersona, selectedAgent.id)}
                       updatesAvailable={officeFeedStatus.state === "live"}
-                      onSave={memberIds => act("persona-delegation-team", { personaId: selectedPersona.id, memberIds })} />}
+                      onSave={(memberIds, expectedMembers) => act("persona-delegation-team", { personaId: selectedPersona.id, memberIds, expectedMembers })} />}
                     <Disclosure.Root className="agent-settings-more panel-section">
                       <Disclosure.Trigger>More options · notes, career, projects & assignments</Disclosure.Trigger>
                       <Disclosure.Panel className="ui-disclosure-panel">

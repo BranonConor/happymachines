@@ -3247,6 +3247,15 @@ test("team edits roll back on persistence failure and remain ordered", async () 
     await Promise.all([room.setDelegationTeam(manager.id, []), room.setDelegationTeam(manager.id, [second.id])]);
     assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [second.id]);
     assert.deepEqual((store.saved as Room).personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [second.id]);
+    await assert.rejects(room.setDelegationTeam(manager.id, [first.id], []), /changed elsewhere/);
+    assert.deepEqual((store.saved as Room).personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [second.id]);
+    const results = await Promise.allSettled([
+      room.setDelegationTeam(manager.id, [], [second.id]),
+      room.setDelegationTeam(manager.id, [first.id], [second.id]),
+    ]);
+    assert.equal(results[0].status, "fulfilled");
+    assert.equal(results[1].status, "rejected");
+    assert.deepEqual((store.saved as Room).personas!.find(persona => persona.id === manager.id)?.teamMemberIds, []);
   } finally { await room.close(); }
 });
 

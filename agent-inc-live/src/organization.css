@@ -6,16 +6,31 @@
 .org-intro h3, .org-list-heading h3 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }
 .org-intro p { margin: 5px 0 0; max-width: 30ch; color: var(--muted-foreground); font-size: .8125rem; line-height: 1.5; }
 .org-intro > span, .org-list-heading > span { flex: none; color: var(--muted-foreground); font-size: .75rem; padding-top: 3px; }
-.org-canvas { display: grid; gap: 16px; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 16px; background-color: var(--muted); background-image: radial-gradient(var(--border) .8px, transparent .8px); background-size: 16px 16px; }
-.org-ceo { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: var(--foreground); color: var(--background); border-radius: 10px; padding: 11px; box-shadow: 0 4px 12px color-mix(in srgb, var(--foreground) 12%, transparent); }
-.org-office-icon { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid currentColor; border-radius: 8px; }
-.org-ceo > span:nth-child(2), .org-person > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; flex: 1; }
-.org-ceo strong { font-size: .875rem; }
-.org-ceo small { font-size: .6875rem; opacity: .8; }
-.org-office-count { font-size: .75rem; font-variant-numeric: tabular-nums; }
+.org-graph { position: relative; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background-color: var(--muted); background-image: radial-gradient(var(--border) .8px, transparent .8px); background-size: 16px 16px; }
+.org-graph-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.org-graph-lines line { stroke: var(--foreground); stroke-width: 1.5; }
+.org-graph-lines marker path { fill: var(--foreground); }
+.org-graph-lines .org-graph-preview { stroke-dasharray: 4 3; }
+.org-graph-nodes { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 20px; }
+.org-graph-node { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 6px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); box-shadow: 0 4px 12px color-mix(in srgb, var(--foreground) 7%, transparent); }
+.org-graph-person { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; flex: 1; text-align: left; border-radius: 5px; }
+.org-graph-person:hover strong { text-decoration: underline; }
+.org-graph-person:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.org-graph-node img { flex: none; image-rendering: pixelated; object-fit: contain; border-radius: 6px; background: var(--secondary); }
+.org-graph-person > span { display: grid; min-width: 0; flex: 1; }
+.org-graph-node strong, .org-graph-node small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.org-graph-node strong { font-size: .75rem; }
+.org-graph-node small { color: var(--muted-foreground); font-size: .625rem; }
+.org-graph-port { flex: none; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 50%; background: var(--background); color: var(--foreground); touch-action: none; cursor: crosshair; }
+.org-graph-port:hover, .org-graph-port[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
+.org-graph-port:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.org-graph-port:disabled { opacity: .5; cursor: wait; }
+.org-graph-instruction { position: relative; margin: 18px 0 0; color: var(--muted-foreground); font-size: .6875rem; line-height: 1.5; }
+.org-canvas { display: grid; gap: 12px; min-width: 0; }
+.org-settings-heading { margin: 0; font-size: .875rem; }
+.org-person > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .org-person small, .org-rapport, .org-notice { font-size: 11px; color: var(--muted-foreground); }
 .org-team, .org-independent { position: relative; display: grid; gap: 8px; border: 1px solid var(--border); background: var(--card); border-radius: 12px; padding: 10px; box-shadow: 0 3px 10px color-mix(in srgb, var(--foreground) 5%, transparent); }
-.org-team::before, .org-independent::before { content: ""; position: absolute; top: -17px; left: 30px; height: 16px; border-left: 1px solid var(--muted-foreground); }
 .org-team-label { display: flex; justify-content: space-between; gap: 8px; padding: 2px 4px 4px; color: var(--muted-foreground); font-size: .6875rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
 .org-manager { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .org-edit-team { flex: none; }
@@ -40,10 +55,32 @@
 .org-independent > p { margin: 0 4px 4px; font-size: .75rem; line-height: 1.45; color: var(--muted-foreground); }
 .org-notice { line-height: 1.5; }
 .org-canvas-caption { margin: 0 2px; color: var(--muted-foreground); font-size: .6875rem; line-height: 1.5; }
-.org-roster-toggle { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--muted); margin: 4px 16px 10px; }
-.org-roster-toggle > button { flex: 1; min-width: 0; justify-content: space-between; padding-inline: 10px; }
-.org-roster-toggle > button[aria-pressed="true"] { background: var(--card); color: var(--foreground); box-shadow: 0 2px 5px color-mix(in srgb, var(--foreground) 10%, transparent); }
-.org-roster-toggle > button span { color: var(--muted-foreground); font-size: .6875rem; font-weight: 400; }
+.live-shell #system-panel .org-roster-views { display: block; min-width: 0; }
+.live-shell #system-panel .org-roster-toggle {
+  display: flex; width: auto; height: auto; gap: 0; margin: 4px 16px 10px; padding: 0;
+  border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
+}
+.live-shell #system-panel .org-roster-tab {
+  position: relative; display: flex; flex: 1 1 0; justify-content: center; gap: 7px;
+  min-width: 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: 4px 4px 0 0;
+  background: transparent; color: var(--muted-foreground); box-shadow: none;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.live-shell #system-panel .org-roster-tab + .org-roster-tab::before {
+  content: "/"; position: absolute; left: 0; color: var(--border); font-weight: 400;
+}
+.live-shell #system-panel .org-roster-tab::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px;
+  background: var(--foreground); opacity: 0; transform: scaleX(.55);
+  transition: opacity 160ms ease, transform 200ms cubic-bezier(.16, 1, .3, 1);
+}
+.live-shell #system-panel .org-roster-tab:hover { background: var(--muted); color: var(--foreground); }
+.live-shell #system-panel .org-roster-tab[aria-selected="true"] { color: var(--foreground); }
+.live-shell #system-panel .org-roster-tab[aria-selected="true"]::after { opacity: 1; transform: scaleX(1); }
+.live-shell #system-panel .org-roster-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+.org-roster-tab-label { font-weight: 650; }
+.org-roster-tab-detail { color: var(--muted-foreground); font-size: .6875rem; font-weight: 400; }
+.org-roster-content { min-width: 0; }
 .org-list-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 20px 16px 8px; }
 .org-contractors { margin: 2px 6px 4px 12px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11px; color: var(--muted-foreground); }
 .org-contractors summary { cursor: pointer; border-radius: 4px; }
@@ -57,5 +94,8 @@
 .contractor-indicator[data-status="running"] { background: #2989db; }
 .contractor-indicator[data-status="done"] { background: #47865c; }
 .contractor-indicator[data-status="error"] { background: var(--destructive); }
-@media (prefers-reduced-motion: reduce) { .org-person { transition: none; } }
-@media (max-width: 380px) { .org-roster-toggle > button span, .org-person-arrow { display: none; } .org-canvas { padding: 10px; } }
+@media (prefers-reduced-motion: reduce) {
+  .org-person, .live-shell #system-panel .org-roster-tab, .live-shell #system-panel .org-roster-tab::after { transition: none; }
+}
+@media (max-width: 380px) { .org-roster-tab-detail, .org-person-arrow { display: none; } }
+@media (max-width: 420px) { .org-graph-nodes { grid-template-columns: minmax(0, 1fr); } }

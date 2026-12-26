@@ -7502,9 +7502,12 @@ export class RoomController {
     this.wakeQueuedTeamWork("agent project access changed");
   }
 
-  async setDelegationTeam(personaId: string, memberIds: string[] | null): Promise<void> {
+  async setDelegationTeam(personaId: string, memberIds: string[] | null, expectedMembers?: string[] | null): Promise<void> {
     const update = this.meetingFollowUpScheduler.then(() => this.withCharacterIdentitySave(async () => {
       const persona = this.persona(personaId);
+      if (expectedMembers !== undefined && JSON.stringify(persona.teamMemberIds ?? null) !== JSON.stringify(expectedMembers)) {
+        throw new Error("This delegation team changed elsewhere. Review the latest team before saving.");
+      }
       if (memberIds !== null && (memberIds.length >= MAX_AGENTS || new Set(memberIds).size !== memberIds.length ||
         memberIds.some(id => id === personaId || !this.state.personas!.some(other => other.id === id)))) {
         throw new Error("Choose distinct coworkers in this office for the delegation team.");

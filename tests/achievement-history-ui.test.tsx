@@ -56,8 +56,7 @@ test("accepted handoff history is optional and keyboard accessible", {
           "agent-inc-live/design-system.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
       await page.getByRole("button", { name: /Manage agents/ }).click();
-      await page.getByRole("tab", { name: "Agents", exact: true }).click();
-      await page.getByRole("button", { name: "People", exact: true }).click();
+      await page.getByRole("tab", { name: "People", exact: true }).click();
       await page.getByRole("button", { name: /Open Avery conversation/ }).click();
       await page.getByRole("button", { name: "Options for Avery" }).click();
       await page.getByRole("menuitem", { name: "Agent settings & more options" }).click();

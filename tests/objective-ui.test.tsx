@@ -82,8 +82,7 @@ test("objective controls show durable stops and require human evidence at normal
           "agent-inc-live/overview.css", "agent-inc-live/controls.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
       await page.getByRole("button", { name: /Manage agents/ }).click();
-      await page.getByRole("tab", { name: "Agents", exact: true }).click();
-      await page.getByRole("button", { name: "People", exact: true }).click();
+      await page.getByRole("tab", { name: "People", exact: true }).click();
       await page.getByRole("button", { name: /Open Avery conversation/ }).click();
       const controls = page.getByRole("region", { name: "Hackathons" });
       await controls.getByText(/Objective progress and stop controls · running/).click();

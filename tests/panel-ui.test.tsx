@@ -576,7 +576,7 @@ test("closing combined team changes returns to the manager's Team update with th
     await page.goto("http://office.test/");
     await page.addStyleTag({ content: fixtureStyles() });
     await page.getByRole("button", { name: /Manage agents/ }).click();
-    await page.getByRole("button", { name: /People/ }).click();
+    await page.getByRole("tab", { name: "People" }).click();
     await page.getByRole("button", { name: /Open Avery conversation/ }).click();
     const draft = "Please check the combined implementation before publishing.";
     await page.locator("#chat-prompt").fill(draft);
@@ -710,10 +710,10 @@ test("organization chart supports editing delegation teams", {
     assert.equal(await chart.getByRole("list", { name: "Avery's selected teammates" }).getByText("Blair").count(), 0);
     assert.ok(await chart.getByText("No teammates selected. New automatic assignments are paused.").count());
     assert.deepEqual(savedTeams, [
-      { personaId: "manager", memberIds: ["worker"] },
-      { personaId: "manager", memberIds: ["worker"] },
-      { personaId: "other", memberIds: ["worker"] },
-      { personaId: "manager", memberIds: [] },
+      { personaId: "manager", memberIds: ["worker"], expectedMembers: [] },
+      { personaId: "manager", memberIds: ["worker"], expectedMembers: [] },
+      { personaId: "other", memberIds: ["worker"], expectedMembers: null },
+      { personaId: "manager", memberIds: [], expectedMembers: ["worker"] },
     ]);
     fixture.personas[0].teamMemberIds = ["former"];
     fixture.revision++;
@@ -791,7 +791,7 @@ test("conversations do not offer manual team planning", {
     await page.goto("http://office.test/");
     await page.addStyleTag({ content: fixtureStyles() });
     await page.getByRole("button", { name: /Manage agents/ }).click();
-    await page.getByRole("button", { name: /People/ }).click();
+    await page.getByRole("tab", { name: "People" }).click();
     await page.getByRole("button", { name: /Open Avery conversation/ }).click();
     assert.equal(await page.getByRole("button", { name: "Continue with a team" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Plan this request with a team" }).count(), 0);
