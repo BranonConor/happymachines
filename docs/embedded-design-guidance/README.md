@@ -1,9 +1,3 @@
----
-name: impeccable
-description: Design and refine frontend interfaces with an explicit product brief, task model, and bounded review.
-license: Apache-2.0
----
-
 # Impeccable for HappyMachines
 
 This is a non-executing adaptation of Impeccable by Paul Bakaus, version 4.0.3
