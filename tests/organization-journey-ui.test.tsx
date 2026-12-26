@@ -28,7 +28,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
   const now = Date.now();
   const empty: Room = { revision: 1, workspace: "/synthetic", connected: true, error: null,
     agents: [], personas: [], assignments: [], progression: [], projects: [], worktrees: [], meetings: [] };
-  const populated: Room = { ...empty, revision: 2,
+  const populated: Room = { ...empty, revision: 3,
     agents: [{ id: "agent", personaId: "agent", sessionId: "session", name: "Avery", deskIndex: 0,
       archived: false, workspace: "/synthetic", workspaceKind: "scratch", phase: "idle", activity: "Available",
       sessionConnection: "ready", createdAt: now, updatedAt: now, messages: [] },
@@ -49,7 +49,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       const mutations: string[] = [];
       const teamRequests: { personaId: string; memberIds: string[] | null; expectedMembers?: string[] | null }[] = [];
       let failNextTeamSave = false;
-      let nextTeamRevision = 7;
+      let nextTeamRevision = 8;
       let savedRoom = populated;
       page.on("pageerror", error => errors.push(error.message));
       await page.addInitScript({ content: `
@@ -365,6 +365,10 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       });
       const overviewTabs = overview.getByRole("tablist", { name: "Overview sections" });
       assert.deepEqual(await overviewTabs.getByRole("tab").allTextContents(), ["Office", "Settings", "Profile"]);
+      assert.deepEqual(await overviewTabs.evaluate(element => {
+        const style = getComputedStyle(element);
+        return [style.marginBottom, style.paddingBottom, style.borderBottomWidth];
+      }), ["0px", "0px", "1px"]);
       await overviewTabs.getByRole("tab", { name: "Office" }).focus();
       await page.keyboard.press("ArrowRight");
       assert.equal(await overviewTabs.getByRole("tab", { name: "Settings" }).getAttribute("aria-selected"), "true");
@@ -427,6 +431,12 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       assert.equal(titleStyle.font.includes("Martian Mono") && titleStyle.transform === "uppercase" &&
         Math.abs(parseFloat(titleStyle.spacing) - parseFloat(titleStyle.size) * .05) < .02 &&
         titleStyle.left >= 0 && titleStyle.right <= titleStyle.width, true, JSON.stringify(titleStyle));
+      const tabs = roster.getByRole("tablist", { name: "Agent views" });
+      const organizationTab = tabs.getByRole("tab", { name: "Organization" });
+      const peopleTab = tabs.getByRole("tab", { name: "People" });
+      assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["People", "Org"]);
+      assert.equal(await peopleTab.getAttribute("aria-selected"), "true");
+      await organizationTab.click();
       await roster.getByText("Your office is ready for its first agent.").waitFor();
       await page.evaluate(() => window.syntheticFeed.listeners.error());
       await roster.getByText(/showing the last received office data/i).waitFor();
@@ -435,12 +445,9 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_ORG_SCREENSHOTS}/org-empty-${width}-${colorScheme}.png`,
       });
-      const tabs = roster.getByRole("tablist", { name: "Agent views" });
-      const organizationTab = tabs.getByRole("tab", { name: "Organization" });
-      const peopleTab = tabs.getByRole("tab", { name: "People" });
       assert.equal(await organizationTab.getAttribute("aria-selected"), "true");
       await peopleTab.focus();
-      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowRight");
       assert.equal(await organizationTab.evaluate(element => element.matches(":focus-visible")), true);
       assert.equal(await organizationTab.evaluate(element => getComputedStyle(element).outlineStyle), "solid");
       for (const tab of [organizationTab, peopleTab]) {
@@ -457,7 +464,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await organizationTab.focus();
       }
-      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowLeft");
       assert.equal(await peopleTab.getAttribute("aria-selected"), "true");
       assert.equal(await peopleTab.evaluate(element => element === document.activeElement), true);
       assert.equal(await peopleTab.getAttribute("aria-controls"), await roster.getByRole("tabpanel").getAttribute("id"));
@@ -465,12 +472,34 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_ORG_SCREENSHOTS}/people-empty-${width}-${colorScheme}.png`,
       });
-      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowRight");
       assert.equal(await organizationTab.getAttribute("aria-selected"), "true");
       assert.equal(await organizationTab.getAttribute("aria-controls"), await roster.getByRole("tabpanel").getAttribute("id"));
+      const crowded: Room = { ...populated, revision: 2, agents: Array.from({ length: 16 }, (_, index) => ({
+        ...populated.agents[index % 2], id: `crowded-${index}`, personaId: `crowded-${index}`,
+        sessionId: `crowded-session-${index}`, name: `Coworker ${index}`, deskIndex: index,
+      })), personas: Array.from({ length: 16 }, (_, index) => ({
+        ...populated.personas![index % 2], id: `crowded-${index}`, name: `Coworker ${index}`, teamMemberIds: undefined,
+      })) };
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), crowded);
+      await roster.getByRole("region", { name: "Organization chart" }).waitFor();
+      const rosterScroll = page.locator("#system-panel .activity-scroll");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await peopleTab.click();
+        await organizationTab.click();
+        await page.waitForTimeout(100);
+        assert.ok(await rosterScroll.evaluate(element => element.scrollHeight > element.clientHeight + 100));
+        assert.ok(await rosterScroll.evaluate(element => element.scrollTop <= 1), "Org opens at the top");
+        const top = await tabs.boundingBox();
+        await rosterScroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
+        await page.waitForTimeout(100);
+        const bottom = await tabs.boundingBox();
+        assert.ok(top && bottom && Math.abs(top.y - bottom.y) <= 6, `Agent tabs stay at the top while scrolling: ${JSON.stringify({ top, bottom })}`);
+      }
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), populated);
       await roster.getByRole("region", { name: "Organization chart" }).waitFor();
       await roster.getByText("Connections show delegation scope, not reporting lines.", { exact: false }).waitFor();
+      await roster.getByRole("list", { name: "Avery's selected teammates" }).waitFor();
       assert.equal(await roster.getByRole("list", { name: "Avery's selected teammates" })
         .getByRole("button", { name: "Open Blair's conversation" }).count(), 1);
       await roster.getByText("Office-wide delegation").waitFor();
@@ -523,11 +552,11 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), populated);
       assert.equal(await roster.getByText(/showing the last received office data/i).count(), 0);
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 3, connected: false, error: "Synthetic provider unavailable" });
+        { ...populated, revision: 4, connected: false, error: "Synthetic provider unavailable" });
       assert.equal(await roster.getByText(/showing the last received office data/i).count(), 0,
         "provider availability is not feed availability");
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 4 });
+        { ...populated, revision: 5 });
       assert.equal(await roster.evaluate(element => element.scrollWidth <= element.clientWidth), true);
       await roster.getByRole("button", { name: "Edit Avery's team" }).focus();
       await page.keyboard.press("Enter");
@@ -549,16 +578,16 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await team.getByText(/Team changes can be saved when live office updates reconnect/).waitFor();
       assert.equal(await team.getByRole("button", { name: "Save team" }).isDisabled(), true);
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 4 });
+        { ...populated, revision: 5 });
       assert.equal(await team.getByText(/Team changes can be saved when live office updates reconnect/).count(), 0);
       assert.equal(await team.getByRole("button", { name: "Save team" }).isEnabled(), true);
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 5, personas: populated.personas!.map(persona =>
+        { ...populated, revision: 6, personas: populated.personas!.map(persona =>
           persona.id === "agent" ? { ...persona, teamMemberIds: [] } : persona) });
       await team.getByText(/This team changed elsewhere/).waitFor();
       assert.equal(await team.getByRole("button", { name: "Save team" }).isDisabled(), true);
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 6 });
+        { ...populated, revision: 7 });
       failNextTeamSave = true;
       await team.getByRole("button", { name: "Save team" }).click();
       await page.getByText("Synthetic save failure").waitFor();
@@ -576,17 +605,17 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await team.getByRole("button", { name: "Save team" }).click();
       await roster.getByRole("list", { name: "Avery's selected teammates" }).waitFor();
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 9 });
+        { ...populated, revision: 10 });
       await roster.getByRole("list", { name: "Avery's selected teammates" })
         .getByRole("button", { name: "Open Blair's conversation" }).waitFor();
-      savedRoom = { ...populated, revision: 10,
+      savedRoom = { ...populated, revision: 11,
         agents: [...populated.agents, { ...populated.agents[1], id: "former", personaId: "former",
           sessionId: "former-session", name: "Former", archived: true }],
         personas: [...populated.personas!.map(persona => persona.id === "agent"
           ? { ...persona, teamMemberIds: ["blair", "former"] } : persona),
           { ...populated.personas![1], id: "former", name: "Former" }],
       };
-      nextTeamRevision = 11;
+      nextTeamRevision = 12;
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), savedRoom);
       await graph.getByRole("button", { name: "Connect from Avery" }).click();
       await graph.getByRole("button", { name: "Remove connection to Blair" }).click();
@@ -602,11 +631,14 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         { personaId: "agent", memberIds: ["former"], expectedMembers: ["blair", "former"] },
       ]);
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), {
-        ...savedRoom, revision: 12, agents: [...savedRoom.agents, { ...populated.agents[1], id: "unknown",
+        ...savedRoom, revision: 13, agents: [...savedRoom.agents, { ...populated.agents[1], id: "unknown",
           personaId: "unknown", sessionId: "unknown-session", name: "Unknown" }],
       });
       assert.equal(await graph.getByRole("button", { name: "Connect from Unknown" }).isDisabled(), true);
       await roster.getByText("These agents' delegation settings are unavailable. Reconnect to edit their teams.").waitFor();
+      await page.getByRole("button", { name: "Close Manage" }).click();
+      await page.getByRole("button", { name: /Manage agents/ }).click();
+      assert.equal(await page.getByRole("tab", { name: "People" }).getAttribute("aria-selected"), "true");
       assert.deepEqual(errors, []);
       await page.close();
     }

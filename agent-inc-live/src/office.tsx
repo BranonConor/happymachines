@@ -25,6 +25,7 @@ import { Banner, BannerStack } from "./components/ui/banner";
 import { Badge } from "./components/ui/badge";
 import { Separator } from "./components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { Tabber, TabberItem } from "./components/ui/tabber";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { Field, FieldGroup, FieldLabel } from "./components/ui/field";
@@ -559,7 +560,7 @@ function LiveOffice() {
   const [overviewTab, setOverviewTab] = useState<"office" | "settings" | "profile">("office");
   const overviewScroll = useRef<HTMLDivElement>(null);
   const overviewScrollPositions = useRef({ office: 0, settings: 0, profile: 0 });
-  const [rosterView, setRosterView] = useState<"people" | "organization">("organization");
+  const [rosterView, setRosterView] = useState<"people" | "organization">("people");
   const [teamDrafts, setTeamDrafts] = useState<Record<string, TeamDraft>>({});
   const [teamSaving, setTeamSaving] = useState(false);
   useEffect(() => {
@@ -3976,7 +3977,7 @@ function LiveOffice() {
           </Button>
           <Button variant="ghost" size="icon" ref={activityToggle} type="button" className="system-toggle hud-action" aria-expanded={panelOpen} aria-controls="system-panel"
             aria-label={`Manage agents${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}${!connected ? `; ${signLabel}` : ""}`}
-            title="Manage agents" onClick={() => setPanelOpen(true)}><UsersIcon aria-hidden="true" />
+            title="Manage agents" onClick={() => { if (!panelOpen) setRosterView("people"); setPanelOpen(true); }}><UsersIcon aria-hidden="true" />
             {(blocked > 0 || !connected) && <span className={`activity-attention ${!connected ? "connection-attention" : ""}`}
               aria-hidden="true">{blocked || "!"}</span>}
           </Button>
@@ -4002,11 +4003,11 @@ function LiveOffice() {
           overviewScrollPositions.current[overviewTab] = overviewScroll.current?.scrollTop ?? 0;
           setOverviewTab(value);
         }}>
-          <TabsList className="org-roster-toggle" variant="line" aria-label="Overview sections" activateOnFocus>
-            <TabsTrigger className="org-roster-tab" value="office" aria-label="Office"><span className="org-roster-tab-label">Office</span></TabsTrigger>
-            <TabsTrigger className="org-roster-tab" value="settings" aria-label="Settings"><span className="org-roster-tab-label">Settings</span></TabsTrigger>
-            <TabsTrigger className="org-roster-tab" value="profile" aria-label="Profile"><span className="org-roster-tab-label">Profile</span></TabsTrigger>
-          </TabsList>
+          <Tabber aria-label="Overview sections">
+            <TabberItem value="office" aria-label="Office">Office</TabberItem>
+            <TabberItem value="settings" aria-label="Settings">Settings</TabberItem>
+            <TabberItem value="profile" aria-label="Profile">Profile</TabberItem>
+          </Tabber>
           <div ref={overviewScroll} className="workspace-navigation-content activity-scroll activity-list-scroll">
             {overviewContent}
           </div>
@@ -4030,7 +4031,7 @@ function LiveOffice() {
                 <Button type="button" variant="outline" size="sm" onClick={() => setSceneAttempt(attempt => attempt + 1)}>
                   Reload 3D office
                 </Button>
-                <Button type="button" size="sm" onClick={() => { backToActivity(); setPanelOpen(true); }}>Manage agents</Button>
+                <Button type="button" size="sm" onClick={() => { backToActivity(); setRosterView("people"); setPanelOpen(true); }}>Manage agents</Button>
               </div>
             </Alert>}
             {hover && <Badge ref={hoverLabelRef} variant="secondary" className="agent-hover" style={{ left: hover.x, top: hover.y }}>
@@ -4843,7 +4844,7 @@ function LiveOffice() {
                 onStartRevision={(taskId, requestId) => act("task-revision", { taskId, requestId })} />
             </Suspense></div>
           </section> : <MessageScrollerProvider key={selectedAgent ? selectedAgent.id : "activity-list"}
-            autoScroll defaultScrollPosition={selectedAgent ? "end" : "start"} scrollPreviousItemPeek={64}>
+            autoScroll={!!selectedAgent && !setupOpen && !settingsOpen} defaultScrollPosition={selectedAgent ? "end" : "start"} scrollPreviousItemPeek={64}>
           <MessageScroller className="activity-scroll-shell">
           <MessageScrollerViewport ref={chatScroll} className={`activity-scroll ${selectedAgent && !setupOpen && !settingsOpen ? "conversation-scroll" : "activity-list-scroll"}`}
             onScroll={event => {
@@ -5242,16 +5243,15 @@ function LiveOffice() {
                     {" "}Agent status and team membership may have changed.</p>
                 </div>}
                 <Tabs className="org-roster-views" value={rosterView} onValueChange={value => {
-                  if (value === "organization" || value === "people") setRosterView(value);
+                  if (value === "organization" || value === "people") {
+                    if (value !== rosterView && chatScroll.current) chatScroll.current.scrollTop = 0;
+                    setRosterView(value);
+                  }
                 }}>
-                {sdkRoom && <TabsList className="org-roster-toggle" variant="line" aria-label="Agent views" activateOnFocus>
-                  <TabsTrigger className="org-roster-tab" value="organization" aria-label="Organization">
-                    <span className="org-roster-tab-label">Organization</span><span className="org-roster-tab-detail" aria-hidden="true">Map</span>
-                  </TabsTrigger>
-                  <TabsTrigger className="org-roster-tab" value="people" aria-label="People">
-                    <span className="org-roster-tab-label">People</span><span className="org-roster-tab-detail" aria-hidden="true">Recent</span>
-                  </TabsTrigger>
-                </TabsList>}
+                {sdkRoom && <Tabber className="agent-tabber" aria-label="Agent views">
+                  <TabberItem value="people" aria-label="People">People</TabberItem>
+                  <TabberItem value="organization" aria-label="Organization">Org</TabberItem>
+                </Tabber>}
                 <TabsContent className="org-roster-content" value={rosterView}>
                 {rosterView === "organization" && !!sdkRoom?.agents.some(agent => !agent.archived) &&
                   <Organization members={sdkRoom.agents.filter(agent => !agent.archived).map(agent => ({

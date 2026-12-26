@@ -1408,7 +1408,7 @@
   min-width: 0;
   overflow-x: hidden;
 }
-.live-shell #system-panel .conversations-list { padding-inline: 0; }
+.live-shell #system-panel .conversations-list { padding-inline: 0; overflow-x: clip; }
 .live-shell #system-panel .agent-roster-search {
   position: relative;
   display: flex;
@@ -1673,7 +1673,7 @@
 }
 .live-shell #workspace-navigation .workspace-navigation-content { padding: 0; }
 .live-shell #workspace-navigation .overview-tabs { display: flex; flex: 1; min-height: 0; gap: 0; }
-.live-shell #workspace-navigation .overview-tabs > .org-roster-toggle { flex: none; }
+.live-shell #workspace-navigation .overview-tabs > .panel-tabber { flex: none; }
 .live-shell #workspace-navigation .overview-tab-content { min-width: 0; }
 .live-shell #workspace-navigation .overview-list { display: grid; gap: 0; padding: 0 16px 24px; }
 .live-shell #workspace-navigation .overview-list > .activity-row {
