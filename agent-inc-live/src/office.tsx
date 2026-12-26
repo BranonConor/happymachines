@@ -3887,25 +3887,32 @@ function LiveOffice() {
             <div className="time-control">
               <Popover open={timeSettingsOpen} onOpenChange={open => {
                 setTimeSettingsOpen(open);
-            if (open) {
-              const currentDaylight = sampleDaylight(sceneRef.current?.time ?? 0, activeEnvironment.daylight, activeEnvironment.daylightMotion);
-              setTimeSliderValue([Math.round(currentDaylight.time * 48) * 30 % 1440]);
-            }
+                if (open) {
+                  const currentDaylight = sampleDaylight(sceneRef.current?.time ?? 0, activeEnvironment.daylight, activeEnvironment.daylightMotion);
+                  setTimeSliderValue([Math.round(currentDaylight.time * 48) * 30 % 1440]);
+                }
               }}>
-                <PopoverTrigger render={<Button type="button" variant="outline" size="sm" className="time-preview flex-row flex-nowrap items-center" title="Open office time settings"
-                  aria-label={`Office time ${daylight.label}; open time settings`} />}>
-                  <span className="time-preview-content inline-flex flex-row flex-nowrap items-center gap-2 whitespace-nowrap">
-                    <span className="time-icon inline-flex shrink-0 items-center" aria-hidden="true"><Clock3Icon /></span>
-                    <span ref={timeValueRef} className="time-value">{daylight.label}</span>
-                    <span className="time-arrow inline-flex shrink-0 items-center" aria-hidden="true"><ChevronDownIcon /></span>
+                <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className="time-preview"
+                  title="Office time settings" aria-labelledby="office-time-name office-time-value office-time-mode"
+                  data-locked={timeLocked || undefined} />}>
+                  <span id="office-time-name" className="sr-only">Office time settings</span>
+                  <span className="time-preview-content">
+                    <span className="time-icon" aria-hidden="true"><Clock3Icon /></span>
+                    <span ref={timeValueRef} id="office-time-value" className="time-value">{daylight.label}</span>
+                    <span className="time-arrow" aria-hidden="true"><ChevronDownIcon /></span>
                   </span>
+                  <span id="office-time-mode" className="sr-only">{timeLocked ? "Lighting locked" : "Following local time"}</span>
                 </PopoverTrigger>
                 <PopoverContent side="bottom" className="time-popover" align="start" sideOffset={8} aria-label="Office time settings">
-                <div className="time-popover-heading"><strong>Office time</strong><span ref={timePopoverValueRef}>{daylight.label}</span></div>
-                <label className="time-slider-label" htmlFor="office-time-slider">Preview lighting</label>
-                <Slider ref={timeSliderRef} id="office-time-slider" className="time-slider"
+                <div className="time-popover-heading">
+                  <div><PopoverTitle>Office time</PopoverTitle><span className="time-mode">{timeLocked ? "Lighting locked" : "Following local time"}</span></div>
+                  <span ref={timePopoverValueRef} className="time-popover-value">{daylight.label}</span>
+                </div>
+                <span className="time-slider-label">Preview lighting</span>
+                <Slider ref={timeSliderRef} className="time-slider"
                   min={0} max={1410} step={30} value={timeSliderValue}
-                  aria-label="Time of day" aria-valuetext={daylight.label}
+                  getThumbAriaLabel={() => "Time of day"}
+                  getThumbAriaValueText={(_, value) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`}
                   onFocus={() => { timeSliderActive.current = true; }}
                   onBlur={() => { timeSliderActive.current = false; }}
                   onValueChange={values => {
@@ -3926,7 +3933,7 @@ function LiveOffice() {
                   onClick={() => setTimeLocked(locked => !locked)}>
                   {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Return to local time" : "Lock lighting"}
                 </AppButton>
-                <div className="ui-toggle-row"><span>Commute effects</span><Toggle label="Commute effects" checked={commuteEffects}
+                <div className="time-effects-row"><span>Commute effects</span><Toggle label="Commute effects" checked={commuteEffects}
                   onCheckedChange={setCommuteEffects} /></div>
                 </PopoverContent>
               </Popover>

@@ -42,7 +42,9 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
   try {
     for (const width of [320, 390, 900]) for (const colorScheme of ["light", "dark"] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme, reducedMotion: "reduce" });
+      const reducedMotion = colorScheme === "light";
+      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme,
+        reducedMotion: reducedMotion ? "reduce" : "no-preference", hasTouch: width <= 540 });
       const errors: string[] = [];
       const mutations: string[] = [];
       const teamRequests: { personaId: string; memberIds: string[] | null; expectedMembers?: string[] | null }[] = [];
@@ -96,6 +98,66 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
       await page.waitForFunction(() => !!window.syntheticFeed);
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
+      const clock = page.locator(".time-preview");
+      const bounds = await clock.boundingBox();
+      assert.ok(bounds && bounds.width <= (width <= 540 ? 32 : 88));
+      if (process.env.HM_CLOCK_SCREENSHOTS) {
+        console.log(`Clock ${width} ${colorScheme}: ${bounds?.width} x ${bounds?.height}`);
+        await page.screenshot({ path: `${process.env.HM_CLOCK_SCREENSHOTS}/clock-${width}-${colorScheme}-closed.png` });
+        await clock.hover();
+        await page.screenshot({ path: `${process.env.HM_CLOCK_SCREENSHOTS}/clock-${width}-${colorScheme}-hover.png` });
+        await page.mouse.move(width / 2, 200);
+      }
+      assert.match(await clock.getAttribute("aria-labelledby") ?? "", /office-time-value/);
+      assert.equal(await page.getByRole("button", { name: /Office time settings .* Following local time/ }).count(), 1);
+      await clock.focus();
+      assert.equal(await clock.evaluate(element => element.matches(":focus-visible")), true);
+      if (process.env.HM_CLOCK_SCREENSHOTS) {
+        await page.screenshot({ path: `${process.env.HM_CLOCK_SCREENSHOTS}/clock-${width}-${colorScheme}-focus.png` });
+      }
+      await page.keyboard.press("Enter");
+      const timeSettings = page.locator(".time-popover");
+      await timeSettings.waitFor();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector(".time-popover")!).opacity === "1");
+      const popover = await timeSettings.boundingBox();
+      assert.ok(popover && popover.x >= 0 && popover.x + popover.width <= width && popover.width <= 252);
+      assert.equal(await timeSettings.evaluate(element => getComputedStyle(element).backgroundColor.endsWith(", 0)")), false);
+      assert.equal(await clock.locator(".time-arrow svg").evaluate(element => getComputedStyle(element).transitionDuration),
+        reducedMotion ? "0s" : "0.16s");
+      if (process.env.HM_CLOCK_SCREENSHOTS) {
+        await page.screenshot({ path: `${process.env.HM_CLOCK_SCREENSHOTS}/clock-${width}-${colorScheme}-open.png` });
+      }
+      assert.equal(await timeSettings.getByText("Following local time").count(), 1);
+      const slider = timeSettings.getByRole("slider", { name: "Time of day" });
+      await slider.focus();
+      const beforeTime = Number(await slider.getAttribute("aria-valuenow"));
+      await page.keyboard.press(beforeTime >= 1410 ? "ArrowLeft" : "ArrowRight");
+      assert.notEqual(Number(await slider.getAttribute("aria-valuenow")), beforeTime);
+      assert.match(await slider.getAttribute("aria-valuetext") ?? "", /^\d\d:\d\d$/);
+      assert.equal(await timeSettings.getByText("Lighting locked").count(), 1);
+      assert.match(await clock.getAttribute("data-locked") ?? "", /true/);
+      const effects = timeSettings.getByRole("switch", { name: "Commute effects" });
+      const wasChecked = await effects.getAttribute("aria-checked");
+      await effects.click();
+      assert.notEqual(await effects.getAttribute("aria-checked"), wasChecked);
+      await timeSettings.getByRole("button", { name: "Return to local time" }).click();
+      assert.equal(await timeSettings.getByText("Following local time").count(), 1);
+      await page.keyboard.press("Escape");
+      await timeSettings.waitFor({ state: "hidden" });
+      assert.equal(await clock.evaluate(element => document.activeElement === element), true);
+      if (width <= 540) {
+        await clock.tap();
+        await timeSettings.waitFor();
+        await page.waitForFunction(() => getComputedStyle(document.querySelector(".time-popover")!).opacity === "1");
+        const track = await timeSettings.locator('[data-slot="slider-track"]').boundingBox();
+        assert.ok(track);
+        await page.touchscreen.tap(track.x + track.width * .75, track.y + track.height / 2);
+        await timeSettings.getByText("Lighting locked").waitFor();
+        await timeSettings.getByRole("button", { name: "Return to local time" }).tap();
+        await page.keyboard.press("Escape");
+        await timeSettings.waitFor({ state: "hidden" });
+      }
+      await page.emulateMedia({ reducedMotion: "reduce" });
       assert.equal(await page.evaluate(() => {
         const left = document.querySelector(".identity")!.getBoundingClientRect();
         const right = document.querySelector(".top-stats")!.getBoundingClientRect();

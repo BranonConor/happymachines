@@ -85,29 +85,6 @@
 .live-shell .brand-logo { width: 158px; }
 .live-shell .identity-controls { gap: 5px; }
 .live-shell .time-control { position: relative; }
-.live-shell .time-popover {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 8px);
-  left: 0;
-  box-sizing: border-box;
-  width: 218px;
-  padding: 12px;
-}
-.time-popover-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.time-popover :is(button) {
-  cursor: pointer;
-}
-.time-popover .time-lock-toggle { margin-top: 7px; }
-.time-popover .time-slider-label { display: block; margin: 0 0 8px; }
-.time-popover .time-slider {
-  display: block;
-  width: 100%;
-  height: 18px;
-  padding: 0;
-  cursor: pointer;
-}
-.time-slider-endpoints { display: flex; justify-content: space-between; margin-top: 3px; }
 .live-shell .sidebar.activity-panel {
   transform: translateY(-7px) scale(.985);
 }
@@ -1031,39 +1008,6 @@
   color: var(--foreground);
 }
 .live-shell .activity-tag-team { max-width: 144px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-shell .time-preview {
-  box-sizing: border-box;
-  display: inline-flex !important;
-  width: 126px;
-  min-width: 126px;
-  height: 28px;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: center !important;
-  justify-content: center;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.live-shell .time-preview-content {
-  display: grid !important;
-  flex: none;
-  grid-template-columns: 16px 5.25ch 16px;
-  align-items: center;
-  justify-items: center;
-  column-gap: 8px;
-  white-space: nowrap;
-}
-.live-shell .time-preview .time-icon,
-.live-shell .time-preview .time-arrow {
-  display: inline-flex !important;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-.live-shell .time-preview .time-icon svg,
-.live-shell .time-preview .time-arrow svg { display: block; }
-.live-shell .time-value { display: inline-block; width: 5.25ch; text-align: center; font-variant-numeric: tabular-nums; }
 .live-shell .agent-canvas-heading { border-bottom: 1px solid var(--border); }
 .live-shell .canvas-branch-picker [data-slot="select-content"] { z-index: 60; }
 .live-shell .canvas-diff-workspace { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
@@ -1150,6 +1094,49 @@
 
 /* These small layout corrections intentionally sit outside the component layer
    so they can override Tailwind utilities on shadcn primitives. */
+.time-popover {
+  box-sizing: border-box;
+  width: 252px;
+  gap: 0;
+  padding: 16px;
+  background: var(--hm-anchor-surface);
+  color: var(--hm-anchor-ink);
+  border: 1px solid var(--hm-anchor-line);
+  box-shadow: 0 12px 30px rgb(0 0 0 / .15);
+}
+.time-popover-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.time-popover-heading [data-slot="popover-title"] { font-size: 13px; font-weight: 650; }
+.time-mode { display: block; margin-top: 3px; color: var(--hm-anchor-muted); font-size: 11px; }
+.time-popover-value { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.time-popover .time-slider-label { display: block; color: var(--hm-anchor-ink); font-size: 12px; font-weight: 600; }
+.time-popover .time-slider { display: flex; align-items: center; width: 100%; min-height: 32px; padding: 0; cursor: pointer; }
+.time-popover .time-slider-endpoints { display: flex; justify-content: space-between; color: var(--hm-anchor-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.time-popover .time-lock-toggle { width: 100%; margin-top: 16px; justify-content: center; }
+.time-popover .time-effects-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hm-anchor-line); font-size: 12px; }
+.live-shell .time-preview { box-sizing: border-box; width: 88px; min-width: 88px; height: 32px; padding: 0 5px; color: var(--hm-anchor-ink); font-variant-numeric: tabular-nums; }
+.live-shell .time-preview-content { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.live-shell .time-preview .time-icon,
+.live-shell .time-preview .time-arrow { display: inline-flex; flex: none; align-items: center; justify-content: center; line-height: 1; }
+.live-shell .time-preview .time-icon { position: relative; }
+.live-shell .time-preview[data-locked] .time-icon::after {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px var(--hm-anchor-surface);
+  content: "";
+}
+.live-shell .time-preview .time-arrow svg { width: 11px; height: 11px; transition: transform 160ms ease-out; }
+.live-shell .time-preview[aria-expanded="true"] .time-arrow svg { transform: rotate(180deg); }
+.live-shell .time-preview .time-icon svg,
+.live-shell .time-preview .time-arrow svg { display: block; }
+.live-shell .time-value { display: inline-block; width: 5.25ch; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .live-shell .time-preview .time-arrow svg { transition: none; }
+}
 .live-shell .activity-tabs-shell { width: 100%; padding: 4px 12px 10px; }
 .live-shell .activity-tabs { display: flex; width: 100%; min-height: 40px; padding: 3px; gap: 4px; }
 .live-shell .activity-tabs [data-slot="tabs-trigger"] { min-width: 0; min-height: 34px; flex: 1 1 0; padding-inline: 12px; }
@@ -1658,11 +1645,8 @@
   .live-shell .brand-logo { width: 90px; }
   .live-shell .time-preview { width: 32px; min-width: 32px; padding: 0; }
 }
-@layer components {
-  @media (max-width: 540px) {
-    .live-shell .identity .time-preview-content { display: flex !important; }
-    .live-shell .identity .time-value, .live-shell .identity .time-preview .time-arrow { display: none !important; }
-  }
+@media (max-width: 540px) {
+  .live-shell .identity .time-value, .live-shell .identity .time-preview .time-arrow { display: none; }
 }
 @media (max-width: 360px) {
   .live-shell .identity-controls { gap: 2px; padding-left: 2px; }
