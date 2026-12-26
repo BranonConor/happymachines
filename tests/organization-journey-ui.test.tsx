@@ -98,6 +98,62 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         "agent-inc-live/design-system.css", "agent-inc-live/src/organization.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
       await page.waitForFunction(() => !!window.syntheticFeed);
+      if (process.env.HM_OVERVIEW_BENCHMARK) {
+        const crowded: Room = { ...populated, revision: 10,
+          agents: Array.from({ length: 16 }, (_, index) => ({ ...populated.agents[index % 2],
+            id: `agent-${index}`, personaId: `person-${index}`, sessionId: `session-${index}`,
+            name: `Synthetic coworker ${index}`, deskIndex: index })),
+          personas: Array.from({ length: 16 }, (_, index) => ({ ...populated.personas![index % 2],
+            id: `person-${index}`, name: `Synthetic coworker ${index}`, teamMemberIds: undefined })) };
+        await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), crowded);
+        await page.waitForSelector(".navigation-toggle");
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Profiler.enable");
+        await cdp.send("Profiler.start");
+        if (process.env.HM_OVERVIEW_TRACE) {
+          await cdp.send("Tracing.start", { categories: "devtools.timeline,blink.user_timing", transferMode: "ReturnAsStream" });
+        }
+        const results = [];
+        for (let index = 0; index < 5; index++) {
+          results.push(await page.evaluate(async idle => {
+            const durations: number[] = [];
+            const observer = new PerformanceObserver(list => {
+              for (const entry of list.getEntries()) durations.push(entry.duration);
+            });
+            observer.observe({ type: "longtask", buffered: false });
+            performance.mark("overview-benchmark-start");
+            const start = performance.now();
+            if (!idle) (document.querySelector(".navigation-toggle") as HTMLButtonElement).click();
+            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            const paint = performance.now() - start;
+            performance.mark("overview-benchmark-paint");
+            await new Promise(resolve => setTimeout(resolve, 600));
+            observer.disconnect();
+            return { paint, longTasks: durations };
+          }, Boolean(process.env.HM_OVERVIEW_BENCHMARK_IDLE)));
+          if (!process.env.HM_OVERVIEW_BENCHMARK_IDLE) await page.getByRole("button", { name: "Close Overview" }).first().click();
+          await page.waitForTimeout(300);
+        }
+        const profile = await cdp.send("Profiler.stop");
+        const fs = await import("node:fs");
+        if (process.env.HM_OVERVIEW_TRACE) {
+          const complete = new Promise<string>(resolve => cdp.once("Tracing.tracingComplete", event => resolve(event.stream!)));
+          await cdp.send("Tracing.end");
+          const stream = await complete;
+          let trace = "";
+          for (;;) {
+            const part = await cdp.send("IO.read", { handle: stream });
+            trace += part.data;
+            if (part.eof) break;
+          }
+          await cdp.send("IO.close", { handle: stream });
+          fs.writeFileSync(process.env.HM_OVERVIEW_TRACE, trace);
+        }
+        fs.writeFileSync(process.env.HM_OVERVIEW_BENCHMARK, JSON.stringify({ results, profile }, null, 2));
+        console.log("Overview benchmark", JSON.stringify(results));
+        await page.close();
+        return;
+      }
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), { ...empty, revision: -1 });
       const clock = page.locator(".time-preview");
       const bounds = await clock.boundingBox();
@@ -285,7 +341,6 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       const overview = page.locator("#workspace-navigation");
       const scrollArea = overview.locator(".workspace-navigation-content");
       assert.equal(await overview.getByText("No agents yet.", { exact: false }).count(), 1);
-      assert.ok(await scrollArea.evaluate(element => element.scrollHeight > element.clientHeight));
       assert.ok(await scrollArea.evaluate(element => element.scrollWidth <= element.clientWidth));
       const metricColors = await overview.locator(".overview-office").evaluate(element => [
         getComputedStyle(element).backgroundColor,
@@ -308,6 +363,12 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-populated-${width}-${colorScheme}.png`,
       });
+      const overviewTabs = overview.getByRole("tablist", { name: "Overview sections" });
+      assert.deepEqual(await overviewTabs.getByRole("tab").allTextContents(), ["Office", "Settings", "Profile"]);
+      await overviewTabs.getByRole("tab", { name: "Office" }).focus();
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await overviewTabs.getByRole("tab", { name: "Settings" }).getAttribute("aria-selected"), "true");
+      assert.ok(await scrollArea.evaluate(element => element.scrollHeight > element.clientHeight));
       const concurrency = overview.getByRole("combobox", { name: "Team tasks running at once" });
       await concurrency.scrollIntoViewIfNeeded();
       await concurrency.focus();
@@ -323,6 +384,19 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       assert.equal(await modelDisclosure.getAttribute("aria-expanded"), "true");
       assert.equal(await overview.getByRole("button", { name: "Save profile" }).isDisabled(), true);
       assert.ok(await modelDisclosure.evaluate(element => element.getBoundingClientRect().height >= 40));
+      const profileId = overview.getByLabel("Profile ID", { exact: true });
+      await profileId.fill("synthetic-draft");
+      const settingsScrollTop = await scrollArea.evaluate(element => element.scrollTop);
+      await overviewTabs.getByRole("tab", { name: "Profile" }).click();
+      assert.equal(await scrollArea.evaluate(element => element.scrollTop), 0);
+      assert.equal(await overview.getByRole("region", { name: "Profile and account" }).count(), 1);
+      assert.equal(await overview.getByText("Connected accounts", { exact: true }).count(), 1);
+      if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-profile-${width}-${colorScheme}.png`,
+      });
+      await overviewTabs.getByRole("tab", { name: "Settings" }).click();
+      assert.equal(await profileId.inputValue(), "synthetic-draft");
+      assert.ok(Math.abs(await scrollArea.evaluate(element => element.scrollTop) - settingsScrollTop) <= 1);
       if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-model-${width}-${colorScheme}.png`,
       });

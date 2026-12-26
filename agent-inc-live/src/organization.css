@@ -56,28 +56,28 @@
 .org-notice { line-height: 1.5; }
 .org-canvas-caption { margin: 0 2px; color: var(--muted-foreground); font-size: .6875rem; line-height: 1.5; }
 .live-shell #system-panel .org-roster-views { display: block; min-width: 0; }
-.live-shell #system-panel .org-roster-toggle {
+.live-shell :is(#system-panel, #workspace-navigation) .org-roster-toggle {
   display: flex; width: auto; height: auto; gap: 0; margin: 4px 16px 10px; padding: 0;
   border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
 }
-.live-shell #system-panel .org-roster-tab {
+.live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab {
   position: relative; display: flex; flex: 1 1 0; justify-content: center; gap: 7px;
   min-width: 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: 4px 4px 0 0;
   background: transparent; color: var(--muted-foreground); box-shadow: none;
   transition: color 160ms ease, background-color 160ms ease;
 }
-.live-shell #system-panel .org-roster-tab + .org-roster-tab::before {
+.live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab + .org-roster-tab::before {
   content: "/"; position: absolute; left: 0; color: var(--border); font-weight: 400;
 }
-.live-shell #system-panel .org-roster-tab::after {
+.live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab::after {
   content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px;
   background: var(--foreground); opacity: 0; transform: scaleX(.55);
   transition: opacity 160ms ease, transform 200ms cubic-bezier(.16, 1, .3, 1);
 }
-.live-shell #system-panel .org-roster-tab:hover { background: var(--muted); color: var(--foreground); }
-.live-shell #system-panel .org-roster-tab[aria-selected="true"] { color: var(--foreground); }
-.live-shell #system-panel .org-roster-tab[aria-selected="true"]::after { opacity: 1; transform: scaleX(1); }
-.live-shell #system-panel .org-roster-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+.live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab:hover { background: var(--muted); color: var(--foreground); }
+.live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab[aria-selected="true"] { color: var(--foreground); }
+.live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab[aria-selected="true"]::after { opacity: 1; transform: scaleX(1); }
+.live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
 .org-roster-tab-label { font-weight: 650; }
 .org-roster-tab-detail { color: var(--muted-foreground); font-size: .6875rem; font-weight: 400; }
 .org-roster-content { min-width: 0; }
@@ -95,7 +95,7 @@
 .contractor-indicator[data-status="done"] { background: #47865c; }
 .contractor-indicator[data-status="error"] { background: var(--destructive); }
 @media (prefers-reduced-motion: reduce) {
-  .org-person, .live-shell #system-panel .org-roster-tab, .live-shell #system-panel .org-roster-tab::after { transition: none; }
+  .org-person, .live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab, .live-shell :is(#system-panel, #workspace-navigation) .org-roster-tab::after { transition: none; }
 }
 @media (max-width: 380px) { .org-roster-tab-detail, .org-person-arrow { display: none; } }
 @media (max-width: 420px) { .org-graph-nodes { grid-template-columns: minmax(0, 1fr); } }

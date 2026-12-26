@@ -1672,6 +1672,9 @@
   color: var(--hm-anchor-muted);
 }
 .live-shell #workspace-navigation .workspace-navigation-content { padding: 0; }
+.live-shell #workspace-navigation .overview-tabs { display: flex; flex: 1; min-height: 0; gap: 0; }
+.live-shell #workspace-navigation .overview-tabs > .org-roster-toggle { flex: none; }
+.live-shell #workspace-navigation .overview-tab-content { min-width: 0; }
 .live-shell #workspace-navigation .overview-list { display: grid; gap: 0; padding: 0 16px 24px; }
 .live-shell #workspace-navigation .overview-list > .activity-row {
   min-width: 0;

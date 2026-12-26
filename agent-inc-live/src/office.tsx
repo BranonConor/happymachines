@@ -556,6 +556,9 @@ function LiveOffice() {
   const [selectedDiffTaskId, setSelectedDiffTaskId] = useState("");
   const selectedDiffBranchRef = useRef("");
   const [leftMenuOpen, setLeftMenuOpen] = useState(false);
+  const [overviewTab, setOverviewTab] = useState<"office" | "settings" | "profile">("office");
+  const overviewScroll = useRef<HTMLDivElement>(null);
+  const overviewScrollPositions = useRef({ office: 0, settings: 0, profile: 0 });
   const [rosterView, setRosterView] = useState<"people" | "organization">("organization");
   const [teamDrafts, setTeamDrafts] = useState<Record<string, TeamDraft>>({});
   const [teamSaving, setTeamSaving] = useState(false);
@@ -1017,7 +1020,7 @@ function LiveOffice() {
       .then(async response => {
         const result = await response.json() as { id: string; name: string }[] | { error?: string };
         if (!response.ok || !Array.isArray(result)) {
-          throw new Error("Could not load models for this account. Check its connection above, then retry.");
+          throw new Error("Could not load models for this account. Check its connection in Profile, then retry.");
         }
         if (live) {
           const models = provider === "chatgpt-plan" ? result.filter(item => !retiredChatGPTPlanModels.has(item.id)) : result;
@@ -1351,6 +1354,7 @@ function LiveOffice() {
     setTeamUpdateOpenFor(null);
     setPanelOpen(false);
     setTab("agents");
+    setOverviewTab("office");
     setLeftMenuOpen(true);
   };
   const closeActivity = () => {
@@ -1526,6 +1530,12 @@ function LiveOffice() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [leftMenuOpen]);
+
+  useLayoutEffect(() => {
+    if (leftMenuOpen && overviewScroll.current) {
+      overviewScroll.current.scrollTop = overviewScrollPositions.current[overviewTab];
+    }
+  }, [leftMenuOpen, overviewTab]);
 
   useLayoutEffect(() => {
     if (selected) return;
@@ -3183,24 +3193,9 @@ function LiveOffice() {
     selectedTeamStatus.tone === "attention" || selectedTeamStatus.tone === "review" || selectedTeamStatus.tone === "result");
 
   const overviewContent = (
-            <section className="activity-view overview-list" aria-label="Office overview">
-              <section className="activity-row activity-row-first" aria-label="Profile and account">
-                <div className="activity-row-heading"><strong className="flex items-center gap-2">
-                  <UserCircleIcon className="size-5" aria-hidden="true" />Profile and account</strong></div>
-                <p>Your HappyMachines workspace</p>
-                {providerConnections.filter(item => !item.disconnected).map(item => <div key={item.id}
-                  className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2">
-                  <div className="min-w-0 flex-1"><strong className="block break-words">{item.name || item.email || item.label}</strong>
-                    <span className="text-muted-foreground">{item.provider === "chatgpt" ? "ChatGPT" :
-                      item.provider === "copilot" ? "GitHub Copilot" : "Claude Code"} connected</span></div>
-                  <Button type="button" size="sm" variant="outline" disabled={providerBusy || signingOut}
-                    aria-label={`Disconnect ${item.label}`} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</Button>
-                </div>)}
-                <p className="text-muted-foreground">Sign out returns to login and keeps saved accounts, your team and workspaces.
-                  Disconnect removes only that account locally and attempts remote revocation where supported.</p>
-                <Button type="button" disabled={signingOut || providerBusy} onClick={() => void signOut()}>
-                  <LogOutIcon data-icon="inline-start" aria-hidden="true" />{signingOut ? "Signing out..." : "Sign out of HappyMachines"}</Button>
-              </section>
+    <>
+    <TabsContent value="office" keepMounted className="overview-tab-content">
+      <section className="activity-view overview-list" aria-label="Office overview">
               <div className="activity-row overview-office">
                 <div className="overview-metrics">
                   <div><strong>{activeAgents.length}</strong><span>At desks</span></div>
@@ -3382,6 +3377,29 @@ function LiveOffice() {
                 {showAllWork && workSearch.trim() && !visibleWorkItems.length &&
                   <p className="text-muted-foreground" role="status">No saved work matches that search.</p>}
               </section>}
+              <div className="activity-row overview-store-entry">
+                <div className="activity-row-heading"><strong>Store</strong>
+                  <Badge variant="secondary" className="activity-tag">{career.balance} credits</Badge></div>
+                <p>Decorative office upgrades · {career.purchases.size} installed</p>
+                <AppButton ref={storeEntry} type="button" onClick={() => {
+                  storeReturnClosing.current = false;
+                  setTab("store"); setPanelOpen(true); setLeftMenuOpen(false);
+                }}>Open Store →</AppButton>
+              </div>
+              <div className="activity-row">
+                <div className="activity-row-heading"><strong>SDK usage · all recorded agents</strong></div>
+                {sdkRoom?.usage ? <p>{sdkRoom.usage.status === "unavailable" ? "Usage unavailable from the SDK." :
+                  `${sdkRoom.usage.tokens.toLocaleString()} tokens · ${sdkRoom.usage.calls.toLocaleString()} model calls · ${sdkRoom.usage.filesChanged.toLocaleString()} session-file counts.`}
+                  {" "}Last refreshed {new Date(sdkRoom.usage.updatedAt).toLocaleString()}
+                  {sdkRoom.usage.status === "partial" ? ` · Partial: ${sdkRoom.usage.measured}/${sdkRoom.usage.total} sessions measured.` : ""}
+                  {sdkRoom.usage.stale ? " · Outdated; refresh for recent work." : ""}</p> :
+                  <p>Usage not loaded yet.</p>}
+                <AppButton type="button" className="focus-button" disabled={!connected} onClick={() => void act("usage", {})}>Refresh SDK usage</AppButton>
+              </div>
+      </section>
+    </TabsContent>
+    <TabsContent value="settings" keepMounted className="overview-tab-content">
+      <section className="activity-view overview-list" aria-label="Settings overview">
               <div className="activity-row overview-team-concurrency">
                 <div className="activity-row-heading"><strong>Team work at once</strong></div>
                 <p>Maximum teammate tasks HappyMachines runs at once. Lowering this lets current work finish before starting more.</p>
@@ -3410,15 +3428,6 @@ function LiveOffice() {
                     <SelectItem value="patient">Patient · 5s, 15s, 45s</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="activity-row overview-store-entry">
-                <div className="activity-row-heading"><strong>Store</strong>
-                  <Badge variant="secondary" className="activity-tag">{career.balance} credits</Badge></div>
-                <p>Decorative office upgrades · {career.purchases.size} installed</p>
-                <AppButton ref={storeEntry} type="button" onClick={() => {
-                  storeReturnClosing.current = false;
-                  setTab("store"); setPanelOpen(true); setLeftMenuOpen(false);
-                }}>Open Store →</AppButton>
               </div>
               <div className="overview-group-label">Configuration</div>
               <div className="activity-row overview-world-choice">
@@ -3468,50 +3477,6 @@ function LiveOffice() {
                 <strong>SDK needs attention</strong><p>{sdkRoom?.error || connection}</p>
                 <AppButton type="button" disabled={!sdkRoom} onClick={() => void act("retry", {})}>Retry SDK connection</AppButton>
               </div>}
-              <div className="activity-row overview-model">
-                <div className="activity-row-heading"><strong>Connected accounts</strong>
-                  <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
-                {providerPolicy === "unavailable" && <Banner variant="error" actions={
-                  <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton>}>
-                  Provider sign-in is unavailable. Update the server and try again.</Banner>}
-                <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotSettingsConnected} disabled={providerBusy || providerPolicy !== "ready"} />
-                <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT()}>
-                  <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
-                </AppButton>
-                {chatgptSignInView && <Banner variant={chatgptSignInView.issue ? "error" : "info"} actions={<>
-                  {chatgptSignInView.canCancel && <AppButton type="button" variant="outline" size="sm"
-                    onClick={() => void chatgptSignIn.current?.cancel()}>
-                    {chatgptSignInView.busy && !chatgptSignInView.message.startsWith("Waiting for") ? "Check cancellation" : "Cancel sign-in"}
-                  </AppButton>}
-                  {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline" size="sm"
-                    onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
-                </>}>{chatgptSignInView.message}</Banner>}
-                <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
-                  <label>Claude Code setup token
-                    <Input type="password" required value={claudeTokenDraft} autoComplete="off"
-                      placeholder="Paste token from claude setup-token"
-                      onChange={event => setClaudeTokenDraft(event.target.value)} />
-                  </label>
-                  <label>Account label (optional)
-                    <Input maxLength={80} value={claudeLabelDraft} placeholder="Claude Code"
-                      onChange={event => setClaudeLabelDraft(event.target.value)} />
-                  </label>
-                  <AppButton type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim() || providerPolicy !== "ready"}>
-                    <ProviderMark provider="claude-code" />Connect Claude Code
-                  </AppButton>
-                  <small>Anthropic approval may be required for third-party Claude subscription use. Disconnecting removes the account locally; revoke access in Claude account settings too.</small>
-                </form>
-                {providerConnections.map(item => <div className="activity-row overview-connected-account" key={`${item.provider}:${item.id}`}>
-                  <div className="activity-row-heading"><strong>{item.disconnected ? item.label : item.name || item.label}</strong>
-                    <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
-                      item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" :
-                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected" : "Claude Code connected"}</Badge></div>
-                  <div className="overview-actions">
-                    {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
-                    {!item.disconnected && <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>}
-                  </div>
-                </div>)}
-              </div>
               <Disclosure.Root className="activity-row overview-model">
                 <div className="activity-row-heading"><strong>Model provider</strong>
                   <Badge variant="secondary" className="activity-tag">{sdkRoom?.defaultModelProfileId ?? "copilot"}</Badge></div>
@@ -3563,7 +3528,7 @@ function LiveOffice() {
                       options={[{ value: "", label: "Choose an account", disabled: true },
                         ...matchingAccounts.map(item => ({ value: item.id, label: item.name || item.label }))]} /> :
                     <p role="status">Connect {modelDraft.engine === "chatgpt-plan" ? "ChatGPT" :
-                      modelDraft.engine === "github-copilot" ? "GitHub Copilot" : "Claude Code"} above to use this provider.</p>)}
+                      modelDraft.engine === "github-copilot" ? "GitHub Copilot" : "Claude Code"} in Profile to use this provider.</p>)}
                   {!modelDraft.engine && modelDraft.kind === "copilot" && <><AppButton type="button" className="overview-model-list" onClick={() => void apiFetch("/api/copilot-models").then(async response => {
                   const result: unknown = await response.json();
                   if (!response.ok) throw new Error((result as { error?: string }).error ?? `Model list returned ${response.status}`);
@@ -3580,11 +3545,11 @@ function LiveOffice() {
                   {(modelDraft.engine === "chatgpt-plan" || modelDraft.engine === "github-copilot") && !missingAccount && <>
                     {(!currentChatgptCatalog || currentChatgptCatalog.status === "loading") && <p role="status">Loading models for the selected account…</p>}
                     {currentChatgptCatalog?.status === "error" && <>
-                      <p role="alert">{currentChatgptCatalog.error ?? "Could not load models for this account. Check its connection above, then retry."} No profile was saved.</p>
+                      <p role="alert">{currentChatgptCatalog.error ?? "Could not load models for this account. Check its connection in Profile, then retry."} No profile was saved.</p>
                       <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>
                     </>}
                     {currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length === 0 &&
-                      <p role="status">No available models were returned for this account. Check the account connection above, then retry.</p>}
+                      <p role="status">No available models were returned for this account. Check the account connection in Profile, then retry.</p>}
                     {currentChatgptCatalog?.status === "ready" && currentChatgptCatalog.models.length === 0 &&
                       <AppButton type="button" onClick={() => setChatgptCatalogAttempt(attempt => attempt + 1)}>Retry model list</AppButton>}
                   </>}
@@ -3707,17 +3672,74 @@ function LiveOffice() {
                   </Disclosure.Root>
                 </li>)}</ul>
               </div>
-              <div className="activity-row">
-                <div className="activity-row-heading"><strong>SDK usage · all recorded agents</strong></div>
-                {sdkRoom?.usage ? <p>{sdkRoom.usage.status === "unavailable" ? "Usage unavailable from the SDK." :
-                  `${sdkRoom.usage.tokens.toLocaleString()} tokens · ${sdkRoom.usage.calls.toLocaleString()} model calls · ${sdkRoom.usage.filesChanged.toLocaleString()} session-file counts.`}
-                  {" "}Last refreshed {new Date(sdkRoom.usage.updatedAt).toLocaleString()}
-                  {sdkRoom.usage.status === "partial" ? ` · Partial: ${sdkRoom.usage.measured}/${sdkRoom.usage.total} sessions measured.` : ""}
-                  {sdkRoom.usage.stale ? " · Outdated; refresh for recent work." : ""}</p> :
-                  <p>Usage not loaded yet.</p>}
-                <AppButton type="button" className="focus-button" disabled={!connected} onClick={() => void act("usage", {})}>Refresh SDK usage</AppButton>
+      </section>
+    </TabsContent>
+    <TabsContent value="profile" keepMounted className="overview-tab-content">
+      <section className="activity-view overview-list" aria-label="Profile overview">
+              <section className="activity-row activity-row-first" aria-label="Profile and account">
+                <div className="activity-row-heading"><strong className="flex items-center gap-2">
+                  <UserCircleIcon className="size-5" aria-hidden="true" />Profile and account</strong></div>
+                <p>Your HappyMachines workspace</p>
+                {providerConnections.filter(item => !item.disconnected).map(item => <div key={item.id}
+                  className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0 flex-1"><strong className="block break-words">{item.name || item.email || item.label}</strong>
+                    <span className="text-muted-foreground">{item.provider === "chatgpt" ? "ChatGPT" :
+                      item.provider === "copilot" ? "GitHub Copilot" : "Claude Code"} connected</span></div>
+                  <Button type="button" size="sm" variant="outline" disabled={providerBusy || signingOut}
+                    aria-label={`Disconnect ${item.label}`} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</Button>
+                </div>)}
+                <p className="text-muted-foreground">Sign out returns to login and keeps saved accounts, your team and workspaces.
+                  Disconnect removes only that account locally and attempts remote revocation where supported.</p>
+                <Button type="button" disabled={signingOut || providerBusy} onClick={() => void signOut()}>
+                  <LogOutIcon data-icon="inline-start" aria-hidden="true" />{signingOut ? "Signing out..." : "Sign out of HappyMachines"}</Button>
+              </section>
+              <div className="activity-row overview-model">
+                <div className="activity-row-heading"><strong>Connected accounts</strong>
+                  <Badge variant="secondary" className="activity-tag">{providerConnections.filter(item => !item.disconnected).length} connected</Badge></div>
+                {providerPolicy === "unavailable" && <Banner variant="error" actions={
+                  <AppButton type="button" variant="outline" onClick={() => setProviderPolicyAttempt(attempt => attempt + 1)}>Retry</AppButton>}>
+                  Provider sign-in is unavailable. Update the server and try again.</Banner>}
+                <CopilotSignIn fetcher={apiFetch} onConnected={onCopilotSettingsConnected} disabled={providerBusy || providerPolicy !== "ready"} />
+                <AppButton type="button" className="overview-primary" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT()}>
+                  <ProviderMark provider="chatgpt-plan" />Continue with ChatGPT
+                </AppButton>
+                {chatgptSignInView && <Banner variant={chatgptSignInView.issue ? "error" : "info"} actions={<>
+                  {chatgptSignInView.canCancel && <AppButton type="button" variant="outline" size="sm"
+                    onClick={() => void chatgptSignIn.current?.cancel()}>
+                    {chatgptSignInView.busy && !chatgptSignInView.message.startsWith("Waiting for") ? "Check cancellation" : "Cancel sign-in"}
+                  </AppButton>}
+                  {chatgptSignInView.canAcknowledgeUnknown && <AppButton type="button" variant="outline" size="sm"
+                    onClick={() => chatgptSignIn.current?.acknowledgeUnknown()}>Acknowledge unknown outcome</AppButton>}
+                </>}>{chatgptSignInView.message}</Banner>}
+                <form className="overview-model-form" onSubmit={event => { event.preventDefault(); void connectClaude(); }}>
+                  <label>Claude Code setup token
+                    <Input type="password" required value={claudeTokenDraft} autoComplete="off"
+                      placeholder="Paste token from claude setup-token"
+                      onChange={event => setClaudeTokenDraft(event.target.value)} />
+                  </label>
+                  <label>Account label (optional)
+                    <Input maxLength={80} value={claudeLabelDraft} placeholder="Claude Code"
+                      onChange={event => setClaudeLabelDraft(event.target.value)} />
+                  </label>
+                  <AppButton type="submit" className="overview-primary" disabled={providerBusy || !claudeTokenDraft.trim() || providerPolicy !== "ready"}>
+                    <ProviderMark provider="claude-code" />Connect Claude Code
+                  </AppButton>
+                  <small>Anthropic approval may be required for third-party Claude subscription use. Disconnecting removes the account locally; revoke access in Claude account settings too.</small>
+                </form>
+                {providerConnections.map(item => <div className="activity-row overview-connected-account" key={`${item.provider}:${item.id}`}>
+                  <div className="activity-row-heading"><strong>{item.disconnected ? item.label : item.name || item.label}</strong>
+                    <Badge variant="secondary" className="activity-tag">{item.provider === "chatgpt" ?
+                      item.disconnected ? "Disconnected" : item.planUsage ? "ChatGPT plan connected" : "Sign-in only" :
+                      item.provider === "copilot" ? item.disconnected ? "Disconnected" : "GitHub account connected" : "Claude Code connected"}</Badge></div>
+                  <div className="overview-actions">
+                    {item.provider === "chatgpt" && <AppButton type="button" disabled={!chatgptSignInReady || providerBusy || chatgptSignInView?.busy || providerPolicy !== "ready"} onClick={() => void connectChatGPT(item.id)}>Reconnect</AppButton>}
+                    {!item.disconnected && <AppButton type="button" disabled={providerBusy} onClick={() => void disconnectChatGPT(item.id)}>Disconnect</AppButton>}
+                  </div>
+                </div>)}
               </div>
-            </section>
+      </section>
+    </TabsContent>
+    </>
   );
 
   const teamCoworkers = (manager: AgentPersona, agentId: string) => delegationTeamOptions(manager.teamMemberIds,
@@ -3975,9 +3997,20 @@ function LiveOffice() {
             <XIcon aria-hidden="true" />
           </IconButton>
         </div>
-        <div className="workspace-navigation-content activity-scroll activity-list-scroll">
-          {overviewContent}
-        </div>
+        <Tabs className="overview-tabs" value={overviewTab} onValueChange={value => {
+          if (value !== "office" && value !== "settings" && value !== "profile") return;
+          overviewScrollPositions.current[overviewTab] = overviewScroll.current?.scrollTop ?? 0;
+          setOverviewTab(value);
+        }}>
+          <TabsList className="org-roster-toggle" variant="line" aria-label="Overview sections" activateOnFocus>
+            <TabsTrigger className="org-roster-tab" value="office" aria-label="Office"><span className="org-roster-tab-label">Office</span></TabsTrigger>
+            <TabsTrigger className="org-roster-tab" value="settings" aria-label="Settings"><span className="org-roster-tab-label">Settings</span></TabsTrigger>
+            <TabsTrigger className="org-roster-tab" value="profile" aria-label="Profile"><span className="org-roster-tab-label">Profile</span></TabsTrigger>
+          </TabsList>
+          <div ref={overviewScroll} className="workspace-navigation-content activity-scroll activity-list-scroll">
+            {overviewContent}
+          </div>
+        </Tabs>
       </DrawerContent>
       </Drawer>
       <div className="layout">
