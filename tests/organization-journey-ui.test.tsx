@@ -70,7 +70,8 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         if (url.pathname === "/office.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
         if (url.pathname === "/fonts/martian-mono/MartianMono-variable.ttf" ||
           url.pathname === "/brand/happymachines-horizontal-light.svg" ||
-          url.pathname === "/brand/happymachines-horizontal-dark.svg") {
+          url.pathname === "/brand/happymachines-horizontal-dark.svg" ||
+          /^\/brand\/providers\/[a-z-]+\.svg$/.test(url.pathname)) {
           return route.fulfill({ path: `public${url.pathname}` });
         }
         if (url.pathname === "/api/state") return new Promise<void>(() => {});
@@ -97,7 +98,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         "agent-inc-live/design-system.css", "agent-inc-live/src/organization.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
       await page.waitForFunction(() => !!window.syntheticFeed);
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), { ...empty, revision: -1 });
       const clock = page.locator(".time-preview");
       const bounds = await clock.boundingBox();
       assert.ok(bounds && bounds.width <= (width <= 540 ? 32 : 88));
@@ -179,7 +180,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       }
       const hudButtons = [page.locator(".navigation-toggle"), page.locator(".add-agent-button"),
         page.locator(".system-toggle"), page.locator(".theme-toggle")];
-      assert.equal(await hudButtons[0].locator("svg.lucide-panels-top-left").count(), 1);
+      assert.equal(await hudButtons[0].locator("svg.lucide-settings-2").count(), 1);
       assert.equal(await hudButtons[0].getAttribute("title"), "Open Overview");
       const buttonStyle = (element: Element) => {
         const style = getComputedStyle(element);
@@ -281,6 +282,60 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         return style.fontFamily.includes("Martian Mono") && style.textTransform === "uppercase" &&
           Math.abs(parseFloat(style.letterSpacing) - parseFloat(style.fontSize) * .05) < .02;
       }), true);
+      const overview = page.locator("#workspace-navigation");
+      const scrollArea = overview.locator(".workspace-navigation-content");
+      assert.equal(await overview.getByText("No agents yet.", { exact: false }).count(), 1);
+      assert.ok(await scrollArea.evaluate(element => element.scrollHeight > element.clientHeight));
+      assert.ok(await scrollArea.evaluate(element => element.scrollWidth <= element.clientWidth));
+      const metricColors = await overview.locator(".overview-office").evaluate(element => [
+        getComputedStyle(element).backgroundColor,
+        getComputedStyle(element.querySelector(".overview-metrics span")!).color,
+      ]);
+      const luminances = metricColors.map(value => {
+        const [r, g, b] = value.match(/\d+(?:\.\d+)?/g)!.slice(0, 3).map(Number)
+          .map(channel => channel / 255)
+          .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b;
+      });
+      assert.ok((Math.max(...luminances) + .05) / (Math.min(...luminances) + .05) >= 4.5,
+        "Overview metric labels maintain contrast");
+      if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-empty-${width}-${colorScheme}.png`,
+      });
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), { ...populated, revision: 0 });
+      assert.equal(await overview.getByText("No agents yet.", { exact: false }).count(), 0);
+      assert.equal(await overview.getByRole("region", { name: "Team pulse" }).count(), 1);
+      if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-populated-${width}-${colorScheme}.png`,
+      });
+      const concurrency = overview.getByRole("combobox", { name: "Team tasks running at once" });
+      await concurrency.scrollIntoViewIfNeeded();
+      await concurrency.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await concurrency.getAttribute("aria-expanded"), "true");
+      await page.keyboard.press("Escape");
+      assert.equal(await concurrency.getAttribute("aria-expanded"), "false");
+      const modelDisclosure = overview.getByRole("button", { name: "Add a model profile" });
+      await modelDisclosure.scrollIntoViewIfNeeded();
+      await modelDisclosure.focus();
+      assert.equal(await modelDisclosure.evaluate(element => element.matches(":focus-visible")), true);
+      await page.keyboard.press("Enter");
+      assert.equal(await modelDisclosure.getAttribute("aria-expanded"), "true");
+      assert.equal(await overview.getByRole("button", { name: "Save profile" }).isDisabled(), true);
+      assert.ok(await modelDisclosure.evaluate(element => element.getBoundingClientRect().height >= 40));
+      if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-model-${width}-${colorScheme}.png`,
+      });
+      await overview.getByText("Global project access", { exact: true }).scrollIntoViewIfNeeded();
+      if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-projects-${width}-${colorScheme}.png`,
+      });
+      await scrollArea.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      assert.ok(await scrollArea.evaluate(element => element.scrollTop > 0));
+      if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-bottom-${width}-${colorScheme}.png`,
+      });
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
       await page.locator("#workspace-navigation").getByRole("button", { name: "Close Overview" }).click();
       await page.getByRole("button", { name: /Manage agents/ }).click();
       await page.waitForFunction(() => {

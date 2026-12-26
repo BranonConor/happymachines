@@ -1671,6 +1671,47 @@
 .live-shell #workspace-navigation .overview-office p {
   color: var(--hm-anchor-muted);
 }
+.live-shell #workspace-navigation .workspace-navigation-content { padding: 0; }
+.live-shell #workspace-navigation .overview-list { display: grid; gap: 0; padding: 0 16px 24px; }
+.live-shell #workspace-navigation .overview-list > .activity-row {
+  min-width: 0;
+  margin: 0;
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--hm-anchor-line);
+  border-radius: 0;
+  background: transparent;
+}
+.live-shell #workspace-navigation .overview-list > .activity-row:first-child { border-top: 0; }
+.live-shell #workspace-navigation .overview-list > .overview-office {
+  margin: 0 0 12px;
+  padding: 14px;
+  border: 1px solid var(--hm-anchor-line);
+  border-radius: var(--radius-lg);
+  background: var(--hm-anchor-raised);
+}
+.live-shell #workspace-navigation .overview-metrics { margin: 0; }
+.live-shell #workspace-navigation .overview-metrics > div { gap: 5px; }
+.live-shell #workspace-navigation .overview-list .activity-row-heading { margin-bottom: 8px; }
+.live-shell #workspace-navigation .overview-list .activity-row-heading strong { font-size: .875rem; }
+.live-shell #workspace-navigation .overview-list p,
+.live-shell #workspace-navigation .overview-list small { line-height: 1.5; }
+.live-shell #workspace-navigation .overview-list > .activity-row-first > button { margin-top: 14px; }
+.live-shell #workspace-navigation .overview-team-pulse { gap: 10px; }
+.live-shell #workspace-navigation .overview-team-pulse .activity-row-heading { margin: 0; }
+.live-shell #workspace-navigation .overview-team-pulse-stats > div { padding: 10px 0 4px; }
+.live-shell #workspace-navigation .overview-team-concurrency { display: grid; gap: 8px; }
+.live-shell #workspace-navigation .overview-team-concurrency :is(.activity-row-heading, p) { margin: 0; }
+.live-shell #workspace-navigation .overview-group-label {
+  margin: 4px 0 0;
+  padding: 18px 0 10px;
+  border-top: 1px solid var(--hm-anchor-line);
+}
+.live-shell #workspace-navigation .overview-group-label + .activity-row { border-top: 0; padding-top: 8px; }
+.live-shell #workspace-navigation .overview-list :is(button, [role="combobox"], [data-slot="collapsible-trigger"]) { min-height: 40px; }
+.live-shell #workspace-navigation .overview-list input:not([type="checkbox"]) { min-height: 40px; }
+.live-shell #workspace-navigation .overview-list .overview-connected-account { padding: 12px; border: 1px solid var(--hm-anchor-line); border-radius: var(--radius-md); }
+.live-shell #workspace-navigation .overview-list .overview-model-form { padding: 4px 0; }
 .live-shell #system-panel .agent-canvas-heading-actions { margin-left: auto; align-self: center; }
 .live-shell #system-panel .canvas-branch-picker,
 .live-shell #system-panel .canvas-branch-select,
