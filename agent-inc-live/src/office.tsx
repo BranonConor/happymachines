@@ -38,7 +38,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
 import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { MenuIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon } from "lucide-react";
+import { MenuIcon, PanelsTopLeftIcon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Meeting as ServerMeeting, type Room as ServerRoom } from "../../server/types";
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
 import { DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
@@ -3879,7 +3879,7 @@ function LiveOffice() {
           <DrawerTrigger render={<Button ref={navigationToggle} variant="ghost" size="icon" type="button" className="navigation-toggle hud-action" aria-expanded={leftMenuOpen}
             aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close Overview" : "Open Overview"}
             title={leftMenuOpen ? "Close Overview" : "Open Overview"} /> }>
-            <MenuIcon aria-hidden="true" />
+            <PanelsTopLeftIcon aria-hidden="true" />
           </DrawerTrigger>
           <img className="brand-logo" src={`/brand/happymachines-horizontal-${darkTheme ? "dark" : "light"}.svg`}
             width="460" height="50" alt="HappyMachines" />
@@ -3938,7 +3938,7 @@ function LiveOffice() {
                 </PopoverContent>
               </Popover>
             </div>
-            <IconButton type="button" className="theme-toggle" onClick={toggleTheme}
+            <IconButton type="button" size="icon" className="theme-toggle hud-action" onClick={toggleTheme}
               aria-label={`Switch to ${darkTheme ? "light" : "dark"} theme`}
               title={`HUD appearance: ${themePreference === "system" ? "system" : themePreference}`}>
               {darkTheme ? <SunIcon aria-hidden="true" /> : <MoonIcon aria-hidden="true" />}

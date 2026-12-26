@@ -177,7 +177,10 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         assert.ok(time.icon.left >= time.button.left && time.icon.right <= time.button.right && time.arrow === "none",
           `Compact time icon stays inside its control: ${JSON.stringify(time)}`);
       }
-      const hudButtons = [page.locator(".navigation-toggle"), page.locator(".add-agent-button"), page.locator(".system-toggle")];
+      const hudButtons = [page.locator(".navigation-toggle"), page.locator(".add-agent-button"),
+        page.locator(".system-toggle"), page.locator(".theme-toggle")];
+      assert.equal(await hudButtons[0].locator("svg.lucide-panels-top-left").count(), 1);
+      assert.equal(await hudButtons[0].getAttribute("title"), "Open Overview");
       const buttonStyle = (element: Element) => {
         const style = getComputedStyle(element);
         const icon = getComputedStyle(element.querySelector("svg")!);
@@ -196,8 +199,15 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       assert.deepEqual(groupStyles[0], groupStyles[1], "HUD group surfaces match");
       await page.mouse.move(width / 2, 200);
       const rest = await Promise.all(hudButtons.map(button => button.evaluate(buttonStyle)));
-      assert.deepEqual(rest[1], rest[0], "Add agent matches the hamburger at rest");
-      assert.deepEqual(rest[2], rest[0], "Manage agents matches the hamburger at rest");
+      for (const style of rest.slice(1)) assert.deepEqual(style, rest[0], "HUD action matches Overview at rest");
+      assert.equal(rest[3].width, "32px");
+      assert.equal(rest[3].height, "32px");
+      assert.equal(await hudButtons[3].evaluate(element => {
+        const theme = element.getBoundingClientRect();
+        const overview = document.querySelector(".navigation-toggle")!.getBoundingClientRect();
+        const clock = document.querySelector(".time-preview")!.getBoundingClientRect();
+        return Math.abs(theme.top - overview.top) < 1 && Math.abs(theme.top - clock.top) < 1;
+      }), true, "Theme, clock, and Overview are vertically aligned");
       if (process.env.HM_HUD_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_HUD_SCREENSHOTS}/hud-${width}-${colorScheme}.png`,
       });
@@ -206,8 +216,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         await button.hover();
         hover.push(await button.evaluate(buttonStyle));
       }
-      assert.deepEqual(hover[1], hover[0], "Hover styles match");
-      assert.deepEqual(hover[2], hover[0], "Hover styles match");
+      for (const style of hover.slice(1)) assert.deepEqual(style, hover[0], "Hover styles match");
       if (process.env.HM_HUD_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_HUD_SCREENSHOTS}/hud-hover-${width}-${colorScheme}.png`,
       });
@@ -219,8 +228,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         assert.equal(await button.evaluate(element => element.matches(":focus-visible")), true);
         focused.push(await button.evaluate(buttonStyle));
       }
-      assert.deepEqual(focused[1], focused[0], "Keyboard focus styles match");
-      assert.deepEqual(focused[2], focused[0], "Keyboard focus styles match");
+      for (const style of focused.slice(1)) assert.deepEqual(style, focused[0], "Keyboard focus styles match");
       if (process.env.HM_HUD_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_HUD_SCREENSHOTS}/hud-focus-${width}-${colorScheme}.png`,
       });
@@ -235,8 +243,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         await page.mouse.move(width / 2, 200);
         await page.mouse.up();
       }
-      assert.deepEqual(active[1], active[0], "Pressed styles match");
-      assert.deepEqual(active[2], active[0], "Pressed styles match");
+      for (const style of active.slice(1)) assert.deepEqual(style, active[0], "Pressed styles match");
       const disabled = await page.evaluate(() => [".navigation-toggle", ".add-agent-button"].map(selector => {
         const element = document.querySelector<HTMLButtonElement>(selector)!;
         element.disabled = true;
@@ -247,7 +254,26 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       }));
       assert.deepEqual(disabled[1], disabled[0], "Disabled styling matches the shared control");
       assert.equal(disabled[1].pointerEvents, "none");
-      await page.getByRole("button", { name: "Open Overview" }).click();
+      const themeButton = hudButtons[3];
+      const initialThemeLabel = await themeButton.getAttribute("aria-label");
+      const initialTheme = await page.locator("html").getAttribute("data-office-theme");
+      assert.match(initialThemeLabel ?? "", /^Switch to (light|dark) theme$/);
+      assert.match(await themeButton.getAttribute("title") ?? "", /^HUD appearance: /);
+      await themeButton.focus();
+      await page.keyboard.press("Enter");
+      assert.notEqual(await themeButton.getAttribute("aria-label"), initialThemeLabel);
+      assert.notEqual(await page.locator("html").getAttribute("data-office-theme"), initialTheme);
+      await page.keyboard.press("Space");
+      assert.equal(await themeButton.getAttribute("aria-label"), initialThemeLabel);
+      assert.equal(await page.locator("html").getAttribute("data-office-theme"), initialTheme);
+      if (width <= 540) {
+        await themeButton.tap();
+        assert.notEqual(await page.locator("html").getAttribute("data-office-theme"), initialTheme);
+        await themeButton.tap();
+        assert.equal(await page.locator("html").getAttribute("data-office-theme"), initialTheme);
+      }
+      await page.getByRole("button", { name: "Open Overview" }).focus();
+      await page.keyboard.press("Enter");
       const overviewTitle = page.locator(".workspace-navigation-header > span");
       await overviewTitle.waitFor();
       assert.equal(await overviewTitle.evaluate(element => {
