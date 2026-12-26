@@ -5844,11 +5844,11 @@ function LiveOffice() {
                   <p>{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Connecting to live office updates…"}
                     {" "}Agent status and team membership may have changed.</p>
                 </div>}
-                {!!sdkRoom?.agents.length && <div className="org-roster-toggle" aria-label="Roster view">
+                {sdkRoom && <div className="org-roster-toggle" aria-label="Roster view">
                   <Button size="sm" variant={rosterView === "organization" ? "secondary" : "ghost"}
-                    aria-pressed={rosterView === "organization"} onClick={() => setRosterView("organization")}>Organization</Button>
+                    aria-pressed={rosterView === "organization"} onClick={() => setRosterView("organization")}>Organization <span>Map</span></Button>
                   <Button size="sm" variant={rosterView === "people" ? "secondary" : "ghost"}
-                    aria-pressed={rosterView === "people"} onClick={() => setRosterView("people")}>People</Button>
+                    aria-pressed={rosterView === "people"} onClick={() => setRosterView("people")}>People <span>Recent</span></Button>
                 </div>}
                 {rosterView === "organization" && !!sdkRoom?.agents.some(agent => !agent.archived) &&
                   <Organization members={sdkRoom.agents.filter(agent => !agent.archived).map(agent => ({
@@ -5864,6 +5864,9 @@ function LiveOffice() {
                     placeholder="Find an agent…" aria-label="Find an agent" />
                   {agentSearch && <IconButton type="button" className="agent-roster-search-clear"
                     onClick={() => setAgentSearch("")} aria-label="Clear agent search"><XIcon aria-hidden="true" /></IconButton>}
+                </div>}
+                {rosterView === "people" && !!sdkRoom?.agents.length && <div className="org-list-heading">
+                  <h3>Recent conversations</h3><span>{sdkRoom.agents.length} total</span>
                 </div>}
                 {rosterView === "organization" && !!sdkRoom?.agents.length && !sdkRoom.agents.some(agent => !agent.archived) &&
                   <p className="org-notice px-4">All agents are archived. Open People to restore them.</p>}
@@ -5891,12 +5894,12 @@ function LiveOffice() {
                   });
                   const teamLeads = (sdkRoom?.personas ?? []).filter(item =>
                     item.id !== agent.personaId && item.teamMemberIds?.includes(agent.id));
-                  const teamRole = directReports.length ? "Team lead" : teamLeads.length ? "Team member" : null;
-                  const teamRoleLabel = teamRole === "Team lead" ? `${teamRole} · ${directReports.length}` : teamRole;
-                  const teamRoleDescription = teamRole === "Team lead"
-                    ? `team lead with ${directReports.length} direct report${directReports.length === 1 ? "" : "s"}`
-                    : teamRole === "Team member"
-                      ? `team member reporting to ${teamLeads.map(item => item.name).join(", ")}` : "";
+                  const teamRole = directReports.length ? "Delegates" : teamLeads.length ? "Teammate" : null;
+                  const teamRoleLabel = teamRole === "Delegates" ? `${teamRole} · ${directReports.length}` : teamRole;
+                  const teamRoleDescription = teamRole === "Delegates"
+                    ? `can delegate to ${directReports.length} selected teammate${directReports.length === 1 ? "" : "s"}`
+                    : teamRole === "Teammate"
+                      ? `selected teammate of ${teamLeads.map(item => item.name).join(", ")}` : "";
                   const activityLabel = agent.activity.replace(/\s*·\s*[^\s·]+\/[^\s·]+(?:\s+\([^)]*\))?\s*$/, "");
                   return <div className={`conversation-row ${agent.archived ? "agent-archived" : ""}`} key={agent.id}>
                     <button type="button"
@@ -5918,8 +5921,8 @@ function LiveOffice() {
                       {teamStatus?.tone && <Badge variant="secondary" className="activity-tag activity-tag-team"
                         data-team-state={teamStatus.tone} title={teamStatus.detail}>{teamStatus.shortLabel}</Badge>}
                       {teamRole && <Badge variant="outline" className="activity-tag agent-team-role"
-                        title={teamRole === "Team lead" ? `Direct reports: ${directReports.join(", ")}` :
-                          `Team lead${teamLeads.length === 1 ? "" : "s"}: ${teamLeads.map(item => item.name).join(", ")}`}>
+                        title={teamRole === "Delegates" ? `Selected teammates: ${directReports.join(", ")}` :
+                          `Selected by: ${teamLeads.map(item => item.name).join(", ")}`}>
                         {teamRoleLabel}
                       </Badge>}
                       {agent.review && <Badge variant="destructive" className="activity-tag activity-tag-warning">Review</Badge>}

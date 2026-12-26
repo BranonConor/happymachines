@@ -681,7 +681,7 @@ test("organization chart supports editing teams and moving a reporting line", {
     await page.getByRole("button", { name: "Back to agents" }).click();
 
     assert.equal(await chart.locator(".org-team").count(), 1);
-    assert.ok(await chart.getByRole("list", { name: "Avery's direct reports" }).getByText("Blair").count());
+    assert.ok(await chart.getByRole("list", { name: "Avery's selected teammates" }).getByText("Blair").count());
     assert.ok(await chart.getByRole("button", { name: "Configure Blair's team" }).count());
     await chart.getByRole("button", { name: "Configure Casey's team" }).click();
     await page.getByRole("combobox", { name: "Who can receive assignments" }).focus();
@@ -696,7 +696,7 @@ test("organization chart supports editing teams and moving a reporting line", {
     await page.getByRole("button", { name: "Back to conversation" }).click();
     await page.getByRole("button", { name: "Back to agents" }).click();
     assert.equal(await chart.locator(".org-team").count(), 2);
-    assert.ok(await chart.getByRole("list", { name: "Casey's direct reports" }).getByText("Blair").count());
+    assert.ok(await chart.getByRole("list", { name: "Casey's selected teammates" }).getByText("Blair").count());
     await chart.getByRole("button", { name: "Edit Avery's team" }).click();
     const blair = page.getByRole("checkbox", { name: /Blair/ });
     await blair.focus();
@@ -705,7 +705,7 @@ test("organization chart supports editing teams and moving a reporting line", {
     await page.waitForFunction(() => document.querySelector('[aria-label="Delegation team"] button:disabled') !== null);
     await page.getByRole("button", { name: "Back to conversation" }).click();
     await page.getByRole("button", { name: "Back to agents" }).click();
-    assert.equal(await chart.getByRole("list", { name: "Avery's direct reports" }).getByText("Blair").count(), 0);
+    assert.equal(await chart.getByRole("list", { name: "Avery's selected teammates" }).getByText("Blair").count(), 0);
     assert.ok(await chart.getByText("No teammates selected. New automatic assignments are paused.").count());
     assert.deepEqual(savedTeams, [
       { personaId: "manager", memberIds: ["worker"] },

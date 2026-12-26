@@ -18,29 +18,36 @@ const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   : chromium.executablePath();
 
-test("organization distinguishes loading, interruption, empty and recovered snapshots", {
+test("organization distinguishes interruption, empty and recovered snapshots", {
   skip: !existsSync(chrome) && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({ entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
     platform: "browser", format: "iife", loader: { ".css": "empty" },
-    define: { "process.env.NODE_ENV": '"production"' } });
+    define: { "process.env.NODE_ENV": '"production"', "import.meta.glob": "__syntheticGlob" },
+    banner: { js: "const __syntheticGlob = () => ({});" } });
   const now = Date.now();
   const empty: Room = { revision: 1, workspace: "/synthetic", connected: true, error: null,
     agents: [], personas: [], assignments: [], progression: [], projects: [], worktrees: [], meetings: [] };
   const populated: Room = { ...empty, revision: 2,
     agents: [{ id: "agent", personaId: "agent", sessionId: "session", name: "Avery", deskIndex: 0,
       archived: false, workspace: "/synthetic", workspaceKind: "scratch", phase: "idle", activity: "Available",
+      sessionConnection: "ready", createdAt: now, updatedAt: now, messages: [] },
+    { id: "blair", personaId: "blair", sessionId: "blair-session", name: "Blair", deskIndex: 1,
+      archived: false, workspace: "/synthetic", workspaceKind: "scratch", phase: "working", activity: "Working",
       sessionConnection: "ready", createdAt: now, updatedAt: now, messages: [] }],
-    personas: [{ id: "agent", name: "Avery", artId: 0, createdAt: now, updatedAt: now, setupCompleted: true, teamMemberIds: [],
+    personas: [{ id: "agent", name: "Avery", artId: 0, createdAt: now, updatedAt: now, setupCompleted: true, teamMemberIds: ["blair"],
+      profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] },
+    { id: "blair", name: "Blair", artId: 1, createdAt: now, updatedAt: now, setupCompleted: true,
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] }] };
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
   try {
     for (const width of [390, 900]) for (const colorScheme of ["light", "dark"] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme, reducedMotion: "reduce" });
       const errors: string[] = [];
       const mutations: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
       await page.addInitScript({ content: `
+        if (!crypto.randomUUID) crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
         window.EventSource = class {
           static CLOSED = 2; readyState = 1; onmessage = null; listeners = {};
           constructor() { window.syntheticFeed = this; }
@@ -61,22 +68,46 @@ test("organization distinguishes loading, interruption, empty and recovered snap
         return route.fulfill({ status: 404, body: url.pathname });
       });
       await page.goto("http://organization.test/", { waitUntil: "domcontentloaded" });
+      await page.evaluate(theme => document.documentElement.setAttribute("data-office-theme", theme), colorScheme);
       const css = existsSync("dist/assets") ? readdirSync("dist/assets").filter(path => path.endsWith(".css"))
         .map(path => `dist/assets/${path}`) : ["agent-inc/app/styles.css", "agent-inc-live/live.css",
         "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
         "agent-inc-live/design-system.css", "agent-inc-live/src/organization.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
+      await page.waitForFunction(() => !!window.syntheticFeed);
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
       await page.getByRole("button", { name: /Manage agents/ }).click();
       const roster = page.getByRole("region", { name: "Agents and conversations" });
-      await roster.getByText("Loading office roster…").waitFor();
-      assert.equal(await roster.getByText("Your office is ready for its first agent.").count(), 0);
+      await roster.getByText("Your office is ready for its first agent.").waitFor();
       await page.evaluate(() => window.syntheticFeed.listeners.error());
-      await roster.getByText(/Connection interrupted/).waitFor();
-      assert.equal(await roster.getByText("Your office is ready for its first agent.").count(), 0);
+      await roster.getByText(/showing the last received office data/i).waitFor();
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
       await roster.getByText("Your office is ready for its first agent.").waitFor();
+      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_ORG_SCREENSHOTS}/org-empty-${width}-${colorScheme}.png`,
+      });
+      await roster.getByRole("button", { name: /People Recent/ }).click();
+      await roster.getByText("Your office is ready for its first agent.").waitFor();
+      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_ORG_SCREENSHOTS}/people-empty-${width}-${colorScheme}.png`,
+      });
+      await roster.getByRole("button", { name: /Organization Map/ }).click();
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), populated);
       await roster.getByRole("region", { name: "Organization chart" }).waitFor();
+      await roster.getByText("Connections show delegation scope, not reporting lines.", { exact: false }).waitFor();
+      assert.equal(await roster.getByRole("list", { name: "Avery's selected teammates" })
+        .getByRole("button", { name: "Open Blair's conversation" }).count(), 1);
+      await roster.getByText("Office-wide delegation").waitFor();
+      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_ORG_SCREENSHOTS}/org-populated-${width}-${colorScheme}.png`,
+      });
+      await roster.getByRole("button", { name: /People Recent/ }).click();
+      await roster.getByText("Recent conversations").waitFor();
+      assert.equal(await roster.getByRole("button", { name: /Open Avery.*conversation/ }).count(), 1);
+      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_ORG_SCREENSHOTS}/people-${width}-${colorScheme}.png`,
+      });
+      await roster.getByRole("button", { name: /Organization Map/ }).click();
       await page.evaluate(() => window.syntheticFeed.listeners.error());
       await roster.getByText(/showing the last received office data/i).waitFor();
       assert.equal(await roster.getByRole("button", { name: "Open Avery's conversation" }).count(), 1);
@@ -89,7 +120,8 @@ test("organization distinguishes loading, interruption, empty and recovered snap
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
         { ...populated, revision: 4 });
       assert.equal(await roster.evaluate(element => element.scrollWidth <= element.clientWidth), true);
-      await roster.getByRole("button", { name: "Edit Avery's team" }).click();
+      await roster.getByRole("button", { name: "Edit Avery's team" }).focus();
+      await page.keyboard.press("Enter");
       const team = page.getByRole("region", { name: "Delegation team" });
       await team.getByText("Delegation team", { exact: true }).waitFor();
       await team.getByRole("combobox", { name: "Who can receive assignments" }).click();

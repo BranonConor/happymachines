@@ -2,7 +2,7 @@ import { ContractorList, type Contractor } from "./contractors";
 import type { Agent, Meeting } from "../../server/types";
 import { teamRapport } from "../../shared/team-rapport";
 import { Button } from "./components/ui/button";
-import { Settings2Icon, UsersIcon } from "lucide-react";
+import { ArrowDownRightIcon, ArrowUpRightIcon, Settings2Icon, UsersIcon } from "lucide-react";
 import "./organization.css";
 
 export type OrganizationMember = {
@@ -16,26 +16,34 @@ export function Organization({ members, meetings, open, manage }: {
 }) {
   const byId = new Map(members.map(member => [member.id, member]));
   const teams = members.filter(member => member.memberIds !== undefined);
-  const assigned = new Set(teams.flatMap(member => member.memberIds ?? []));
-  const independent = members.filter(member => !assigned.has(member.id) && !teams.includes(member));
+  const officeWide = members.filter(member => member.memberIds === undefined);
 
   function person(member: OrganizationMember, description?: string) {
     return <button className="org-person" type="button" onClick={() => open(member.sessionId)}
       aria-label={`Open ${member.name}'s conversation`}>
-      <img src={member.portrait} alt="" width="32" height="32" />
+      <img src={member.portrait} alt="" width="40" height="40" />
       <span><strong>{member.name}</strong><small>{description || member.title || "Agent"}</small></span>
       <span className="org-status" data-phase={member.phase}>{member.phase}</span>
+      <ArrowUpRightIcon className="org-person-arrow" aria-hidden="true" size={14} />
     </button>;
   }
 
   return <section className="org-chart" aria-label="Organization chart">
-    <div className="org-ceo"><UsersIcon aria-hidden="true" size={18} />
-      <span><strong>Your office</strong><small>{members.length} {members.length === 1 ? "agent" : "agents"} · {teams.length} {teams.length === 1 ? "team" : "teams"}</small></span>
+    <div className="org-intro">
+      <div><h3>How work moves</h3>
+        <p>Map who each agent can delegate to. Choose a node to open a conversation or edit its team.</p></div>
+      <span>{members.length} {members.length === 1 ? "agent" : "agents"}</span>
+    </div>
+    <div className="org-canvas">
+    <div className="org-ceo"><span className="org-office-icon"><UsersIcon aria-hidden="true" size={18} /></span>
+      <span><strong>Your office</strong><small>Delegation map</small></span>
+      <span className="org-office-count">{members.length}</span>
     </div>
     {teams.map(manager => <article className="org-team" key={manager.id}>
-      <div className="org-manager">{person(manager, manager.title || "Manager")}
-        <Button size="icon-sm" variant="ghost" onClick={() => manage(manager.sessionId)}
-          aria-label={`Edit ${manager.name}'s team`}><Settings2Icon /></Button>
+      <div className="org-team-label"><span>Selected teammates</span><span>{manager.memberIds?.length}</span></div>
+      <div className="org-manager">{person(manager)}
+        <Button size="sm" variant="outline" className="org-edit-team" onClick={() => manage(manager.sessionId)}
+          aria-label={`Edit ${manager.name}'s team`}><Settings2Icon /> Edit</Button>
       </div>
       <ContractorList contractors={manager.contractors} />
       {manager.memberIds?.length === 0 && <p className="org-notice">
@@ -44,7 +52,8 @@ export function Organization({ members, meetings, open, manage }: {
       {!!manager.memberIds?.some(id => !byId.has(id)) && <p className="org-notice">
         Some saved teammates are no longer active. Edit this team to review them.
       </p>}
-      <ul className="org-reports" aria-label={`${manager.name}'s direct reports`}>
+      {!!manager.memberIds?.length && <div className="org-edge-label"><ArrowDownRightIcon size={13} aria-hidden="true" /> Can delegate to</div>}
+      <ul className="org-reports" aria-label={`${manager.name}'s selected teammates`}>
         {(manager.memberIds ?? []).flatMap(id => {
           const teammate = byId.get(id);
           if (!teammate) return [];
@@ -62,9 +71,10 @@ export function Organization({ members, meetings, open, manage }: {
         })}
       </ul>
     </article>)}
-    {!!independent.length && <div className="org-independent">
-      <h3>Independent agents</h3>
-      {independent.map(member => <div key={member.id}>
+    {!!officeWide.length && <div className="org-independent">
+      <div className="org-team-label"><span>Office-wide delegation</span><span>{officeWide.length}</span></div>
+      <p>These agents can delegate to eligible coworkers across the office.</p>
+      {officeWide.map(member => <div key={member.id}>
         <div className="org-manager">{person(member)}
           <Button size="icon-sm" variant="ghost" onClick={() => manage(member.sessionId)}
             aria-label={`Configure ${member.name}'s team`}><Settings2Icon /></Button>
@@ -72,8 +82,7 @@ export function Organization({ members, meetings, open, manage }: {
         <ContractorList contractors={member.contractors} />
       </div>)}
     </div>}
-    {members.some(member => member.memberIds === undefined) && <p className="org-notice">
-      Agents with office-wide delegation can assign eligible coworkers across the office. Configure a team to limit that access.
-    </p>}
+    <p className="org-canvas-caption">Connections show delegation scope, not reporting lines. Repository access is checked separately.</p>
+    </div>
   </section>;
 }
