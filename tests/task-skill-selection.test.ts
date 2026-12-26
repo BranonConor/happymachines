@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,6 +83,12 @@ test("edit and read-only context deliver bounded material with honest provenance
     const blocked = await taskSkillContext(worktrees, grant, "agent", "Update the panel");
     assert.ok(blocked?.includes("embedded-design-guidance (unavailable project skill)"));
     assert.ok(!blocked?.includes("Public complete design instructions"));
+    await rm(join(grant.worktree!.path, "docs/embedded-design-guidance/README.md"));
+    await writeFile(join(temp, "outside"), "OUTSIDE SECRET");
+    await link(join(temp, "outside"), join(grant.worktree!.path, "docs/embedded-design-guidance/README.md"));
+    const hardlink = await taskSkillContext(worktrees, grant, "agent", "Update the panel");
+    assert.ok(hardlink?.includes("embedded-design-guidance (unavailable project skill)"));
+    assert.ok(!hardlink?.includes("OUTSIDE SECRET"));
     await assert.rejects(taskSkillContext(worktrees, grant, "agent", "Update the panel", () => { throw new Error("redactor unavailable"); }), /redactor unavailable/);
   } finally {
     await rm(temp, { recursive: true, force: true });

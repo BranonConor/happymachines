@@ -314,7 +314,7 @@ async function readBoundedProjectText(root: string, path: string): Promise<strin
   try {
     const info = await handle.stat();
     const current = await lstat(target);
-    if (!info.isFile() || info.size > 64_000 || current.isSymbolicLink() ||
+    if (!info.isFile() || info.nlink !== 1 || info.size > 64_000 || current.isSymbolicLink() ||
       info.dev !== current.dev || info.ino !== current.ino || await realpath(target) !== target) {
       throw new Error("Guidance changed or exceeds the safe read limit.");
     }
