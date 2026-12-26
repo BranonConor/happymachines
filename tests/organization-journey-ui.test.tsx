@@ -63,6 +63,11 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
           body: '<link rel="icon" href="data:,"><div id="root"></div><script src="/office.js"></script>' });
         if (url.pathname === "/office.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
         if (url.pathname === "/api/state") return new Promise<void>(() => {});
+        if (url.pathname === "/api/persona-delegation-team") {
+          const body = route.request().postDataJSON() as { personaId: string; memberIds: string[] | null };
+          return route.fulfill({ json: { ...populated, revision: 7, personas: populated.personas!.map(persona =>
+            persona.id === body.personaId ? { ...persona, teamMemberIds: body.memberIds ?? undefined } : persona) } });
+        }
         if (url.pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
         if (url.pathname === "/api/connections") return route.fulfill({ json: [] });
         return route.fulfill({ status: 404, body: url.pathname });
@@ -127,6 +132,15 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await team.getByRole("combobox", { name: "Who can receive assignments" }).click();
       await page.getByRole("option", { name: "Entire office" }).click();
       assert.equal(await team.getByRole("button", { name: "Save team" }).isEnabled(), true);
+      await roster.getByRole("button", { name: "Edit Avery's team" }).click();
+      await roster.getByRole("button", { name: /People Recent/ }).click();
+      await roster.getByRole("button", { name: /Organization Map/ }).click();
+      await roster.getByRole("button", { name: "Edit Avery's team" }).click();
+      await team.getByText("Draft kept in this session until saved or discarded.").waitFor();
+      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_ORG_SCREENSHOTS}/org-editor-${width}-${colorScheme}.png`,
+      });
+      assert.equal(await team.getByRole("button", { name: "Save team" }).isEnabled(), true);
       await page.evaluate(() => window.syntheticFeed.listeners.error());
       await team.getByText(/Team changes can be saved when live office updates reconnect/).waitFor();
       assert.equal(await team.getByRole("button", { name: "Save team" }).isDisabled(), true);
@@ -134,7 +148,17 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         { ...populated, revision: 4 });
       assert.equal(await team.getByText(/Team changes can be saved when live office updates reconnect/).count(), 0);
       assert.equal(await team.getByRole("button", { name: "Save team" }).isEnabled(), true);
-      assert.deepEqual(mutations, []);
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
+        { ...populated, revision: 5, personas: populated.personas!.map(persona =>
+          persona.id === "agent" ? { ...persona, teamMemberIds: [] } : persona) });
+      await team.getByText(/This team changed elsewhere/).waitFor();
+      assert.equal(await team.getByRole("button", { name: "Save team" }).isDisabled(), true);
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
+        { ...populated, revision: 6 });
+      await team.getByRole("button", { name: "Save team" }).click();
+      await roster.locator(".org-team").waitFor({ state: "hidden" });
+      assert.equal(await roster.locator(".org-team").count(), 0);
+      assert.deepEqual(mutations, ["/api/persona-delegation-team"]);
       assert.deepEqual(errors, []);
       await page.close();
     }

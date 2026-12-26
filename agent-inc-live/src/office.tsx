@@ -459,23 +459,34 @@ function saveQueuedPrompts(queued: readonly QueuedPrompt[]): void {
   } catch { /* Storage may be unavailable. */ }
 }
 
-function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable }: {
+type TeamDraft = { scope: "office" | "team"; memberIds: string[]; base: string };
+const teamSnapshot = (memberIds: string[] | undefined) => JSON.stringify(memberIds ?? null);
+
+function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, draft, onDraftChange }: {
   manager: AgentPersona;
   coworkers: { id: string; name: string; role?: string; specialties?: string[]; availability: string;
     projectAccess?: string; projectAccessDetail?: string }[];
   onSave: (memberIds: string[] | null) => Promise<boolean>;
   updatesAvailable: boolean;
+  draft?: TeamDraft;
+  onDraftChange?: (draft: TeamDraft | null) => void;
 }) {
-  const [scope, setScope] = useState<"office" | "team">(manager.teamMemberIds === undefined ? "office" : "team");
-  const [memberIds, setMemberIds] = useState(manager.teamMemberIds ?? []);
+  const [scope, setScope] = useState<"office" | "team">(draft?.scope ?? (manager.teamMemberIds === undefined ? "office" : "team"));
+  const [memberIds, setMemberIds] = useState(draft?.memberIds ?? manager.teamMemberIds ?? []);
   const [saving, setSaving] = useState(false);
+  const conflict = !!draft && draft.base !== teamSnapshot(manager.teamMemberIds);
+  const updateDraft = (nextScope: "office" | "team", nextIds: string[]) => {
+    setScope(nextScope);
+    setMemberIds(nextIds);
+    onDraftChange?.({ scope: nextScope, memberIds: nextIds, base: draft?.base ?? teamSnapshot(manager.teamMemberIds) });
+  };
   const changed = scope === "office" ? manager.teamMemberIds !== undefined :
     manager.teamMemberIds === undefined || manager.teamMemberIds.length !== memberIds.length ||
     memberIds.some(id => !manager.teamMemberIds?.includes(id));
   const save = async () => {
     setSaving(true);
     try {
-      await onSave(scope === "office" ? null : memberIds);
+      if (await onSave(scope === "office" ? null : memberIds)) onDraftChange?.(null);
     } finally {
       setSaving(false);
     }
@@ -486,7 +497,7 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable }
       <p>Delegation runs automatically; work waits when a teammate is busy, still setting up, or lacks project access. Adding a teammate here never grants repository access.</p>
     </div>
     <SelectField<"office" | "team"> label="Who can receive assignments" value={scope}
-      onValueChange={setScope} disabled={saving} options={[
+      onValueChange={value => updateDraft(value, memberIds)} disabled={saving} options={[
         { value: "office", label: "Entire office" },
         { value: "team", label: "Selected teammates" },
       ]} />
@@ -501,7 +512,7 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable }
         return <div key={coworker.id} className="flex min-w-0 flex-col gap-0.5">
           <label className="flex min-w-0 items-center gap-2 text-sm">
             <Checkbox checked={checked} disabled={saving || !checked && memberIds.length >= MAX_AGENTS - 1}
-              onCheckedChange={next => setMemberIds(ids => next ? [...ids, coworker.id] : ids.filter(id => id !== coworker.id))} />
+              onCheckedChange={next => updateDraft(scope, next ? [...memberIds, coworker.id] : memberIds.filter(id => id !== coworker.id))} />
             <span className="min-w-0 flex-1">
               <span className="block truncate">{coworker.name}</span>
               {(coworker.role || coworker.specialties?.length) && <small className="block truncate text-muted-foreground">
@@ -525,7 +536,10 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable }
       {memberIds.length === 0 && <p className="text-muted-foreground">With no teammates selected, new automatic assignments pause.</p>}
     </fieldset>}
     {!updatesAvailable && <p role="status">Team changes can be saved when live office updates reconnect. Your selections remain here.</p>}
-    <Button type="button" size="sm" className="self-start" disabled={saving || !changed || !updatesAvailable} onClick={() => void save()}>
+    {draft && <p role="status">{conflict ? "This team changed elsewhere. Discard this draft to review the latest team." : "Draft kept in this session until saved or discarded."}</p>}
+    {draft && <Button type="button" size="sm" variant="outline" className="self-start" disabled={saving}
+      onClick={() => { onDraftChange?.(null); setScope(manager.teamMemberIds === undefined ? "office" : "team"); setMemberIds(manager.teamMemberIds ?? []); }}>Discard draft</Button>}
+    <Button type="button" size="sm" className="self-start" disabled={saving || !changed || !updatesAvailable || conflict} onClick={() => void save()}>
       {saving ? "Saving…" : "Save team"}
     </Button>
   </section>;
@@ -594,6 +608,13 @@ function LiveOffice() {
   const selectedDiffBranchRef = useRef("");
   const [leftMenuOpen, setLeftMenuOpen] = useState(false);
   const [rosterView, setRosterView] = useState<"people" | "organization">("organization");
+  const [teamDrafts, setTeamDrafts] = useState<Record<string, TeamDraft>>({});
+  useEffect(() => {
+    if (!Object.keys(teamDrafts).length) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [teamDrafts]);
   const [tab, setTab] = useState<"store" | "agents" | "meetings">("agents");
   const [teamDrilldown, setTeamDrilldown] = useState<{ managerId: string; teammateId: string } | null>(null);
   const [handoffRoute, setHandoffRoute] = useState<HandoffRoute | null>(null);
@@ -4149,6 +4170,22 @@ function LiveOffice() {
             </section>
   );
 
+  const teamCoworkers = (manager: AgentPersona, agentId: string) => delegationTeamOptions(manager.teamMemberIds,
+    (sdkRoom?.agents ?? []).filter(coworker => coworker.id !== agentId &&
+      (!coworker.archived || manager.teamMemberIds?.includes(coworker.id))).map(coworker => {
+      const persona = personaFor(sdkRoom, coworker);
+      const projects = effectiveProjectAccess(sdkRoom?.projects ?? [], persona?.repositoryPolicies, coworker.repository);
+      const editProjects = projects.filter(project => project.write).map(project => project.project.repository.fullName);
+      const readProjects = projects.filter(project => project.read && !project.write).map(project => project.project.repository.fullName);
+      const projectAccess = [editProjects.length && `Edit ${editProjects.length}`,
+        readProjects.length && `Read ${readProjects.length}`].filter(Boolean).join(" · ") || "No repo access";
+      return { id: coworker.id, name: agentName(sdkRoom, coworker), role: persona?.profile.title ?? "",
+        specialties: persona?.profile.specialties ?? [], availability: coworker.archived ? "Former teammate" :
+          delegationAvailability(coworker, persona), projectAccess,
+        projectAccessDetail: [...editProjects.map(name => `Edit · ${name}`),
+          ...readProjects.map(name => `Read · ${name}`)].join("\n") || "No verified project access" };
+    }), sdkRoom?.personas ?? []);
+
   if (!sdkRoom) return <main className="provider-entry"><h1>HappyMachines</h1>
     <p role="status">{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Loading your office…"}</p></main>;
   if (needsProviderEntry(sdkRoom)) return <main className="provider-entry">
@@ -5857,7 +5894,19 @@ function LiveOffice() {
                     phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds,
                     contractors: contractorsFor(sdkRoom.tasks ?? [], agent.id)
                   }))} meetings={sdkRoom.meetings ?? []} open={selectActor}
-                    manage={sessionId => { selectActor(sessionId); setSettingsOpen(true); }} />}
+                    renderEditor={agentId => {
+                      const agent = sdkRoom.agents.find(item => item.id === agentId);
+                      const persona = agent && personaFor(sdkRoom, agent);
+                      if (!agent || !persona) return <p role="status">Agent profile is unavailable. Reconnect and try again.</p>;
+                      return <DelegationTeamSettings key={persona.id} manager={persona}
+                        coworkers={teamCoworkers(persona, agent.id)} updatesAvailable={officeFeedStatus.state === "live"}
+                        draft={teamDrafts[persona.id]} onDraftChange={draft => setTeamDrafts(current => {
+                          const next = { ...current };
+                          if (draft) next[persona.id] = draft; else delete next[persona.id];
+                          return next;
+                        })}
+                        onSave={memberIds => act("persona-delegation-team", { personaId: persona.id, memberIds })} />;
+                    }} />}
                 {rosterView === "people" && !!sdkRoom?.agents.length && <div className="agent-roster-search">
                   <SearchIcon aria-hidden="true" />
                   <Input type="search" value={agentSearch} onChange={event => setAgentSearch(event.target.value)}
@@ -6114,27 +6163,7 @@ function LiveOffice() {
                     <ContractorList contractors={contractorsFor(sdkRoom?.tasks ?? [], selectedAgent.id)} />
                     {selectedPersona && !selectedAgent.archived && <DelegationTeamSettings
                       key={selectedPersona.id} manager={selectedPersona}
-                      coworkers={delegationTeamOptions(selectedPersona.teamMemberIds,
-                        (sdkRoom?.agents ?? []).filter(coworker => coworker.id !== selectedAgent.id &&
-                        (!coworker.archived || selectedPersona.teamMemberIds?.includes(coworker.id)))
-                        .map(coworker => {
-                          const persona = personaFor(sdkRoom, coworker);
-                          const projects = effectiveProjectAccess(sdkRoom?.projects ?? [], persona?.repositoryPolicies,
-                            coworker.repository);
-                          const editProjects = projects.filter(project => project.write)
-                            .map(project => project.project.repository.fullName);
-                          const readProjects = projects.filter(project => project.read && !project.write)
-                            .map(project => project.project.repository.fullName);
-                          const projectAccess = [editProjects.length && `Edit ${editProjects.length}`,
-                            readProjects.length && `Read ${readProjects.length}`].filter(Boolean).join(" · ") || "No repo access";
-                          return { id: coworker.id, name: agentName(sdkRoom, coworker),
-                            role: persona?.profile.title ?? "", specialties: persona?.profile.specialties ?? [],
-                            availability: coworker.archived ? "Former teammate" :
-                              delegationAvailability(coworker, persona), projectAccess,
-                            projectAccessDetail: [...editProjects.map(name => `Edit · ${name}`),
-                              ...readProjects.map(name => `Read · ${name}`)].join("\n") || "No verified project access" };
-                        }),
-                        sdkRoom?.personas ?? [])}
+                      coworkers={teamCoworkers(selectedPersona, selectedAgent.id)}
                       updatesAvailable={officeFeedStatus.state === "live"}
                       onSave={memberIds => act("persona-delegation-team", { personaId: selectedPersona.id, memberIds })} />}
                     <Disclosure.Root className="agent-settings-more panel-section">

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
@@ -592,7 +592,7 @@ test("closing combined team changes returns to the manager's Team update with th
   }
 });
 
-test("organization chart supports editing teams and moving a reporting line", {
+test("organization chart supports editing delegation teams", {
   skip: !existsSync(chrome) && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
@@ -622,7 +622,8 @@ test("organization chart supports editing teams and moving a reporting line", {
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.addInitScript({ content: `window.EventSource = class {
+    await page.addInitScript({ content: `if (!crypto.randomUUID) crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
+    window.EventSource = class {
       onmessage = null; constructor() { window.syntheticOfficeFeed = this; }
       addEventListener() {} close() {}
     };` });
@@ -654,10 +655,11 @@ test("organization chart supports editing teams and moving a reporting line", {
       const feed = (window as Window & { syntheticOfficeFeed: { onmessage: (event: { data: string }) => void } }).syntheticOfficeFeed;
       feed.onmessage({ data: JSON.stringify(snapshot) });
     }, fixture);
-    await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
+    const styles = existsSync("dist/assets") ? readdirSync("dist/assets").filter(path => path.endsWith(".css"))
+      .map(path => `dist/assets/${path}`) : ["agent-inc/app/styles.css", "agent-inc-live/live.css",
       "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
-      "agent-inc-live/src/organization.css"]
-      .map(file => readFileSync(file, "utf8")).join("\n") });
+      "agent-inc-live/design-system.css", "agent-inc-live/src/organization.css"];
+    await page.addStyleTag({ content: styles.map(file => readFileSync(file, "utf8")).join("\n") });
     await page.getByRole("button", { name: /Manage agents/ }).click();
     await page.getByRole("tab", { name: "Agents", exact: true }).click();
 
@@ -675,10 +677,10 @@ test("organization chart supports editing teams and moving a reporting line", {
     await page.getByText("Team could not be saved.", { exact: true }).waitFor();
     assert.deepEqual(fixture.personas[0].teamMemberIds, []);
     assert.equal(await teammate.getAttribute("aria-checked"), "true");
+    await page.getByRole("button", { name: "Dismiss error" }).click();
     await page.getByRole("button", { name: "Save team" }).click();
     await page.waitForFunction(() => document.querySelector('[aria-label="Delegation team"] button:disabled') !== null);
-    await page.getByRole("button", { name: "Back to conversation" }).click();
-    await page.getByRole("button", { name: "Back to agents" }).click();
+    await chart.getByRole("button", { name: "Edit Avery's team" }).click();
 
     assert.equal(await chart.locator(".org-team").count(), 1);
     assert.ok(await chart.getByRole("list", { name: "Avery's selected teammates" }).getByText("Blair").count());
@@ -692,9 +694,7 @@ test("organization chart supports editing teams and moving a reporting line", {
     await newReport.focus();
     await page.keyboard.press("Space");
     await page.getByRole("button", { name: "Save team" }).click();
-    await page.waitForFunction(() => document.querySelector('[aria-label="Delegation team"] button:disabled') !== null);
-    await page.getByRole("button", { name: "Back to conversation" }).click();
-    await page.getByRole("button", { name: "Back to agents" }).click();
+    await chart.getByRole("button", { name: "Edit Casey's team" }).waitFor();
     assert.equal(await chart.locator(".org-team").count(), 2);
     assert.ok(await chart.getByRole("list", { name: "Casey's selected teammates" }).getByText("Blair").count());
     await chart.getByRole("button", { name: "Edit Avery's team" }).click();
@@ -703,8 +703,7 @@ test("organization chart supports editing teams and moving a reporting line", {
     await page.keyboard.press("Space");
     await page.getByRole("button", { name: "Save team" }).click();
     await page.waitForFunction(() => document.querySelector('[aria-label="Delegation team"] button:disabled') !== null);
-    await page.getByRole("button", { name: "Back to conversation" }).click();
-    await page.getByRole("button", { name: "Back to agents" }).click();
+    await chart.getByRole("button", { name: "Edit Avery's team" }).click();
     assert.equal(await chart.getByRole("list", { name: "Avery's selected teammates" }).getByText("Blair").count(), 0);
     assert.ok(await chart.getByText("No teammates selected. New automatic assignments are paused.").count());
     assert.deepEqual(savedTeams, [

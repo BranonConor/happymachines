@@ -3,6 +3,7 @@ import type { Agent, Meeting } from "../../server/types";
 import { teamRapport } from "../../shared/team-rapport";
 import { Button } from "./components/ui/button";
 import { ArrowDownRightIcon, ArrowUpRightIcon, Settings2Icon, UsersIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import "./organization.css";
 
 export type OrganizationMember = {
@@ -10,14 +11,29 @@ export type OrganizationMember = {
   phase: Agent["phase"]; memberIds?: string[]; contractors: Contractor[];
 };
 
-export function Organization({ members, meetings, open, manage }: {
+export function Organization({ members, meetings, open, renderEditor }: {
   members: OrganizationMember[]; meetings: readonly Meeting[];
-  open: (sessionId: string) => void; manage: (sessionId: string) => void;
+  open: (sessionId: string) => void; renderEditor: (memberId: string) => ReactNode;
 }) {
+  const [editing, setEditing] = useState<string | null>(null);
   const byId = new Map(members.map(member => [member.id, member]));
   const teams = members.filter(member => member.memberIds !== undefined);
   const officeWide = members.filter(member => member.memberIds === undefined);
 
+  function editButton(member: OrganizationMember, location: string, primary = false) {
+    const expanded = editing === location;
+    return <Button size={primary ? "sm" : "icon-sm"} variant={primary ? "outline" : "ghost"}
+      className="org-edit-team" onClick={() => setEditing(expanded ? null : location)}
+      aria-expanded={expanded}
+      aria-label={`${primary ? "Edit" : "Configure"} ${member.name}'s team`}>
+      <Settings2Icon />{primary && " Edit"}
+    </Button>;
+  }
+  function editor(member: OrganizationMember, location: string) {
+    return editing === location && <div className="org-inline-editor">
+      {renderEditor(member.id)}
+    </div>;
+  }
   function person(member: OrganizationMember, description?: string) {
     return <button className="org-person" type="button" onClick={() => open(member.sessionId)}
       aria-label={`Open ${member.name}'s conversation`}>
@@ -42,9 +58,9 @@ export function Organization({ members, meetings, open, manage }: {
     {teams.map(manager => <article className="org-team" key={manager.id}>
       <div className="org-team-label"><span>Selected teammates</span><span>{manager.memberIds?.length}</span></div>
       <div className="org-manager">{person(manager)}
-        <Button size="sm" variant="outline" className="org-edit-team" onClick={() => manage(manager.sessionId)}
-          aria-label={`Edit ${manager.name}'s team`}><Settings2Icon /> Edit</Button>
+        {editButton(manager, `team:${manager.id}`, true)}
       </div>
+      {editor(manager, `team:${manager.id}`)}
       <ContractorList contractors={manager.contractors} />
       {manager.memberIds?.length === 0 && <p className="org-notice">
         No teammates selected. New automatic assignments are paused.
@@ -59,9 +75,9 @@ export function Organization({ members, meetings, open, manage }: {
           if (!teammate) return [];
           const rapport = teamRapport(meetings, manager.id, id);
           return [<li key={id}><div className="org-manager">{person(teammate)}
-            <Button size="icon-sm" variant="ghost" onClick={() => manage(teammate.sessionId)}
-              aria-label={`Configure ${teammate.name}'s team`}><Settings2Icon /></Button>
+            {editButton(teammate, `report:${manager.id}:${teammate.id}`)}
           </div>
+            {editor(teammate, `report:${manager.id}:${teammate.id}`)}
             {rapport.completedHandoffs > 0 && <div className="org-rapport" title={`${rapport.acceptedReviews} accepted reviews`}>
               {rapport.completedHandoffs} completed {rapport.completedHandoffs === 1 ? "handoff" : "handoffs"}
               {rapport.acceptedReviews > 0 && ` · ${rapport.acceptedReviews} accepted`}
@@ -76,9 +92,9 @@ export function Organization({ members, meetings, open, manage }: {
       <p>These agents can delegate to eligible coworkers across the office.</p>
       {officeWide.map(member => <div key={member.id}>
         <div className="org-manager">{person(member)}
-          <Button size="icon-sm" variant="ghost" onClick={() => manage(member.sessionId)}
-            aria-label={`Configure ${member.name}'s team`}><Settings2Icon /></Button>
+          {editButton(member, `office:${member.id}`)}
         </div>
+        {editor(member, `office:${member.id}`)}
         <ContractorList contractors={member.contractors} />
       </div>)}
     </div>}
