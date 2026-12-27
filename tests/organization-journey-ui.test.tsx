@@ -475,13 +475,12 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       const graph = space.getByLabel("Delegation canvas", { exact: true });
       await graph.locator('[data-org-link="agent:blair"]').waitFor({ state: "attached" });
       assert.ok((await graph.locator('[data-org-link="agent:blair"]').getAttribute("d"))?.includes(" C "));
-      await graph.getByRole("button", { name: "Edit Avery's team" }).click();
+      await graph.getByRole("button", { name: "Edit Avery's delegation" }).click();
       const team = page.getByRole("region", { name: "Delegation team" });
-      await team.getByRole("combobox", { name: "Who can receive assignments" }).click();
-      await page.getByRole("option", { name: "Entire office" }).click();
-      await team.getByText("Draft kept in this session until saved or discarded.").waitFor();
+      await team.getByRole("checkbox", { name: /Blair/ }).click();
+      await team.getByRole("button", { name: "Discard draft" }).waitFor();
       await page.evaluate(() => window.syntheticFeed.listeners.error());
-      await team.getByText(/Team changes can be saved when live office updates reconnect/).waitFor();
+      await space.getByText(/Office updates are disconnected/).waitFor();
       await page.getByRole("button", { name: "Review organization changes" }).click();
       assert.equal(await page.getByRole("button", { name: "Confirm changes" }).isDisabled(), true);
       await page.getByRole("button", { name: "Keep editing" }).click();

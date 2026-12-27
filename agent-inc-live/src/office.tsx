@@ -503,6 +503,53 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, 
   </section>;
 }
 
+function OrganizationTeamEditor({ manager, coworkers, draft, onDraftChange }: {
+  manager: AgentPersona;
+  coworkers: { id: string; name: string; availability: string; projectAccess?: string; projectAccessDetail?: string }[];
+  draft?: TeamDraft;
+  onDraftChange: (draft: TeamDraft | null) => void;
+}) {
+  const memberIds = draft ? draft.scope === "office" ? undefined : draft.memberIds : manager.teamMemberIds;
+  const conflict = !!draft && draft.base !== teamSnapshot(manager.teamMemberIds);
+  const change = (ids: string[] | undefined) => onDraftChange({
+    scope: ids === undefined ? "office" : "team", memberIds: ids ?? [],
+    base: draft?.base ?? teamSnapshot(manager.teamMemberIds),
+  });
+  return <section className="panel-section flex flex-col gap-3" aria-label="Delegation team">
+    <h4>Delegation connections</h4>
+    <p>Select recipients to create directed connections. Repository access is checked independently.</p>
+    {memberIds?.length === 0 && <div role="status">
+      <p>This older saved team pauses delegation. It stays paused until you explicitly change it.</p>
+      <Button variant="outline" size="sm" onClick={() => change(undefined)}>Allow eligible coworkers</Button>
+    </div>}
+    {memberIds?.some(id => !coworkers.some(coworker => coworker.id === id && coworker.availability !== "Former teammate")) &&
+      <p>Former teammates remain selected until explicitly removed.</p>}
+    <fieldset className="flex flex-col gap-2">
+      <legend>Recipients</legend>
+      {coworkers.map(coworker => {
+        const checked = !!memberIds?.includes(coworker.id);
+        return <div key={coworker.id}>
+          <label className="flex items-center gap-2">
+            <Checkbox checked={checked} disabled={!checked && (memberIds?.length ?? 0) >= MAX_AGENTS - 1}
+              onCheckedChange={next => {
+                const ids = next ? [...memberIds ?? [], coworker.id] : (memberIds ?? []).filter(id => id !== coworker.id);
+                change(ids.length ? ids : undefined);
+              }} />
+            <span className="flex-1">{coworker.name}</span>
+            <small>{coworker.availability} · {coworker.projectAccess ?? "No repo access"}</small>
+          </label>
+          {coworker.projectAccessDetail && coworker.projectAccessDetail !== "No verified project access" &&
+            <details className="ml-7 text-xs"><summary>Project grants</summary>
+              <ul>{coworker.projectAccessDetail.split("\n").map(entry => <li key={entry}>{entry}</li>)}</ul>
+            </details>}
+        </div>;
+      })}
+    </fieldset>
+    {conflict && <p role="status">This team changed elsewhere. Discard this draft to review the latest team.</p>}
+    {draft && <Button variant="outline" size="sm" onClick={() => onDraftChange(null)}>Discard draft</Button>}
+  </section>;
+}
+
 function LiveOffice() {
   const [sdkRoom, setSdkRoom] = useState<SdkRoom | null>(null);
   const [recoveryNow, setRecoveryNow] = useState(() => Date.now());
@@ -3908,6 +3955,13 @@ function LiveOffice() {
       setOrgDialog(null);
     } finally { orgSaveLock.current = false; setTeamSaving(false); }
   };
+  const activeOrgIds = new Set(sdkRoom?.agents.filter(agent => !agent.archived)
+    .map(agent => personaFor(sdkRoom, agent)?.id ?? agent.id) ?? []);
+  const legacyRestrictedAgents = sdkRoom?.agents.filter(agent => {
+    if (agent.archived) return false;
+    const ids = personaFor(sdkRoom, agent)?.teamMemberIds;
+    return ids !== undefined && !ids.some(id => activeOrgIds.has(id));
+  }).map(agent => agentName(sdkRoom, agent)) ?? [];
 
   return (
     <Drawer open={panelOpen} disablePointerDismissal onOpenChange={(open, details) => {
@@ -4101,6 +4155,9 @@ function LiveOffice() {
       {orgMode && <div className="org-space" role="region" aria-label="Organization editor">
         <div className="org-space-heading"><h1 tabIndex={-1}>Organization</h1>
           <p>Direct delegation · repository access remains independent</p>
+          {!!legacyRestrictedAgents.length && <p className="org-space-legacy" role="status">
+            Saved restrictions remain for {legacyRestrictedAgents.join(", ")}. Select a card to review before changing eligibility.
+          </p>}
           {orgSaveStatus && <p className="org-space-error" role="alert">{orgSaveStatus}</p>}
           {officeFeedStatus.state !== "live" && <p role="status">Office updates are disconnected. Drafts are kept; reconnect before saving.</p>}
         </div>
@@ -4117,24 +4174,23 @@ function LiveOffice() {
             if (!persona) return current;
             const existing = current[source];
             if (existing && existing.base !== teamSnapshot(persona.teamMemberIds)) return current;
-            const ids = existing?.memberIds ?? persona.teamMemberIds;
-            if (!ids || existing?.scope === "office") return current;
+            const ids = existing?.scope === "office" ? [] : existing?.memberIds ?? persona.teamMemberIds ?? [];
             const nextIds = ids.includes(target) ? ids.filter(id => id !== target) : [...ids, target];
             if (nextIds.length >= MAX_AGENTS) return current;
-            return { ...current, [source]: { scope: "team", memberIds: nextIds,
+            return { ...current, [source]: { scope: nextIds.length ? "team" : "office", memberIds: nextIds,
               base: existing?.base ?? teamSnapshot(persona.teamMemberIds) } };
           })}
           renderEditor={id => {
             const agent = sdkRoom.agents.find(item => (personaFor(sdkRoom, item)?.id ?? item.id) === id);
             const persona = agent && personaFor(sdkRoom, agent);
             if (!agent || !persona) return <p role="status">Agent profile is unavailable. Reconnect and try again.</p>;
-            return <DelegationTeamSettings stagedOnly key={persona.id} manager={persona}
-              coworkers={teamCoworkers(persona, agent.id)} updatesAvailable={officeFeedStatus.state === "live" && !teamSaving}
+            return <OrganizationTeamEditor key={persona.id} manager={persona}
+              coworkers={teamCoworkers(persona, agent.id)}
               draft={teamDrafts[persona.id]} onDraftChange={draft => setTeamDrafts(current => {
                 const next = { ...current };
                 if (draft) next[persona.id] = draft; else delete next[persona.id];
                 return next;
-              })} onSave={async () => false} />;
+              })} />;
           }} />}
         {sdkRoom && !sdkRoom.agents.some(agent => !agent.archived) && <p className="org-space-empty">
           No active agents. Return to People to add or restore an agent.</p>}
@@ -4144,13 +4200,13 @@ function LiveOffice() {
           <DialogHeader><DialogTitle>{orgDialog === "cancel" ? "Discard organization changes?" : "Review organization changes"}</DialogTitle>
             <DialogDescription>{orgDialog === "cancel"
               ? "Unsaved team drafts will be discarded. Already saved changes cannot be undone here."
-              : "Teams are saved one at a time, not atomically. If a save fails, completed saves remain and other drafts are kept. Repository grants never change."}</DialogDescription>
+              : "Teams save one at a time. Removing the last saved recipient, including any former teammates, allows any eligible coworker to receive new work and may wake queued work. Repository grants never change. If a save fails, completed saves remain and other drafts are kept."}</DialogDescription>
           </DialogHeader>
           {orgDialog === "confirm" && <ul className="org-review-list">
             {Object.entries(teamDrafts).map(([id, draft]) => {
-              const label = (ids: string[] | null) => ids === null ? "Entire office" : ids.length
+              const label = (ids: string[] | null) => ids === null ? "Any eligible coworker" : ids.length
                 ? ids.map(memberId => sdkRoom?.personas?.find(persona => persona.id === memberId)?.name ?? memberId).join(", ")
-                : "No selected teammates";
+                : "Delegation paused (legacy)";
               return <li key={id}>
                 <strong>{sdkRoom?.personas?.find(persona => persona.id === id)?.name ?? id}</strong>
                 <div>Before: {label(JSON.parse(draft.base) as string[] | null)}</div>

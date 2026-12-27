@@ -51,15 +51,11 @@ export function Organization({ members, meetings, open, renderEditor, drafts, on
         const effective = graphMembers.find(member => member.id === source);
         if (!manager?.editable || !byId.get(target)?.editable || !effective || graphDisabled) return;
         setEditing(source);
-        if (effective.memberIds === undefined) {
-          setCanvasNotice(`Choose selected teammates in ${manager.name}'s team settings before changing individual connections.`);
-          return;
-        }
         if (drafts[source] && drafts[source].base !== JSON.stringify(manager.memberIds ?? null)) {
           setCanvasNotice(`${manager.name}'s team changed elsewhere. Discard the draft before connecting.`);
           return;
         }
-        if (!effective.memberIds.includes(target) && effective.memberIds.length >= MAX_AGENTS - 1) {
+        if (effective.memberIds && !effective.memberIds.includes(target) && effective.memberIds.length >= MAX_AGENTS - 1) {
           setCanvasNotice(`${manager.name}'s team is full. Remove a teammate before adding another.`);
           return;
         }

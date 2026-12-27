@@ -100,6 +100,10 @@ test("immersive organization stages, reviews and safely saves real delegation sc
       assert.ok(await graph.locator('[data-org-link="avery:blair"]').getAttribute("d"));
       assert.equal(await graph.locator('[data-org-node="former"]').count(), 0);
       assert.equal(await graph.locator(".org-floating-sprite").count(), 3);
+      assert.equal(await space.getByText(/office-wide|entire office/i).count(), 0);
+      await space.getByText(/Saved restrictions remain for Blair/).waitFor();
+      assert.equal(await graph.locator('[data-org-node="avery"] .org-node-grip').count(), 0);
+      assert.equal(await graph.locator('[data-org-node="avery"] .org-person-card').innerText(), "Avery");
       await graph.locator('[data-org-node="avery"] canvas').waitFor();
       await page.waitForFunction(() => (document.querySelector('[data-org-node="avery"] canvas') as HTMLCanvasElement)?.width === 48);
       assert.equal(await page.evaluate(async () => {
@@ -117,7 +121,7 @@ test("immersive organization stages, reviews and safely saves real delegation sc
         await page.waitForTimeout(700);
         await page.screenshot({ path: `${process.env.HM_ORG_SPACE_SCREENSHOTS}/org-space-${width}-${colorScheme}.png` });
       }
-      const grip = graph.getByRole("button", { name: "Move Avery's node" });
+      const grip = graph.getByRole("button", { name: "Edit Avery's delegation" });
       const node = graph.locator('[data-org-node="avery"]');
       const left = await node.evaluate(element => parseFloat((element as HTMLElement).style.left));
       await grip.focus(); await page.keyboard.press("ArrowRight");
@@ -170,9 +174,15 @@ test("immersive organization stages, reviews and safely saves real delegation sc
       assert.equal(await page.locator(".world-panel").getAttribute("aria-hidden"), "false");
       await page.getByRole("tab", { name: "Organization" }).click();
       await space.waitFor();
+      await page.getByRole("dialog", { name: "Discard organization changes?" }).waitFor({ state: "hidden" });
       assert.equal(await graph.locator('[data-org-link="avery:blair"]').count(), 1);
+      await graph.getByRole("button", { name: "Connect from Avery" }).focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+      assert.equal(await page.getByRole("dialog", { name: "Discard organization changes?" }).count(), 0);
+      assert.equal(await graph.getByRole("button", { name: "Connect from Avery" }).getAttribute("aria-pressed"), "false");
       if (process.env.HM_ORG_SPACE_SCREENSHOTS) {
-        await graph.getByRole("button", { name: "Edit Avery's team" }).click();
+        await graph.getByRole("button", { name: "Edit Avery's delegation" }).click();
         await page.screenshot({ path: `${process.env.HM_ORG_SPACE_SCREENSHOTS}/org-inspector-${width}-${colorScheme}.png` });
         await closeInspector();
       }
@@ -204,7 +214,7 @@ test("immersive organization stages, reviews and safely saves real delegation sc
       await page.waitForFunction(() => !!window.syntheticOrgFeed);
       await page.evaluate(snapshot => window.syntheticOrgFeed.onmessage({ data: JSON.stringify(snapshot) }), saved);
       await open();
-      await graph.getByRole("button", { name: "Edit Avery's team" }).click();
+      await graph.getByRole("button", { name: "Edit Avery's delegation" }).click();
       assert.equal(await inspector.getByRole("checkbox", { name: /Former/ }).isChecked(), true);
       assert.equal(await inspector.getByRole("checkbox", { name: /Blair/ }).isChecked(), false);
       await inspector.getByRole("checkbox", { name: /Blair/ }).click();
@@ -221,17 +231,40 @@ test("immersive organization stages, reviews and safely saves real delegation sc
       await closeInspector();
       await graph.getByRole("button", { name: "Connect from Casey" }).click();
       await graph.getByRole("button", { name: "Connect to Blair" }).click();
-      await space.getByText(/Choose selected teammates in Casey/).waitFor();
       assert.equal(saved.personas!.find(persona => persona.id === "casey")!.teamMemberIds, undefined);
-      await inspector.getByRole("combobox", { name: "Who can receive assignments" }).click();
-      await page.getByRole("option", { name: "Selected teammates" }).click();
-      await inspector.getByRole("checkbox", { name: /Blair/ }).click();
+      assert.equal(await inspector.getByRole("checkbox", { name: /Blair/ }).isChecked(), true);
       await closeInspector();
       await page.getByRole("button", { name: "Review organization changes" }).click();
-      await page.getByRole("dialog").getByText("Before: Entire office").waitFor();
+      await page.getByRole("dialog").getByText("Before: Any eligible coworker").waitFor();
       await page.getByRole("dialog").getByText("After: Blair").waitFor();
       await page.getByRole("button", { name: "Confirm changes" }).click();
       assert.deepEqual(saved.personas!.find(persona => persona.id === "casey")!.teamMemberIds, ["blair"]);
+      await page.getByRole("tab", { name: "Organization" }).click();
+      await graph.getByRole("button", { name: "Connect from Casey" }).click();
+      await graph.getByRole("button", { name: "Remove connection to Blair" }).click();
+      await closeInspector();
+      await page.getByRole("button", { name: "Review organization changes" }).click();
+      await page.getByRole("dialog").getByText("After: Any eligible coworker").waitFor();
+      await page.getByRole("button", { name: "Confirm changes" }).click();
+      assert.equal(saved.personas!.find(persona => persona.id === "casey")!.teamMemberIds, undefined);
+      await page.getByRole("tab", { name: "Organization" }).click();
+      await graph.getByRole("button", { name: "Edit Avery's delegation" }).click();
+      await space.getByText(/Saved restrictions remain for Avery/).waitFor();
+      await inspector.getByText(/older saved team pauses delegation/).waitFor();
+      await inspector.getByRole("button", { name: "Allow eligible coworkers" }).click();
+      await closeInspector();
+      await page.getByRole("button", { name: "Cancel organization changes" }).click();
+      await page.getByRole("button", { name: "Discard and exit" }).click();
+      assert.deepEqual(saved.personas!.find(persona => persona.id === "avery")!.teamMemberIds, []);
+      await page.getByRole("tab", { name: "Organization" }).click();
+      await graph.getByRole("button", { name: "Edit Avery's delegation" }).click();
+      await inspector.getByRole("button", { name: "Allow eligible coworkers" }).click();
+      await closeInspector();
+      await page.getByRole("button", { name: "Review organization changes" }).click();
+      await page.getByRole("dialog").getByText("Before: Delegation paused (legacy)").waitFor();
+      await page.getByRole("dialog").getByText("After: Any eligible coworker").waitFor();
+      await page.getByRole("button", { name: "Confirm changes" }).click();
+      assert.equal(saved.personas!.find(persona => persona.id === "avery")!.teamMemberIds, undefined);
       await page.getByRole("tab", { name: "Organization" }).click();
       assert.ok(await viewport.evaluate(element => element.scrollHeight >= element.clientHeight));
       await page.getByRole("button", { name: "Cancel organization changes" }).click();
@@ -256,7 +289,7 @@ test("immersive organization stages, reviews and safely saves real delegation sc
       await page.getByRole("tab", { name: "Organization" }).click();
       assert.equal(await graph.locator("[data-org-node]").count(), 16);
       assert.equal(await graph.getByRole("button", { name: "Connect from Agent 15" }).isDisabled(), true);
-      assert.equal(await graph.getByRole("button", { name: "Edit Agent 15's team" }).isDisabled(), true);
+      assert.equal(await graph.getByRole("button", { name: "Edit Agent 15's delegation" }).isDisabled(), true);
       assert.ok(await viewport.evaluate(element => element.scrollHeight > element.clientHeight));
       const box = await viewport.boundingBox();
       assert.ok(box);

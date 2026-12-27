@@ -91,6 +91,9 @@
 .org-space-heading h1 { margin: 0; font-size: clamp(1.2rem, 2.5vw, 2rem); font-weight: 650; letter-spacing: -.025em; outline: none; }
 .org-space-heading p { margin: 5px 0 0; font-size: .75rem; color: var(--muted-foreground); }
 .org-space-heading .org-space-error { color: var(--destructive); background: var(--background); border: 1px solid var(--destructive); border-radius: 6px; padding: 8px; }
+.org-space-heading .org-space-legacy { position: fixed; left: 24px; bottom: 86px; max-width: min(440px, calc(100vw - 48px));
+  max-height: 18dvh; overflow: auto; pointer-events: auto; padding: 9px 12px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--card); color: var(--foreground); line-height: 1.4; }
 .org-chart-immersive { position: absolute; inset: 0; padding: 0; }
 .org-chart-immersive .org-graph { height: 100%; border: 0; border-radius: 0; background: transparent; }
 .org-chart-immersive .org-graph-toolbar { position: absolute; z-index: 2; right: 24px; bottom: 24px; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
@@ -100,6 +103,23 @@
 .org-chart-immersive .org-graph-node { background: transparent; border-color: transparent; box-shadow: none; animation: org-float-in 700ms cubic-bezier(.16, 1, .3, 1) both; }
 @keyframes org-float-in { from { opacity: 0; transform: translateY(-36px); } to { opacity: 1; transform: translateY(0); } }
 .org-chart-immersive .org-graph-node[data-selected="true"] { border-color: var(--border); background: var(--card); }
+.org-chart-immersive .org-person-node { padding: 0; overflow: visible; }
+.org-person-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  width: 100%; height: 100%; border: 1px solid var(--border); border-radius: 16px;
+  background: color-mix(in srgb, var(--card) 82%, transparent); box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 7%, transparent);
+  touch-action: none; cursor: grab; transition: transform 180ms cubic-bezier(.16, 1, .3, 1), border-color 180ms ease; }
+.org-person-card:active { cursor: grabbing; transform: rotate(1deg) scale(1.025); }
+.org-person-card:hover, .org-person-card[aria-expanded="true"] { border-color: var(--foreground); }
+.org-node-input, .org-node-output { position: absolute; z-index: 1; left: 50%; width: 44px; height: 44px;
+  transform: translateX(-50%); display: grid; place-items: center; touch-action: none; }
+.org-node-input { top: -22px; }
+.org-node-output { bottom: -22px; cursor: crosshair; }
+.org-node-input::after, .org-node-output::after { content: ""; width: 12px; height: 12px; border: 1px solid var(--foreground);
+  border-radius: 50%; background: var(--background); }
+.org-node-input:disabled { opacity: 1; }
+.org-node-output[aria-pressed="true"]::after, .org-node-input:not(:disabled):hover::after,
+.org-node-output:hover::after { background: var(--foreground); }
+.org-node-input:focus-visible, .org-node-output:focus-visible { outline: 2px solid var(--ring); border-radius: 50%; }
 .org-chart-immersive .org-node-heading { align-items: flex-start; }
 .org-chart-immersive .org-node-grip { margin-top: 40px; }
 .org-chart-immersive .org-graph-person { flex-direction: column; align-items: center; gap: 4px; text-align: center; }
@@ -113,6 +133,7 @@
 @media (max-width: 540px) {
   .org-space-heading { top: 18px; left: 18px; }
   .org-space-heading p { max-width: 24ch; }
+  .org-space-heading .org-space-legacy { left: 12px; bottom: 76px; max-width: calc(100vw - 24px); }
   .org-chart-immersive .org-graph-toolbar { right: 12px; bottom: 12px; }
   .org-chart-immersive .org-graph-footer { left: 12px; bottom: 12px; }
   .org-chart-immersive .org-inspector { top: 92px; right: 8px; max-height: calc(100% - 160px); }
@@ -120,4 +141,6 @@
 @media (prefers-reduced-motion: reduce) {
   .org-mode .world-panel { transition: none; }
   .org-space, .org-chart-immersive .org-graph-node { animation: none; }
+  .org-person-card { transition: none; }
+  .org-person-card:active { transform: none; }
 }

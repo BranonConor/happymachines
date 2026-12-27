@@ -35,10 +35,31 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
   const marker = useId().replace(/:/g, "");
   const byId = new Map(members.map(member => [member.id, member]));
   const columns = immersive ? Math.max(1, Math.floor((width - 48) / 260)) : width >= 500 ? 2 : 1;
-  const points = new Map(members.map((member, index) => [member.id, positions[member.id] ?? {
-    x: (immersive ? 32 : 16) + index % columns * 260 + (columns === 1 ? index % 2 * 12 : 0),
-    y: (immersive ? 120 : 24) + Math.floor(index / columns) * (immersive ? 210 : 172),
-  }]));
+  const adjacency = new Map(members.map(member => [member.id, new Set<string>()]));
+  for (const member of members) for (const id of member.memberIds ?? []) {
+    if (adjacency.has(id)) { adjacency.get(member.id)!.add(id); adjacency.get(id)!.add(member.id); }
+  }
+  const remaining = new Set(members.map(member => member.id));
+  const groups: string[][] = [];
+  for (const member of members) {
+    if (!remaining.delete(member.id)) continue;
+    const group = [member.id];
+    for (let i = 0; i < group.length; i++) for (const next of adjacency.get(group[i]) ?? []) {
+      if (remaining.delete(next)) group.push(next);
+    }
+    groups.push(group);
+  }
+  let row = 0;
+  const defaultPoints = new Map<string, Point>();
+  for (let groupIndex = 0; groupIndex < groups.length; groupIndex += columns) {
+    const band = groups.slice(groupIndex, groupIndex + columns);
+    band.forEach((group, column) => group.forEach((id, index) => defaultPoints.set(id, {
+      x: (immersive ? 32 : 16) + column * 260,
+      y: (immersive ? 120 : 24) + (row + index) * (immersive ? 210 : 172),
+    })));
+    row += Math.max(...band.map(group => group.length));
+  }
+  const points = new Map(members.map(member => [member.id, positions[member.id] ?? defaultPoints.get(member.id)!]));
   const worldWidth = Math.max(width, ...[...points.values()].map(point => point.x + NODE_WIDTH + 24));
   const worldHeight = Math.max(840, ...[...points.values()].map(point => point.y + nodeHeight + 48));
 
@@ -92,7 +113,7 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
     if (frame.current !== null) { cancelAnimationFrame(frame.current); frame.current = null; }
     setPending(null);
     if (!active?.moved) return;
-    ignoreClick.current = active.kind === "link";
+    ignoreClick.current = active.kind !== "pan";
     if (active.kind === "link") {
       const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-org-node]")?.dataset.orgNode;
       if (target && target !== active.id && byId.get(target)?.editable && !disabled) onConnect(active.id, target);
@@ -129,7 +150,11 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
         ignoreClick.current = false;
         if (event.target instanceof Element && !event.target.closest("[data-org-node]")) start(event, "pan");
       }} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}
-      onKeyDown={event => { if (event.key === "Escape") { cancel(); setSource(null); } }}>
+      onKeyDown={event => {
+        if (event.key === "Escape" && (source || gesture.current)) {
+          event.preventDefault(); event.stopPropagation(); cancel(); setSource(null);
+        }
+      }}>
       <div className="org-graph-world" style={{ width: worldWidth, height: worldHeight }}>
         <svg className="org-graph-lines" aria-hidden="true">
           <defs><marker id={marker} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
@@ -143,18 +168,52 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
             const offset = reciprocal ? 18 : 0;
             return [<path key={`${member.id}:${id}`} data-org-link={`${member.id}:${id}`}
               className={drafts[member.id] ? "org-graph-preview" : undefined}
-              d={curve({ x: a.x + NODE_WIDTH - 28 + offset, y: a.y + (below ? nodeHeight : 0) },
-                { x: b.x + NODE_WIDTH / 2 + offset, y: b.y + (below ? -5 : nodeHeight + 5) })}
+              d={curve({ x: a.x + (immersive ? NODE_WIDTH / 2 : NODE_WIDTH - 28) + offset, y: a.y + (immersive || below ? nodeHeight : 0) },
+                { x: b.x + NODE_WIDTH / 2 + offset, y: b.y + (immersive || below ? -5 : nodeHeight + 5) })}
               markerEnd={`url(#${marker})`} />];
           }))}
           {pending && points.has(pending.source) && <path className="org-graph-preview"
-            d={curve({ x: points.get(pending.source)!.x + NODE_WIDTH - 28,
+            d={curve({ x: points.get(pending.source)!.x + (immersive ? NODE_WIDTH / 2 : NODE_WIDTH - 28),
               y: points.get(pending.source)!.y + nodeHeight }, pending.point)} />}
         </svg>
         {members.map(member => {
           const point = points.get(member.id)!;
           const target = source && source !== member.id;
           const connected = target && byId.get(source)?.memberIds?.includes(member.id);
+          if (immersive) return <div className="org-graph-node org-person-node" data-org-node={member.id}
+            data-selected={selected === member.id} key={member.id}
+            style={{ left: point.x, top: point.y, width: NODE_WIDTH, height: nodeHeight }}>
+            <button type="button" className="org-node-input" disabled={!target || disabled || !member.editable}
+              aria-label={target ? `${connected ? "Remove connection to" : "Connect to"} ${member.name}` : `Incoming connection for ${member.name}`}
+              onClick={() => { if (source && target) { onConnect(source, member.id); setSource(null); } }} />
+            <button type="button" className="org-person-card" data-org-edit={member.id}
+              aria-label={`Edit ${member.name}'s delegation`} aria-expanded={selected === member.id}
+              disabled={disabled || !member.editable} title="Drag to move; arrow keys move. Select for team details."
+              onPointerDown={event => { ignoreClick.current = false; start(event, "node", member.id); }}
+              onClick={event => {
+                if (ignoreClick.current && event.detail !== 0) { ignoreClick.current = false; return; }
+                ignoreClick.current = false; onEdit(member.id);
+              }}
+              onKeyDown={event => {
+                const delta = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[event.key];
+                if (!delta) return;
+                event.preventDefault(); event.stopPropagation();
+                setPositions(current => ({ ...current, [member.id]: {
+                  x: Math.max(12, point.x + delta[0]), y: Math.max(12, point.y + delta[1]),
+                } }));
+              }}>
+              <ResidentSprite front appearance={member.appearance} characterId={member.characterId} className="org-floating-sprite" />
+              <strong>{member.name}</strong>
+            </button>
+            <button type="button" className="org-node-output" disabled={disabled || !member.editable}
+              aria-label={`Connect from ${member.name}`} aria-pressed={source === member.id}
+              title="Drag to an agent, or select an incoming connector."
+              onPointerDown={event => { ignoreClick.current = false; start(event, "link", member.id); }}
+              onClick={event => {
+                if (ignoreClick.current && event.detail !== 0) { ignoreClick.current = false; return; }
+                ignoreClick.current = false; setSource(source === member.id ? null : member.id);
+              }} />
+          </div>;
           return <div className="org-graph-node" data-org-node={member.id} data-selected={selected === member.id}
             key={member.id} style={{ left: point.x, top: point.y, width: NODE_WIDTH, height: nodeHeight }}>
             <div className="org-node-heading">
@@ -200,11 +259,11 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
       </div>
     </div>
     <div className="org-graph-footer">
-      <span role="status">{source ? `Choose a port for ${byId.get(source)?.name}. Esc cancels.` : "Drag canvas to pan · + connects · sliders edit"}</span>
+      <span role="status">{source ? `Choose a recipient for ${byId.get(source)?.name}. Esc cancels.` : "Drag cards to arrange · connect to delegate"}</span>
       <details><summary aria-label="Canvas help">?</summary>
-        <p>Connections are directed delegation, not reporting lines. Office-wide agents need no lines.
-          Repository grants are checked separately. Link changes are drafts until you save a team.
-          Move nodes with their grip or arrow keys; layout is local to this view, not saved.
+        <p>Connections go from the sender below to the recipient above, and control delegation, not reporting lines.
+          Repository grants are checked separately. Link changes are drafts until confirmed.
+          Move cards by dragging or using arrow keys; layout is local to this view, not saved.
           Use Tab and the canvas arrow keys to reach offscreen nodes. Manage archived agents in People.</p>
       </details>
     </div>

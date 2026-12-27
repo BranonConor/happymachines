@@ -3330,6 +3330,11 @@ test("team membership and an empty team persist through a file-backed restart", 
     assert.deepEqual(room.state.personas!.find(persona => persona.id === firstManager.id)?.teamMemberIds, []);
     assert.deepEqual(room.state.personas!.find(persona => persona.id === secondManager.id)?.teamMemberIds, [member.id]);
     assert.deepEqual(room.state.personas!.map(persona => persona.repositoryPolicies), beforePolicies);
+    await room.setDelegationTeam(secondManager.id, null, [member.id]);
+    await room.close();
+    room = await openReturningRoom(adapter, new FileStore(file), join(root, "workspace"));
+    assert.equal(room.state.personas!.find(persona => persona.id === secondManager.id)?.teamMemberIds, undefined);
+    assert.deepEqual(room.state.personas!.map(persona => persona.repositoryPolicies), beforePolicies);
     assert.equal([...adapter.sessions.values()].some(session => session.sent.length > 0), false);
   } finally {
     await room?.close();
@@ -3423,7 +3428,7 @@ test("a manager delegates only to saved teammates and queued work honors members
     await room.connect();
     assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, []);
     assert.equal(room.state.meetings![0].owners[0].status, "queued");
-    await room.setDelegationTeam(manager.id, [member.id]);
+    await room.setDelegationTeam(manager.id, null, []);
     for (let attempt = 0; attempt < 100 && session(member).sent.length < 2; attempt++) await delay(10);
     assert.equal(session(member).sent.length, 2);
     assert.match(session(member).sent[1], /Draft the note/);
