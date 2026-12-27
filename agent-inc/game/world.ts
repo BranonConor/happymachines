@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { SceneAgent as Agent, SceneRequestStatus as RequestStatus, WorldSceneState } from "./scene-state";
 import { deskPropsFor, isLoungeSeat, routeThroughEnvironment, visualCommuteQueuePoints } from "./live-layout";
 import { sampleDaylight } from "./lighting";
@@ -1103,20 +1104,48 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const group = new THREE.Group();
       group.position.set(home.x, 0, home.z);
       group.scale.setScalar(1.3);
-      block(group, 0, -.16, 0, 1.9, .18, 1.45, environment.surfaces.floorEdge);
+      const roomBlocks: THREE.Mesh[] = [];
+      roomBlocks.push(block(group, 0, -.16, 0, 1.9, .18, 1.45, environment.surfaces.floorEdge));
       const roomFloor = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 1.37),
         new THREE.MeshStandardMaterial({ map: floorMap, roughness: .8 }));
       roomFloor.rotation.x = -Math.PI / 2;
       roomFloor.position.y = -.06;
       roomFloor.receiveShadow = true;
       group.add(roomFloor);
-      block(group, 0, .48, -.69, 1.9, .96, .1, environment.surfaces.themes.light.wall);
-      block(group, -.91, .3, 0, .08, .6, 1.45, environment.surfaces.floorEdge);
-      block(group, .91, .3, 0, .08, .6, 1.45, environment.surfaces.floorEdge);
-      block(group, slot % 2 ? -.38 : .38, .62, -.62, .46, .42, .05,
-        environment.lightingRig.workstationFill.color, environment.lightingRig.workstationFill.color, .8);
-      block(group, slot % 2 ? -.38 : .38, .62, -.58, .035, .42, .035, environment.surfaces.floorEdge);
-      block(group, slot % 2 ? -.38 : .38, .62, -.57, .46, .035, .035, environment.surfaces.floorEdge);
+      roomBlocks.push(block(group, 0, .48, -.69, 1.9, .96, .1, environment.surfaces.themes.light.wall));
+      roomBlocks.push(block(group, -.91, .3, 0, .08, .6, 1.45, environment.surfaces.floorEdge));
+      roomBlocks.push(block(group, .91, .3, 0, .08, .6, 1.45, environment.surfaces.floorEdge));
+      roomBlocks.push(block(group, slot % 2 ? -.38 : .38, .62, -.62, .46, .42, .05,
+        environment.lightingRig.workstationFill.color, environment.lightingRig.workstationFill.color, .8));
+      roomBlocks.push(block(group, slot % 2 ? -.38 : .38, .62, -.58, .035, .42, .035, environment.surfaces.floorEdge));
+      roomBlocks.push(block(group, slot % 2 ? -.38 : .38, .62, -.57, .46, .035, .035, environment.surfaces.floorEdge));
+      const batches = new Map<string, THREE.Mesh[]>();
+      for (const mesh of roomBlocks) {
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        const key = `${mat.color.getHex()}:${mat.emissive.getHex()}:${mat.emissiveIntensity}:${mesh.castShadow}`;
+        const batch = batches.get(key) ?? [];
+        batch.push(mesh);
+        batches.set(key, batch);
+      }
+      for (const batch of batches.values()) {
+        if (batch.length < 2) continue;
+        const geometries = batch.map(mesh => {
+          mesh.updateMatrix();
+          return mesh.geometry.clone().applyMatrix4(mesh.matrix);
+        });
+        const merged = mergeGeometries(geometries);
+        geometries.forEach(geometry => geometry.dispose());
+        if (!merged) throw new Error("Could not merge apartment geometry.");
+        const combined = new THREE.Mesh(merged, batch[0].material);
+        combined.castShadow = batch[0].castShadow;
+        combined.receiveShadow = true;
+        group.add(combined);
+        batch.forEach((mesh, index) => {
+          group.remove(mesh);
+          mesh.geometry.dispose();
+          if (index) (mesh.material as THREE.Material).dispose();
+        });
+      }
       const desk = agentDeskPositions[slot] ?? { x: 0, z: 0 };
       const path = new THREE.CatmullRomCurve3([
         new THREE.Vector3(desk.x, .14, desk.z),

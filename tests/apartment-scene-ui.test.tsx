@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
@@ -13,6 +13,11 @@ declare global {
       shadow: { visible: boolean }; requestedCharacterDefinitionId: string;
       authoredArt?: { idle: { left: { addEventListener: (type: string, listener: () => void) => void } } } }[];
     syntheticDisposedCount: number;
+    syntheticProgramLinks: number;
+    syntheticRenderer: { info: { render: { calls: number; triangles: number } } };
+    syntheticRooms: Map<number, { group: { visible: boolean; children: {
+      geometry?: { type: string; index: { count: number } | null }; castShadow: boolean; receiveShadow: boolean;
+    }[] } }>;
   }
 }
 
@@ -27,18 +32,27 @@ test("visual time preview changes the real scene without changing actor work", {
     define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent",
     plugins: [{ name: "observe-agent-visibility", setup(plugin) {
       plugin.onLoad({ filter: /agent-inc\/game\/world\.ts$/ }, args => {
-        const source = readFileSync(args.path, "utf8");
+        const source = readFileSync(process.env.HM_SCENE_WORLD_SOURCE ?? args.path, "utf8");
         const marker = "const agentMeshes = simulation.agents.map((agent) => makeAgentModel(agent.id));";
         assert.ok(source.includes(marker));
-        return { contents: source.replace(marker, `${marker}\nObject.assign(window, { syntheticAgentMeshes: agentMeshes });`),
+        const rendererMarker = 'const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });';
+        const roomMarker = "apartmentRooms.set(slot, { group, home, path, wire, spark });";
+        assert.ok(source.includes(rendererMarker));
+        assert.ok(source.includes(roomMarker));
+        return { contents: source.replace(marker, `${marker}\nObject.assign(window, { syntheticAgentMeshes: agentMeshes });`)
+          .replace(rendererMarker, `${rendererMarker}\nObject.assign(window, { syntheticRenderer: renderer });`)
+          .replace(roomMarker, `${roomMarker}\nObject.assign(window, { syntheticRooms: apartmentRooms });`),
           loader: "ts", resolveDir: args.path.slice(0, args.path.lastIndexOf("/")) };
       });
     } }] });
+  if (process.env.HM_SCENE_BUNDLE) writeFileSync(process.env.HM_SCENE_BUNDLE, bundle.outputFiles[0].text);
   const now = Date.now();
+  // Keep the idle fixture at its desk while the clock is scrubbed, rather than starting an unrelated break.
   const agents = Array.from({ length: 4 }, (_, index) => ({
     id: `agent-${index}`, personaId: `persona-${index}`, assignmentId: `assignment-${index}`, sessionId: `session-${index}`,
     deskIndex: index, archived: false, workspace: "/tmp/fixture", workspaceKind: "scratch",
-    createdAt: now, updatedAt: now, idleSince: now, phase: index === 3 ? "thinking" : "idle", activity: "Available", messages: [],
+    createdAt: now, updatedAt: now, idleSince: now + 7 * 86400_000,
+    phase: index === 3 ? "thinking" : "idle", activity: "Available", messages: [],
   }));
   const fixture = { schemaVersion: 43, revision: 1, workspace: "/tmp/fixture", connected: true, error: null, agents,
     personas: agents.map((agent, index) => ({ id: agent.personaId, name: `Agent ${index}`, artId: index,
@@ -63,6 +77,12 @@ test("visual time preview changes the real scene without changing actor work", {
     });
     await page.addInitScript({ content: `if (!crypto.randomUUID) crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
       window.syntheticSparkTrace = { enabled: false, draws: [], changedPixels: null, samples: 0 };
+      window.syntheticProgramLinks = 0;
+      const linkProgram = WebGL2RenderingContext.prototype.linkProgram;
+      WebGL2RenderingContext.prototype.linkProgram = function(program) {
+        window.syntheticProgramLinks++;
+        return linkProgram.call(this, program);
+      };
       const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
       WebGL2RenderingContext.prototype.drawArrays = function(mode, first, count) {
         if (window.syntheticSparkTrace.enabled && mode === this.POINTS) {
@@ -291,6 +311,38 @@ test("visual time preview changes the real scene without changing actor work", {
     await page.waitForTimeout(500);
     assert.equal(await page.locator(".keyboard-agent-actions:not([hidden])").count(), 16);
     assert.equal(await page.locator(".world-canvas").count(), 1);
+    if (!process.env.HM_SCENE_WORLD_SOURCE) {
+      const room = await page.evaluate(() => {
+        const children = window.syntheticRooms.get(0)!.group.children;
+        const batches = children.filter(child => child.geometry?.type === "BufferGeometry" && child.geometry.index);
+        return batches.map(child => ({ indices: child.geometry!.index!.count,
+          castShadow: child.castShadow, receiveShadow: child.receiveShadow }));
+      });
+      assert.deepEqual(room, [
+        { indices: 144, castShadow: true, receiveShadow: true },
+      ], "room boxes retain triangles and shadow behavior when batched");
+    }
+    assert.equal(await page.evaluate(() => [...window.syntheticRooms.values()].filter(room => room.group.visible).length), 16);
+    if (width === 1280 && process.env.HM_SCENE_PROFILE) {
+      const session = await page.context().newCDPSession(page);
+      await session.send("Profiler.enable");
+      await session.send("Profiler.setSamplingInterval", { interval: 1000 });
+      await session.send("Profiler.start");
+      const samples = await page.evaluate<number[]>(`new Promise(resolve => {
+        const samples = []; let previous = 0;
+        const frame = now => {
+          if (previous) samples.push(now - previous);
+          previous = now;
+          if (samples.length < 240) requestAnimationFrame(frame); else resolve(samples);
+        }; requestAnimationFrame(frame);
+      })`);
+      const { profile } = await session.send("Profiler.stop");
+      writeFileSync(process.env.HM_SCENE_PROFILE, JSON.stringify({ samples, profile }));
+      t.diagnostic(`render info ${JSON.stringify(await page.evaluate(() => window.syntheticRenderer.info.render))}`);
+      await session.detach();
+      const sorted = samples.toSorted((a, b) => a - b);
+      t.diagnostic(`profile warm frame p50 ${sorted[120].toFixed(1)}ms p95 ${sorted[228].toFixed(1)}ms`);
+    }
     const frameP95 = await page.evaluate<number>(`new Promise(resolve => {
       const samples = []; let previous = 0;
       const frame = now => {
@@ -309,6 +361,14 @@ test("visual time preview changes the real scene without changing actor work", {
     await page.getByRole("button", { name: /Office time settings/ }).click();
     const crowdedSlider = page.getByRole("slider", { name: "Time of day" });
     await crowdedSlider.focus();
+    await page.evaluate(() => { window.syntheticProgramLinks = 0; });
+    const transitionSession = width === 1280 && process.env.HM_SCENE_PROFILE
+      ? await page.context().newCDPSession(page) : null;
+    if (transitionSession) {
+      await transitionSession.send("Profiler.enable");
+      await transitionSession.send("Profiler.setSamplingInterval", { interval: 1000 });
+      await transitionSession.send("Profiler.start");
+    }
     await page.evaluate(`(() => {
       window.commuteFrameIntervals = [];
       let previous = performance.now();
@@ -322,8 +382,14 @@ test("visual time preview changes the real scene without changing actor work", {
     await page.keyboard.press("Home");
     for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
     await page.waitForTimeout(1000);
+    if (transitionSession && process.env.HM_SCENE_PROFILE) {
+      const { profile } = await transitionSession.send("Profiler.stop");
+      writeFileSync(`${process.env.HM_SCENE_PROFILE}.transition`, JSON.stringify(profile));
+      await transitionSession.detach();
+    }
     const largestFrame = await page.evaluate<number>(() => Math.max(...window.commuteFrameIntervals));
     t.diagnostic(`${width}px ${colorScheme}: 16-agent transition maximum sampled frame interval ${largestFrame.toFixed(1)} ms`);
+    t.diagnostic(`${width}px ${colorScheme}: transition shader links ${await page.evaluate(() => window.syntheticProgramLinks)}`);
     assert.ok(largestFrame < 1000, "starting simultaneous commutes does not freeze the scene");
     if (width === 1280) {
       const failedArt = { ...crowded, revision: 5, personas: crowded.personas.map((persona, index) =>
@@ -350,6 +416,9 @@ test("visual time preview changes the real scene without changing actor work", {
       await page.waitForFunction(() => window.syntheticDisposedCount === 1);
       assert.equal(await page.evaluate(() => window.syntheticAgentMeshes.slice(0, 16).every(model => model.figure.visible)), true);
     }
+    await page.evaluate(snapshot => window.syntheticApartmentFeed.onmessage({ data: JSON.stringify(snapshot) }),
+      { ...fixture, revision: 8 });
+    await page.waitForFunction(() => [...window.syntheticRooms.values()].filter(room => room.group.visible).length === 4);
     assert.deepEqual(mutations, []);
     assert.deepEqual(errors, []);
     await context.close();
