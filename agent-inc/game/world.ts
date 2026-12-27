@@ -1001,7 +1001,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const floorMap = track(floorSurfaceTexture(isLive ? environment.surfaces : gameScene.surfaces, floorRecipe));
   floorMap.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   const apartment = new THREE.Group();
-  const apartmentRooms = new Map<number, { group: THREE.Group; home: Point; path: THREE.CatmullRomCurve3; wire: THREE.Line }>();
+  const apartmentRooms = new Map<number, { group: THREE.Group; home: Point; path: THREE.CatmullRomCurve3; wire: THREE.Line; spark: THREE.Points }>();
   let apartmentSpine: THREE.Line | null = null;
   let apartmentSpinePath: THREE.CatmullRomCurve3 | null = null;
   let apartmentSpineSlot: number | null = null;
@@ -1020,6 +1020,35 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         }));
       wire.computeLineDistances();
       return wire;
+    };
+    const makeCommuteSpark = (path: THREE.CatmullRomCurve3) => {
+      const points = path.getPoints(128);
+      const geometry = new THREE.BufferGeometry().setFromPoints(points);
+      geometry.setAttribute("progress", new THREE.Float32BufferAttribute(points.map((_point, index) => index / 128), 1));
+      const material = new THREE.ShaderMaterial({
+        uniforms: { ink: { value: new THREE.Color(environment.lightingRig.workstationFill.color) },
+          head: { value: 0 }, direction: { value: 1 }, time: { value: 0 } },
+        vertexShader: `attribute float progress; uniform float time; varying float along;
+          void main() {
+            along = progress;
+            vec3 p = position;
+            float jag = sin(progress * 157.0 + time * 18.0) * sin(progress * 83.0 - time * 11.0);
+            p.x += jag * .13; p.z += jag * .13; p.y += .10;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+            gl_PointSize = 4.0;
+          }`,
+        fragmentShader: `uniform vec3 ink; uniform float head; uniform float direction; varying float along;
+          void main() {
+            float behind = (head - along) * direction;
+            if (behind < 0.0 || behind > .16) discard;
+            float fade = (1.0 - behind / .16) * (1.0 - smoothstep(.25, .5, length(gl_PointCoord - .5)));
+            gl_FragColor = vec4(mix(ink, vec3(1.0), .65), fade);
+          }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      });
+      const spark = new THREE.Points(geometry, material);
+      spark.visible = false;
+      return spark;
     };
     apartmentSpinePath = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-room.halfWidth + 4, .14, .8),
@@ -1063,8 +1092,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         new THREE.Vector3(home.x, .14, home.z),
       ]);
       const wire = makeCommuteWire(path);
-      apartment.add(group, wire);
-      apartmentRooms.set(slot, { group, home, path, wire });
+      const spark = makeCommuteSpark(path);
+      apartment.add(group, wire, spark);
+      apartmentRooms.set(slot, { group, home, path, wire, spark });
     }
     void loadCatalogSprite("studio-lounge-sofa-review-01").then(({ texture }) => {
       if (worldDisposed) { texture.dispose(); return; }
@@ -2687,7 +2717,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       lastRenderTime = now;
       if (studioOffice && simulation.mode === "live") {
         const clock = sampleDaylight(simulation.time, environment.daylight, environment.daylightMotion, previewOffset).time;
-        commuteProgress = advanceVisualCommutes(commuteProgress, simulation.visualResidents ?? [], clock, frameDelta,
+        const previousCommutes = commuteProgress;
+        commuteProgress = advanceVisualCommutes(previousCommutes, simulation.visualResidents ?? [], clock, frameDelta,
           reducedMotion || simulation.commuteMotion === false);
         const residents = new Map((simulation.visualResidents ?? []).map(resident => [resident.slot, resident]));
         apartment.visible = (isVisualHomeTime(clock) && [...residents.values()].some(resident => resident.eligible)) ||
@@ -2714,6 +2745,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           room.wire.visible = residents.has(slot) && progress > 0 && progress < 1;
           (room.wire.material as THREE.ShaderMaterial).uniforms.offset.value =
             reducedMotion || simulation.commuteMotion === false ? 0 : elapsed * .3;
+          const previous = previousCommutes.get(slot);
+          const delta = previous && previous.identity === commuteProgress.get(slot)?.identity ? progress - previous.progress : 0;
+          room.spark.visible = room.wire.visible && !reducedMotion && simulation.commuteMotion !== false && delta !== 0;
+          const sparkUniforms = (room.spark.material as THREE.ShaderMaterial).uniforms;
+          sparkUniforms.head.value = progress;
+          if (delta !== 0) sparkUniforms.direction.value = Math.sign(delta);
+          sparkUniforms.time.value = elapsed;
         }
       }
       const animationTime = elapsed;
@@ -2997,6 +3035,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
             room.path.points[0].set(position.x, .14, position.z);
             room.wire.geometry.setFromPoints(room.path.getPoints(48));
             room.wire.computeLineDistances();
+            room.spark.geometry.setFromPoints(room.path.getPoints(128));
           }
           const point = room.path.getPoint(commute.progress);
           position.x = point.x;

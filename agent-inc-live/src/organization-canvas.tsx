@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { GripVerticalIcon, MinusIcon, PlusIcon, ScanIcon, Settings2Icon, StarIcon } from "lucide-react";
 import { Button } from "./components/ui/button";
 import type { OrganizationMember } from "./organization";
@@ -44,6 +44,10 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
   const [pending, setPending] = useState<{ source: string; point: Point } | null>(null);
   const [hoverTarget, setHoverTarget] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
+  const [portChoices, setPortChoices] = useState<{ ids: string[]; x: number; y: number } | null>(null);
+  const choicePanel = useRef<HTMLDivElement>(null);
+  const suppressChoiceClick = useRef(false);
+  useEffect(() => { if (portChoices) choicePanel.current?.querySelector<HTMLButtonElement>("button")?.focus(); }, [portChoices]);
   const marker = useId().replace(/:/g, "");
   const byId = new Map(members.map(member => [member.id, member]));
   const columns = immersive ? Math.max(1, Math.floor((width - 48) / 260)) : width >= 500 ? 2 : 1;
@@ -287,7 +291,31 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
     </div>
     <div className="org-graph-viewport" ref={viewport} tabIndex={0} role="region" aria-label="Pan delegation canvas"
       onPointerDownCapture={event => {
-        if (!immersive || event.pointerType !== "touch") return;
+        if (!immersive) return;
+        suppressChoiceClick.current = false;
+        if (portChoices) {
+          suppressChoiceClick.current = true;
+          setPortChoices(null);
+          event.preventDefault(); event.stopPropagation();
+          return;
+        }
+        if (event.button === 0 && !pinch.current && !disabled) {
+          const selector = source ? ".org-node-input:not(:disabled)" : ".org-node-output:not(:disabled)";
+          const choices = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(selector)].flatMap(button => {
+            const rect = button.getBoundingClientRect();
+            const id = button.closest<HTMLElement>("[data-org-node]")?.dataset.orgNode;
+            return id && Math.hypot(event.clientX - (rect.left + rect.width / 2),
+              event.clientY - (rect.top + rect.height / 2)) <= 22 ? [id] : [];
+          });
+          if (choices.length > 1) {
+            suppressChoiceClick.current = true;
+            event.preventDefault(); event.stopPropagation();
+            setPortChoices({ ids: choices, x: Math.max(8, Math.min(window.innerWidth - 220, event.clientX)),
+              y: Math.max(8, Math.min(window.innerHeight - 200, Math.max(64, event.clientY + 12))) });
+            return;
+          }
+        }
+        if (event.pointerType !== "touch") return;
         touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
         if (touches.current.size !== 2) return;
         const [a, b] = [...touches.current.values()];
@@ -322,11 +350,18 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
         event.stopPropagation();
       }}
       onPointerCancelCapture={event => {
+        suppressChoiceClick.current = false;
         if (event.pointerType !== "touch") return;
         touches.current.delete(event.pointerId);
         pinch.current = null;
         if (!touches.current.size) suppressTouch.current = false;
         cancel();
+      }}
+      onClickCapture={event => {
+        if (suppressChoiceClick.current || portChoices) {
+          suppressChoiceClick.current = false;
+          event.preventDefault(); event.stopPropagation();
+        }
       }}
       onPointerDown={event => {
         ignoreClick.current = false;
@@ -369,7 +404,8 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
           const connected = target && byId.get(source)?.memberIds?.includes(member.id);
           if (immersive) return <div className="org-graph-node org-person-node" data-org-node={member.id}
             data-selected={selected === member.id} data-link-target={hoverTarget === member.id || !!target && member.editable} key={member.id}
-            style={{ left: point.x, top: point.y, width: NODE_WIDTH, height: nodeHeight }}>
+            style={{ left: point.x, top: point.y, width: NODE_WIDTH, height: nodeHeight,
+              "--org-port-hit-size": `${44 / zoom}px` } as CSSProperties}>
             <button type="button" className="org-node-input" disabled={!target || disabled || !member.editable}
               aria-label={target ? `${connected ? "Remove connection to" : "Connect to"} ${member.name}` : `Incoming connection for ${member.name}`}
               onClick={() => { if (source && target) { onConnect(source, member.id); setSource(null); } }}>
@@ -456,6 +492,21 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
       </div>
       </div>
     </div>
+    {portChoices && <div ref={choicePanel} className="org-port-choices" role="dialog"
+      aria-label={source ? "Choose connection destination" : "Choose connection source"}
+      style={{ left: portChoices.x, top: portChoices.y, maxHeight: Math.max(40, Math.min(280, window.innerHeight - portChoices.y - 8)) }}
+      onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setPortChoices(null); viewport.current?.focus(); } }}>
+      <strong>{source ? "Connect to" : "Connect from"}</strong>
+      {portChoices.ids.filter(id => byId.get(id)?.editable).map(id => <button key={id} type="button" disabled={disabled} onClick={() => {
+        if (disabled || !byId.get(id)?.editable) return;
+        if (source) {
+          if (!byId.get(source)?.editable || source === id) return;
+          onConnect(source, id); setSource(null);
+        } else setSource(id);
+        setPortChoices(null);
+      }}>{byId.get(id)?.name}</button>)}
+      <button type="button" onClick={() => { setPortChoices(null); viewport.current?.focus(); }}>Cancel</button>
+    </div>}
     {!immersive && <div className="org-graph-footer">
       <span role="status">{source ? `Choose a recipient for ${byId.get(source)?.name}. Esc cancels.` : "Drag cards to arrange · connect to delegate"}</span>
       <details><summary aria-label="Canvas help">?</summary>

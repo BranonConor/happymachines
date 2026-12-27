@@ -194,6 +194,47 @@ test("immersive organization stages and safely saves real delegation scopes", {
         await page.waitForTimeout(700);
         await page.screenshot({ path: `${process.env.HM_ORG_SPACE_SCREENSHOTS}/org-space-${width}-${colorScheme}.png` });
       }
+      if (colorScheme === "light" && (width === 320 || width === 900)) {
+        for (let index = 0; index < 24; index++) await graph.getByRole("button", { name: "Zoom out" }).click();
+        const minimumScale = await graph.locator(".org-graph-world").evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a);
+        assert.ok(minimumScale <= .026, `minimum supported scale is reachable: ${minimumScale}`);
+        const port = graph.getByRole("button", { name: "Connect from Avery" });
+        const bounds = await port.boundingBox();
+        assert.ok(bounds && bounds.width >= 43.9 && bounds.height >= 43.9, "source hit area remains 44 screen pixels at minimum zoom");
+        const hit = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+        if (width < 500) {
+          const cdp = await page.context().newCDPSession(page);
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [hit] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await cdp.detach();
+        } else await page.mouse.click(hit.x, hit.y);
+        const choices = page.getByRole("dialog", { name: "Choose connection source" });
+        assert.equal(await choices.isVisible(), true, `overlapping connectors offer named choices: ${JSON.stringify({
+          hit, element: await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.outerHTML.slice(0, 250), hit),
+          ports: await graph.locator(".org-node-output").evaluateAll(elements => elements.map(element => {
+            const rect = element.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          })),
+        })}`);
+        if (process.env.HM_ORG_SPACE_SCREENSHOTS) await page.screenshot({
+          path: `${process.env.HM_ORG_SPACE_SCREENSHOTS}/org-connector-choice-${width}-${colorScheme}.png` });
+        await choices.getByRole("button", { name: "Avery" }).click();
+        assert.equal(await port.getAttribute("aria-pressed"), "true");
+        const destination = await graph.getByRole("button", { name: "Connect to Casey" }).boundingBox();
+        assert.ok(destination);
+        const destinationPoint = { x: destination.x + destination.width / 2, y: destination.y + destination.height / 2 };
+        if (width < 500) {
+          const cdp = await page.context().newCDPSession(page);
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [destinationPoint] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await cdp.detach();
+        } else await page.mouse.click(destinationPoint.x, destinationPoint.y);
+        await page.getByRole("dialog", { name: "Choose connection destination" }).getByRole("button", { name: "Casey" }).click();
+        assert.equal(await graph.locator('[data-org-link="avery:casey"]').count(), 1, "minimum-zoom selection stages the intended connection");
+        await page.getByRole("button", { name: "Cancel organization changes" }).click();
+        await page.getByRole("tab", { name: "Organization" }).click();
+        await space.waitFor();
+        assert.equal(await graph.locator('[data-org-link="avery:casey"]').count(), 0, "cancel discards the minimum-zoom edit");
+      }
       const grip = graph.getByRole("button", { name: "Move Avery" });
       const node = graph.locator('[data-org-node="avery"]');
       const scale = await graph.locator(".org-graph-world").evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a);

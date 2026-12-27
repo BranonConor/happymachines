@@ -90,7 +90,8 @@
 .camera-tilt-control [data-slot="slider-thumb"] { width: 44px; height: 44px; border: 0; background: transparent; display: grid; place-items: center; }
 .camera-tilt-control [data-slot="slider-thumb"]::before { content: ""; width: 12px; height: 12px; border: 1px solid var(--ring); border-radius: 50%; background: var(--foreground); }
 @media (max-width: 540px) {
-  .camera-tilt-control { bottom: max(160px, calc(env(safe-area-inset-bottom) + 145px)); }
+  .live-shell .world-host { left: 72px; width: calc(100vw - 72px); }
+  .camera-tilt-control { left: max(10px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); }
 }
 @media (max-width: 380px) {
   .live-shell .panel-tabber-item { padding-inline: 14px; }
@@ -132,18 +133,24 @@
 .org-role[data-role="Director"]::before { background: var(--chart-2); }
 .org-role[data-role="VP"]::before { background: var(--chart-3); }
 .org-role[data-role="Chief Executive Orchestrator (C.E.O.)"]::before { background: var(--chart-4); }
-.org-node-input, .org-node-output { position: absolute; z-index: 1; left: 50%; width: 44px; height: 44px;
-  transform: translateX(-50%); display: grid; place-items: center; touch-action: none; }
-.org-node-input { top: -22px; }
-.org-node-output { bottom: -22px; cursor: crosshair; }
+.org-node-input, .org-node-output { position: absolute; z-index: 1; left: 50%; width: var(--org-port-hit-size, 44px); height: var(--org-port-hit-size, 44px);
+  transform: translate(-50%, -50%); display: grid; place-items: center; touch-action: none; }
+.org-node-input { top: 0; }
+.org-node-output { top: 100%; cursor: crosshair; }
 .org-node-input svg { width: 18px; height: 18px; fill: var(--background); stroke: var(--foreground); }
 .org-node-input:has(svg)::after { display: none; }
 .org-node-input::after, .org-node-output::after { content: ""; width: 12px; height: 12px; border: 1px solid var(--foreground);
   border-radius: 50%; background: var(--background); }
-.org-node-input:disabled { opacity: 1; }
+.org-node-input:disabled { opacity: 1; pointer-events: none; }
 .org-node-output[aria-pressed="true"]::after, .org-node-input:not(:disabled):hover::after,
 .org-node-output:hover::after { background: var(--foreground); }
 .org-node-input:focus-visible, .org-node-output:focus-visible { outline: 2px solid var(--ring); border-radius: 50%; }
+.org-port-choices { position: fixed; z-index: 5; width: min(204px, calc(100vw - 16px)); max-height: min(280px, calc(100dvh - 16px));
+  overflow: auto; display: grid; gap: 2px; padding: 8px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--popover); color: var(--popover-foreground); box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 18%, transparent); }
+.org-port-choices strong { padding: 8px; font-size: .75rem; }
+.org-port-choices button { min-height: 40px; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.org-port-choices button:hover, .org-port-choices button:focus-visible { background: var(--muted); outline: 2px solid var(--ring); outline-offset: -2px; }
 .org-chart-immersive .org-node-heading { align-items: flex-start; }
 .org-chart-immersive .org-node-grip { margin-top: 40px; }
 .org-chart-immersive .org-graph-person { flex-direction: column; align-items: center; gap: 4px; text-align: center; }

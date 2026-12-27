@@ -5,7 +5,10 @@ import { build } from "esbuild";
 import { chromium } from "playwright-core";
 
 declare global {
-  interface Window { syntheticApartmentFeed: { onmessage: (event: { data: string }) => void } }
+  interface Window {
+    syntheticApartmentFeed: { onmessage: (event: { data: string }) => void };
+    syntheticSparkTrace: { enabled: boolean; draws: { head: number; direction: number }[]; changedPixels: number | null; samples: number };
+  }
 }
 
 const chrome = process.platform === "darwin"
@@ -37,7 +40,36 @@ test("visual time preview changes the real scene without changing actor work", {
     const page = await context.newPage();
     const errors: string[] = [], mutations: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => { if (message.type() === "error" && /shader|webglprogram/i.test(message.text())) errors.push(message.text()); });
     await page.addInitScript({ content: `if (!crypto.randomUUID) crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
+      window.syntheticSparkTrace = { enabled: false, draws: [], changedPixels: null, samples: 0 };
+      const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
+      WebGL2RenderingContext.prototype.drawArrays = function(mode, first, count) {
+        if (window.syntheticSparkTrace.enabled && mode === this.POINTS) {
+          const program = this.getParameter(this.CURRENT_PROGRAM);
+          const head = program && this.getUniformLocation(program, "head");
+          const direction = program && this.getUniformLocation(program, "direction");
+          if (head && direction) {
+            const value = this.getUniform(program, head);
+            window.syntheticSparkTrace.draws.push({ head: value, direction: this.getUniform(program, direction) });
+            if (value > .25 && value < .75 && window.syntheticSparkTrace.samples < 15 && !window.syntheticSparkTrace.changedPixels) {
+              const width = this.drawingBufferWidth, height = this.drawingBufferHeight;
+              const before = new Uint8Array(width * height * 4), after = new Uint8Array(width * height * 4);
+              this.readPixels(0, 0, width, height, this.RGBA, this.UNSIGNED_BYTE, before);
+              drawArrays.call(this, mode, first, count);
+              this.readPixels(0, 0, width, height, this.RGBA, this.UNSIGNED_BYTE, after);
+              let changed = 0;
+              for (let i = 0; i < before.length; i += 4) {
+                if (before[i] !== after[i] || before[i + 1] !== after[i + 1] || before[i + 2] !== after[i + 2]) changed++;
+              }
+              window.syntheticSparkTrace.samples++;
+              window.syntheticSparkTrace.changedPixels = changed;
+              return;
+            }
+          }
+        }
+        return drawArrays.call(this, mode, first, count);
+      };
       window.EventSource = class { onmessage = null; constructor() { window.syntheticApartmentFeed = this; }
         addEventListener() {} close() {} };` });
     await page.route("**/*", route => {
@@ -138,23 +170,56 @@ test("visual time preview changes the real scene without changing actor work", {
     await page.waitForTimeout(500);
     if (width === 1280) {
       await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.evaluate(() => { window.syntheticSparkTrace.enabled = true; window.syntheticSparkTrace.draws = []; });
       await page.keyboard.press("Home");
       for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
       await page.waitForTimeout(400);
       const inFlight = await position(0);
       assert.ok(Math.hypot(nighttime.x - inFlight.x, nighttime.y - inFlight.y) > 3, "the actor travels on the scene path");
       assert.ok(Math.hypot(daytime.x - inFlight.x, daytime.y - inFlight.y) > 3, "travel is not an instantaneous jump");
+      assert.ok(await page.evaluate(() => window.syntheticSparkTrace.draws.some(draw => draw.direction === -1 && draw.head > 0 && draw.head < 1)),
+        "the GPU draws a moving spark toward the office");
+      await page.waitForFunction(() => !!window.syntheticSparkTrace.changedPixels || window.syntheticSparkTrace.samples >= 15);
+      assert.ok(await page.evaluate(() => (window.syntheticSparkTrace.changedPixels ?? 0) > 0),
+        "the spark changes rendered pixels, not just draw calls");
+      if (process.env.HM_APARTMENT_SCREENSHOTS) {
+        await page.locator(".time-popover").evaluate(element => {
+          (element as HTMLElement).style.setProperty("transition", "none", "important");
+          (element as HTMLElement).style.setProperty("opacity", "0", "important");
+        });
+        await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        await page.screenshot({ path: `${process.env.HM_APARTMENT_SCREENSHOTS}/apartment-lightning-${width}-${colorScheme}.png` });
+        await page.locator(".time-popover").evaluate(element => {
+          (element as HTMLElement).style.removeProperty("opacity");
+          (element as HTMLElement).style.removeProperty("transition");
+        });
+      }
+      await page.evaluate(() => { window.syntheticSparkTrace.draws = []; });
       await page.keyboard.press("End");
       await page.waitForTimeout(700);
       const reversed = await position(0);
       assert.ok(Math.hypot(nighttime.x - reversed.x, nighttime.y - reversed.y) <
         Math.hypot(nighttime.x - inFlight.x, nighttime.y - inFlight.y), "scrubbing reverses an in-flight commute");
+      assert.ok(await page.evaluate(() => window.syntheticSparkTrace.draws.some(draw => draw.direction === 1)),
+        "the spark reverses along with the actor");
       await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.waitForTimeout(200);
+      await page.evaluate(() => { window.syntheticSparkTrace.draws = []; });
+      await page.keyboard.press("Home");
+      for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(200);
+      assert.equal(await page.evaluate(() => window.syntheticSparkTrace.draws.length), 0, "reduced motion suppresses sparks");
+      await page.evaluate(() => { window.syntheticSparkTrace.enabled = false; });
+      await page.keyboard.press("End");
       await page.waitForTimeout(200);
     }
     await page.keyboard.press("Escape");
     const box = await canvas.boundingBox();
     assert.ok(box);
+    if (width <= 540) {
+      const control = await page.locator(".camera-tilt-control").boundingBox();
+      assert.ok(control && control.x + control.width <= box.x, "camera control occupies a separate scene gutter");
+    }
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, 900);
     const distance = Math.min(300, box.width * .4);
