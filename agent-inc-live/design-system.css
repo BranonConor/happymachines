@@ -670,6 +670,8 @@
 }
 .live-shell .activity-panel.chat-open .activity-panel-main {
   box-sizing: border-box;
+  border-radius: inherit;
+  overflow: clip;
 }
 .live-shell .sidebar.activity-panel.chat-open { box-sizing: border-box; }
 .live-shell:not(.canvas-layout) .sidebar.activity-panel.chat-open .activity-panel-main {

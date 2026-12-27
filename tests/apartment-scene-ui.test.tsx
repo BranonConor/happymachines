@@ -8,6 +8,11 @@ declare global {
   interface Window {
     syntheticApartmentFeed: { onmessage: (event: { data: string }) => void };
     syntheticSparkTrace: { enabled: boolean; draws: { head: number; direction: number }[]; changedPixels: number | null; samples: number };
+    commuteFrameIntervals: number[];
+    syntheticAgentMeshes: { figure: { visible: boolean }; backing: { visible: boolean };
+      shadow: { visible: boolean }; requestedCharacterDefinitionId: string;
+      authoredArt?: { idle: { left: { addEventListener: (type: string, listener: () => void) => void } } } }[];
+    syntheticDisposedCount: number;
   }
 }
 
@@ -19,7 +24,16 @@ test("visual time preview changes the real scene without changing actor work", {
 }, async t => {
   const bundle = await build({ entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
     platform: "browser", format: "iife", loader: { ".css": "empty" },
-    define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent" });
+    define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent",
+    plugins: [{ name: "observe-agent-visibility", setup(plugin) {
+      plugin.onLoad({ filter: /agent-inc\/game\/world\.ts$/ }, args => {
+        const source = readFileSync(args.path, "utf8");
+        const marker = "const agentMeshes = simulation.agents.map((agent) => makeAgentModel(agent.id));";
+        assert.ok(source.includes(marker));
+        return { contents: source.replace(marker, `${marker}\nObject.assign(window, { syntheticAgentMeshes: agentMeshes });`),
+          loader: "ts", resolveDir: args.path.slice(0, args.path.lastIndexOf("/")) };
+      });
+    } }] });
   const now = Date.now();
   const agents = Array.from({ length: 4 }, (_, index) => ({
     id: `agent-${index}`, personaId: `persona-${index}`, assignmentId: `assignment-${index}`, sessionId: `session-${index}`,
@@ -28,6 +42,7 @@ test("visual time preview changes the real scene without changing actor work", {
   }));
   const fixture = { schemaVersion: 43, revision: 1, workspace: "/tmp/fixture", connected: true, error: null, agents,
     personas: agents.map((agent, index) => ({ id: agent.personaId, name: `Agent ${index}`, artId: index,
+      ...(index === 0 ? { characterDefinitionId: "happymachines.studio-mint" } : {}),
       createdAt: now, updatedAt: now, setupCompleted: true,
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] })),
     assignments: [], progression: [], projects: [], meetings: [], worktrees: [] };
@@ -39,8 +54,13 @@ test("visual time preview changes the real scene without changing actor work", {
     const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce", colorScheme });
     const page = await context.newPage();
     const errors: string[] = [], mutations: string[] = [];
+    let releaseMint = () => {};
+    const mintGate = new Promise<void>(resolve => { releaseMint = resolve; });
     page.on("pageerror", error => errors.push(error.message));
-    page.on("console", message => { if (message.type() === "error" && /shader|webglprogram/i.test(message.text())) errors.push(message.text()); });
+    page.on("console", message => {
+      if (message.type() === "error" && /shader|webglprogram/i.test(message.text()) ||
+        message.type() === "warning" && /No safe visual commute route/.test(message.text())) errors.push(message.text());
+    });
     await page.addInitScript({ content: `if (!crypto.randomUUID) crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
       window.syntheticSparkTrace = { enabled: false, draws: [], changedPixels: null, samples: 0 };
       const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
@@ -81,6 +101,10 @@ test("visual time preview changes the real scene without changing actor work", {
       if (url.pathname === "/office.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
       if (url.pathname === "/api/state") return route.fulfill({ json: fixture });
       if (url.pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
+      if (width === 1280 && url.pathname.includes("teammate-mint-work-typing-review-01.png")) {
+        return mintGate.then(() => route.fulfill({ path: `public${url.pathname}` }));
+      }
+      if (width === 1280 && url.pathname.includes("teammate-blue-jacket-8dir-review-01.png")) return route.abort();
       if ((url.pathname.startsWith("/assets/hd2d/") || url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/brand/")) &&
         !url.pathname.includes("..") && existsSync(`public${url.pathname}`)) return route.fulfill({ path: `public${url.pathname}` });
       return route.fulfill({ status: 404, body: url.pathname });
@@ -92,17 +116,27 @@ test("visual time preview changes the real scene without changing actor work", {
       return time;
     };
     await page.clock.setFixedTime(clockAt(16, 59));
-    await page.goto("http://apartment.test/");
+    await page.goto("http://apartment.test/", { waitUntil: "domcontentloaded" });
     await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css", "agent-inc-live/sdk-chat.css",
       "agent-inc-live/overview.css", "agent-inc-live/controls.css", "agent-inc-live/design-system.css",
       "agent-inc-live/src/organization.css"].map(file => readFileSync(file, "utf8")).join("\n") });
-    await page.addStyleTag({ content: ".time-slider [data-base-ui-slider-control]{display:flex;width:100%;height:32px}.time-slider [data-slot=slider-track]{flex:1;height:4px}" });
+    await page.addStyleTag({ content: ".time-slider [data-base-ui-slider-control]{display:flex;width:100%;height:32px}.time-slider [data-slot=slider-track]{flex:1;height:4px}.time-popover [data-slot=switch]{display:inline-flex;width:32px;height:18.4px}" });
     if (process.env.HM_APARTMENT_SCREENSHOTS && existsSync("dist/assets")) {
       const stylesheet = readdirSync("dist/assets").find(file => /^index-.*\.css$/.test(file));
       if (stylesheet) await page.addStyleTag({ content: readFileSync(`dist/assets/${stylesheet}`, "utf8") });
     }
     const canvas = page.locator(".world-canvas");
     await canvas.waitFor();
+    if (width === 1280) {
+      await page.waitForFunction(() => window.syntheticAgentMeshes?.[0]?.requestedCharacterDefinitionId === "happymachines.studio-mint");
+      assert.equal(await page.evaluate(() => window.syntheticAgentMeshes[0].figure.visible), false, "old sprite is hidden while official art loads");
+      assert.equal(await page.evaluate(() => window.syntheticAgentMeshes[0].backing.visible), false);
+      releaseMint();
+      await page.waitForFunction(() => window.syntheticAgentMeshes[0].figure.visible);
+    }
+    await page.getByRole("button", { name: /Office time settings/ }).click();
+    await page.getByRole("switch", { name: "Use real time" }).click();
+    await page.keyboard.press("Escape");
     const renderer = await canvas.evaluate(element => {
       const gl = (element as HTMLCanvasElement).getContext("webgl2");
       const extension = gl?.getExtension("WEBGL_debug_renderer_info");
@@ -151,8 +185,14 @@ test("visual time preview changes the real scene without changing actor work", {
     const recalled = { ...fixture, revision: 2, agents: agents.map((agent, index) =>
       index === 0 ? { ...agent, phase: "thinking" } : agent) };
     await page.evaluate(snapshot => window.syntheticApartmentFeed.onmessage({ data: JSON.stringify(snapshot) }), recalled);
-    await page.waitForTimeout(500);
-    const afterRecall = await position(0);
+    const recalledPosition = await page.waitForFunction(({ daytime, nighttime }) => {
+      const target = document.querySelector<HTMLElement>('[data-agent-desk="0"]')?.parentElement;
+      if (!target) return false;
+      const x = parseFloat(target.style.left), y = parseFloat(target.style.top);
+      return Math.hypot(daytime.x - x, daytime.y - y) < Math.hypot(daytime.x - nighttime.x, daytime.y - nighttime.y) * .1 && { x, y };
+    }, { daytime, nighttime });
+    const afterRecall = await recalledPosition.jsonValue();
+    assert.ok(afterRecall);
     assert.ok(Math.hypot(daytime.x - afterRecall.x, daytime.y - afterRecall.y) <
       Math.hypot(daytime.x - nighttime.x, daytime.y - nighttime.y) * .1,
       `starting work recalls the visual actor: ${JSON.stringify({ daytime, nighttime, afterRecall })}`);
@@ -161,8 +201,14 @@ test("visual time preview changes the real scene without changing actor work", {
     await page.waitForTimeout(500);
     await page.keyboard.press("Home");
     for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(500);
-    const returned = await position(0);
+    const returnedPosition = await page.waitForFunction(({ daytime, nighttime }) => {
+      const target = document.querySelector<HTMLElement>('[data-agent-desk="0"]')?.parentElement;
+      if (!target) return false;
+      const x = parseFloat(target.style.left), y = parseFloat(target.style.top);
+      return Math.hypot(daytime.x - x, daytime.y - y) < Math.hypot(nighttime.x - x, nighttime.y - y) * .25 && { x, y };
+    }, { daytime, nighttime });
+    const returned = await returnedPosition.jsonValue();
+    assert.ok(returned);
     assert.ok(Math.hypot(daytime.x - returned.x, daytime.y - returned.y) <
       Math.hypot(nighttime.x - returned.x, nighttime.y - returned.y) * .25,
     `scrubbing back restores the actor to the office: ${JSON.stringify({ daytime, nighttime, returned })}`);
@@ -239,6 +285,9 @@ test("visual time preview changes the real scene without changing actor work", {
         name: `Agent ${index}`, artId: index })) };
     await page.evaluate(snapshot => window.syntheticApartmentFeed.onmessage({ data: JSON.stringify(snapshot) }), crowded);
     await page.waitForFunction(() => document.querySelectorAll(".keyboard-agent-actions").length === 16);
+    await page.waitForFunction(() => window.syntheticAgentMeshes.slice(0, 16).every(model => !!model.authoredArt));
+    assert.equal(await page.evaluate(() => new Set(window.syntheticAgentMeshes.slice(0, 16)
+      .map(model => model.authoredArt?.idle.left)).size), 1, "identical characters share frame textures");
     await page.waitForTimeout(500);
     assert.equal(await page.locator(".keyboard-agent-actions:not([hidden])").count(), 16);
     assert.equal(await page.locator(".world-canvas").count(), 1);
@@ -256,6 +305,51 @@ test("visual time preview changes the real scene without changing actor work", {
     assert.ok(frameP95 < 200, "the populated synthetic scene remains responsive");
     if (process.env.HM_APARTMENT_SCREENSHOTS) await page.screenshot({
       path: `${process.env.HM_APARTMENT_SCREENSHOTS}/apartment-many-${width}-${colorScheme}.png` });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.getByRole("button", { name: /Office time settings/ }).click();
+    const crowdedSlider = page.getByRole("slider", { name: "Time of day" });
+    await crowdedSlider.focus();
+    await page.evaluate(`(() => {
+      window.commuteFrameIntervals = [];
+      let previous = performance.now();
+      const sample = now => {
+        window.commuteFrameIntervals.push(now - previous);
+        previous = now;
+        if (window.commuteFrameIntervals.length < 120) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    })()`);
+    await page.keyboard.press("Home");
+    for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(1000);
+    const largestFrame = await page.evaluate<number>(() => Math.max(...window.commuteFrameIntervals));
+    t.diagnostic(`${width}px ${colorScheme}: 16-agent transition maximum sampled frame interval ${largestFrame.toFixed(1)} ms`);
+    assert.ok(largestFrame < 1000, "starting simultaneous commutes does not freeze the scene");
+    if (width === 1280) {
+      const failedArt = { ...crowded, revision: 5, personas: crowded.personas.map((persona, index) =>
+        index === 0 ? { ...persona, characterDefinitionId: "happymachines.studio-blue" } : persona) };
+      const warning = page.waitForEvent("console", { predicate: message =>
+        message.type() === "warning" && message.text().includes("sprite hidden") });
+      await page.evaluate(snapshot => window.syntheticApartmentFeed.onmessage({ data: JSON.stringify(snapshot) }), failedArt);
+      await warning;
+      await page.waitForFunction(() => !window.syntheticAgentMeshes[0].shadow.visible);
+      assert.equal(await page.evaluate(() => window.syntheticAgentMeshes[0].figure.visible), false, "failed art never restores the old sprite");
+      assert.equal(await page.evaluate(() => window.syntheticAgentMeshes[0].backing.visible), false);
+      await page.evaluate(() => {
+        window.syntheticDisposedCount = 0;
+        window.syntheticAgentMeshes[1].authoredArt!.idle.left.addEventListener("dispose", () => { window.syntheticDisposedCount++; });
+      });
+      const firstFallback = { ...failedArt, revision: 6, personas: failedArt.personas.map((persona, index) =>
+        index === 0 ? { ...persona, characterDefinitionId: "happymachines.coworker" } : persona) };
+      await page.evaluate(snapshot => window.syntheticApartmentFeed.onmessage({ data: JSON.stringify(snapshot) }), firstFallback);
+      await page.waitForFunction(() => window.syntheticAgentMeshes[0].figure.visible);
+      assert.equal(await page.evaluate(() => window.syntheticDisposedCount), 0, "replacing one character retains frames shared by others");
+      const allFallback = { ...firstFallback, revision: 7, personas: firstFallback.personas.map(persona =>
+        ({ ...persona, characterDefinitionId: "happymachines.coworker" })) };
+      await page.evaluate(snapshot => window.syntheticApartmentFeed.onmessage({ data: JSON.stringify(snapshot) }), allFallback);
+      await page.waitForFunction(() => window.syntheticDisposedCount === 1);
+      assert.equal(await page.evaluate(() => window.syntheticAgentMeshes.slice(0, 16).every(model => model.figure.visible)), true);
+    }
     assert.deepEqual(mutations, []);
     assert.deepEqual(errors, []);
     await context.close();

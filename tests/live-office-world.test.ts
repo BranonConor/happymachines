@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
-import { EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
+import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateWorldObjectCatalog, workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
 import { approvedSpriteAssetById, ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
-import { assignLoungeSpots, isLoungeSeat, unreachablePresentationTargets } from "../agent-inc/game/live-layout.js";
+import { assignLoungeSpots, isLoungeSeat, routeThroughEnvironment, unreachablePresentationTargets, visualCommuteQueuePoints } from "../agent-inc/game/live-layout.js";
 import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
 import { applyShift } from "../agent-inc-live/src/commute.js";
 import { advanceTeamResultReceipt, advanceTeamResultsReceipt, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel,
@@ -14,6 +14,44 @@ import { advanceTeamResultReceipt, advanceTeamResultsReceipt, prioritizeTeamMana
 import { projectRoomToWorkstations, type WorldProjectionRoom } from "../agent-inc-live/src/world-projection.js";
 import type { AgentTask, AgentWorkItem, Meeting } from "../server/types.js";
 import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT } from "../shared/team-recap.js";
+
+test("live routes follow floor axes between office workstations", () => {
+  const desks = LIVE_OFFICE_ENVIRONMENT.desks;
+  for (const from of desks) for (const to of desks) {
+    const start = workstationApproachPoint(from);
+    const end = workstationApproachPoint(to);
+    const route = routeThroughEnvironment(start, end, LIVE_OFFICE_ENVIRONMENT);
+    assert.ok(route, `${from.id} to ${to.id} has a safe route`);
+    const points = [start, ...route, end];
+    for (let i = 1; i < points.length; i++) {
+      assert.ok(Math.abs(points[i].x - points[i - 1].x) < 1e-8 ||
+        Math.abs(points[i].z - points[i - 1].z) < 1e-8, `${from.id} to ${to.id} segment ${i} is axis aligned`);
+    }
+  }
+});
+
+test("office workstation routes reach their visual commute queue slots", () => {
+  const environment = LIVE_OFFICE_ENVIRONMENT;
+  const queues = visualCommuteQueuePoints(environment, environment.desks.length);
+  for (const [slot, desk] of environment.desks.entries()) {
+    const queue = queues[slot];
+    assert.ok(queues.slice(0, slot).every(other => Math.hypot(queue.x - other.x, queue.z - other.z) >= .64));
+    const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
+    assert.ok(environmentFloorObstacleBounds(environment).every(rect =>
+      queue.x <= rect.minX - clearance || queue.x >= rect.maxX + clearance ||
+      queue.z <= rect.minZ - clearance || queue.z >= rect.maxZ + clearance), `${desk.id} queue slot is clear`);
+    const start = workstationApproachPoint(desk);
+    const route = routeThroughEnvironment(start, queue, environment);
+    assert.ok(route, `${desk.id} can reach its queue slot`);
+    const node = { x: -environment.room.halfWidth + .15, z: environment.room.back + 1.9 };
+    assert.ok(routeThroughEnvironment(queue, node, environment), `${desk.id} queue reaches transit node`);
+    const points = [start, ...route, queue];
+    for (let i = 1; i < points.length; i++) {
+      assert.ok(Math.abs(points[i].x - points[i - 1].x) < 1e-8 ||
+        Math.abs(points[i].z - points[i - 1].z) < 1e-8);
+    }
+  }
+});
 
 test("office lounge uses the two approved sofa seats per side and returns overflow to desks", () => {
   const environment = LIVE_OFFICE_ENVIRONMENT;

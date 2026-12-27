@@ -42,8 +42,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { MenuIcon, Settings2Icon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon, InfoIcon, CameraIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Meeting as ServerMeeting, type Room as ServerRoom } from "../../server/types";
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
-import { DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
-import { nextDeskBreak } from "../../agent-inc/game/desk-behavior";
+import { advanceSceneClock, DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
+import { nextDeskBreak, nextVisualBreakChange } from "../../agent-inc/game/desk-behavior";
 import { agentPortrait, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
 import { characterAppearanceFor, characterAppearanceIndexById, COWORKER_APPEARANCES } from "../../agent-inc/game/character-appearance-content";
 import { CHARACTER_DEFINITIONS, DEFAULT_CHARACTER_DEFINITION_ID } from "../../agent-inc/game/character-definition-catalog";
@@ -365,10 +365,7 @@ function updatePersonas(world: World | undefined, room: SdkRoom): void {
       const persona = personaFor(room, agent);
       const characterId = effectiveAgentCharacterDefinitionId(persona ?? {});
       void world.setAgentCharacterDefinition(agent.deskIndex, characterId).catch((error: unknown) => {
-        // Authored character art is presentation-only. A bad/missing sheet must
-        // leave the existing procedural appearance in place, not leak an
-        // unhandled rejection into the live office UI.
-        console.warn(`Could not load character art for ${agent.name}; keeping the current appearance.`, error);
+        console.warn(`Could not load character art for ${agent.name}; sprite hidden.`, error);
       });
     }
   }
@@ -667,6 +664,7 @@ function LiveOffice() {
   const [timeSettingsOpen, setTimeSettingsOpen] = useState(false);
   const [timeSliderValue, setTimeSliderValue] = useState<number[]>([480]);
   const [timeLocked, setTimeLocked] = useState(false);
+  const [useRealTime, setUseRealTime] = useState(false);
   const [, forceClockRender] = useState(0);
   const [selected, setSelected] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -860,6 +858,8 @@ function LiveOffice() {
   const returnFocus = useRef(false);
   const timeLockedRef = useRef(false);
   useEffect(() => { timeLockedRef.current = timeLocked; }, [timeLocked]);
+  const useRealTimeRef = useRef(false);
+  useEffect(() => { useRealTimeRef.current = useRealTime; }, [useRealTime]);
   useEffect(() => { timeSettingsOpenRef.current = timeSettingsOpen; }, [timeSettingsOpen]);
   useLayoutEffect(() => {
     if (!canvasLayoutOpen) {
@@ -1816,7 +1816,7 @@ function LiveOffice() {
     if (!sceneHost) return;
     setSceneAvailability(null);
     const scene = createLiveWorldScene(activeEnvironment,
-      timeLockedRef.current ? sceneClockRef.current ?? localClockTime() : localClockTime());
+      useRealTimeRef.current ? localClockTime() : sceneClockRef.current ?? localClockTime());
     scene.commuteMotion = commuteEffectsRef.current;
     sceneRef.current = scene;
     const occupied: boolean[] = [];
@@ -1894,6 +1894,8 @@ function LiveOffice() {
         nextProjectionAt = Math.min(
           nextShiftChange(now),
           nextDeskBreak(actors.filter((actor): actor is DeskActor => !!actor), now),
+          activeEnvironment.id === "happymachines.office"
+            ? nextVisualBreakChange(actors.filter((actor): actor is DeskActor => !!actor), now) : Infinity,
           ...Array.from(activity.values(), intent => intent?.refreshAt ?? Infinity),
         );
         if (updateAppearance && world) {
@@ -2051,13 +2053,16 @@ function LiveOffice() {
     const frame = (now: number) => {
       if (!worldFailureReported && roomRef.current &&
           shiftProjectionDue(Date.now(), nextProjectionAt, projectedOfficeHours)) syncScene(roomRef.current, false);
-      const elapsed = Math.min((now - last) / 1000, 0.2);
+      const clockElapsed = Math.max(0, (now - last) / 1000);
+      const elapsed = Math.min(clockElapsed, 0.2);
       last = now;
       if (!document.hidden) {
         // Movement runs independently of lighting, including when the user previews a fixed hour.
         accumulator += Math.min(elapsed, 0.05);
-        if (!timeLockedRef.current) {
+        if (useRealTimeRef.current) {
           scene.time = ((localClockTime() - activeEnvironment.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS;
+        } else if (!timeLockedRef.current) {
+          scene.time = advanceSceneClock(scene.time, clockElapsed);
         }
         let advanced = false;
         while (accumulator >= STEP) {
@@ -4099,11 +4104,11 @@ function LiveOffice() {
                     <span ref={timeValueRef} id="office-time-value" className="time-value">{daylight.label}</span>
                     <span className="time-arrow" aria-hidden="true"><ChevronDownIcon /></span>
                   </span>
-                  <span id="office-time-mode" className="sr-only">{timeLocked ? "Scene time locked" : "Following local time"}</span>
+                  <span id="office-time-mode" className="sr-only">{useRealTime ? "Using real time" : timeLocked ? "Scene time paused" : "Scene time advancing"}</span>
                 </PopoverTrigger>
                 <PopoverContent side="bottom" className="time-popover" align="start" sideOffset={8} aria-label="Office time settings">
                 <div className="time-popover-heading">
-                  <div><PopoverTitle>Office time</PopoverTitle><span className="time-mode">{timeLocked ? "Scene time locked" : "Following local time"}</span></div>
+                  <div><PopoverTitle>Office time</PopoverTitle><span className="time-mode">{useRealTime ? "Using real time" : timeLocked ? "Scene time paused" : "Scene time advancing"}</span></div>
                   <span ref={timePopoverValueRef} className="time-popover-value">{daylight.label}</span>
                 </div>
                 <span className="time-slider-label">Preview scene time</span>
@@ -4123,14 +4128,22 @@ function LiveOffice() {
                     if (timeValueRef.current) timeValueRef.current.textContent = selectedDaylight.label;
                     if (timePopoverValueRef.current) timePopoverValueRef.current.textContent = selectedDaylight.label;
                     forceClockRender(revision => revision + 1);
+                    useRealTimeRef.current = false;
+                    setUseRealTime(false);
                     timeLockedRef.current = true;
                     setTimeLocked(true);
                   }} />
                 <div className="time-slider-endpoints" aria-hidden="true"><span>00:00</span><span>12:00</span><span>23:30</span></div>
                 <AppButton variant="outline" className="time-lock-toggle" type="button" aria-pressed={timeLocked}
-                  onClick={() => setTimeLocked(locked => !locked)}>
-                  {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Return to local time" : "Lock scene time"}
+                  disabled={useRealTime} onClick={() => setTimeLocked(locked => !locked)}>
+                  {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Resume scene time" : "Pause scene time"}
                 </AppButton>
+                <div className="time-effects-row"><span>Use real time</span><Toggle label="Use real time" checked={useRealTime}
+                  onCheckedChange={value => {
+                    useRealTimeRef.current = value;
+                    setUseRealTime(value);
+                    if (!value) { timeLockedRef.current = false; setTimeLocked(false); }
+                  }} /></div>
                 <div className="time-effects-row"><span>Commute effects</span><Toggle label="Commute effects" checked={commuteEffects}
                   onCheckedChange={setCommuteEffects} /></div>
                 </PopoverContent>
@@ -5052,8 +5065,9 @@ function LiveOffice() {
                   title="The task is still running. Long operations can be quiet.">No recent update</Badge>}
               {selectedAgent && !setupOpen && !settingsOpen && <div className="chat-options" data-chat-options>
                 <DropdownMenu onOpenChange={open => { chatOptionsOpen.current = open; }}>
-                  <DropdownMenuTrigger ref={chatOptionsButton} type="button" className="chat-options-toggle"
-                    aria-label={`Options for ${selectedActor?.name ?? "agent"}`}><MoreHorizontalIcon aria-hidden="true" /></DropdownMenuTrigger>
+                  <DropdownMenuTrigger render={<IconButton ref={chatOptionsButton} type="button" className="chat-options-toggle"
+                    aria-label={`Options for ${selectedActor?.name ?? "agent"}`} />}>
+                    <MoreHorizontalIcon aria-hidden="true" /></DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-24px)] max-h-[min(360px,65dvh)] overflow-y-auto">
                     {selectedPersona && selectedPersona.setupCompleted !== false &&
                       <DropdownMenuItem className="whitespace-nowrap" onClick={() => startProfileEdit(selectedPersona)}>Edit agent profile</DropdownMenuItem>}
@@ -5098,11 +5112,6 @@ function LiveOffice() {
             }}>
           <MessageScrollerContent className="!gap-0">
             {newHireOpen && <section className="activity-view agent-setup new-agent-setup" aria-label="Add an agent">
-              <div className="agent-setup-intro panel-section">
-                <span className="overview-group-label">New coworker</span>
-                <h3>Who should join the office?</h3>
-                <p>Give your agent a name and a little direction. They’ll have their own desk and a persistent conversation.</p>
-              </div>
               <form className="persona-form panel-section" onSubmit={event => {
                 event.preventDefault();
                 if (firstEmptyDesk === undefined || agentCreationPending) return;

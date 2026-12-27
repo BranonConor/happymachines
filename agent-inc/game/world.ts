@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { SceneAgent as Agent, SceneRequestStatus as RequestStatus, WorldSceneState } from "./scene-state";
-import { deskPropsFor, isLoungeSeat } from "./live-layout";
+import { deskPropsFor, isLoungeSeat, routeThroughEnvironment, visualCommuteQueuePoints } from "./live-layout";
 import { sampleDaylight } from "./lighting";
 import { animationFrameAt, interpolatePosition } from "./animation";
 import { approvedSpriteAssetById, createPixelAsset, ENVIRONMENT_ASSET_REGISTRY, getPixelAssetDefinition, loadApprovedSpriteTexture, PIXEL_ASSET_REGISTRY, type PixelAssetId } from "./asset-registry";
@@ -560,7 +560,7 @@ export type DeskArtReview = {
 
 function desk(scene: THREE.Object3D, x: number, z: number, index: number,
   track: <T extends THREE.Texture>(art: T) => T, variant: "game" | "live",
-  equipment: THREE.Object3D, workstation: WorkstationDefinition, review?: DeskArtReview) {
+  equipment: THREE.Object3D, workstation: WorkstationDefinition, review?: DeskArtReview, monitorDepth = 0) {
   const place = (object: WorkstationObjectDefinition) => ({
     x: x + object.offset[0], y: object.offset[1], z: z + object.offset[2],
     width: object.size[0], height: object.size[1],
@@ -594,7 +594,7 @@ function desk(scene: THREE.Object3D, x: number, z: number, index: number,
       deskPosition.width, deskPosition.height, deskObject.castsShadow);
   }
   const monitor = cutout(equipment, track(workstationArt(computerObject.assetId, index, variant, computerObject.variant)), computerPosition.x, computerPosition.y,
-    computerPosition.z, computerPosition.width, computerPosition.height, computerObject.castsShadow);
+    computerPosition.z + monitorDepth, computerPosition.width, computerPosition.height, computerObject.castsShadow);
   const chair = cutout(equipment, track(workstationArt(chairObject.assetId, index, variant, chairObject.variant)), chairPosition.x, chairPosition.y,
     chairPosition.z, chairPosition.width, chairPosition.height, chairObject.castsShadow);
   if (variant === "live") {
@@ -1001,7 +1001,29 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const floorMap = track(floorSurfaceTexture(isLive ? environment.surfaces : gameScene.surfaces, floorRecipe));
   floorMap.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   const apartment = new THREE.Group();
-  const apartmentRooms = new Map<number, { group: THREE.Group; home: Point; path: THREE.CatmullRomCurve3; wire: THREE.Line; spark: THREE.Points }>();
+  const apartmentRooms = new Map<number, { group: THREE.Group; home: Point; path: THREE.CatmullRomCurve3;
+    wire: THREE.Line; spark: THREE.Points; route?: { identity: string; first: THREE.CurvePath<THREE.Vector3>;
+      second: THREE.CurvePath<THREE.Vector3> } | null; routeIdentity?: string }>();
+  const commutePoint = (room: NonNullable<ReturnType<typeof apartmentRooms.get>>, progress: number) => {
+    if (room.route && progress <= 1 / 3) return room.route.first.getPoint(progress * 3);
+    if (room.route && progress <= 2 / 3) return room.route.second.getPoint(progress * 3 - 1);
+    return room.path.getPoint(progress);
+  };
+  const floorRoute = (from: Point, to: Point) => {
+    const waypoints = routeThroughEnvironment(from, to, environment);
+    if (!waypoints) return null;
+    const points = [from, ...waypoints, to];
+    const route = new THREE.CurvePath<THREE.Vector3>();
+    for (let index = 1; index < points.length; index++) {
+      const a = points[index - 1], b = points[index];
+      if (Math.hypot(a.x - b.x, a.z - b.z) > 1e-6) {
+        route.add(new THREE.LineCurve3(new THREE.Vector3(a.x, .14, a.z), new THREE.Vector3(b.x, .14, b.z)));
+      }
+    }
+    if (!route.curves.length) route.add(new THREE.LineCurve3(
+      new THREE.Vector3(from.x, .14, from.z), new THREE.Vector3(to.x, .14, to.z)));
+    return route;
+  };
   let apartmentSpine: THREE.Line | null = null;
   let apartmentSpinePath: THREE.CatmullRomCurve3 | null = null;
   let apartmentSpineSlot: number | null = null;
@@ -1059,17 +1081,28 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     ]);
     apartmentSpine = makeCommuteWire(apartmentSpinePath);
     apartment.add(apartmentSpine);
+    const transitNode = new THREE.Mesh(new THREE.SphereGeometry(.14, 12, 8),
+      new THREE.MeshStandardMaterial({ color: environment.lightingRig.workstationFill.color,
+        emissive: environment.lightingRig.workstationFill.color, emissiveIntensity: 1.5 }));
+    transitNode.position.set(-room.halfWidth + .15, .16, room.back + 1.9);
+    apartment.add(transitNode);
     const rowCount = Math.ceil((Math.max(-1, ...stationPlacements.map(placement => placement.slot)) + 1) / 2);
     for (let row = 0; row < rowCount; row += 2) {
       const localLight = new THREE.PointLight(environment.lightingRig.workstationFill.color, 0, 6, 2);
-      localLight.position.set(-room.halfWidth - 2.35, 2.7, room.back + 1.7 + row * 1.65);
+      localLight.position.set(-room.halfWidth - 2.9, 2.7, room.back + 1.7 + row * 2.15);
       apartmentLights.push(localLight);
       apartment.add(localLight);
     }
+    const queues = visualCommuteQueuePoints(environment, Math.max(-1, ...stationPlacements.map(placement => placement.slot)) + 1);
+    if (queues.length <= Math.max(-1, ...stationPlacements.map(placement => placement.slot))) {
+      console.warn("Not enough clear office commute queue positions; affected agents remain in the office.");
+    }
     for (const { slot } of stationPlacements) {
-      const home = { x: -room.halfWidth - 1.35 - (slot % 2) * 2.1, z: room.back + .9 + Math.floor(slot / 2) * 1.65 };
+      if (!queues[slot]) continue;
+      const home = { x: -room.halfWidth - 1.8 - (slot % 2) * 2.75, z: room.back + 1.2 + Math.floor(slot / 2) * 2.15 };
       const group = new THREE.Group();
       group.position.set(home.x, 0, home.z);
+      group.scale.setScalar(1.3);
       block(group, 0, -.16, 0, 1.9, .18, 1.45, environment.surfaces.floorEdge);
       const roomFloor = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 1.37),
         new THREE.MeshStandardMaterial({ map: floorMap, roughness: .8 }));
@@ -1087,8 +1120,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const desk = agentDeskPositions[slot] ?? { x: 0, z: 0 };
       const path = new THREE.CatmullRomCurve3([
         new THREE.Vector3(desk.x, .14, desk.z),
-        new THREE.Vector3(-room.halfWidth + .5, .14, desk.z),
-        new THREE.Vector3(-room.halfWidth - .35, .14, home.z),
+        new THREE.Vector3(queues[slot].x, .14, queues[slot].z),
+        new THREE.Vector3(-room.halfWidth + .15, .14, room.back + 1.9),
         new THREE.Vector3(home.x, .14, home.z),
       ]);
       const wire = makeCommuteWire(path);
@@ -1221,7 +1254,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let neonHalo: THREE.Mesh | null = null;
   let neonLight: THREE.PointLight | null = null;
   let signMascot: ReturnType<typeof createSignMascot> | null = null;
-  const environmentSign = environment.sign;
+  const environmentSign = studioOffice ? undefined : environment.sign;
   if (environmentSign && (isLive || gameScene.titleSign)) {
   lampHaloMap = isLive ? track(screenHaloTexture()) : null;
   if (isLive) {
@@ -1637,6 +1670,31 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     return { ...model, mugSteam, halo };
   };
   const agentMeshes = simulation.agents.map((agent) => makeAgentModel(agent.id));
+  const sharedCharacterArt = new Map<string, { refs: number; promise: Promise<AuthoredCharacterArt> }>();
+  const acquireCharacterArt = async (id: string, definition: NonNullable<CharacterDefinition["spriteArt"]>) => {
+    let entry = sharedCharacterArt.get(id);
+    if (!entry) {
+      entry = { refs: 0, promise: loadAuthoredCharacterArt(definition) };
+      sharedCharacterArt.set(id, entry);
+    }
+    const shared = entry;
+    shared.refs++;
+    try {
+      const art = await shared.promise;
+      let released = false;
+      return { ...art, dispose() {
+        if (released) return;
+        released = true;
+        if (--shared.refs === 0) {
+          if (sharedCharacterArt.get(id) === shared) sharedCharacterArt.delete(id);
+          art.dispose();
+        }
+      } };
+    } catch (error) {
+      if (--shared.refs === 0 && sharedCharacterArt.get(id) === shared) sharedCharacterArt.delete(id);
+      throw error;
+    }
+  };
   const personas: CharacterAppearanceRef[] = agentMeshes.map((_, index) => index);
   const characterLoadTokens = new Map<number, number>();
   const setAgentPersona = (index: number, persona: CharacterAppearanceRef) => {
@@ -1670,6 +1728,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       art?.dispose();
       throw new RangeError(`No agent model exists at index ${index}.`);
     }
+    model.figure.visible = model.backing.visible = true;
     model.authoredArt?.dispose();
     model.authoredArt = art ?? undefined;
     if (art) {
@@ -1732,12 +1791,14 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       }
       return;
     }
+    model.figure.visible = model.backing.visible = false;
     let art: AuthoredCharacterArt;
     try {
-      art = await loadAuthoredCharacterArt(definition.spriteArt);
+      art = await acquireCharacterArt(characterId, definition.spriteArt);
     } catch (error) {
-      if (model.requestedCharacterDefinitionId === characterId) {
-        model.requestedCharacterDefinitionId = model.characterDefinitionId;
+      if (!worldDisposed && characterLoadTokens.get(index) === token) {
+        model.characterDefinition = definition;
+        model.characterDefinitionId = characterId;
       }
       throw error;
     }
@@ -1813,13 +1874,14 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const chairs: THREE.Mesh[] = [];
   const chairBySlot = new Map<number, THREE.Mesh>();
   const stationWorkstations = stationPlacements.map((placement) => workstationDefinitionFor(environment, placement.workstationId));
+  const monitorDepth = studioOffice ? -.18 : 0;
   const monitors = stationPositions.map(({ x, z }, index) => {
     const station = stations[index];
     const equipment = deskEquipment[index];
     // Workstation children use placement-local coordinates; the station group
     // owns the authored position and quarter-turn.
     const workstation = stationWorkstations[index];
-    const furniture = desk(station, 0, 0, stationPlacements[index].slot, track, variant, equipment, workstation, deskArtReview);
+    const furniture = desk(station, 0, 0, stationPlacements[index].slot, track, variant, equipment, workstation, deskArtReview, monitorDepth);
     chairs.push(furniture.chair);
     chairBySlot.set(stationPlacements[index].slot, furniture.chair);
     if (deskArtReview?.slot !== stationPlacements[index].slot) {
@@ -1828,7 +1890,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     replaceOfficeSprite(furniture.chair, "studio-task-chair-review-01", "height");
     for (const object of workstation.objects) {
       const shadow = object.groundingShadow;
-      if (shadow) contact(equipment, shadow.offset[0], shadow.offset[1],
+      if (shadow) contact(equipment, shadow.offset[0], shadow.offset[1] + (object.id === "computer" ? monitorDepth : 0),
         shadow.size[0], shadow.size[1], shadow.y, shadow.opacity);
     }
     return furniture.monitor;
@@ -1855,7 +1917,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     );
     screen.position.set(computerDefinition.offset[0] + screenDefinition.offset[0],
       computerDefinition.offset[1] + screenDefinition.offset[1],
-      computerDefinition.offset[2] + screenDefinition.offset[2]);
+      computerDefinition.offset[2] + screenDefinition.offset[2] + monitorDepth);
     screen.visible = screenDefinition.idleContent === "off";
     if (screenDefinition.idleContent === "off") {
       screenMaterial.color.setHex(0x20272b);
@@ -1936,7 +1998,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const anchor: readonly [number, number, number] = [
         computerDefinition.offset[0] + replacementSprite.anchorOffset[0],
         computerDefinition.offset[1] + replacementSprite.anchorOffset[1],
-        computerDefinition.offset[2] + replacementSprite.anchorOffset[2],
+        computerDefinition.offset[2] + replacementSprite.anchorOffset[2] + monitorDepth,
       ];
       const monitor = HD2DProp(deskEquipment[index], asset, texture, anchor, replacementSprite.height,
         { lighting: "scene", castShadow: true, receiveShadow: true });
@@ -1966,7 +2028,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         blending: THREE.AdditiveBlending, toneMapped: false,
       }),
     );
-    halo.position.set(x + presentation.offset[0], presentation.offset[1], z + presentation.offset[2]);
+    halo.position.set(x + presentation.offset[0], presentation.offset[1], z + presentation.offset[2] + monitorDepth);
     deskEquipment[index].add(halo);
     return halo;
   }) : [];
@@ -1975,6 +2037,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const glow = new THREE.PointLight(workstationActivityPalettes[index].activity.idle, 0,
       presentation.distance, presentation.decay);
     glow.position.set(...presentation.offset);
+    glow.position.z += monitorDepth;
     deskEquipment[index].add(glow);
     return glow;
   });
@@ -2714,6 +2777,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     render(elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme = false) {
       const now = performance.now() / 1000;
       const frameDelta = Math.max(0, Math.min(0.05, now - lastRenderTime));
+      const commuteMovement = new Map<number, number>();
       lastRenderTime = now;
       if (studioOffice && simulation.mode === "live") {
         const clock = sampleDaylight(simulation.time, environment.daylight, environment.daylightMotion, previewOffset).time;
@@ -2747,6 +2811,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
             reducedMotion || simulation.commuteMotion === false ? 0 : elapsed * .3;
           const previous = previousCommutes.get(slot);
           const delta = previous && previous.identity === commuteProgress.get(slot)?.identity ? progress - previous.progress : 0;
+          commuteMovement.set(slot, delta);
           room.spark.visible = room.wire.visible && !reducedMotion && simulation.commuteMotion !== false && delta !== 0;
           const sparkUniforms = (room.spark.material as THREE.ShaderMaterial).uniforms;
           sparkUniforms.head.value = progress;
@@ -2815,6 +2880,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           THREE.MathUtils.lerp(light.sunY, environment.lightingRig.sun.nightPosition[1], moonShare),
           THREE.MathUtils.lerp(environment.lightingRig.sun.position[2], environment.lightingRig.sun.nightPosition[2], moonShare),
         );
+        if (studioOffice) sunlight.position.y = Math.max(sunlight.position.y,
+          Math.hypot(sunlight.position.x, sunlight.position.z) * 1.6);
         ambient.color.setHex(light.skyColor)
           .lerp(moonAmbient, moonStrength * lightingResponse.moonAmbientBlend)
           .lerp(warmAmbient, light.lamp * (lightingResponse.warmthBase - moonStrength * lightingResponse.warmthNightReduction))
@@ -3022,7 +3089,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       agentMeshes.forEach((model, index) => {
         const agent: Agent = simulation.agents[index];
         const commute = commuteProgress.get(index);
-        model.group.visible = model.shadow.visible = !!agent && (!isLive || isSlotActive(index) || !!commute);
+        model.group.visible = !!agent && (!isLive || isSlotActive(index) || !!commute);
+        model.shadow.visible = model.group.visible && model.figure.visible;
         if (!model.group.visible) {
           if (model.halo) model.halo.visible = false;
           if (model.mugSteam) model.mugSteam.visible = false;
@@ -3031,15 +3099,28 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const position = interpolatePosition(previousPositions[index], agent, alpha);
         const room = apartmentRooms.get(index);
         if (room && commute && commute.progress > 0) {
-          if (Math.hypot(room.path.points[0].x - position.x, room.path.points[0].z - position.z) > .02) {
+          if (commute.progress < 1 && room.routeIdentity !== commute.identity) {
+            const queue = room.path.points[1], node = room.path.points[2];
+            const first = floorRoute(position, queue);
+            const second = floorRoute(queue, node);
+            room.routeIdentity = commute.identity;
+            room.route = first && second ? { identity: commute.identity, first, second } : null;
+            if (!room.route) console.warn(`No safe visual commute route for station ${index}; actor remains in the office.`);
             room.path.points[0].set(position.x, .14, position.z);
-            room.wire.geometry.setFromPoints(room.path.getPoints(48));
+            room.wire.geometry.setFromPoints(Array.from({ length: 49 }, (_, i) => commutePoint(room, i / 48)));
             room.wire.computeLineDistances();
-            room.spark.geometry.setFromPoints(room.path.getPoints(128));
+            room.spark.geometry.setFromPoints(Array.from({ length: 129 }, (_, i) => commutePoint(room, i / 128)));
           }
-          const point = room.path.getPoint(commute.progress);
-          position.x = point.x;
-          position.z = point.z;
+          if (room.route !== null) {
+            const point = commutePoint(room, commute.progress);
+            position.x = point.x;
+            position.z = point.z;
+          } else {
+            room.wire.visible = room.spark.visible = false;
+          }
+        } else if (room) {
+          room.route = undefined;
+          room.routeIdentity = undefined;
         }
         const atDesk = isLive && agent.target.x === agentDeskPositions[index]?.x &&
           agent.target.z === agentDeskPositions[index]?.z;
@@ -3074,9 +3155,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         model.shadow.scale.setScalar(index === selectedAgent && isLive ? 1.22 : 1);
         (model.shadow.material as THREE.MeshBasicMaterial).opacity =
           (index === selectedAgent && isLive ? 0.7 : 0.54) * (0.72 + daylightShadow * 0.28);
-        const commuting = !!commute && commute.progress > 0 && commute.progress < 1;
+        const commuting = !!commute && commute.progress > 0 && commute.progress < 1 && room?.route !== null;
         if (model.halo) {
-          model.halo.visible = (index === selectedAgent || commuting) && agent.x < 50;
+          model.halo.visible = model.figure.visible && (index === selectedAgent || commuting) && agent.x < 50;
           if (model.halo.visible) {
             model.halo.position.set(position.x, 0.105, position.z);
             model.halo.scale.setScalar(reducedMotion ? 1 : 1 + Math.sin(animationTime * 2.4) * 0.045);
@@ -3085,23 +3166,26 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           }
         }
         if (agent.state === "idle") {
-          model.facing = atDesk ? stationFacingBySlot.get(index) ?? "away" : index < defaultDeskCount ? index < 2 ? "right" : "left" :
-            (index - defaultDeskCount) % 2 === 0 ? "right" : "left";
+          model.facing = (Math.floor((reducedMotion ? 0 : animationTime) / 8) + index) % 2 ? "right" : "left";
         } else if (agent.state === "working") {
           model.facing = stationFacingBySlot.get(index) ?? "away";
         } else {
-          const dx = agent.target.x - agent.x;
-          const dz = agent.target.z - agent.z;
+          const waypoint = agent.route[0] ?? agent.target;
+          const dx = waypoint.x - agent.x;
+          const dz = waypoint.z - agent.z;
           if (dz < -Math.abs(dx) * 0.85 && Math.abs(dz) > 0.2) model.facing = "away";
           else if (Math.abs(dx) > 0.2) model.facing = dx < 0 ? "left" : "right";
           else if (dz > 0.2) model.facing = "left";
         }
         if (model.mugSteam) {
-          model.mugSteam.visible = isSlotActive(index) && agent.state === "idle" && !seated;
+          model.mugSteam.visible = model.figure.visible && isSlotActive(index) && agent.state === "idle" && !seated;
           model.mugSteam.position.x = model.facing === "left" ? -0.35 : 0.35;
         }
         if (commuting && room) {
-          const direction = room.path.getTangent(commute!.progress);
+          const progress = commute!.progress;
+          const direction = commutePoint(room, Math.min(1, progress + .001))
+            .sub(commutePoint(room, Math.max(0, progress - .001)))
+            .multiplyScalar((commuteMovement.get(index) ?? 0) < 0 ? -1 : 1);
           model.facing = direction.x < 0 ? "left" : "right";
         }
         const motionState = commuting ? "moving" : agent.activity === "celebrating" ? "idle" :
@@ -3117,7 +3201,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           art: model.characterDefinition.spriteArt, pose, facing: model.facing, motionState,
           celebrating: agent.activity === "celebrating",
         });
-        const frame = authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
+        const faceFront = agent.state === "idle" && !commuting && authored?.front &&
+          (Math.floor((reducedMotion ? 0 : animationTime) / 8) + index) % 3 === 0;
+        const frame = faceFront ? authored.front! : authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
           animationTime, index / Math.PI, reducedMotion, agent.activity === "celebrating" ? "celebrating" : undefined)
           : model.frames[pose][model.facing];
         if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {

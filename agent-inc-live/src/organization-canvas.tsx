@@ -6,9 +6,19 @@ import { ResidentSprite } from "./resident-sprite";
 import type { OrganizationRole } from "../../shared/organization-roles";
 
 type Point = { x: number; y: number };
-type Gesture = { kind: "pan" | "node" | "link"; id: string; start: Point; origin: Point; moved: boolean };
+type Gesture = { kind: "pan" | "node" | "link"; id: string; start: Point; origin: Point; moved: boolean; pointer: Point; viewOrigin: Point };
 const NODE_WIDTH = 220;
 const NODE_HEIGHT = 116;
+const positionKey = (id: string) => `hm:org-position:v1:${encodeURIComponent(id)}`;
+
+function readPosition(value: string | null): Point | null {
+  if (!value) return null;
+  const parsed: unknown = JSON.parse(value);
+  if (!parsed || typeof parsed !== "object" || !("x" in parsed) || !("y" in parsed) ||
+      typeof parsed.x !== "number" || typeof parsed.y !== "number" ||
+      !Number.isFinite(parsed.x) || !Number.isFinite(parsed.y)) throw new Error("Invalid saved position");
+  return { x: parsed.x, y: parsed.y };
+}
 
 function curve(a: Point, b: Point) {
   const bend = Math.max(48, Math.abs(b.y - a.y) * .5);
@@ -29,24 +39,67 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
   const gesture = useRef<Gesture | null>(null);
   const ignoreClick = useRef(false);
   const frame = useRef<number | null>(null);
+  const autoPanFrame = useRef<number | null>(null);
   const zoomRef = useRef(1);
+  const viewRef = useRef<Point>({ x: 0, y: 0 });
   const pendingZoomScroll = useRef<Point | null>(null);
   const didNavigate = useRef(false);
   const touches = useRef(new Map<number, Point>());
   const pinch = useRef<{ distance: number; zoom: number } | null>(null);
   const suppressTouch = useRef(false);
   const layout = useRef<{ key: string; points: Map<string, Point> } | null>(null);
+  const loadedPositions = useRef(new Set<string>());
   const nodeHeight = immersive ? 176 : NODE_HEIGHT;
   const [width, setWidth] = useState(300);
   const [height, setHeight] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState<Point>({ x: 0, y: 0 });
   const [positions, setPositions] = useState<Record<string, Point>>({});
+  const [storageError, setStorageError] = useState("");
   const [pending, setPending] = useState<{ source: string; point: Point } | null>(null);
   const [hoverTarget, setHoverTarget] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [portChoices, setPortChoices] = useState<{ ids: string[]; x: number; y: number } | null>(null);
   const choicePanel = useRef<HTMLDivElement>(null);
   const suppressChoiceClick = useRef(false);
+  const setViewOffset = (point: Point) => { viewRef.current = point; setView(point); };
+  const persistPosition = (id: string, point: Point) => {
+    try { localStorage.setItem(positionKey(id), JSON.stringify(point)); setStorageError(""); }
+    catch { setStorageError("Could not save the canvas layout. Changes remain visible until this view closes."); }
+  };
+  const memberKey = JSON.stringify(members.map(member => member.id));
+  useLayoutEffect(() => {
+    if (!immersive) return;
+    try {
+      const saved: Record<string, Point> = {};
+      for (const id of JSON.parse(memberKey) as string[]) {
+        if (loadedPositions.current.has(id)) continue;
+        const point = readPosition(localStorage.getItem(positionKey(id)));
+        if (point) saved[id] = point;
+        loadedPositions.current.add(id);
+      }
+      setPositions(previous => ({ ...previous, ...saved }));
+      setStorageError("");
+    } catch { setStorageError("Could not read the saved canvas layout. Existing positions were not changed."); }
+  }, [immersive, memberKey]);
+  useEffect(() => {
+    if (!immersive) return;
+    const update = (event: StorageEvent) => {
+      if (!event.key?.startsWith("hm:org-position:v1:")) return;
+      try {
+        const id = decodeURIComponent(event.key.slice("hm:org-position:v1:".length));
+        if (gesture.current?.kind === "node" && gesture.current.id === id) return;
+        const point = readPosition(event.newValue);
+        setPositions(previous => {
+          const next = { ...previous };
+          if (point) next[id] = point; else delete next[id];
+          return next;
+        });
+      } catch { setStorageError("Could not read an updated canvas position."); }
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, [immersive]);
   useEffect(() => { if (portChoices) choicePanel.current?.querySelector<HTMLButtonElement>("button")?.focus(); }, [portChoices]);
   const marker = useId().replace(/:/g, "");
   const byId = new Map(members.map(member => [member.id, member]));
@@ -77,29 +130,50 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
       const queue = group.filter(id => !incoming.has(id)).map(id => ({ id, level: 0 }));
       if (!queue.length) queue.push({ id: group[0], level: 0 });
       const depths = new Map<string, number>();
-      for (let index = 0; index < queue.length; index++) {
+      const children = new Map(group.map(id => [id, [] as string[]]));
+      const claimed = new Set(queue.map(({ id }) => id));
+      for (let index = 0; index < queue.length || claimed.size < group.length; index++) {
+        if (index === queue.length) {
+          const id = group.find(candidate => !claimed.has(candidate))!;
+          claimed.add(id);
+          queue.push({ id, level: 0 });
+        }
         const { id, level } = queue[index];
-        if (depths.has(id)) continue;
         depths.set(id, level);
-        for (const next of byId.get(id)?.memberIds ?? []) if (membersInGroup.has(next) && !depths.has(next)) queue.push({ id: next, level: level + 1 });
+        for (const next of byId.get(id)?.memberIds ?? []) if (membersInGroup.has(next) && !claimed.has(next)) {
+          claimed.add(next);
+          children.get(id)!.push(next);
+          queue.push({ id: next, level: level + 1 });
+        }
       }
-      for (const id of group) if (!depths.has(id)) depths.set(id, 0);
-      const layers = new Map<number, string[]>();
-      for (const id of group) {
-        const level = depths.get(id)!;
-        layers.set(level, [...layers.get(level) ?? [], id]);
+      const spans = new Map<string, number>();
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const id = queue[i].id;
+        spans.set(id, Math.max(260, children.get(id)!.reduce((sum, child) => sum + spans.get(child)!, 0)));
       }
-      const groupWidth = Math.max(...[...layers.values()].map(layer => layer.length)) * 260;
-      const groupHeight = (Math.max(...layers.keys()) + 1) * 210;
+      const roots = queue.filter(({ level }) => level === 0);
+      const groupWidth = roots.reduce((sum, { id }) => sum + spans.get(id)!, 0);
+      const groupHeight = (Math.max(...depths.values()) + 1) * 210;
       if (left > 32 && left + groupWidth > 1072) {
         left = 32;
         top += bandHeight + 40;
         bandHeight = 0;
       }
-      for (const [level, layer] of layers) layer.forEach((id, index) => calculatedPoints.set(id, {
-        x: left + (groupWidth - layer.length * 260) / 2 + index * 260,
-        y: top + level * 210,
-      }));
+      let rootLeft = left;
+      const placement = roots.map(({ id, level }) => {
+        const item = { id, level, x: rootLeft };
+        rootLeft += spans.get(id)!;
+        return item;
+      });
+      for (let i = 0; i < placement.length; i++) {
+        const { id, level, x } = placement[i];
+        calculatedPoints.set(id, { x: x + (spans.get(id)! - NODE_WIDTH) / 2, y: top + level * 210 });
+        let childLeft = x;
+        for (const child of children.get(id)!) {
+          placement.push({ id: child, level: level + 1, x: childLeft });
+          childLeft += spans.get(child)!;
+        }
+      }
       bandHeight = Math.max(bandHeight, groupHeight);
       left += groupWidth + 40;
     }
@@ -130,6 +204,7 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
   }, []);
   useEffect(() => () => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
+    if (autoPanFrame.current !== null) cancelAnimationFrame(autoPanFrame.current);
   }, []);
   useLayoutEffect(() => {
     const scroll = pendingZoomScroll.current;
@@ -143,6 +218,13 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
     const next = Math.max(.025, Math.min(2, value));
     const before = zoomRef.current;
     if (before === next) return;
+    if (immersive) {
+      const current = viewRef.current;
+      setViewOffset({ x: x - (x - current.x) * next / before, y: y - (y - current.y) * next / before });
+      zoomRef.current = next;
+      setZoom(next);
+      return;
+    }
     const scroll = pendingZoomScroll.current ?? { x: root.scrollLeft, y: root.scrollTop };
     const left = (scroll.x + x) / before * next - x;
     const top = (scroll.y + y) / before * next - y;
@@ -152,12 +234,15 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
   };
   useLayoutEffect(() => {
     if (!immersive || didNavigate.current || !width || !height || !members.length) return;
-    const right = Math.max(...[...points.values()].map(point => point.x + NODE_WIDTH + 32));
-    const bottom = Math.max(...[...points.values()].map(point => point.y + nodeHeight + 32));
-    const next = Math.max(.025, Math.min(1, (width - 16) / right, (height - 16) / bottom));
+    const minX = Math.min(...[...points.values()].map(point => point.x));
+    const minY = Math.min(...[...points.values()].map(point => point.y));
+    const maxX = Math.max(...[...points.values()].map(point => point.x + NODE_WIDTH));
+    const maxY = Math.max(...[...points.values()].map(point => point.y + nodeHeight));
+    const next = Math.max(.000001, Math.min(1, Math.max(1, width - 48) / (maxX - minX),
+      Math.max(1, height - 128) / (maxY - minY)));
     zoomRef.current = next;
     setZoom(next);
-    viewport.current?.scrollTo({ left: 0, top: 0, behavior: "instant" });
+    setViewOffset({ x: (width - (maxX + minX) * next) / 2, y: (height - (maxY + minY) * next) / 2 });
   }, [immersive, width, height, members.length, positions]);
   useEffect(() => {
     const root = viewport.current;
@@ -172,8 +257,8 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
       }
       const factor = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
         event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? root.clientHeight : 1;
-      root.scrollBy({ left: (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * factor,
-        top: (event.shiftKey && !event.deltaX ? 0 : event.deltaY) * factor, behavior: "instant" });
+      setViewOffset({ x: viewRef.current.x - (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * factor,
+        y: viewRef.current.y - (event.shiftKey && !event.deltaX ? 0 : event.deltaY) * factor });
     };
     root.addEventListener("wheel", pan, { passive: false });
     return () => root.removeEventListener("wheel", pan);
@@ -182,8 +267,10 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
   const pointFor = (event: PointerEvent): Point => {
     const root = viewport.current!;
     const bounds = root.getBoundingClientRect();
-    return { x: (event.clientX - bounds.left + root.scrollLeft) / zoomRef.current,
-      y: (event.clientY - bounds.top + root.scrollTop) / zoomRef.current };
+    return immersive ? { x: (event.clientX - bounds.left - viewRef.current.x) / zoomRef.current,
+      y: (event.clientY - bounds.top - viewRef.current.y) / zoomRef.current } :
+      { x: (event.clientX - bounds.left + root.scrollLeft) / zoomRef.current,
+        y: (event.clientY - bounds.top + root.scrollTop) / zoomRef.current };
   };
   const linkTargetAt = (x: number, y: number, from: string) => {
     const root = viewport.current;
@@ -214,25 +301,50 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = { kind, id, start: { x: event.clientX, y: event.clientY },
-      origin: kind === "pan" ? { x: viewport.current!.scrollLeft, y: viewport.current!.scrollTop } : points.get(id)!, moved: false };
+      origin: kind === "pan" ? { x: viewport.current!.scrollLeft, y: viewport.current!.scrollTop } : points.get(id)!,
+      viewOrigin: viewRef.current, pointer: { x: event.clientX, y: event.clientY }, moved: false };
   };
   const move = (event: PointerEvent) => {
     const active = gesture.current;
     if (pinch.current) return;
     if (!active) return;
+    active.pointer = { x: event.clientX, y: event.clientY };
     const dx = event.clientX - active.start.x, dy = event.clientY - active.start.y;
     if (Math.hypot(dx, dy) > 5) active.moved = true;
     if (!active.moved) return;
+    if (immersive && active.kind === "node" && autoPanFrame.current === null) {
+      const autoPan = () => {
+        const current = gesture.current;
+        const bounds = viewport.current?.getBoundingClientRect();
+        if (!current || current.kind !== "node" || !bounds) { autoPanFrame.current = null; return; }
+        const speed = (value: number, min: number, max: number) =>
+          value < min + 40 ? Math.min(14, (min + 40 - value) * .3) :
+            value > max - 40 ? -Math.min(14, (value - max + 40) * .3) : 0;
+        const x = speed(current.pointer.x, bounds.left, bounds.right);
+        const y = speed(current.pointer.y, bounds.top, bounds.bottom);
+        if (x || y) {
+          const next = { x: viewRef.current.x + x, y: viewRef.current.y + y };
+          setViewOffset(next);
+          setPositions(previous => ({ ...previous, [current.id]: {
+            x: current.origin.x + (current.pointer.x - current.start.x - next.x + current.viewOrigin.x) / zoomRef.current,
+            y: current.origin.y + (current.pointer.y - current.start.y - next.y + current.viewOrigin.y) / zoomRef.current,
+          } }));
+        }
+        autoPanFrame.current = requestAnimationFrame(autoPan);
+      };
+      autoPanFrame.current = requestAnimationFrame(autoPan);
+    }
     const point = pointFor(event);
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       if (active.kind === "pan" && viewport.current) {
-        viewport.current.scrollLeft = active.origin.x - dx;
-        viewport.current.scrollTop = active.origin.y - dy;
+        if (immersive) setViewOffset({ x: active.viewOrigin.x + dx, y: active.viewOrigin.y + dy });
+        else { viewport.current.scrollLeft = active.origin.x - dx; viewport.current.scrollTop = active.origin.y - dy; }
       } else if (active.kind === "node") {
         setPositions(current => ({ ...current, [active.id]: {
-          x: Math.max(12, active.origin.x + dx / zoomRef.current), y: Math.max(12, active.origin.y + dy / zoomRef.current),
+          x: immersive ? active.origin.x + (dx - viewRef.current.x + active.viewOrigin.x) / zoomRef.current : Math.max(12, active.origin.x + dx / zoomRef.current),
+          y: immersive ? active.origin.y + (dy - viewRef.current.y + active.viewOrigin.y) / zoomRef.current : Math.max(12, active.origin.y + dy / zoomRef.current),
         } }));
       } else {
         const target = linkTargetAt(event.clientX, event.clientY, active.id);
@@ -244,6 +356,8 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
   const end = (event: PointerEvent) => {
     const active = gesture.current;
     gesture.current = null;
+    if (autoPanFrame.current !== null) cancelAnimationFrame(autoPanFrame.current);
+    autoPanFrame.current = null;
     if (frame.current !== null) { cancelAnimationFrame(frame.current); frame.current = null; }
     setPending(null);
     setHoverTarget(null);
@@ -253,19 +367,30 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
       const target = linkTargetAt(event.clientX, event.clientY, active.id);
       if (target && !disabled) onConnect(active.id, target);
     }
-    if (active.kind === "node") setPositions(current => ({ ...current, [active.id]: {
-      x: Math.max(12, active.origin.x + (event.clientX - active.start.x) / zoomRef.current),
-      y: Math.max(12, active.origin.y + (event.clientY - active.start.y) / zoomRef.current),
-    } }));
+    if (active.kind === "node") {
+      const x = active.origin.x + (event.clientX - active.start.x - (immersive ? viewRef.current.x - active.viewOrigin.x : 0)) / zoomRef.current;
+      const y = active.origin.y + (event.clientY - active.start.y - (immersive ? viewRef.current.y - active.viewOrigin.y : 0)) / zoomRef.current;
+      const position = immersive ? { x, y } : { x: Math.max(12, x), y: Math.max(12, y) };
+      setPositions(current => ({ ...current, [active.id]: position }));
+      if (immersive) persistPosition(active.id, position);
+    }
     if (active.kind === "pan" && viewport.current) {
-      viewport.current.scrollLeft = active.origin.x - event.clientX + active.start.x;
-      viewport.current.scrollTop = active.origin.y - event.clientY + active.start.y;
+      if (immersive) setViewOffset({ x: active.viewOrigin.x + event.clientX - active.start.x,
+        y: active.viewOrigin.y + event.clientY - active.start.y });
+      else { viewport.current.scrollLeft = active.origin.x - event.clientX + active.start.x;
+        viewport.current.scrollTop = active.origin.y - event.clientY + active.start.y; }
     }
   };
   const cancel = () => {
+    const active = gesture.current;
     gesture.current = null;
+    if (autoPanFrame.current !== null) cancelAnimationFrame(autoPanFrame.current);
+    autoPanFrame.current = null;
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
+    if (active?.kind === "node" && active.moved) {
+      setPositions(current => ({ ...current, [active.id]: active.origin }));
+    }
     setPending(null);
     setHoverTarget(null);
   };
@@ -282,7 +407,14 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
         }}><PlusIcon /></Button>
       </>}
       <Button size="icon-sm" variant="ghost" title="Reset local layout and view" aria-label="Arrange nodes"
-        onClick={() => { didNavigate.current = false; layout.current = null; setPositions({}); setZoom(1); zoomRef.current = 1; viewport.current?.scrollTo({ top: 0, left: 0 }); }}>
+        onClick={() => {
+          if (immersive) {
+            try { for (const member of members) localStorage.removeItem(positionKey(member.id)); setStorageError(""); }
+            catch { setStorageError("Could not clear the saved canvas layout. Try again."); return; }
+          }
+          didNavigate.current = false; layout.current = null; setPositions({}); setZoom(1); zoomRef.current = 1;
+          viewport.current?.scrollTo({ top: 0, left: 0 });
+        }}>
         <ScanIcon />
       </Button>
       {!immersive && <Button size="icon-sm" variant="ghost" title={canAdd ? "Add agent" : "No open desks"} aria-label="Add agent to canvas"
@@ -363,6 +495,16 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
           event.preventDefault(); event.stopPropagation();
         }
       }}
+      onFocusCapture={event => {
+        if (!immersive || !(event.target instanceof HTMLElement) || !event.target.closest("[data-org-node]")) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const rect = event.target.getBoundingClientRect();
+        const dx = rect.left < bounds.left ? bounds.left + 16 - rect.left :
+          rect.right > bounds.right ? bounds.right - 16 - rect.right : 0;
+        const dy = rect.top < bounds.top ? bounds.top + 16 - rect.top :
+          rect.bottom > bounds.bottom ? bounds.bottom - 16 - rect.bottom : 0;
+        if (dx || dy) { didNavigate.current = true; setViewOffset({ x: viewRef.current.x + dx, y: viewRef.current.y + dy }); }
+      }}
       onPointerDown={event => {
         ignoreClick.current = false;
         if (event.target instanceof Element && !event.target.closest("[data-org-node]")) start(event, "pan");
@@ -375,9 +517,14 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
           event.preventDefault(); didNavigate.current = true;
           changeZoom(zoomRef.current * (event.key === "-" ? .8 : 1.25), width / 2, height / 2);
         }
+        if (immersive && event.target === event.currentTarget) {
+          const delta = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] }[event.key];
+          if (delta) { event.preventDefault(); didNavigate.current = true;
+            setViewOffset({ x: viewRef.current.x + delta[0], y: viewRef.current.y + delta[1] }); }
+        }
       }}>
       <div style={{ width: worldWidth * (immersive ? zoom : 1), height: worldHeight * (immersive ? zoom : 1) }}>
-      <div className="org-graph-world" style={{ width: worldWidth, height: worldHeight, transformOrigin: "0 0", transform: immersive ? `scale(${zoom})` : undefined }}>
+      <div className="org-graph-world" style={{ width: worldWidth, height: worldHeight, transformOrigin: "0 0", transform: immersive ? `translate(${view.x}px, ${view.y}px) scale(${zoom})` : undefined }}>
         <svg className="org-graph-lines" aria-hidden="true">
           <defs><marker id={marker} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
             <path d="M 0 0 L 8 4 L 0 8 z" />
@@ -413,25 +560,23 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
             </button>
             <button type="button" className="org-person-card" data-org-edit={member.id}
               aria-label={`Move ${member.name}`} disabled={disabled || !member.editable}
-              title="Drag to move, use arrow keys, or click to zoom in. Layout is not saved."
+              title="Drag or use arrow keys to move. Layout is saved on this device."
               onPointerDown={event => { ignoreClick.current = false; start(event, "node", member.id); }}
               onClick={() => {
                 if (ignoreClick.current) { ignoreClick.current = false; return; }
                 if (zoomRef.current >= .7) return;
                 didNavigate.current = true;
                 changeZoom(1, width / 2, height / 2);
-                pendingZoomScroll.current = {
-                  x: Math.max(0, point.x + NODE_WIDTH / 2 - width / 2),
-                  y: Math.max(0, point.y + nodeHeight / 2 - height / 2),
-                };
+                setViewOffset({ x: width / 2 - point.x - NODE_WIDTH / 2, y: height / 2 - point.y - nodeHeight / 2 });
               }}
               onKeyDown={event => {
                 const delta = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[event.key];
                 if (!delta) return;
                 event.preventDefault(); event.stopPropagation();
-                setPositions(current => ({ ...current, [member.id]: {
-                  x: Math.max(12, point.x + delta[0]), y: Math.max(12, point.y + delta[1]),
-                } }));
+                didNavigate.current = true;
+                const position = { x: point.x + delta[0], y: point.y + delta[1] };
+                setPositions(current => ({ ...current, [member.id]: position }));
+                persistPosition(member.id, position);
               }}>
               <ResidentSprite front appearance={member.appearance} characterId={member.characterId} className="org-floating-sprite" />
               <strong>{member.name}</strong>
@@ -520,6 +665,7 @@ export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts
       {source ? `Choose a recipient for ${byId.get(source)?.name}. Escape cancels. ` : ""}
       {Object.keys(drafts).length ? `${Object.keys(drafts).length} agent teams have unsaved connection changes.` : ""}
     </span>}
+    {immersive && storageError && <p className="org-canvas-notice" role="alert">{storageError}</p>}
     {children}
   </div>;
 }

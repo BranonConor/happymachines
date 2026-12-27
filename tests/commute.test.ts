@@ -47,7 +47,9 @@ test("idle agents go home, work recalls them immediately, morning restores norma
   workstation.actor!.status = "idle";
   assert.deepEqual(project(hour(31)), [0]);
   assert.deepEqual(project(hour(32)), []);
-  assert.deepEqual(scene.agents[0]!.target, office.coffee!.breakSpots[0]);
+  assert.ok(office.lounge!.seatGroups.some(group => group.seats.some(seat =>
+    seat.x === scene.agents[0]!.target.x && seat.z === scene.agents[0]!.target.z)),
+  "morning restores the current idle-break destination");
 });
 
 test("selected home is revoked on work or meeting recall before and after reprojection", () => {

@@ -166,7 +166,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         await page.mouse.move(width / 2, 200);
       }
       assert.match(await clock.getAttribute("aria-labelledby") ?? "", /office-time-value/);
-      assert.equal(await page.getByRole("button", { name: /Office time settings .* Following local time/ }).count(), 1);
+      assert.equal(await page.getByRole("button", { name: /Office time settings .* Scene time advancing/ }).count(), 1);
       await clock.focus();
       assert.equal(await clock.evaluate(element => element.matches(":focus-visible")), true);
       if (process.env.HM_CLOCK_SCREENSHOTS) {
@@ -184,21 +184,27 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       if (process.env.HM_CLOCK_SCREENSHOTS) {
         await page.screenshot({ path: `${process.env.HM_CLOCK_SCREENSHOTS}/clock-${width}-${colorScheme}-open.png` });
       }
-      assert.equal(await timeSettings.getByText("Following local time").count(), 1);
+      assert.equal(await timeSettings.getByText("Scene time advancing").count(), 1);
       const slider = timeSettings.getByRole("slider", { name: "Time of day" });
       await slider.focus();
       const beforeTime = Number(await slider.getAttribute("aria-valuenow"));
       await page.keyboard.press(beforeTime >= 1410 ? "ArrowLeft" : "ArrowRight");
       assert.notEqual(Number(await slider.getAttribute("aria-valuenow")), beforeTime);
       assert.match(await slider.getAttribute("aria-valuetext") ?? "", /^\d\d:\d\d$/);
-      assert.equal(await timeSettings.getByText("Scene time locked").count(), 1);
+      assert.equal(await timeSettings.getByText("Scene time paused").count(), 1);
       assert.match(await clock.getAttribute("data-locked") ?? "", /true/);
       const effects = timeSettings.getByRole("switch", { name: "Commute effects" });
       const wasChecked = await effects.getAttribute("aria-checked");
       await effects.click();
       assert.notEqual(await effects.getAttribute("aria-checked"), wasChecked);
-      await timeSettings.getByRole("button", { name: "Return to local time" }).click();
-      assert.equal(await timeSettings.getByText("Following local time").count(), 1);
+      await timeSettings.getByRole("button", { name: "Resume scene time" }).click();
+      assert.equal(await timeSettings.getByText("Scene time advancing").count(), 1);
+      const realTime = timeSettings.getByRole("switch", { name: "Use real time" });
+      await realTime.click();
+      assert.equal(await timeSettings.getByText("Using real time").count(), 1);
+      assert.equal(await timeSettings.getByRole("button", { name: "Pause scene time" }).isDisabled(), true);
+      await realTime.click();
+      assert.equal(await timeSettings.getByText("Scene time advancing").count(), 1);
       await page.keyboard.press("Escape");
       await timeSettings.waitFor({ state: "hidden" });
       assert.equal(await clock.evaluate(element => document.activeElement === element), true);
@@ -209,8 +215,8 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         const track = await timeSettings.locator('[data-slot="slider-track"]').boundingBox();
         assert.ok(track);
         await page.touchscreen.tap(track.x + track.width * .75, track.y + track.height / 2);
-        await timeSettings.getByText("Scene time locked").waitFor();
-        await timeSettings.getByRole("button", { name: "Return to local time" }).tap();
+        await timeSettings.getByText("Scene time paused").waitFor();
+        await timeSettings.getByRole("button", { name: "Resume scene time" }).tap();
         await page.keyboard.press("Escape");
         await timeSettings.waitFor({ state: "hidden" });
       }

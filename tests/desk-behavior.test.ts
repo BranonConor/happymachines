@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DESK_IDLE_MS, deskPresence, nextDeskBreak } from "../agent-inc/game/desk-behavior.js";
+import { DESK_IDLE_MS, deskPresence, nextDeskBreak, nextVisualBreakChange, visualBreakStage } from "../agent-inc/game/desk-behavior.js";
 
 test("idle agents stay seated for two full minutes before taking a break", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
@@ -43,4 +43,16 @@ test("next break is the earliest pending idle deadline", () => {
     { status: "tool" },
   ], 20_000), 123_000);
   assert.throws(() => deskPresence("idle", undefined, 20_000), /idle start time/);
+});
+
+test("idle visual breaks rotate without changing work presence", () => {
+  const idleSince = 1_000;
+  const idle = [{ status: "idle" as const, idleSince }];
+  assert.equal(visualBreakStage(idleSince, idleSince + 120_000), 0);
+  assert.equal(nextVisualBreakChange(idle, idleSince + 120_000), idleSince + 240_000);
+  assert.equal(visualBreakStage(idleSince, idleSince + 240_000), 1);
+  assert.equal(visualBreakStage(idleSince, idleSince + 360_000), 2);
+  assert.equal(visualBreakStage(idleSince, idleSince + 480_000), 0);
+  assert.equal(nextVisualBreakChange([{ status: "thinking", idleSince }], idleSince + 360_000), Infinity);
+  assert.equal(deskPresence("idle", idleSince, idleSince + 360_000), "break");
 });

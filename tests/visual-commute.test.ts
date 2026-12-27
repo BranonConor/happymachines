@@ -27,3 +27,27 @@ test("visual travel reverses without duplicating actors or changing work eligibi
   assert.equal(state.get(2)?.progress, 1);
   assert.equal(advanceVisualCommutes(state, [], 18 / 24, 0, false).size, 0);
 });
+
+test("commuters share the route serially, pause, and handle recalls and removal", () => {
+  const residents = Array.from({ length: 4 }, (_, slot) => ({ slot, identity: `agent-${slot}`, eligible: true }));
+  let state = advanceVisualCommutes(new Map(), residents, 12 / 24, 0, false);
+  let sawQueue = false;
+  let sawPause = false;
+  for (let i = 0; i < 160; i++) {
+    state = advanceVisualCommutes(state, residents, 18 / 24, .2, false);
+    const values = [...state.values()];
+    assert.ok(values.filter(item => item.progress > 1 / 3 && item.progress < 1).length <= 1);
+    sawQueue ||= values.filter(item => item.progress === 1 / 3).length > 1;
+    sawPause ||= values.some(item => (item.pause ?? 0) > 0);
+  }
+  assert.ok(sawQueue && sawPause);
+  assert.ok([...state.values()].every(item => item.progress === 1));
+  const recalled = residents.map(item => item.slot === 2 ? { ...item, eligible: false } : item);
+  for (let i = 0; i < 30; i++) state = advanceVisualCommutes(state, recalled, 18 / 24, .2, false);
+  assert.equal(state.get(2)?.progress, 0);
+  assert.equal(state.get(0)?.progress, 1);
+  state = advanceVisualCommutes(state, recalled.slice(1), 8 / 24, .2, false);
+  assert.equal(state.has(0), false);
+  state = advanceVisualCommutes(state, recalled.slice(1), 8 / 24, 0, true);
+  assert.ok([...state.values()].every(item => item.progress === 0));
+});

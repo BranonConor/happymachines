@@ -83,7 +83,8 @@
 @media (prefers-reduced-motion: reduce) {
   .live-shell .panel-tabber-item, .live-shell .panel-tabber-item::after, .panel-tabber-hover { transition: none; }
 }
-.camera-tilt-control { position: absolute; z-index: 4; left: max(16px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--card) 88%, transparent); color: var(--muted-foreground); box-shadow: 0 6px 20px color-mix(in srgb, var(--foreground) 8%, transparent); }
+.camera-tilt-control { position: absolute; z-index: 4; left: max(16px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; color: var(--muted-foreground); isolation: isolate; }
+.camera-tilt-control::before { content: ""; position: absolute; z-index: -1; inset: 0 7px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); box-shadow: 0 6px 20px color-mix(in srgb, var(--foreground) 8%, transparent); }
 .camera-tilt-control > svg { width: 16px; height: 16px; }
 .camera-tilt-control .camera-tilt-slider { width: 44px; height: 110px; display: flex; justify-content: center; cursor: pointer; }
 .camera-tilt-control .camera-tilt-slider > [data-orientation="vertical"] { min-height: 0; width: 44px; align-items: center; }
@@ -109,9 +110,10 @@
 .org-chart-immersive .org-graph { height: 100%; border: 0; border-radius: 0; background: transparent; }
 .org-chart-immersive .org-graph-toolbar { position: absolute; z-index: 2; right: 24px; bottom: 24px; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
 .org-chart-immersive .org-graph-toolbar > span { display: none; }
-.org-chart-immersive .org-graph-viewport { height: 100%; min-height: 0; background-color: transparent; scrollbar-width: none; }
+.org-chart-immersive .org-graph-viewport { height: 100%; min-height: 0; overflow: clip; background-color: transparent; scrollbar-width: none; }
 .org-chart-immersive .org-graph-viewport::-webkit-scrollbar { display: none; }
 .org-chart-immersive .org-graph-world { min-width: 100%; }
+.org-chart-immersive .org-graph-lines { overflow: visible; }
 .org-chart-immersive .org-graph-node { background: transparent; border-color: transparent; box-shadow: none; animation: org-float-in 700ms cubic-bezier(.16, 1, .3, 1) both; }
 @keyframes org-float-in { from { opacity: 0; transform: translateY(-36px); } to { opacity: 1; transform: translateY(0); } }
 .org-chart-immersive .org-graph-node[data-selected="true"] { border-color: var(--border); background: var(--card); }

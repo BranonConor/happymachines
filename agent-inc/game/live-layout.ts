@@ -115,7 +115,15 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
     !(from.x > rect.minX && from.x < rect.maxX && from.z > rect.minZ && from.z < rect.maxZ) &&
     !(to.x > rect.minX && to.x < rect.maxX && to.z > rect.minZ && to.z < rect.maxZ));
   const clear = (a: Point, b: Point) => blockers.every(rect => !segmentEntersRect(a, b, rect));
-  if (clear(from, to)) return [];
+  const orthogonalSegment = (a: Point, b: Point): Point[] | null => {
+    if (Math.abs(a.x - b.x) < 1e-8 || Math.abs(a.z - b.z) < 1e-8) return clear(a, b) ? [] : null;
+    for (const bend of [{ x: b.x, z: a.z }, { x: a.x, z: b.z }]) {
+      if (clear(a, bend) && clear(bend, b)) return [bend];
+    }
+    return null;
+  };
+  const direct = orthogonalSegment(from, to);
+  if (direct) return direct;
 
   const corners = blockers.flatMap(rect => [
     { x: rect.minX - inset, z: rect.minZ - inset },
@@ -140,8 +148,8 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
     if (current === 1) break;
     visited[current] = true;
     for (let next = 0; next < points.length; next++) {
-      if (visited[next] || next === current || !clear(points[current], points[next])) continue;
-      const distance = distances[current] + Math.hypot(points[next].x - points[current].x, points[next].z - points[current].z);
+      if (visited[next] || next === current || !orthogonalSegment(points[current], points[next])) continue;
+      const distance = distances[current] + Math.abs(points[next].x - points[current].x) + Math.abs(points[next].z - points[current].z);
       if (distance < distances[next]) {
         distances[next] = distance;
         previous[next] = current;
@@ -155,8 +163,16 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
   const route: Point[] = [];
   for (let current = 1; current > 0; current = previous[current]) route.push(points[current]);
   route.reverse();
-  route.pop(); // The destination is already stored as the agent's target.
-  return route;
+  const axisRoute: Point[] = [];
+  let start = from;
+  for (const waypoint of route) {
+    const bends = orthogonalSegment(start, waypoint);
+    if (!bends) return null;
+    axisRoute.push(...bends, waypoint);
+    start = waypoint;
+  }
+  axisRoute.pop(); // The destination is already stored as the agent's target.
+  return axisRoute;
 }
 
 /** Route between destinations through the open aisle, then around authored floor footprints. */
@@ -174,6 +190,24 @@ export function routeThroughEnvironment(from: Point, to: Point,
     start = waypoint;
   }
   return route;
+}
+
+/** Distinct, obstacle-free waiting points near the office transit node. */
+export function visualCommuteQueuePoints(environment: WorldEnvironmentDefinition, count: number): Point[] {
+  const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
+  const obstacles = environmentFloorObstacleBounds(environment);
+  const node = { x: -environment.room.halfWidth + .15, z: environment.room.back + 1.9 };
+  const candidates: Point[] = [];
+  for (let x = -environment.room.halfWidth + .65; x <= -environment.room.halfWidth + 3; x += .65) {
+    for (let z = environment.room.back + .65; z <= environment.room.front - .65; z += .65) {
+      if (obstacles.some(rect => x > rect.minX - clearance && x < rect.maxX + clearance &&
+        z > rect.minZ - clearance && z < rect.maxZ + clearance)) continue;
+      candidates.push({ x, z });
+    }
+  }
+  candidates.sort((a, b) => Math.hypot(a.x - node.x, a.z - node.z) - Math.hypot(b.x - node.x, b.z - node.z)
+    || a.z - b.z || a.x - b.x);
+  return candidates.slice(0, count);
 }
 
 /**

@@ -2,6 +2,11 @@ import { type EnvironmentDaylightKeyframe, type EnvironmentDaylightMotion } from
 
 export const DAY_LENGTH_SECONDS = 240;
 
+/** Advances presentation time only; scheduling uses the real wall clock. */
+export function advanceSceneClock(simulationSeconds: number, elapsedSeconds: number): number {
+  return simulationSeconds + Math.max(0, elapsedSeconds) * DAY_LENGTH_SECONDS / 480;
+}
+
 export function simulationSecondsForClockTime(clockTime: number, motion: EnvironmentDaylightMotion): number {
   const time = clockTime - motion.clockOffset;
   return ((time % 1 + 1) % 1) * DAY_LENGTH_SECONDS;

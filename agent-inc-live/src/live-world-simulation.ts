@@ -1,5 +1,5 @@
 import { simulationSecondsForClockTime } from "../../agent-inc/game/lighting";
-import { deskPresence } from "../../agent-inc/game/desk-behavior";
+import { deskPresence, visualBreakStage } from "../../agent-inc/game/desk-behavior";
 import { assignLoungeSpots, routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { workstationDefinitionFor, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 import type { LiveWorldSceneState, SceneAgent } from "../../agent-inc/game/scene-state";
@@ -61,9 +61,18 @@ export function reconcileLiveWorldScene(
   // Give an active handoff speaker a seat before allocating ordinary breaks.
   // Only the current turn is known to be active; other participants may work.
   const meetingSpots = assignLoungeSpots(shown.map(({ actor }) => !!actor?.meetingTurn), environment);
-  const loungeSpots = assignLoungeSpots(presence.slice(minimumDesks).map((value, index) =>
-    value === "break" && !shown[index + minimumDesks]?.actor?.meetingTurn), environment,
-  meetingSpots.filter((point): point is NonNullable<typeof point> => point !== null));
+  const breakKind = shown.map(({ actor }, index) => {
+    if (!actor || actor.meetingTurn || presence[index] !== "break") return "desk";
+    const stage = environment.id === "happymachines.office" ? visualBreakStage(actor.idleSince!, now) : 0;
+    if (stage === 1) return "desk";
+    return (index < minimumDesks) === (stage === 0) ? "coffee" : "lounge";
+  });
+  const loungeSpots = assignLoungeSpots(breakKind.map(kind => kind === "lounge"), environment,
+    meetingSpots.filter((point): point is NonNullable<typeof point> => point !== null));
+  const availableCoffee = [...environment.coffee?.breakSpots ?? []];
+  const coffeeSpots = breakKind.map((kind, index) => kind === "coffee"
+    ? environment.id === "happymachines.office" ? availableCoffee.shift() : environment.coffee?.breakSpots[index]
+    : undefined);
   const representedSlots = new Set<number>();
   shown.forEach(({ slot, actor, destination: deskDestination }, workstationIndex) => {
     representedSlots.add(slot);
@@ -87,10 +96,8 @@ export function reconcileLiveWorldScene(
     const busy = !!actor.meetingTurn || projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
     const meetingSeat = meetingSpots[workstationIndex];
     agent.meetingSeated = !!meetingSeat;
-    const destination = meetingSeat ?? (actor.meetingTurn || presence[workstationIndex] !== "break" ? deskDestination :
-      workstationIndex < minimumDesks
-        ? environment.coffee?.breakSpots[workstationIndex] ?? deskDestination
-        : loungeSpots[workstationIndex - minimumDesks] ?? deskDestination);
+    const destination = meetingSeat ?? (breakKind[workstationIndex] === "coffee" ? coffeeSpots[workstationIndex] :
+      breakKind[workstationIndex] === "lounge" ? loungeSpots[workstationIndex] : null) ?? deskDestination;
     if (!destination) {
       // A room pack may be incomplete at runtime despite passing validation
       // earlier (for example, after a hot reload). Keep the last safe visual
