@@ -415,9 +415,15 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, 
   const [memberIds, setMemberIds] = useState(draft?.memberIds ?? manager.teamMemberIds ?? []);
   const [saving, setSaving] = useState(false);
   const initialSnapshot = useRef(teamSnapshot(manager.teamMemberIds));
+  const managedDraft = !!onDraftChange;
   useEffect(() => {
     if (draft) { setScope(draft.scope); setMemberIds(draft.memberIds); }
-  }, [draft]);
+    else if (managedDraft) {
+      setScope(manager.teamMemberIds === undefined ? "office" : "team");
+      setMemberIds(manager.teamMemberIds ?? []);
+      initialSnapshot.current = teamSnapshot(manager.teamMemberIds);
+    }
+  }, [draft, manager.teamMemberIds, managedDraft]);
   const conflict = !!draft && draft.base !== teamSnapshot(manager.teamMemberIds);
   const updateDraft = (nextScope: "office" | "team", nextIds: string[]) => {
     setScope(nextScope);
@@ -5260,6 +5266,7 @@ function LiveOffice() {
                     phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds,
                     contractors: contractorsFor(sdkRoom.tasks ?? [], agent.id), editable: !!personaFor(sdkRoom, agent)
                   }))} meetings={sdkRoom.meetings ?? []} open={selectActor} drafts={teamDrafts}
+                    onAdd={openNewHire} canAdd={firstEmptyDesk !== undefined && !agentCreationPending}
                     graphDisabled={teamSaving}
                     onConnect={(source, target) => setTeamDrafts(current => {
                       const persona = sdkRoom.personas?.find(item => item.id === source);
@@ -5292,9 +5299,6 @@ function LiveOffice() {
                     placeholder="Find an agent…" aria-label="Find an agent" />
                   {agentSearch && <IconButton type="button" className="agent-roster-search-clear"
                     onClick={() => setAgentSearch("")} aria-label="Clear agent search"><XIcon aria-hidden="true" /></IconButton>}
-                </div>}
-                {rosterView === "people" && !!sdkRoom?.agents.length && <div className="org-list-heading">
-                  <h3>Recent conversations</h3><span>{sdkRoom.agents.length} total</span>
                 </div>}
                 {rosterView === "organization" && !!sdkRoom?.agents.length && !sdkRoom.agents.some(agent => !agent.archived) &&
                   <p className="org-notice px-4">All agents are archived. Open People to restore them.</p>}
