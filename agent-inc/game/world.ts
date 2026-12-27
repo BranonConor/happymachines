@@ -20,6 +20,7 @@ import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
 import { workstationChairVisible } from "./workstation-composition";
 import { tiltedCameraPosition } from "./camera-tilt";
+import { advanceVisualCommutes, isVisualHomeTime, type VisualCommute } from "./visual-commute";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateEnvironmentWallProfile, workstationApproachPoint,
@@ -999,6 +1000,92 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     isLive ? environment.surfaces.floorEdge : gameScene.surfaces.floorEdge);
   const floorMap = track(floorSurfaceTexture(isLive ? environment.surfaces : gameScene.surfaces, floorRecipe));
   floorMap.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const apartment = new THREE.Group();
+  const apartmentRooms = new Map<number, { group: THREE.Group; home: Point; path: THREE.CatmullRomCurve3; wire: THREE.Line }>();
+  let apartmentSpine: THREE.Line | null = null;
+  let apartmentSpinePath: THREE.CatmullRomCurve3 | null = null;
+  let apartmentSpineSlot: number | null = null;
+  const apartmentLights: THREE.PointLight[] = [];
+  let commuteProgress = new Map<number, VisualCommute>();
+  if (studioOffice) {
+    const makeCommuteWire = (path: THREE.CatmullRomCurve3) => {
+      const wire = new THREE.Line(new THREE.BufferGeometry().setFromPoints(path.getPoints(48)),
+        new THREE.ShaderMaterial({
+          uniforms: { ink: { value: new THREE.Color(environment.lightingRig.workstationFill.color) }, offset: { value: 0 } },
+          vertexShader: `attribute float lineDistance; varying float distanceAlong;
+            void main() { distanceAlong = lineDistance; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: `uniform vec3 ink; uniform float offset; varying float distanceAlong;
+            void main() { if (mod(distanceAlong - offset, 0.25) > 0.12) discard; gl_FragColor = vec4(ink, 0.7); }`,
+          transparent: true, depthWrite: false,
+        }));
+      wire.computeLineDistances();
+      return wire;
+    };
+    apartmentSpinePath = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-room.halfWidth + 4, .14, .8),
+      new THREE.Vector3(-room.halfWidth + 1.8, .14, .55),
+      new THREE.Vector3(-room.halfWidth + .15, .14, room.back + 1.9),
+      new THREE.Vector3(-room.halfWidth - .6, .14, room.back + 1.58),
+      new THREE.Vector3(-room.halfWidth - 1.35, .14, room.back + 1.58),
+    ]);
+    apartmentSpine = makeCommuteWire(apartmentSpinePath);
+    apartment.add(apartmentSpine);
+    const rowCount = Math.ceil((Math.max(-1, ...stationPlacements.map(placement => placement.slot)) + 1) / 2);
+    for (let row = 0; row < rowCount; row += 2) {
+      const localLight = new THREE.PointLight(environment.lightingRig.workstationFill.color, 0, 6, 2);
+      localLight.position.set(-room.halfWidth - 2.35, 2.7, room.back + 1.7 + row * 1.65);
+      apartmentLights.push(localLight);
+      apartment.add(localLight);
+    }
+    for (const { slot } of stationPlacements) {
+      const home = { x: -room.halfWidth - 1.35 - (slot % 2) * 2.1, z: room.back + .9 + Math.floor(slot / 2) * 1.65 };
+      const group = new THREE.Group();
+      group.position.set(home.x, 0, home.z);
+      block(group, 0, -.16, 0, 1.9, .18, 1.45, environment.surfaces.floorEdge);
+      const roomFloor = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 1.37),
+        new THREE.MeshStandardMaterial({ map: floorMap, roughness: .8 }));
+      roomFloor.rotation.x = -Math.PI / 2;
+      roomFloor.position.y = -.06;
+      roomFloor.receiveShadow = true;
+      group.add(roomFloor);
+      block(group, 0, .48, -.69, 1.9, .96, .1, environment.surfaces.themes.light.wall);
+      block(group, -.91, .3, 0, .08, .6, 1.45, environment.surfaces.floorEdge);
+      block(group, .91, .3, 0, .08, .6, 1.45, environment.surfaces.floorEdge);
+      block(group, slot % 2 ? -.38 : .38, .62, -.62, .46, .42, .05,
+        environment.lightingRig.workstationFill.color, environment.lightingRig.workstationFill.color, .8);
+      block(group, slot % 2 ? -.38 : .38, .62, -.58, .035, .42, .035, environment.surfaces.floorEdge);
+      block(group, slot % 2 ? -.38 : .38, .62, -.57, .46, .035, .035, environment.surfaces.floorEdge);
+      const desk = agentDeskPositions[slot] ?? { x: 0, z: 0 };
+      const path = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(desk.x, .14, desk.z),
+        new THREE.Vector3(-room.halfWidth + .5, .14, desk.z),
+        new THREE.Vector3(-room.halfWidth - .35, .14, home.z),
+        new THREE.Vector3(home.x, .14, home.z),
+      ]);
+      const wire = makeCommuteWire(path);
+      apartment.add(group, wire);
+      apartmentRooms.set(slot, { group, home, path, wire });
+    }
+    void loadCatalogSprite("studio-lounge-sofa-review-01").then(({ texture }) => {
+      if (worldDisposed) { texture.dispose(); return; }
+      track(texture);
+      for (const [slot, { group }] of apartmentRooms) {
+        cutout(group, texture, slot % 2 ? .4 : -.4, .34, -.22, .9, .68, false, normalMapForSprite(texture));
+      }
+    }).catch((error: unknown) => console.warn("Could not load apartment furniture", error));
+    for (const [assetId, parity] of [["office-monstera-01", 0], ["studio-bookcase-review-01", 1]] as const) {
+      void loadCatalogSprite(assetId).then(({ texture }) => {
+        if (worldDisposed) { texture.dispose(); return; }
+        track(texture);
+        for (const [slot, { group }] of apartmentRooms) {
+          if (slot % 2 !== parity) continue;
+          cutout(group, texture, parity ? -.63 : .63, .34, -.4, .38, .68, false, normalMapForSprite(texture));
+        }
+      }).catch((error: unknown) => console.warn(`Could not load apartment furnishing ${assetId}`, error));
+    }
+    apartment.visible = false;
+    scene.add(apartment);
+  }
   if (isLive && divider) {
     floorMap.wrapS = floorMap.wrapT = THREE.RepeatWrapping;
     floorMap.repeat.set(room.halfWidth * 2 / (gameRoom.halfWidth * 2), (room.front - room.back) / (gameRoom.front - gameRoom.back));
@@ -2375,7 +2462,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       -(event.clientY - rect.top) / rect.height * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
     const activeSlots = isLive
-      ? simulation.activeAgentSlots
+      ? [...new Set([...simulation.activeAgentSlots, ...commuteProgress.keys()])]
       : Array.from({ length: gameProgress?.capacity ?? 0 }, (_value, index) => index);
     const activeSlotsKey = activeSlots.join(",");
     if (pickableSlotsKey !== activeSlotsKey || pickableFigures.length !== activeSlots.length) {
@@ -2516,7 +2603,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   resize();
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+  let reducedMotion = motionPreference.matches;
+  const updateMotionPreference = (event: MediaQueryListEvent) => { reducedMotion = event.matches; };
+  motionPreference.addEventListener("change", updateMotionPreference);
   let lastRenderTime = performance.now() / 1000;
   let lastPreviewOffset = 0;
   let lastRoomKey = "";
@@ -2567,7 +2657,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       previousPositions = simulation.agents.map(({ x, z }) => ({ x, z }));
     },
     focusAgent(index) {
-      const next = index !== null && index >= 0 && isSlotActive(index) ? index : null;
+      const next = index !== null && index >= 0 && (isSlotActive(index) || commuteProgress.has(index)) ? index : null;
       if (next !== null && selectedAgent === null) {
         viewBeforeFocus = { panX, panZ, zoom };
       } else if (next === null && selectedAgent !== null) {
@@ -2587,13 +2677,45 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     },
     projectAgent(index) {
       const agent = simulation.agents[index];
-      return agent && isSlotActive(index) && agent.x < 50 ?
-        projectPoint(agent.x, 1.15, agent.z) : null;
+      const model = agentMeshes[index];
+      return agent && model?.group.visible && agent.x < 50 ?
+        projectPoint(model.group.position.x, 1.15, model.group.position.z) : null;
     },
     render(elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme = false) {
       const now = performance.now() / 1000;
       const frameDelta = Math.max(0, Math.min(0.05, now - lastRenderTime));
       lastRenderTime = now;
+      if (studioOffice && simulation.mode === "live") {
+        const clock = sampleDaylight(simulation.time, environment.daylight, environment.daylightMotion, previewOffset).time;
+        commuteProgress = advanceVisualCommutes(commuteProgress, simulation.visualResidents ?? [], clock, frameDelta,
+          reducedMotion || simulation.commuteMotion === false);
+        const residents = new Map((simulation.visualResidents ?? []).map(resident => [resident.slot, resident]));
+        apartment.visible = (isVisualHomeTime(clock) && [...residents.values()].some(resident => resident.eligible)) ||
+          [...commuteProgress.values()].some(commute => commute.progress > 0);
+        apartmentLights.forEach(localLight => { localLight.intensity = apartment.visible ? 18 : 0; });
+        let spineSlot: number | null = null;
+        for (const slot of residents.keys()) {
+          if (apartmentRooms.has(slot) && (spineSlot === null || slot < spineSlot)) spineSlot = slot;
+        }
+        if (apartmentSpine && apartmentSpinePath && spineSlot !== null && spineSlot !== apartmentSpineSlot) {
+          const home = apartmentRooms.get(spineSlot)!.home;
+          apartmentSpinePath.points[2].z = home.z + 1;
+          apartmentSpinePath.points[3].z = home.z + .68;
+          apartmentSpinePath.points[4].set(home.x, .14, home.z + .68);
+          apartmentSpine.geometry.setFromPoints(apartmentSpinePath.getPoints(48));
+          apartmentSpine.computeLineDistances();
+          apartmentSpineSlot = spineSlot;
+        }
+        if (apartmentSpine) (apartmentSpine.material as THREE.ShaderMaterial).uniforms.offset.value =
+          reducedMotion || simulation.commuteMotion === false ? 0 : elapsed * .3;
+        for (const [slot, room] of apartmentRooms) {
+          const progress = commuteProgress.get(slot)?.progress ?? 0;
+          room.group.visible = residents.has(slot);
+          room.wire.visible = residents.has(slot) && progress > 0 && progress < 1;
+          (room.wire.material as THREE.ShaderMaterial).uniforms.offset.value =
+            reducedMotion || simulation.commuteMotion === false ? 0 : elapsed * .3;
+        }
+      }
       const animationTime = elapsed;
       if (signMascot) signMascot.animate(animationTime, reducedMotion);
       for (const { figure, baseY, baseRotation, motion } of ambientCharacterMotions) {
@@ -2861,16 +2983,28 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       chairs.forEach(chair => { chair.visible = true; });
       agentMeshes.forEach((model, index) => {
         const agent: Agent = simulation.agents[index];
-        model.group.visible = model.shadow.visible = !!agent && (!isLive || isSlotActive(index));
+        const commute = commuteProgress.get(index);
+        model.group.visible = model.shadow.visible = !!agent && (!isLive || isSlotActive(index) || !!commute);
         if (!model.group.visible) {
           if (model.halo) model.halo.visible = false;
           if (model.mugSteam) model.mugSteam.visible = false;
           return;
         }
         const position = interpolatePosition(previousPositions[index], agent, alpha);
+        const room = apartmentRooms.get(index);
+        if (room && commute && commute.progress > 0) {
+          if (Math.hypot(room.path.points[0].x - position.x, room.path.points[0].z - position.z) > .02) {
+            room.path.points[0].set(position.x, .14, position.z);
+            room.wire.geometry.setFromPoints(room.path.getPoints(48));
+            room.wire.computeLineDistances();
+          }
+          const point = room.path.getPoint(commute.progress);
+          position.x = point.x;
+          position.z = point.z;
+        }
         const atDesk = isLive && agent.target.x === agentDeskPositions[index]?.x &&
           agent.target.z === agentDeskPositions[index]?.z;
-        const seated = isLive && agent.state === "idle" &&
+        const seated = isLive && !commute?.progress && agent.state === "idle" &&
           (atDesk || (agent.meetingSeated || !defaultDeskSlots.has(index)) && isLoungeSeat(agent.target, environment));
         model.idleBlend = THREE.MathUtils.damp(model.idleBlend, agent.state === "idle" ? 1 : 0, 5, frameDelta);
         const activityMotion = isLive && agent.state === "working" && agent.activity !== "celebrating"
@@ -2901,8 +3035,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         model.shadow.scale.setScalar(index === selectedAgent && isLive ? 1.22 : 1);
         (model.shadow.material as THREE.MeshBasicMaterial).opacity =
           (index === selectedAgent && isLive ? 0.7 : 0.54) * (0.72 + daylightShadow * 0.28);
+        const commuting = !!commute && commute.progress > 0 && commute.progress < 1;
         if (model.halo) {
-          model.halo.visible = index === selectedAgent && agent.x < 50;
+          model.halo.visible = (index === selectedAgent || commuting) && agent.x < 50;
           if (model.halo.visible) {
             model.halo.position.set(position.x, 0.105, position.z);
             model.halo.scale.setScalar(reducedMotion ? 1 : 1 + Math.sin(animationTime * 2.4) * 0.045);
@@ -2926,7 +3061,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           model.mugSteam.visible = isSlotActive(index) && agent.state === "idle" && !seated;
           model.mugSteam.position.x = model.facing === "left" ? -0.35 : 0.35;
         }
-        const motionState = agent.activity === "celebrating" ? "idle" :
+        if (commuting && room) {
+          const direction = room.path.getTangent(commute!.progress);
+          model.facing = direction.x < 0 ? "left" : "right";
+        }
+        const motionState = commuting ? "moving" : agent.activity === "celebrating" ? "idle" :
           agent.state === "working" ? agent.activity ?? "working" : agent.state === "idle" ? "idle" : "moving";
         const pose = characterPoseFor(motionState, seated, animationTime, index, reducedMotion, model.characterDefinition);
         const authored = model.authoredArt;
@@ -2955,8 +3094,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         speck.position.y = 2.2 + (reducedMotion ? 0 : Math.sin(animationTime * 1.2 + i * 2.1) * 0.15);
         speck.visible = busy || i % 3 === 0;
       });
-      if (focusIndex !== null && isSlotActive(focusIndex) && !focusCameraPanned) {
-        const agent = simulation.agents[focusIndex];
+      if (focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) && !focusCameraPanned) {
+        const agent = agentMeshes[focusIndex].group.position;
         const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
         panX = THREE.MathUtils.lerp(panX, THREE.MathUtils.clamp(agent.x + cameraInteraction.focus.horizontalOffset,
           -cameraInteraction.focus.panBounds[0], cameraInteraction.focus.panBounds[0]), easing);
@@ -2991,14 +3130,15 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         appliedCameraTilt = cameraTilt;
       }
       const focusedAgent = focusIndex === null ? undefined : simulation.agents[focusIndex];
-      const focusActive = !!depthFocus && focusIndex !== null && isSlotActive(focusIndex) &&
+      const focusActive = !!depthFocus && focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) &&
         !focusCameraPanned && focusedAgent !== undefined && focusedAgent.x < 50;
       focusBlend = THREE.MathUtils.lerp(focusBlend, focusActive ? 1 : 0,
         reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 6));
       if (!contextLost) {
         if (depthFocus && focusedAgent && focusBlend > 0.005) {
           const placement = stationPlacements.find((item) => item.slot === focusIndex);
-          const focusPoint = new THREE.Vector3(focusedAgent.x, 0.9, focusedAgent.z);
+          const visualPosition = agentMeshes[focusIndex!].group.position;
+          const focusPoint = new THREE.Vector3(visualPosition.x, 0.9, visualPosition.z);
           if (placement) {
             focusPoint.x = (focusPoint.x + placement.position.x) / 2;
             focusPoint.z = (focusPoint.z + placement.position.z) / 2;
@@ -3009,6 +3149,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     },
     dispose() {
       observer.disconnect();
+      motionPreference.removeEventListener("change", updateMotionPreference);
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);
@@ -3039,6 +3180,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         if (object instanceof THREE.Points) {
           object.geometry.dispose();
           object.material.dispose();
+        }
+        if (object instanceof THREE.Line) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach(item => item.dispose());
         }
       });
       beamTexture.dispose();

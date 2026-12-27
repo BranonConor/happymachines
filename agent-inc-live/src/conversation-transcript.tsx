@@ -3,7 +3,8 @@ import type { AgentPlanStep, AgentTask, AgentTaskEventType, AgentTraceStep, Meet
 import type { ModelProfile } from "../../server/providers";
 import { taskHasReviewableChanges, taskReviewHasLaterCodeChanges, taskVerificationSequence, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
 import { findOverlappingTasks } from "./task-conflicts";
-import { agentPortrait, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import type { CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import { ResidentSprite } from "./resident-sprite";
 import { SafeMarkdown } from "./markdown";
 import { AppButton, IconButton } from "./controls";
 import { clearStreamedMessage, getStreamedMessage, subscribeToStreamedMessage } from "./streamed-message-store";
@@ -44,6 +45,7 @@ type Props = {
   messages: readonly Message[];
   name: string;
   artId: CharacterAppearanceRef;
+  characterId?: string;
   trace?: readonly AgentTraceStep[];
   tasks?: readonly AgentTask[];
   relatedTasks?: readonly AgentTask[];
@@ -63,7 +65,7 @@ type Props = {
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
-  sessionId, messages, name, artId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
+  sessionId, messages, name, artId, characterId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
   onReviewTask, onRunAutomatedReview, onSaveTaskReview, onStartTaskRevision,
   onDismissDelegationProposal, onOpenTeammate,
 }: Props) {
@@ -172,7 +174,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
           className={`conversation-message ${message.role}${continuesSpeaker ? " message-continuation" : ""} gap-2`} key={message.id}>
           {!continuesSpeaker && <div className={`conversation-message-author${message.role === "user" ? " is-user" : ""}`}>
             {startsAssistantRun && <MessageAvatar className={`message-avatar rounded-none bg-transparent${message.pending ? " message-avatar-entering" : ""}`}>
-              <img src={agentPortrait(artId)} alt="" width="28" height="28" />
+              <ResidentSprite appearance={artId} characterId={characterId} front head className="message-headshot" />
             </MessageAvatar>}
             <span>{message.role === "user" ? "You" : message.role === "system" ? "Office" : name}{message.pending ? " · Streaming" : ""}</span>
           </div>}

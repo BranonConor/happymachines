@@ -61,6 +61,7 @@ test("immersive organization stages and safely saves real delegation scopes", {
         if (url.pathname === "/api/state") return new Promise<void>(() => {});
         if (url.pathname === "/api/connections") return route.fulfill({ json: [] });
         if (url.pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
+        if (url.pathname === "/api/create") return route.fulfill({ status: 500, json: { error: "Synthetic creation failure" } });
         if (url.pathname === "/api/persona-delegation-team") {
           saveCount++;
           const body = route.request().postDataJSON() as { personaId: string; memberIds: string[] | null; expectedMembers: string[] | null };
@@ -80,12 +81,69 @@ test("immersive organization stages and safely saves real delegation scopes", {
       await page.evaluate(theme => document.documentElement.setAttribute("data-office-theme", theme), colorScheme);
       await page.waitForFunction(() => !!window.syntheticOrgFeed);
       await page.evaluate(snapshot => window.syntheticOrgFeed.onmessage({ data: JSON.stringify(snapshot) }), saved);
+      await page.getByRole("button", { name: "Add agent", exact: true }).click();
+      assert.equal(await page.getByRole("region", { name: "Agents and conversations" }).count(), 0);
+      assert.equal(await page.getByRole("region", { name: "Add an agent" }).isVisible(), true);
+      assert.equal(await page.getByRole("combobox", { name: "Choose an office repository" }).innerText(), "No project yet");
+      if (process.env.HM_ORG_SPACE_SCREENSHOTS) {
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: `${process.env.HM_ORG_SPACE_SCREENSHOTS}/new-agent-${width}-${colorScheme}.png` });
+      }
+      await page.getByLabel("Name", { exact: true }).fill("Synthetic coworker");
+      await page.getByLabel("Instructions", { exact: true }).fill("Preserve this draft.");
+      await page.getByRole("button", { name: "Create agent" }).click();
+      await page.getByRole("region", { name: "Add an agent" }).getByRole("alert").getByText("Synthetic creation failure").waitFor();
+      assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Synthetic coworker");
+      assert.equal(await page.getByRole("region", { name: "Add an agent" }).locator("textarea").last().inputValue(), "Preserve this draft.");
+      await page.getByRole("button", { name: "Back to agents" }).click();
+      const avatar = page.locator(".worker-headshot").first();
+      await avatar.waitFor();
+      await page.waitForFunction(() => {
+        const canvas = document.querySelector(".worker-headshot") as HTMLCanvasElement | null;
+        if (!canvas) return false;
+        return canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0);
+      });
+      const expectedHeadshot = await page.evaluate(async () => {
+        const image = new Image();
+        image.src = "/assets/hd2d/happymachines-assets/candidates/characters/teammate-mint-work-typing-review-01.png";
+        await image.decode();
+        const frame = document.createElement("canvas");
+        frame.width = frame.height = 48;
+        const context = frame.getContext("2d")!;
+        context.drawImage(image, 0, 0, 48, 48, 0, 0, 48, 48);
+        const pixels = context.getImageData(0, 0, 48, 48).data;
+        let left = 48, right = -1, top = 48, bottom = -1;
+        for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) {
+          if (!pixels[(y * 48 + x) * 4 + 3]) continue;
+          left = Math.min(left, x); right = Math.max(right, x);
+          top = Math.min(top, y); bottom = Math.max(bottom, y);
+        }
+        const size = Math.min(48, Math.max(right - left + 1, Math.ceil((bottom - top + 1) * .5)));
+        const x = Math.max(0, Math.min(48 - size, Math.round((left + right + 1 - size) / 2)));
+        const y = Math.max(0, Math.min(48 - size, top));
+        const expected = document.createElement("canvas");
+        expected.width = expected.height = 32;
+        const crop = expected.getContext("2d")!;
+        crop.imageSmoothingEnabled = false;
+        crop.drawImage(frame, x, y, size, size, 0, 0, 32, 32);
+        return expected.toDataURL();
+      });
+      await page.waitForFunction(expected =>
+        (document.querySelector(".worker-headshot") as HTMLCanvasElement).toDataURL() === expected, expectedHeadshot);
+      assert.equal(await page.locator(".worker-headshot").evaluateAll(canvases => canvases.every(element => {
+        const canvas = element as HTMLCanvasElement;
+        return canvas.width === 32 && canvas.height === 32 &&
+          canvas.getContext("2d")!.getImageData(0, 0, 32, 32).data.some((value, index) => index % 4 === 3 && value > 0);
+      })), true, "authored and legacy roster portraits contain head crops");
+      if (process.env.HM_ORG_SPACE_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_ORG_SPACE_SCREENSHOTS}/people-${width}-${colorScheme}.png` });
       const open = async () => {
         await page.getByRole("button", { name: /Manage agents/ }).click();
         await page.getByRole("tab", { name: "Organization" }).click();
         await page.getByRole("region", { name: "Organization editor" }).waitFor();
       };
-      await open();
+      await page.getByRole("tab", { name: "Organization" }).click();
+      await page.getByRole("region", { name: "Organization editor" }).waitFor();
       const space = page.getByRole("region", { name: "Organization editor" });
       const graph = space.getByLabel("Delegation canvas", { exact: true });
       const viewport = space.getByRole("region", { name: "Pan delegation canvas" });
@@ -98,12 +156,16 @@ test("immersive organization stages and safely saves real delegation scopes", {
       assert.deepEqual(await page.locator(".top-stats button").allTextContents(), ["", "", ""]);
       const help = page.getByRole("button", { name: "Organization canvas help" });
       await help.focus();
-      assert.equal(await page.getByRole("tooltip").isVisible(), true);
+      assert.equal(await page.getByRole("dialog", { name: "Organization canvas help" }).count(), 0);
       await help.click();
       assert.equal(await help.getAttribute("aria-expanded"), "true");
+      assert.equal(await page.getByRole("dialog", { name: "Organization canvas help" }).isVisible(), true);
+      await viewport.click({ position: { x: 8, y: 450 } });
+      assert.equal(await help.getAttribute("aria-expanded"), "false");
+      await help.click();
       await page.keyboard.press("Escape");
       assert.equal(await help.getAttribute("aria-expanded"), "false");
-      assert.equal(await page.getByRole("tooltip").isVisible(), false);
+      await page.getByRole("dialog", { name: "Organization canvas help" }).waitFor({ state: "hidden" });
       assert.equal(await space.isVisible(), true);
       await page.getByRole("heading", { name: "Organization" }).focus();
       assert.ok(await graph.locator('[data-org-link="avery:blair"]').getAttribute("d"));
@@ -134,6 +196,16 @@ test("immersive organization stages and safely saves real delegation scopes", {
       }
       const grip = graph.getByRole("button", { name: "Move Avery" });
       const node = graph.locator('[data-org-node="avery"]');
+      const scale = await graph.locator(".org-graph-world").evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a);
+      assert.ok(scale > 0 && scale <= 1);
+      const viewportBox = await viewport.boundingBox();
+      assert.ok(viewportBox);
+      for (const card of await graph.locator(".org-person-card").all()) {
+        const box = await card.boundingBox();
+        assert.ok(box && box.x >= viewportBox.x && box.y >= viewportBox.y &&
+          box.x + box.width <= viewportBox.x + viewportBox.width &&
+          box.y + box.height <= viewportBox.y + viewportBox.height, "initial view fits every card");
+      }
       const left = await node.evaluate(element => parseFloat((element as HTMLElement).style.left));
       await grip.focus(); await page.keyboard.press("ArrowRight");
       assert.equal(await node.evaluate(element => parseFloat((element as HTMLElement).style.left)), left + 16);
@@ -142,8 +214,8 @@ test("immersive organization stages and safely saves real delegation scopes", {
         assert.ok(gripBox);
         if (width < 500) {
           const cdp = await page.context().newCDPSession(page);
-          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: gripBox.x + 22, y: gripBox.y + 22 }] });
-          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: gripBox.x + 42, y: gripBox.y + 42 }] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: gripBox.x + gripBox.width / 2, y: gripBox.y + gripBox.height / 2 }] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: gripBox.x + gripBox.width / 2 + 20, y: gripBox.y + gripBox.height / 2 + 20 }] });
           await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
           await cdp.detach();
         } else {
@@ -160,22 +232,26 @@ test("immersive organization stages and safely saves real delegation scopes", {
           }
           await page.mouse.up();
         }
-        assert.equal(await node.evaluate(element => parseFloat((element as HTMLElement).style.left)), left + 36);
+        assert.ok(Math.abs(await node.evaluate(element => parseFloat((element as HTMLElement).style.left)) - (left + 16 + 20 / scale)) < .1);
       }
+      await graph.getByRole("button", { name: "Arrange nodes" }).click();
       {
         const sourceBox = await graph.getByRole("button", { name: "Connect from Avery" }).boundingBox();
         const targetBox = await graph.locator('[data-org-node="blair"]').boundingBox();
         assert.ok(sourceBox && targetBox);
+        const target = { x: Math.max(viewportBox.x + 1, targetBox.x - 8), y: targetBox.y + targetBox.height / 2 };
         if (width < 500) {
           const cdp = await page.context().newCDPSession(page);
-          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: sourceBox.x + 22, y: sourceBox.y + 22 }] });
-          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: targetBox.x + targetBox.width / 2, y: targetBox.y + targetBox.height / 2 }] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: sourceBox.x + sourceBox.width / 2, y: sourceBox.y + sourceBox.height / 2 }] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [target] });
+          await page.waitForFunction(() => document.querySelector('[data-org-node="blair"]')?.getAttribute("data-link-target") === "true");
           await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
           await cdp.detach();
         } else {
           await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
           await page.mouse.down();
-          await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, { steps: 5 });
+          await page.mouse.move(target.x, target.y, { steps: 5 });
+          await page.waitForFunction(() => document.querySelector('[data-org-node="blair"]')?.getAttribute("data-link-target") === "true");
           await page.mouse.up();
         }
         assert.equal(await graph.locator('[data-org-link="avery:blair"]').count(), 0);
@@ -184,8 +260,8 @@ test("immersive organization stages and safely saves real delegation scopes", {
       }
       await graph.getByRole("button", { name: "Connect from Avery" }).click();
       await graph.getByRole("button", { name: "Remove connection to Blair" }).click();
-      assert.equal(await graph.locator('[data-org-node="avery"] .org-role').innerText(), "Manager",
-        "draft connections do not change the committed role");
+      assert.equal(await graph.locator('[data-org-node="avery"] .org-role').count(), 0,
+        "role preview reflects draft connections");
       assert.equal(saveCount, 0, "link changes are staged");
       await page.getByRole("button", { name: "Cancel organization changes" }).click();
       assert.equal(saveCount, 0, "cancel never saves");
@@ -298,47 +374,139 @@ test("immersive organization stages and safely saves real delegation scopes", {
         agents: Array.from({ length: 16 }, (_, index) => ({ ...initial.agents[0], id: `agent-${index}`,
           personaId: `agent-${index}`, sessionId: `session-${index}`, name: `Agent ${index}`, deskIndex: index })),
         personas: Array.from({ length: 15 }, (_, index) => ({ ...initial.personas![0], id: `agent-${index}`,
-          name: `Agent ${index}`, teamMemberIds: [] })) };
+          name: `Agent ${index}`, teamMemberIds: index < 4 ? [`agent-${index + 1}`] :
+            index === 6 ? ["agent-4"] : index === 7 ? ["agent-8"] : index === 8 ? ["agent-7"] : [] })) };
       await page.evaluate(snapshot => window.syntheticOrgFeed.onmessage({ data: JSON.stringify(snapshot) }), crowded);
       await page.getByRole("tab", { name: "Organization" }).click();
       assert.equal(await graph.locator("[data-org-node]").count(), 16);
       assert.equal(await graph.getByRole("button", { name: "Connect from Agent 15" }).isDisabled(), true);
       assert.equal(await graph.getByRole("button", { name: "Move Agent 15" }).isDisabled(), true);
-      assert.ok(await viewport.evaluate(element => element.scrollHeight > element.clientHeight));
-      const box = await viewport.boundingBox();
-      assert.ok(box);
+      assert.equal(await graph.locator('[data-org-node="agent-0"] .org-node-input svg').count(), 1);
+      assert.equal(await graph.locator('[data-org-link="agent-7:agent-8"]').count(), 1);
+      assert.equal(await graph.locator('[data-org-link="agent-8:agent-7"]').count(), 1);
+      const positionsBeforeDraft = await graph.locator("[data-org-node]").evaluateAll(nodes =>
+        nodes.map(node => [(node as HTMLElement).style.left, (node as HTMLElement).style.top]));
+      await graph.getByRole("button", { name: "Connect from Agent 6" }).click();
+      assert.equal(await graph.getByRole("button", { name: "Connect to Agent 0" }).isEnabled(), true);
+      await graph.getByRole("button", { name: "Connect to Agent 0" }).click();
+      assert.equal(await graph.locator('[data-org-link="agent-6:agent-0"]').count(), 1);
+      assert.deepEqual(await graph.locator("[data-org-node]").evaluateAll(nodes =>
+        nodes.map(node => [(node as HTMLElement).style.left, (node as HTMLElement).style.top])), positionsBeforeDraft,
+      "editing a multi-parent graph does not move its nodes");
+      const fittedScale = await graph.locator(".org-graph-world").evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a);
+      const fitBounds = await viewport.boundingBox();
+      assert.ok(fitBounds);
+      for (const card of await graph.locator(".org-person-card").all()) {
+        const bounds = await card.boundingBox();
+        assert.ok(bounds && bounds.x >= fitBounds.x && bounds.y >= fitBounds.y &&
+          bounds.x + bounds.width <= fitBounds.x + fitBounds.width &&
+          bounds.y + bounds.height <= fitBounds.y + fitBounds.height, "all 16 cards fit initially");
+      }
       if (width < 500) {
         const cdp = await page.context().newCDPSession(page);
-        const x = box.x + box.width - 12;
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: box.y + 650 }] });
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: box.y + 450 }] });
+        const y = fitBounds.y + fitBounds.height - 160;
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ id: 1, x: 90, y }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ id: 1, x: 90, y }, { id: 2, x: 160, y }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ id: 1, x: 60, y }, { id: 2, x: 190, y }] });
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await cdp.detach();
       } else {
-        await page.mouse.move(box.x + box.width - 12, box.y + 650);
+        await page.mouse.move(fitBounds.x + fitBounds.width / 2, fitBounds.y + fitBounds.height / 2);
+        await page.keyboard.down("Control");
+        await page.mouse.wheel(0, -80);
+        await page.keyboard.up("Control");
+      }
+      await page.waitForFunction(previous => new DOMMatrix(getComputedStyle(document.querySelector(".org-graph-world")!).transform).a > previous, fittedScale);
+      await graph.getByRole("button", { name: "Arrange nodes" }).click();
+      const zoomForPan = async () => {
+        await viewport.focus();
+        for (let index = 0; index < 17; index++) await page.keyboard.press("+");
+      };
+      await zoomForPan();
+      assert.ok(await viewport.evaluate(element => element.scrollHeight > element.clientHeight));
+      const zoomAnchor = await viewport.evaluate(element => {
+        element.scrollTo(200, 200);
+        const bounds = element.getBoundingClientRect();
+        const x = Math.min(120, bounds.width / 2), y = Math.min(150, bounds.height / 2);
+        const world = element.querySelector(".org-graph-world")!;
+        const scale = new DOMMatrix(getComputedStyle(world).transform).a;
+        const before = { x: (element.scrollLeft + x) / scale, y: (element.scrollTop + y) / scale };
+        for (let i = 0; i < 3; i++) element.dispatchEvent(new WheelEvent("wheel", {
+          bubbles: true, cancelable: true, ctrlKey: true, deltaY: 15,
+          clientX: bounds.left + x, clientY: bounds.top + y,
+        }));
+        return { ...before, pointerX: x, pointerY: y };
+      });
+      await page.waitForTimeout(100);
+      const actualAnchor = await viewport.evaluate((element, anchor) => {
+        const scale = new DOMMatrix(getComputedStyle(element.querySelector(".org-graph-world")!).transform).a;
+        return { x: (element.scrollLeft + anchor.pointerX) / scale, y: (element.scrollTop + anchor.pointerY) / scale };
+      }, zoomAnchor);
+      assert.ok(Math.abs(actualAnchor.x - zoomAnchor.x) < 2 && Math.abs(actualAnchor.y - zoomAnchor.y) < 2,
+        "consecutive zoom events retain the point under the pointer");
+      await viewport.evaluate(element => element.scrollTo(0, 0));
+      const box = await viewport.boundingBox();
+      assert.ok(box);
+      const panStart = await viewport.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        for (let y = bounds.bottom - 30; y > bounds.top + 220; y -= 30) {
+          for (let x = bounds.right - 20; x > bounds.left + 10; x -= 30) {
+            const hit = document.elementFromPoint(x, y);
+            if (hit && element.contains(hit) && !hit.closest("[data-org-node]")) return { x, y };
+          }
+        }
+        return null;
+      });
+      assert.ok(panStart, "canvas has blank space for panning");
+      if (width < 500) {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [panStart] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: panStart.x, y: panStart.y - 200 }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await cdp.detach();
+      } else {
+        await page.mouse.move(panStart.x, panStart.y);
         await page.mouse.down();
-        await page.mouse.move(box.x + box.width - 12, box.y + 450, { steps: 5 });
+        await page.mouse.move(panStart.x, panStart.y - 200, { steps: 5 });
         await page.mouse.up();
       }
       assert.ok(await viewport.evaluate(element => element.scrollTop > 0), "background gesture pans the crowded canvas");
       await graph.getByRole("button", { name: "Arrange nodes" }).click();
       assert.equal(await viewport.evaluate(element => element.scrollTop), 0);
+      await zoomForPan();
       await page.mouse.move(box.x + box.width - 12, box.y + 450);
       await page.mouse.wheel(0, 180);
       await page.waitForFunction(() => document.querySelector('[aria-label="Pan delegation canvas"]')!.scrollTop > 0);
       assert.equal(await page.evaluate(() => window.scrollY), 0);
       await graph.getByRole("button", { name: "Arrange nodes" }).click();
+      await zoomForPan();
       await page.mouse.move(box.x + box.width - 12, box.y + 450);
       await page.keyboard.down("Shift");
       await page.mouse.wheel(0, 120);
       await page.keyboard.up("Shift");
       await page.waitForFunction(() => document.querySelector('[aria-label="Pan delegation canvas"]')!.scrollLeft > 0);
       await graph.getByRole("button", { name: "Arrange nodes" }).click();
+      await zoomForPan();
       await viewport.focus();
       await page.keyboard.press("ArrowDown");
       await page.waitForFunction(() => document.querySelector('[aria-label="Pan delegation canvas"]')!.scrollTop > 0);
       await page.keyboard.press("Escape");
       await page.getByRole("tab", { name: "People" }).waitFor();
+      const rosterScroll = page.locator("#system-panel .activity-list-scroll");
+      const rosterTabs = page.getByRole("tablist", { name: "Agent views" });
+      assert.ok(await rosterScroll.evaluate(element => element.scrollHeight > element.clientHeight));
+      await rosterScroll.evaluate(element => { element.scrollTop = 100; });
+      const tabTop = (await rosterTabs.boundingBox())!.y;
+      await rosterScroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      assert.ok(await rosterScroll.evaluate(element => element.scrollTop > 0));
+      const bottomTabTop = (await rosterTabs.boundingBox())!.y;
+      assert.ok(Math.abs(bottomTabTop - tabTop) <= 1, `roster tabber stays fixed while scrolling (${tabTop} → ${bottomTabTop})`);
+      const tabBackground = await rosterTabs.evaluate(element => {
+        const background = getComputedStyle(element, "::before");
+        return { color: background.backgroundColor, left: background.left, right: background.right };
+      });
+      assert.equal(tabBackground.color.endsWith(", 0)") || tabBackground.left !== "-16px" || tabBackground.right !== "-16px",
+        false, `sticky background covers the side margins: ${JSON.stringify(tabBackground)}`);
       assert.deepEqual(errors, []);
       await page.close();
     }

@@ -21,6 +21,8 @@ export function createLiveWorldScene(environment: WorldEnvironmentDefinition, cl
     time: simulationSecondsForClockTime(clockTime, environment.daylightMotion),
     agents: Array.from({ length: lastDeskSlot + 1 }, (_, id) => makeAgent(id)),
     activeAgentSlots: [],
+    visualResidents: [],
+    commuteMotion: true,
     workflowIndicators: true,
   };
 }

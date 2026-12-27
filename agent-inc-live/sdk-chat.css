@@ -153,7 +153,10 @@
 .access-details .ui-toggle-row { margin-top: 6px; }
 .permission-buttons button:disabled { opacity: .5; cursor: not-allowed; }
 .worker-avatar { width: 42px; height: 42px; overflow: hidden; }
-.worker-avatar img { width: 100%; height: 100%; }
+.worker-avatar img, .worker-avatar canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+.message-headshot { width: 24px; height: 24px; image-rendering: pixelated; }
+.former-headshot { width: 36px; height: 36px; image-rendering: pixelated; }
+.profile-headshot { width: 42px; height: 42px; image-rendering: pixelated; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .conversation-composer small { display: block; margin-top: 7px; }
 .conversation-composer .queued-prompts { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;

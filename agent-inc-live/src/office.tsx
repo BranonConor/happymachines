@@ -39,7 +39,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
 import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { MenuIcon, Settings2Icon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon, InfoIcon } from "lucide-react";
+import { MenuIcon, Settings2Icon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon, InfoIcon, CameraIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Meeting as ServerMeeting, type Room as ServerRoom } from "../../server/types";
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
 import { DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
@@ -53,7 +53,8 @@ import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
 import { Homes } from "./homes";
-import { applyShift, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
+import { ResidentSprite } from "./resident-sprite";
+import { applyShift, homeEligible, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
 import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "./live-world-simulation";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { findOverlappingTasks } from "./task-conflicts";
@@ -617,7 +618,6 @@ function LiveOffice() {
   const [teamSaving, setTeamSaving] = useState(false);
   const [orgMode, setOrgMode] = useState(false);
   const [orgHelpOpen, setOrgHelpOpen] = useState(false);
-  const [orgHelpDismissed, setOrgHelpDismissed] = useState(false);
   const [orgSaveStatus, setOrgSaveStatus] = useState("");
   const orgModeRef = useRef(false);
   const orgSaveLock = useRef(false);
@@ -831,6 +831,11 @@ function LiveOffice() {
   cameraTiltRef.current = cameraTilt;
   const [homeProjection, setHomeProjection] = useState<HomeProjection | null>(null);
   const [commuteEffects, setCommuteEffects] = useState(true);
+  const commuteEffectsRef = useRef(commuteEffects);
+  useEffect(() => {
+    commuteEffectsRef.current = commuteEffects;
+    if (sceneRef.current) sceneRef.current.commuteMotion = commuteEffects;
+  }, [commuteEffects]);
   const projectCommute = useCallback((slot: number) => worldRef.current?.projectDesk(slot) ?? null, []);
   const reportSceneFailure = useRef<((error: unknown) => void) | null>(null);
   const refreshWorld = useRef<((room: SdkRoom, updateAppearance?: boolean) => void) | null>(null);
@@ -1812,6 +1817,7 @@ function LiveOffice() {
     setSceneAvailability(null);
     const scene = createLiveWorldScene(activeEnvironment,
       timeLockedRef.current ? sceneClockRef.current ?? localClockTime() : localClockTime());
+    scene.commuteMotion = commuteEffectsRef.current;
     sceneRef.current = scene;
     const occupied: boolean[] = [];
     let activity = new Map<number, WorldActivityIntent | null>();
@@ -1871,6 +1877,11 @@ function LiveOffice() {
         for (const workstation of workstations) actors[workstation.slot] = workstation.actor;
         actorsRef.current = actors;
         activity = reconcileLiveWorldScene(scene, workstations, occupied, activeEnvironment, now);
+        scene.visualResidents = workstations.flatMap(workstation => workstation.actor ? [{
+          slot: workstation.slot,
+          identity: workstation.actor.key,
+          eligible: homeEligible(scene, workstation),
+        }] : []);
         const homes = applyShift(scene, workstations, now);
         projectedOfficeHours = isOfficeHours(now);
         const residents = workstations.flatMap(({ slot, actor }) => {
@@ -4088,14 +4099,14 @@ function LiveOffice() {
                     <span ref={timeValueRef} id="office-time-value" className="time-value">{daylight.label}</span>
                     <span className="time-arrow" aria-hidden="true"><ChevronDownIcon /></span>
                   </span>
-                  <span id="office-time-mode" className="sr-only">{timeLocked ? "Lighting locked" : "Following local time"}</span>
+                  <span id="office-time-mode" className="sr-only">{timeLocked ? "Scene time locked" : "Following local time"}</span>
                 </PopoverTrigger>
                 <PopoverContent side="bottom" className="time-popover" align="start" sideOffset={8} aria-label="Office time settings">
                 <div className="time-popover-heading">
-                  <div><PopoverTitle>Office time</PopoverTitle><span className="time-mode">{timeLocked ? "Lighting locked" : "Following local time"}</span></div>
+                  <div><PopoverTitle>Office time</PopoverTitle><span className="time-mode">{timeLocked ? "Scene time locked" : "Following local time"}</span></div>
                   <span ref={timePopoverValueRef} className="time-popover-value">{daylight.label}</span>
                 </div>
-                <span className="time-slider-label">Preview lighting</span>
+                <span className="time-slider-label">Preview scene time</span>
                 <Slider ref={timeSliderRef} className="time-slider"
                   min={0} max={1410} step={30} value={timeSliderValue}
                   getThumbAriaLabel={() => "Time of day"}
@@ -4118,7 +4129,7 @@ function LiveOffice() {
                 <div className="time-slider-endpoints" aria-hidden="true"><span>00:00</span><span>12:00</span><span>23:30</span></div>
                 <AppButton variant="outline" className="time-lock-toggle" type="button" aria-pressed={timeLocked}
                   onClick={() => setTimeLocked(locked => !locked)}>
-                  {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Return to local time" : "Lock lighting"}
+                  {timeLocked ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}{timeLocked ? "Return to local time" : "Lock scene time"}
                 </AppButton>
                 <div className="time-effects-row"><span>Commute effects</span><Toggle label="Commute effects" checked={commuteEffects}
                   onCheckedChange={setCommuteEffects} /></div>
@@ -4134,17 +4145,16 @@ function LiveOffice() {
         </div>
         <div className="top-stats" aria-hidden={panelOpen} inert={panelOpen}>
           {orgMode ? <>
-            <div className="org-help" data-open={orgHelpOpen} data-dismissed={orgHelpDismissed}
-              onMouseEnter={() => { if (!document.activeElement?.closest(".org-help")) setOrgHelpDismissed(false); }}>
-              <button type="button" aria-label="Organization canvas help" aria-expanded={orgHelpOpen} aria-describedby="org-help-content"
-                onFocus={() => setOrgHelpDismissed(false)}
-                onClick={() => { setOrgHelpDismissed(false); setOrgHelpOpen(open => !open); }}
-                onKeyDown={event => { if (event.key === "Escape" && !orgHelpDismissed) { event.preventDefault(); event.stopPropagation(); setOrgHelpOpen(false); setOrgHelpDismissed(true); } }}><InfoIcon aria-hidden="true" /></button>
-              <div id="org-help-content" role="tooltip">Connections go from the sender below to the recipient above, and control delegation, not reporting lines.
+            <Popover open={orgHelpOpen} onOpenChange={setOrgHelpOpen}>
+              <PopoverTrigger render={<Button type="button" variant="ghost" size="icon" className="hud-action"
+                aria-label="Organization canvas help" />}><InfoIcon aria-hidden="true" /></PopoverTrigger>
+              <PopoverContent className="org-help-content" align="end" sideOffset={8} aria-label="Organization canvas help">
+                Connections go from the sender below to the recipient above, and control delegation, not reporting lines.
                 Repository grants are checked separately. Link changes are drafts until saved.
                 Move cards by dragging or using arrow keys; layout is local to this view, not saved.
-                Use Tab and the canvas arrow keys to reach offscreen nodes. Manage archived agents in People.</div>
-            </div>
+                Use Tab and the canvas arrow keys to reach offscreen nodes. Manage archived agents in People.
+              </PopoverContent>
+            </Popover>
             <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Cancel organization changes"
               title="Discard organization changes" disabled={teamSaving} onClick={() => { setTeamDrafts({}); finishOrg(); }}><XIcon /></Button>
             <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Save organization changes"
@@ -4198,7 +4208,6 @@ function LiveOffice() {
       </Drawer>
       {orgMode && <div className="org-space" role="region" aria-label="Organization editor">
         <div className="org-space-heading"><h1 tabIndex={-1}>Organization</h1>
-          <p>Direct delegation · repository access remains independent</p>
           {orgSaveStatus && <p className="org-space-error" role="alert">{orgSaveStatus}</p>}
           {officeFeedStatus.state !== "live" && <p role="status">Office updates are disconnected. Drafts are kept; reconnect before saving.</p>}
         </div>
@@ -4238,18 +4247,19 @@ function LiveOffice() {
       </div>}
       <div className="layout">
         <section className="world-panel" aria-label="Live Copilot office" aria-hidden={orgMode} inert={orgMode}>
-          {!sceneAvailability && <label className="camera-tilt-control">
-            <span>Camera tilt</span>
-            <input type="range" min="0" max="100" step="1" value={Math.round(cameraTilt * 100)}
-              aria-label="Camera tilt" aria-valuetext={cameraTilt === 0 ? "Overhead" : `${Math.round(cameraTilt * 100)} percent toward floor level`}
-              onChange={event => {
-                const next = Number(event.currentTarget.value) / 100;
+          {!sceneAvailability && <div className="camera-tilt-control">
+            <CameraIcon aria-hidden="true" />
+            <Slider className="camera-tilt-slider" orientation="vertical" min={0} max={100} step={1} value={[Math.round(cameraTilt * 100)]}
+              getThumbAriaLabel={() => "Camera tilt"}
+              getThumbAriaValueText={(_, value) => value === 0 ? "Overhead" : `${value} percent toward floor level`}
+              onValueChange={values => {
+                const next = (Array.isArray(values) ? values[0] : values) / 100;
                 setCameraTilt(next);
                 worldRef.current?.setCameraTilt(next);
                 try { window.localStorage.setItem("hm:camera-tilt:v1", String(next)); } catch { /* Preference remains active for this session. */ }
               }} />
-          </label>}
-          {!sceneAvailability && <Homes residents={(sdkRoom?.agents ?? []).filter(isActive)
+          </div>}
+          {!sceneAvailability && activeEnvironment.id !== "happymachines.office" && <Homes residents={(sdkRoom?.agents ?? []).filter(isActive)
             .filter(agent => isVisibleHome(homeProjection, sdkRoom!.revision, Date.now(),
               { id: agent.id, slot: agent.deskIndex, session: agent.sessionId, archived: agent.archived }))
             .map(agent => ({ slot: agent.deskIndex, name: agentName(sdkRoom, agent), session: agent.sessionId,
@@ -5114,7 +5124,7 @@ function LiveOffice() {
                     if (value === null) return;
                     setNewHireDraft({ ...newHireDraft, project: value === "__no_project__" ? "" : value });
                   }}>
-                    <SelectTrigger size="sm" aria-label="Choose an office repository"><SelectValue placeholder="Choose a repository" /></SelectTrigger>
+                    <SelectTrigger size="sm" aria-label="Choose an office repository"><SelectValue>{newHireDraft.project || "No project yet"}</SelectValue></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__no_project__">No project yet</SelectItem>
                       {(sdkRoom?.projects ?? []).map(project => <SelectItem key={project.repository.fullName}
@@ -5465,7 +5475,7 @@ function LiveOffice() {
                 </div>}
               </section>
             )}
-            {!selectedAgent && !agentCreationPending && tab === "agents" && (
+            {!selectedAgent && !newHireOpen && !agentCreationPending && tab === "agents" && (
               <section className="activity-view conversations-list" aria-label="Agents and conversations">
                 {!sdkRoom ? <div className="org-feed-status" role={officeFeedStatus.state === "interrupted" ? "alert" : "status"}>
                   {officeFeedStatus.state === "interrupted"
@@ -5538,7 +5548,8 @@ function LiveOffice() {
                       onClick={() => selectActor(agent.sessionId)}
                       aria-label={`Open ${name}${agent.archived ? " archived" : ""} conversation${teamRoleDescription ? `, ${teamRoleDescription}` : ""}`}>
                       <span className="worker-avatar" aria-hidden="true">
-                        <img src={agentPortrait(agentArt(sdkRoom, agent))} alt="" width="42" height="42" /></span>
+                        <ResidentSprite appearance={agentArt(sdkRoom, agent)}
+                          characterId={effectiveAgentCharacterDefinitionId(personaFor(sdkRoom, agent) ?? {})} front head className="worker-headshot" /></span>
                       <span className="conversation-row-text">
                         <strong>{name}</strong>
                         <span className="conversation-preview">{last ? <>
@@ -5597,7 +5608,8 @@ function LiveOffice() {
                   <h3 className="former-personas-title">Retired agents</h3>
                   {formerPersonas.map(persona =>
                     <Disclosure.Root className="former-persona" key={persona.id}>
-                      <Disclosure.Trigger><img src={agentPortrait(persona.appearanceId ?? persona.artId)} alt="" width="36" height="36" />
+                      <Disclosure.Trigger><ResidentSprite appearance={persona.appearanceId ?? persona.artId}
+                        characterId={effectiveAgentCharacterDefinitionId(persona)} front head className="former-headshot" />
                         <span>{persona.name} · {((sdkRoom?.assignments ?? [])
                           .filter(assignment => assignment.personaId === persona.id)).length} preserved assignments</span></Disclosure.Trigger>
                       <Disclosure.Panel className="ui-disclosure-panel persona-details">
@@ -5720,7 +5732,8 @@ function LiveOffice() {
                   </section>}
                   <div className="persona-details">
                     <div className="profile-summary panel-section"><div className="persona-heading">
-                      <img src={agentPortrait(agentArt(sdkRoom, selectedAgent))} alt="" width="42" height="42" />
+                      <ResidentSprite appearance={agentArt(sdkRoom, selectedAgent)}
+                        characterId={effectiveAgentCharacterDefinitionId(selectedPersona ?? {})} front head className="profile-headshot" />
                       <div><h3>{agentName(sdkRoom, selectedAgent)}</h3>
                         {selectedPersona && <span>{[selectedPersona.profile.title, selectedPersona.profile.rank,
                           appearanceName(selectedPersona.appearanceId ?? characterAppearanceFor(selectedPersona.artId).id)]
@@ -5811,6 +5824,7 @@ function LiveOffice() {
                     </div>}>
                     <ConversationTranscript sessionId={selectedAgent.sessionId} messages={displayedMessages}
                       name={agentName(sdkRoom, selectedAgent)} artId={agentArt(sdkRoom, selectedAgent)}
+                      characterId={effectiveAgentCharacterDefinitionId(selectedPersona ?? {})}
                       trace={selectedAgent.trace}
                       onDismissDelegationProposal={async (taskId, proposalId) =>
                         act("delegation-proposal-dismiss", { taskId, proposalId })}
@@ -5862,8 +5876,8 @@ function LiveOffice() {
                         act("task-revision", { taskId, requestId })} />
                     </Suspense>
                     {selectedAgent.accessRequest && <div className="conversation-message assistant access-message">
-                      <img className="message-avatar" src={agentPortrait(agentArt(sdkRoom, selectedAgent))}
-                        alt="" width="28" height="28" />
+                      <ResidentSprite appearance={agentArt(sdkRoom, selectedAgent)}
+                        characterId={effectiveAgentCharacterDefinitionId(selectedPersona ?? {})} front head className="message-avatar" />
                       <span>{selectedActor?.name}</span>
                       <div className="message-bubble">
                         <section className="access-card" role="group"

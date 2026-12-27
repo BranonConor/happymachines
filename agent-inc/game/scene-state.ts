@@ -1,4 +1,5 @@
 import type { Point } from "./geometry";
+import type { VisualResident } from "./visual-commute";
 
 /** Renderable actor states shared by the game and the live agent office. */
 export type SceneAgentState = "idle" | "walking" | "working" | "returning";
@@ -55,6 +56,9 @@ export type GameWorldSceneState = WorldSceneBase & {
 export type LiveWorldSceneState = WorldSceneBase & {
   mode: "live";
   activeAgentSlots: number[];
+  /** Visual-only shift preview; it never changes the harness or work schedule. */
+  visualResidents?: VisualResident[];
+  commuteMotion?: boolean;
   workflowIndicators: boolean;
 };
 

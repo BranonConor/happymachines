@@ -42,7 +42,7 @@ export function Organization({ members, meetings, open, renderEditor, drafts, on
   };
 
   return <section ref={root} className={`org-chart ${immersive ? "org-chart-immersive" : ""}`} aria-label="Organization chart">
-    <OrganizationCanvas members={graphMembers} roles={organizationRoles(members)} drafts={drafts} disabled={graphDisabled} open={open} immersive={immersive}
+    <OrganizationCanvas members={graphMembers} roles={organizationRoles(graphMembers)} drafts={drafts} disabled={graphDisabled} open={open} immersive={immersive}
       selected={selected?.id} onEdit={id => { setEditing(id); setCanvasNotice(""); }}
       onAdd={onAdd} canAdd={canAdd} onConnect={(source, target) => {
         const manager = byId.get(source);

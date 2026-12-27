@@ -418,6 +418,13 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   background: color-mix(in srgb, var(--hm-anchor-raised) 55%, var(--card));
 }
 .live-shell .agent-setup p { margin: 7px 0 0; }
+.live-shell .new-agent-setup { padding: 8px 16px 32px; gap: 16px; }
+.live-shell .new-agent-setup .agent-setup-intro { padding: 18px; border: 1px solid var(--border); border-radius: 12px; }
+.live-shell .new-agent-setup .agent-setup-intro h3 { font-size: 1.125rem; line-height: 1.3; }
+.live-shell .new-agent-setup .agent-setup-intro p { color: var(--muted-foreground); line-height: 1.5; }
+.live-shell .new-agent-setup .persona-form { margin: 0; padding: 18px; gap: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.live-shell .new-agent-setup .persona-form label { font-size: .8125rem; font-weight: 600; }
+.live-shell .new-agent-setup .persona-actions { justify-content: flex-end; padding-top: 4px; }
 .live-shell .agent-setup-card {
   min-width: 0;
 }

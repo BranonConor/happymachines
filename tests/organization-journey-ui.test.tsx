@@ -191,7 +191,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await page.keyboard.press(beforeTime >= 1410 ? "ArrowLeft" : "ArrowRight");
       assert.notEqual(Number(await slider.getAttribute("aria-valuenow")), beforeTime);
       assert.match(await slider.getAttribute("aria-valuetext") ?? "", /^\d\d:\d\d$/);
-      assert.equal(await timeSettings.getByText("Lighting locked").count(), 1);
+      assert.equal(await timeSettings.getByText("Scene time locked").count(), 1);
       assert.match(await clock.getAttribute("data-locked") ?? "", /true/);
       const effects = timeSettings.getByRole("switch", { name: "Commute effects" });
       const wasChecked = await effects.getAttribute("aria-checked");
@@ -209,7 +209,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         const track = await timeSettings.locator('[data-slot="slider-track"]').boundingBox();
         assert.ok(track);
         await page.touchscreen.tap(track.x + track.width * .75, track.y + track.height / 2);
-        await timeSettings.getByText("Lighting locked").waitFor();
+        await timeSettings.getByText("Scene time locked").waitFor();
         await timeSettings.getByRole("button", { name: "Return to local time" }).tap();
         await page.keyboard.press("Escape");
         await timeSettings.waitFor({ state: "hidden" });

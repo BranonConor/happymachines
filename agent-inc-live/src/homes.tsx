@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import { drawAgent, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import type { CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import { ResidentSprite } from "./resident-sprite";
 import "./homes.css";
 
 type Resident = { slot: number; name: string; session: string; appearance: CharacterAppearanceRef; characterId: string };
@@ -28,37 +29,6 @@ function HomeFurniture({ slot }: { slot: number }) {
     return () => { disposed = true; };
   }, [slot]);
   return <span ref={props} />;
-}
-
-export function ResidentSprite({ appearance, characterId, className = "home-resident", front = false }: { appearance: CharacterAppearanceRef; characterId: string; className?: string; front?: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    const canvas = ref.current;
-    const context = canvas?.getContext("2d");
-    if (!canvas || !context) return;
-    let disposed = false;
-    canvas.width = 32;
-    canvas.height = 40;
-    drawAgent(context, appearance, "idle", "right");
-    void Promise.all([import("../../agent-inc/game/character-content"), import("../../agent-inc/game/authored-character-art")])
-      .then(async ([{ characterDefinitionById }, { loadAuthoredCharacterArt }]) => {
-        const definition = characterDefinitionById(characterId);
-        if (!definition.spriteArt) {
-          if (!disposed) drawAgent(context, appearance, "idle", "right");
-          return;
-        }
-        const art = await loadAuthoredCharacterArt(definition.spriteArt);
-        try {
-          if (disposed) return;
-          const image = (front && art.front ? art.front : art.idle.right).image as HTMLCanvasElement;
-          canvas.width = image.width;
-          canvas.height = image.height;
-          context.drawImage(image, 0, 0);
-        } finally { art.dispose(); }
-      }).catch(error => console.warn("Could not load home resident art", error));
-    return () => { disposed = true; };
-  }, [appearance, characterId, front]);
-  return <canvas ref={ref} width={32} height={40} className={className} aria-hidden="true" />;
 }
 
 function sendPacket(layer: SVGSVGElement, from: Point, to: Point) {
