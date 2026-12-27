@@ -6,6 +6,7 @@ import { XIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { OrganizationCanvas } from "./organization-canvas";
 import type { CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import { organizationRoles } from "../../shared/organization-roles";
 import "./organization.css";
 
 export type OrganizationMember = {
@@ -41,16 +42,13 @@ export function Organization({ members, meetings, open, renderEditor, drafts, on
   };
 
   return <section ref={root} className={`org-chart ${immersive ? "org-chart-immersive" : ""}`} aria-label="Organization chart">
-    <OrganizationCanvas members={graphMembers} drafts={drafts} disabled={graphDisabled} open={immersive ? session => {
-      const member = members.find(item => item.sessionId === session);
-      if (member?.editable) setEditing(member.id);
-    } : open} immersive={immersive}
+    <OrganizationCanvas members={graphMembers} roles={organizationRoles(members)} drafts={drafts} disabled={graphDisabled} open={open} immersive={immersive}
       selected={selected?.id} onEdit={id => { setEditing(id); setCanvasNotice(""); }}
       onAdd={onAdd} canAdd={canAdd} onConnect={(source, target) => {
         const manager = byId.get(source);
         const effective = graphMembers.find(member => member.id === source);
         if (!manager?.editable || !byId.get(target)?.editable || !effective || graphDisabled) return;
-        setEditing(source);
+        if (!immersive) setEditing(source);
         if (drafts[source] && drafts[source].base !== JSON.stringify(manager.memberIds ?? null)) {
           setCanvasNotice(`${manager.name}'s team changed elsewhere. Discard the draft before connecting.`);
           return;
@@ -62,6 +60,7 @@ export function Organization({ members, meetings, open, renderEditor, drafts, on
         setCanvasNotice("");
         onConnect(source, target);
       }}>
+      {immersive && canvasNotice && <p className="org-canvas-notice" role="alert">{canvasNotice}</p>}
       {selected && <aside className="org-inspector" aria-label={`${selected.name}'s team controls`}
         onKeyDown={event => {
           if (event.key === "Escape" && event.target instanceof HTMLElement &&

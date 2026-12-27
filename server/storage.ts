@@ -17,6 +17,13 @@ export class StoreConflictError extends Error {
   }
 }
 
+export class StoreWriteUncertainError extends Error {
+  constructor(cause: unknown) {
+    super("Room save may have reached disk, but could not be confirmed. Restart before making changes.", { cause });
+    this.name = "StoreWriteUncertainError";
+  }
+}
+
 class StoreBusyError extends Error {
   constructor() {
     super("Another HappyMachines server is saving this room state. Stop duplicate servers and restart this one.");
@@ -34,12 +41,14 @@ class StoreOwnedError extends Error {
 export class FileStore implements Store {
   private queue: Promise<void> = Promise.resolve();
   private lastKnownDigest: string | null | undefined;
+  private outcomeUncertain = false;
   constructor(private readonly file: string) {}
   static async acquireOwnership(file: string): Promise<() => Promise<void>> {
     await mkdir(dirname(file), { recursive: true });
     return acquireFileLock(`${file}.owner`, () => new StoreOwnedError());
   }
   async read(): Promise<Room | LegacyRoom | null> {
+    if (this.outcomeUncertain) throw new StoreWriteUncertainError("A previous save could not be confirmed.");
     try {
       const contents = await readFile(this.file, "utf8");
       this.lastKnownDigest = digest(contents);
@@ -52,73 +61,88 @@ export class FileStore implements Store {
       throw error;
     }
   }
+  protected async syncDirectory(): Promise<void> {
+    const directory = await open(dirname(this.file), "r");
+    try { await directory.sync(); } finally { await directory.close(); }
+  }
   write(room: Room): Promise<void> {
     const snapshot = JSON.stringify(room);
     const next = this.queue.then(async () => {
+      if (this.outcomeUncertain) throw new StoreWriteUncertainError("A previous save could not be confirmed.");
+      let replaceAttempted = false;
       await mkdir(dirname(this.file), { recursive: true });
       const releaseWriteLock = await acquireWriteLock(this.file);
       try {
-        let previousContents: string | null;
-        try { previousContents = await readFile(this.file, "utf8"); }
-        catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          previousContents = null;
-        }
-        const previousDigest = previousContents === null ? null : digest(previousContents);
-        // Another app process or an external edit may have replaced the room
-        // after this server loaded it. Refuse to overwrite newer work with a
-        // stale in-memory snapshot; the person can restart from the latest save.
-        if (this.lastKnownDigest !== undefined && previousDigest !== this.lastKnownDigest) {
-          throw new StoreConflictError();
-        }
-        // Direct Store users may write without calling read first. Establish the
-        // baseline at their first serialized write.
-        if (this.lastKnownDigest === undefined) this.lastKnownDigest = previousDigest;
-        // Keep this independent of the current schema number: when the room
-        // schema advances, the first write must still preserve the old state.
-        if (room.schemaVersion !== undefined && room.schemaVersion >= 2) {
-          try {
-            const previous = JSON.parse(await readFile(this.file, "utf8")) as { schemaVersion?: number };
-            if (previous.schemaVersion === undefined ||
-              (previous.schemaVersion !== undefined && previous.schemaVersion >= 2 && previous.schemaVersion < room.schemaVersion)) {
-              const backupPath = `${this.file}.v${previous.schemaVersion ?? 1}.bak`;
-              await copyFile(this.file, backupPath, constants.COPYFILE_EXCL).catch(async error => {
-                if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-                if (await readFile(backupPath, "utf8") !== await readFile(this.file, "utf8")) {
-                  throw new Error(`Existing ${backupPath} differs from the current state; refusing migration without a matching backup.`);
-                }
-              });
-              const backup = await open(backupPath, "r");
-              try {
-                await backup.chmod(0o600);
-                await backup.sync();
-              } finally { await backup.close(); }
-            } else if (previous.schemaVersion !== room.schemaVersion) {
-              throw new Error("Unknown state schema; refusing to overwrite it.");
-            }
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          }
-        }
-        const temporary = `${this.file}.${randomUUID()}.tmp`;
         try {
-          const handle = await open(temporary, "wx", 0o600);
-          try {
-            await handle.writeFile(snapshot);
-            await handle.sync();
-          } finally {
-            await handle.close();
+          let previousContents: string | null;
+          try { previousContents = await readFile(this.file, "utf8"); }
+          catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            previousContents = null;
           }
-          await rename(temporary, this.file);
-          this.lastKnownDigest = digest(snapshot);
-        } catch (error) {
-          await rm(temporary, { force: true });
-          throw error;
+          const previousDigest = previousContents === null ? null : digest(previousContents);
+          // Another app process or an external edit may have replaced the room
+          // after this server loaded it. Refuse to overwrite newer work with a
+          // stale in-memory snapshot; the person can restart from the latest save.
+          if (this.lastKnownDigest !== undefined && previousDigest !== this.lastKnownDigest) {
+            throw new StoreConflictError();
+          }
+          // Direct Store users may write without calling read first. Establish the
+          // baseline at their first serialized write.
+          if (this.lastKnownDigest === undefined) this.lastKnownDigest = previousDigest;
+          // Keep this independent of the current schema number: when the room
+          // schema advances, the first write must still preserve the old state.
+          if (room.schemaVersion !== undefined && room.schemaVersion >= 2) {
+            try {
+              const previous = JSON.parse(await readFile(this.file, "utf8")) as { schemaVersion?: number };
+              if (previous.schemaVersion === undefined ||
+                (previous.schemaVersion !== undefined && previous.schemaVersion >= 2 && previous.schemaVersion < room.schemaVersion)) {
+                const backupPath = `${this.file}.v${previous.schemaVersion ?? 1}.bak`;
+                await copyFile(this.file, backupPath, constants.COPYFILE_EXCL).catch(async error => {
+                  if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+                  if (await readFile(backupPath, "utf8") !== await readFile(this.file, "utf8")) {
+                    throw new Error(`Existing ${backupPath} differs from the current state; refusing migration without a matching backup.`);
+                  }
+                });
+                const backup = await open(backupPath, "r");
+                try {
+                  await backup.chmod(0o600);
+                  await backup.sync();
+                } finally { await backup.close(); }
+              } else if (previous.schemaVersion !== room.schemaVersion) {
+                throw new Error("Unknown state schema; refusing to overwrite it.");
+              }
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            }
+          }
+          const temporary = `${this.file}.${randomUUID()}.tmp`;
+          try {
+            const handle = await open(temporary, "wx", 0o600);
+            try {
+              await handle.writeFile(snapshot);
+              await handle.sync();
+            } finally {
+              await handle.close();
+            }
+            replaceAttempted = true;
+            await rename(temporary, this.file);
+            this.lastKnownDigest = digest(snapshot);
+          } catch (error) {
+            await rm(temporary, { force: true });
+            throw error;
+          }
+          await this.syncDirectory();
+        } finally {
+          await releaseWriteLock();
         }
-        const directory = await open(dirname(this.file), "r");
-        try { await directory.sync(); } finally { await directory.close(); }
-      } finally {
-        await releaseWriteLock();
+      } catch (error) {
+        if (replaceAttempted) {
+          // Do not let a later snapshot overwrite a replacement whose outcome is unknown.
+          this.outcomeUncertain = true;
+          throw new StoreWriteUncertainError(error);
+        }
+        throw error;
       }
     });
     this.queue = next.catch(() => {});

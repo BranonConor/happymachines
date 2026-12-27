@@ -237,6 +237,168 @@ const outsideGrant = { kind: "reject", feedback: "This tool operation is outside
 const managedApproval = { kind: "reject", feedback: "This action requires managed approval, which autonomous tool authorization cannot provide." };
 const bypassDenied = { kind: "reject", feedback: "This sandbox bypass is not authorized by the current grant or validated publishing policy." };
 
+test("resumes record committed roles, completed work and durable founding identities", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  await room.completeProviderEntry("account", "model");
+  const lead = await createReady(room, 0);
+  const teammate = await createReady(room, 1);
+  const resume = () => room.state.resumes!.agents.find(item => item.personaId === lead.id)!;
+  assert.equal(resume().creationOrdinal, 1);
+  assert.equal(room.state.resumes!.agents.find(item => item.personaId === teammate.id)!.creationOrdinal, 2);
+  await room.setDelegationTeam(lead.id, [teammate.id], null);
+  assert.deepEqual(resume().roleChanges.map(({ from, to }) => [from, to]), [[null, "Manager"]]);
+  await assert.rejects(room.setDelegationTeam(lead.id, null, null), /changed elsewhere/);
+  assert.equal(resume().roleChanges.length, 1);
+  store.failNextWrite = true;
+  await assert.rejects(room.setDelegationTeam(lead.id, null, [teammate.id]), /test persistence failure/);
+  assert.equal(resume().roleChanges.length, 1);
+  assert.deepEqual(room.state.personas!.find(item => item.id === lead.id)!.teamMemberIds, [teammate.id]);
+  await room.send(lead.id, "Complete a small task.");
+  const session = adapter.sessions.get(lead.sessionId)!;
+  session.emit(event("assistant.message", { content: "Task completed." }));
+  session.emit(event("session.idle"));
+  session.emit(event("session.idle"));
+  assert.equal(resume().completions.length, 1);
+  assert.equal(resume().completions[0].role, "Manager");
+  await room.send(lead.id, "This work fails.");
+  session.emit(event("session.error", { message: "Synthetic failure" }));
+  session.emit(event("session.idle"));
+  assert.equal(resume().completions.length, 1, "failed work does not earn progress");
+  await room.send(lead.id, "Stop this work.");
+  session.emit(event("assistant.message", { content: "Partial response." }));
+  await room.stop(lead.id);
+  session.emit(event("session.idle"));
+  assert.equal(resume().completions.length, 1, "stopped work does not earn progress");
+  await room.archive(teammate.id);
+  assert.equal(resume().roleChanges.at(-1)?.to, null);
+  await room.restore(teammate.id);
+  assert.equal(resume().roleChanges.at(-1)?.to, "Manager");
+  await room.fire(teammate.id, "keep");
+  assert.equal(room.state.resumes!.agents.find(item => item.personaId === teammate.id)!.creationOrdinal, 2);
+  const third = await createReady(room, 1);
+  assert.equal(room.state.resumes!.agents.find(item => item.personaId === third.id)!.creationOrdinal, 3);
+  await room.close();
+  assert.deepEqual((store.saved as Room).resumes?.agents.map(item => item.personaId).sort(),
+    (store.saved as Room).personas?.map(item => item.id).sort());
+  assert.equal((store.saved as Room).resumes?.nextOrdinal, 4);
+  const reopened = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    const saved = reopened.state.resumes!.agents.find(item => item.personaId === lead.id)!;
+    assert.equal(saved.creationOrdinal, 1);
+    assert.equal(saved.completions.length, 1);
+    assert.equal(saved.roleChanges.length, 4);
+  } finally { await reopened.close(); }
+});
+
+test("legacy resume migration does not claim unknown founding order", async () => {
+  const store = new MemoryStore();
+  store.saved = { workspace: "/dedicated", agents: [], connected: false, error: null, revision: 0 };
+  const room = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  try {
+    const agent = await createReady(room, 0);
+    assert.equal(room.state.resumes!.nextOrdinal, null);
+    assert.equal(room.state.resumes!.agents.find(item => item.personaId === agent.id)!.creationOrdinal, null);
+  } finally { await room.close(); }
+});
+
+test("founding order survives removal and is not reassigned after ten creations", async () => {
+  const store = new MemoryStore();
+  const room = await RoomController.open(new MockAdapter(), store, "/dedicated");
+  await room.completeProviderEntry("account", "model");
+  try {
+    const first = await createReady(room, 0);
+    await room.fire(first.id, "keep");
+    for (let index = 2; index <= 11; index++) {
+      const agent = await createReady(room, index - 2);
+      assert.equal(room.state.resumes!.agents.find(item => item.personaId === agent.id)!.creationOrdinal, index);
+    }
+    assert.equal(room.state.resumes!.agents.filter(item => item.creationOrdinal !== null && item.creationOrdinal <= 10).length, 10);
+    assert.equal(room.state.resumes!.agents.find(item => item.personaId === first.id)!.creationOrdinal, 1);
+  } finally { await room.close(); }
+});
+
+test("an uncertain identity save cannot overwrite a committed founding identity", async () => {
+  class UncertainStore extends FileStore {
+    failDirectorySync = false;
+    protected override async syncDirectory(): Promise<void> {
+      if (this.failDirectorySync) throw new Error("synthetic directory sync failure");
+      await super.syncDirectory();
+    }
+  }
+  const directory = await mkdtemp(join(tmpdir(), "hm-identity-uncertain-"));
+  const path = join(directory, "room.json");
+  const adapter = new MockAdapter();
+  const store = new UncertainStore(path);
+  const room = await RoomController.open(adapter, store, "/dedicated");
+  try {
+    await room.completeProviderEntry("account", "model");
+    store.failDirectorySync = true;
+    await assert.rejects(room.create(0), /may have reached disk.*Restart/);
+    await assert.rejects(room.create(0), /may have reached disk.*Restart/);
+    const saved = JSON.parse(await readFile(path, "utf8")) as Room;
+    assert.equal(saved.agents.length, 1);
+    assert.equal(saved.resumes!.agents[0].creationOrdinal, 1);
+    assert.equal(saved.resumes!.nextOrdinal, 2);
+  } finally {
+    await room.close().catch(() => {});
+  }
+  const restartedStore = new UncertainStore(path);
+  const restarted = await RoomController.open(adapter, restartedStore, "/dedicated");
+  try {
+    assert.equal(restarted.state.agents.length, 1);
+    assert.equal(restarted.state.resumes!.agents[0].creationOrdinal, 1);
+    assert.equal(restarted.state.resumes!.nextOrdinal, 2);
+    const teammate = await createReady(restarted, 1);
+    const lead = restarted.state.agents[0];
+    restartedStore.failDirectorySync = true;
+    await assert.rejects(restarted.setDelegationTeam(lead.id, [teammate.id], null), /may have reached disk.*Restart/);
+    await assert.rejects(restarted.setDelegationTeam(lead.id, [teammate.id], null), /may have reached disk.*Restart/);
+    const saved = JSON.parse(await readFile(path, "utf8")) as Room;
+    assert.deepEqual(saved.personas!.find(item => item.id === lead.id)!.teamMemberIds, [teammate.id]);
+    assert.equal(saved.resumes!.agents.find(item => item.personaId === lead.id)!.roleChanges.at(-1)?.to, "Manager");
+  } finally {
+    await restarted.close().catch(() => {});
+  }
+  const verified = await RoomController.open(adapter, new FileStore(path), "/dedicated");
+  try {
+    assert.equal(verified.state.resumes!.agents[0].roleChanges.at(-1)?.to, "Manager");
+  } finally {
+    await verified.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("work finishing during an uncommitted graph save uses the last saved role", async () => {
+  class PausedStore extends MemoryStore {
+    gate: Promise<void> | null = null;
+    started: (() => void) | null = null;
+    override async write(room: Room): Promise<void> {
+      if (this.gate) { this.started?.(); await this.gate; this.gate = null; }
+      await super.write(room);
+    }
+  }
+  const store = new PausedStore(), adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  try {
+    const lead = await createReady(room, 0), teammate = await createReady(room, 1);
+    await room.send(lead.id, "Finish while graph is being saved.");
+    let release!: () => void, started!: () => void;
+    store.gate = new Promise(resolve => { release = resolve; });
+    const begun = new Promise<void>(resolve => { started = resolve; });
+    store.started = started;
+    const saving = room.setDelegationTeam(lead.id, [teammate.id], null);
+    await begun;
+    const session = adapter.sessions.get(lead.sessionId)!;
+    session.emit(event("assistant.message", { content: "Finished." }));
+    session.emit(event("session.idle"));
+    assert.equal(room.state.resumes!.agents.find(item => item.personaId === lead.id)!.completions[0].role, null);
+    release();
+    await saving;
+  } finally { await room.close(); }
+});
+
 test("fresh rooms require explicit provider entry across restart", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
@@ -345,6 +507,7 @@ test("legacy empty rooms with and without the foundation marker remain returning
     const legacy = structuredClone(store.saved) as Room;
     legacy.providerEntry = marker;
     legacy.schemaVersion = marker ? 40 : 39;
+    delete legacy.resumes;
     store.saved = legacy;
     const room = await openReturningRoom(new MockAdapter(), store, "/dedicated");
     try {
@@ -373,6 +536,7 @@ test("provider entry foundation preserves legacy agents, assignments and model b
   const legacy = structuredClone(store.saved) as Room;
   legacy.providerEntry = "pending-entry-foundation";
   legacy.schemaVersion = 40;
+  delete legacy.resumes;
   store.saved = legacy;
   const reopened = await openReturningRoom(adapter, store, "/dedicated");
   try {
@@ -657,6 +821,7 @@ test("v4 state receives a private backup and empty ledger without changing agent
     await room.close();
     const original = JSON.parse(await readFile(path, "utf8")) as Room;
     original.schemaVersion = 4;
+    delete original.resumes;
     delete original.progression;
     await writeFile(path, JSON.stringify(original));
     const migrated = await openReturningRoom(adapter, store, "/dedicated");
@@ -7888,6 +8053,7 @@ test("v2 state is backed up before v3 policy migration and can be restored intac
     await room.close();
     const v2 = structuredClone(room.state);
     v2.schemaVersion = 2;
+    delete v2.resumes;
     delete v2.projects;
     for (const persona of v2.personas!) delete persona.repositoryPolicies;
     await writeFile(path, JSON.stringify(v2));
@@ -7916,6 +8082,7 @@ test("v2 policy migration preserves sixteen distinct sessions, assignments, memo
   }
   const v2 = structuredClone(original.state);
   v2.schemaVersion = 2;
+  delete v2.resumes;
   delete v2.projects;
   for (const persona of v2.personas!) delete persona.repositoryPolicies;
   store.saved = v2;
@@ -8470,6 +8637,7 @@ test("all sixteen legacy identities, desk positions, grants, artifacts and trans
   original.state.worktrees!.push(artifact, { ...artifact, path: "/artifact" });
   const legacy = structuredClone(original.state);
   delete legacy.schemaVersion;
+  delete legacy.resumes;
   delete legacy.personas;
   delete legacy.assignments;
   for (const agent of legacy.agents) { delete agent.personaId; delete agent.assignmentId; }
@@ -9003,6 +9171,7 @@ test("v5 migration backs up roster and transcripts and keeps old assignment guid
     await first.addMemory(agent.id, "Remember a preference", "User");
     const old = structuredClone(first.state);
     old.schemaVersion = 5;
+    delete old.resumes;
     for (const persona of old.personas!) {
       delete (persona as Partial<typeof persona>).setupCompleted;
       delete (persona.profile as Partial<typeof persona.profile>).instructions;
@@ -9678,6 +9847,7 @@ test("legacy verified objectives migrate and reject mismatched ownership without
   await room.close();
   const legacy = structuredClone(store.saved) as Room;
   legacy.schemaVersion = 38;
+  delete legacy.resumes;
   delete legacy.assignments![0].verifiedObjectives;
   store.saved = legacy;
   const migrated = await openReturningRoom(adapter, store, "/dedicated");
@@ -9727,6 +9897,7 @@ test("objective schema migration pauses legacy completion claims and validates d
   await room.close();
   const legacy = structuredClone(store.saved) as Room;
   legacy.schemaVersion = 37;
+  delete legacy.resumes;
   delete legacy.workItems![0].objective;
   const legacyStore = new MemoryStore();
   legacyStore.saved = legacy;

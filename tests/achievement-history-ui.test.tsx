@@ -24,6 +24,9 @@ test("accepted handoff history is optional and keyboard accessible", {
     personas: [{ id: "agent", name: "Avery", artId: 0, createdAt: now, updatedAt: now,
       setupCompleted: true, profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] }],
     assignments: [], progression: [], projects: [], worktrees: [],
+    resumes: { nextOrdinal: 2, agents: [{ personaId: "agent", creationOrdinal: 1,
+      roleChanges: [{ at: now, from: null, to: "Manager" }],
+      completions: [{ at: now, taskId: "completed-task", workId: "completed-work", role: "Manager" }] }] },
     meetings: [{ id: "meeting", kind: "meeting", status: "completed", agenda: "Guide",
       participantIds: ["agent"], sharedText: "", maxTurns: 1, nextIndex: 1, turns: [], summary: "",
       createdAt: now, updatedAt: now, owners: [{ agentId: "agent", task: "Update the guide",
@@ -62,6 +65,12 @@ test("accepted handoff history is optional and keyboard accessible", {
       await page.getByRole("menuitem", { name: "Agent settings & more options" }).click();
       const settings = page.getByRole("region", { name: "Avery settings" });
       await settings.getByRole("button", { name: "More options · notes, career, projects & assignments" }).click();
+      await settings.getByText("Founding Agent").waitFor();
+      await settings.getByText("Level 0 · 1 recorded completed work item").waitFor();
+      const roleHistory = settings.getByRole("button", { name: "Role history" });
+      await roleHistory.focus();
+      await page.keyboard.press("Enter");
+      await settings.getByText("No role → Manager").waitFor();
       const toggle = settings.getByRole("button", { name: "Human-accepted handoffs" });
       assert.equal(await toggle.getAttribute("aria-expanded"), "false");
       await toggle.focus();

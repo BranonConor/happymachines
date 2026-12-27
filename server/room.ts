@@ -19,6 +19,8 @@ import { ASSISTANT_BUFFER_EXCEEDED, ASSISTANT_BUFFER_LIMIT, CredentialOutputReda
   OUTPUT_REDACTION_UNAVAILABLE, type OutputRedactor } from "./output-redaction.js";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
   type ProgressEvent, type Specialty, type UpgradeId } from "./progression.js";
+import { newResumeLedger, recordRoleChanges, resumeRoles, validateResumeLedger } from "../shared/agent-resume.js";
+import type { OrganizationRole } from "../shared/organization-roles.js";
 import { verifyMergedPullRequest, type MergedPullRequest } from "./merged-pr.js";
 import { MAX_GUIDANCE_LENGTH, MAX_MEMORIES, personaGuidance } from "./persona-guidance.js";
 import { characterAppearanceFor, characterAppearanceIndexById, hasCharacterDefinition, DEFAULT_CHARACTER_DEFINITION_ID,
@@ -1156,6 +1158,7 @@ export class RoomController {
   private meetingIntegrationCreates = new Map<string, Promise<Meeting["integrationWorktree"]>>();
   private meetingIntegrationPublishes = new Map<string, Promise<Meeting["integrationWorktree"]>>();
   private economyQueue: Promise<void> = Promise.resolve();
+  private committedResumeRoles = new Map<string, OrganizationRole | undefined>();
   /** Request currently crossing the provider boundary for each starting agent. */
   private queuedPromptDispatches = new Map<string, string>();
   private sendReservations = new Map<string, { requestId?: string; requestFingerprint?: string; promise: Promise<void> }>();
@@ -1549,7 +1552,11 @@ export class RoomController {
     if (state.schemaVersion === 37) state.schemaVersion = 38;
     if (state.schemaVersion === 38) state.schemaVersion = 39;
     if (state.schemaVersion === 39) state.schemaVersion = 40;
-    if (state.schemaVersion !== undefined) state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
+    if ((state.schemaVersion ?? 0) < 43) {
+      if (state.resumes !== undefined) throw new Error("Unexpected saved resume ledger; state was not changed.");
+      state.resumes = newResumeLedger((state.personas ?? []).map(persona => persona.id), saved === null);
+    }
+    state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
     // Shared by the saved task, meeting, and assignment integrity checks below.
     // The map is built after migrations so old persisted states have normalized arrays.
     const savedAssignmentsById = new Map((state.assignments ?? []).map(assignment => [assignment.id, assignment]));
@@ -2262,6 +2269,8 @@ export class RoomController {
     }
     if (!Array.isArray(state.progression)) throw new Error("Saved progression ledger is invalid; state was not changed.");
     progression(state.progression, state.personas!.map(persona => persona.id), state.assignments!, state.meetings);
+    validateResumeLedger(state.resumes!, state.personas!.map(persona => persona.id));
+    room.committedResumeRoles = resumeRoles(state.agents, state.personas!);
     const recoveredAt = Date.now();
     for (const agent of room.state.agents) {
       agent.review = undefined;
@@ -2564,6 +2573,7 @@ export class RoomController {
       this.failObjectives(error);
       throw error;
     }
+    this.committedResumeRoles = resumeRoles(persisted.agents, persisted.personas ?? []);
   }
 
   private async publish(fromEconomy = false, fromCharacterIdentity = false): Promise<void> {
@@ -2595,6 +2605,7 @@ export class RoomController {
       this.failObjectives(error);
       throw error;
     }
+    this.committedResumeRoles = resumeRoles(snapshot.agents, snapshot.personas ?? []);
     const visible = this.objectivePersistenceFailures.size ? structuredClone(this.state) : snapshot;
     for (const listener of this.listeners) {
       try { listener(visible); }
@@ -3922,6 +3933,10 @@ export class RoomController {
         profile: { instructions, workingStyle, specialties: [], title: "", rank: "" }, memories: [], repositoryPolicies:
           initialProject ? [{ fullName: initialProject.repository.fullName, read: true,
             ...(newProfile!.project!.access === "edit" ? { write: true } : {}), excluded: false }] : [] });
+      const ledger = this.state.resumes!;
+      const ordinal = ledger.nextOrdinal;
+      ledger.agents.push({ personaId: id, creationOrdinal: ordinal, roleChanges: [], completions: [] });
+      if (ordinal !== null) ledger.nextOrdinal = ordinal + 1;
       this.state.assignments!.push({ id, personaId: id, sessionId, workspace,
         modelProfileId: profile.id, modelProfile: structuredClone(profile),
         personaGuidance: personaGuidance(this.persona(id)),
@@ -3934,6 +3949,8 @@ export class RoomController {
         this.lifecycle.delete(id);
         this.state.agents = this.state.agents.filter(item => item.id !== id);
         this.state.personas = this.state.personas!.filter(item => item.id !== id);
+        ledger.agents = ledger.agents.filter(item => item.personaId !== id);
+        ledger.nextOrdinal = ordinal;
         this.state.assignments = this.state.assignments!.filter(item => item.id !== id);
         if (this.state.usage && previousUsageStale !== undefined) this.state.usage.stale = previousUsageStale;
         throw error;
@@ -7516,12 +7533,21 @@ export class RoomController {
       }
       const previousMembers = persona.teamMemberIds;
       const previousUpdatedAt = persona.updatedAt;
+      const previousRoleCounts = new Map(this.state.resumes!.agents.map(item => [item.personaId, item.roleChanges.length]));
+      const before = resumeRoles(this.state.agents, this.state.personas!);
       persona.teamMemberIds = memberIds === null ? undefined : [...memberIds];
       persona.updatedAt = Date.now();
+      recordRoleChanges(this.state.resumes!, before, resumeRoles(this.state.agents, this.state.personas!), persona.updatedAt);
+      const addedRoleChanges = new Map(this.state.resumes!.agents.map(item =>
+        [item.personaId, item.roleChanges.slice(previousRoleCounts.get(item.personaId) ?? 0)]));
       try { await this.publish(false, true); }
       catch (error) {
         persona.teamMemberIds = previousMembers;
         persona.updatedAt = previousUpdatedAt;
+        for (const resume of this.state.resumes!.agents) {
+          const added = addedRoleChanges.get(resume.personaId) ?? [];
+          resume.roleChanges = resume.roleChanges.filter(change => !added.includes(change));
+        }
         throw error;
       }
     }));
@@ -7764,15 +7790,19 @@ export class RoomController {
       this.unsubscribers.get(agentId)?.();
       this.unsubscribers.delete(agentId);
       this.sessions.delete(agentId);
-      agent.lastDeskIndex = agent.deskIndex!;
-      agent.deskIndex = null;
-      agent.archived = true;
-      agent.archivedAt = Date.now();
-      agent.activity = "Archived; conversation and SDK session preserved";
-      agent.updatedAt = Date.now();
-      this.interruptMeetings(agentId);
-      if (this.state.usage) this.state.usage.stale = true;
-      await this.publish();
+      await this.withCharacterIdentitySave(async () => {
+        const before = resumeRoles(this.state.agents, this.state.personas!);
+        agent.lastDeskIndex = agent.deskIndex!;
+        agent.deskIndex = null;
+        agent.archived = true;
+        agent.archivedAt = Date.now();
+        agent.activity = "Archived; conversation and SDK session preserved";
+        agent.updatedAt = Date.now();
+        recordRoleChanges(this.state.resumes!, before, resumeRoles(this.state.agents, this.state.personas!), agent.updatedAt);
+        this.interruptMeetings(agentId);
+        if (this.state.usage) this.state.usage.stale = true;
+        await this.publish(false, true);
+      });
     } finally {
       this.lifecycle.delete(agentId);
     }
@@ -7818,16 +7848,28 @@ export class RoomController {
         await this.publish();
         throw new Error("Selected desk is no longer empty. Choose another desk.");
       }
-      agent.deskIndex = target;
-      agent.archived = false;
-      agent.archivedAt = undefined;
-      agent.phase = "idle";
-      agent.activity = "Ready to chat";
-      agent.updatedAt = Date.now();
-      agent.idleSince = agent.updatedAt;
-      if (this.state.usage) this.state.usage.stale = true;
-      if (this.sessions.get(agentId) !== session) this.attach(agentId, session);
-      await this.publish();
+      await this.withCharacterIdentitySave(async () => {
+        if (this.availableDesk(target) !== target) {
+          this.unsubscribers.get(agentId)?.();
+          this.unsubscribers.delete(agentId);
+          if (this.sessions.get(agentId) === session) this.sessions.delete(agentId);
+          await session.disconnect();
+          await this.publish(false, true);
+          throw new Error("Selected desk is no longer empty. Choose another desk.");
+        }
+        const before = resumeRoles(this.state.agents, this.state.personas!);
+        agent.deskIndex = target;
+        agent.archived = false;
+        agent.archivedAt = undefined;
+        agent.phase = "idle";
+        agent.activity = "Ready to chat";
+        agent.updatedAt = Date.now();
+        recordRoleChanges(this.state.resumes!, before, resumeRoles(this.state.agents, this.state.personas!), agent.updatedAt);
+        agent.idleSince = agent.updatedAt;
+        if (this.state.usage) this.state.usage.stale = true;
+        if (this.sessions.get(agentId) !== session) this.attach(agentId, session);
+        await this.publish(false, true);
+      });
     } finally {
       this.lifecycle.delete(agentId);
       void this.dispatchQueuedPrompt(agentId);
@@ -7856,19 +7898,21 @@ export class RoomController {
           throw error;
         }
       }
-      const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId)!;
-      assignment.status = "completed";
-      assignment.endedAt = Date.now();
-      assignment.outcome = "Persona fired; files and recorded assignment history retained";
-      assignment.retention = retention;
-      // Queued messages belong to this assignment and must never
-      // survive after the persona itself is removed from the office.
-      this.state.queuedPrompts = (this.state.queuedPrompts ?? [])
-        .filter(item => item.agentId !== agentId);
-      this.state.agents.splice(this.state.agents.indexOf(agent), 1);
-      this.interruptMeetings(agentId);
-      if (this.state.usage) this.state.usage.stale = true;
-      await this.publish();
+      await this.withCharacterIdentitySave(async () => {
+        const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId)!;
+        assignment.status = "completed";
+        assignment.endedAt = Date.now();
+        assignment.outcome = "Persona fired; files and recorded assignment history retained";
+        assignment.retention = retention;
+        this.state.queuedPrompts = (this.state.queuedPrompts ?? [])
+          .filter(item => item.agentId !== agentId);
+        const before = resumeRoles(this.state.agents, this.state.personas!);
+        this.state.agents.splice(this.state.agents.indexOf(agent), 1);
+        recordRoleChanges(this.state.resumes!, before, resumeRoles(this.state.agents, this.state.personas!), Date.now());
+        this.interruptMeetings(agentId);
+        if (this.state.usage) this.state.usage.stale = true;
+        await this.publish(false, true);
+      });
     } finally {
       this.lifecycle.delete(agentId);
     }
@@ -9361,6 +9405,16 @@ ${delegationTeam}
               (outcome(completedTask.finalSummary) === "Another round needed" && completedTask.repository && completedTask.branch
                 ? this.objectiveFor(completedTask)?.status === "running" : this.finishObjectiveTurn(completedTask))) nextRound = completedTask;
             this.recordTaskEvent(completedTask, "task.completed", "Agent finished this task.");
+            const resume = this.state.resumes!.agents.find(item => item.personaId === agent.personaId);
+            const workId = completedTask.workItemId ?? completedTask.runGroupId ?? completedTask.id;
+            const response = agent.messages.some(message => message.role === "assistant" && message.taskId === completedTask.id &&
+              !message.pending && !!message.content.trim());
+            if (resume && response && !this.stopped.has(agentId) &&
+              ![TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT, TEAM_FOLLOWUP_PROMPT].includes(completedTask.goal) &&
+              !this.state.resumes!.agents.some(item => item.completions.some(completion => completion.workId === workId))) {
+              const role = this.committedResumeRoles.get(resume.personaId) ?? null;
+              resume.completions.push({ workId, taskId: completedTask.id, at: completedTask.completedAt, role });
+            }
           }
         }
         if (agent.phase !== "idle") agent.idleSince = Date.now();

@@ -3,6 +3,7 @@ import { GripVerticalIcon, PlusIcon, ScanIcon, Settings2Icon } from "lucide-reac
 import { Button } from "./components/ui/button";
 import type { OrganizationMember } from "./organization";
 import { ResidentSprite } from "./homes";
+import type { OrganizationRole } from "../../shared/organization-roles";
 
 type Point = { x: number; y: number };
 type Gesture = { kind: "pan" | "node" | "link"; id: string; start: Point; origin: Point; moved: boolean };
@@ -15,8 +16,9 @@ function curve(a: Point, b: Point) {
   return `M ${a.x} ${a.y} C ${a.x} ${a.y + bend * direction}, ${b.x} ${b.y - bend * direction}, ${b.x} ${b.y}`;
 }
 
-export function OrganizationCanvas({ members, onConnect, disabled, drafts, open, selected, onEdit, children, onAdd, canAdd, immersive = false }: {
+export function OrganizationCanvas({ members, roles, onConnect, disabled, drafts, open, selected, onEdit, children, onAdd, canAdd, immersive = false }: {
   members: OrganizationMember[];
+  roles: ReadonlyMap<string, OrganizationRole | undefined>;
   onConnect: (source: string, target: string) => void;
   disabled: boolean; drafts: Record<string, unknown>; open: (sessionId: string) => void;
   selected?: string; onEdit: (id: string) => void; children?: ReactNode;
@@ -60,7 +62,7 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
     row += Math.max(...band.map(group => group.length));
   }
   const points = new Map(members.map(member => [member.id, positions[member.id] ?? defaultPoints.get(member.id)!]));
-  const worldWidth = Math.max(width, ...[...points.values()].map(point => point.x + NODE_WIDTH + 24));
+  const worldWidth = Math.max(width + (immersive ? 260 : 0), ...[...points.values()].map(point => point.x + NODE_WIDTH + (immersive ? 260 : 24)));
   const worldHeight = Math.max(840, ...[...points.values()].map(point => point.y + nodeHeight + 48));
 
   useLayoutEffect(() => {
@@ -74,6 +76,20 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
   useEffect(() => () => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
   }, []);
+  useEffect(() => {
+    const root = viewport.current;
+    if (!root || !immersive) return;
+    const pan = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      const factor = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
+        event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? root.clientHeight : 1;
+      root.scrollBy({ left: (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * factor,
+        top: (event.shiftKey && !event.deltaX ? 0 : event.deltaY) * factor, behavior: "instant" });
+    };
+    root.addEventListener("wheel", pan, { passive: false });
+    return () => root.removeEventListener("wheel", pan);
+  }, [immersive]);
 
   const pointFor = (event: PointerEvent): Point => {
     const root = viewport.current!;
@@ -187,13 +203,9 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
               aria-label={target ? `${connected ? "Remove connection to" : "Connect to"} ${member.name}` : `Incoming connection for ${member.name}`}
               onClick={() => { if (source && target) { onConnect(source, member.id); setSource(null); } }} />
             <button type="button" className="org-person-card" data-org-edit={member.id}
-              aria-label={`Edit ${member.name}'s delegation`} aria-expanded={selected === member.id}
-              disabled={disabled || !member.editable} title="Drag to move; arrow keys move. Select for team details."
+              aria-label={`Move ${member.name}`} disabled={disabled || !member.editable}
+              title="Drag to move, or use arrow keys. Layout is not saved."
               onPointerDown={event => { ignoreClick.current = false; start(event, "node", member.id); }}
-              onClick={event => {
-                if (ignoreClick.current && event.detail !== 0) { ignoreClick.current = false; return; }
-                ignoreClick.current = false; onEdit(member.id);
-              }}
               onKeyDown={event => {
                 const delta = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[event.key];
                 if (!delta) return;
@@ -204,6 +216,7 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
               }}>
               <ResidentSprite front appearance={member.appearance} characterId={member.characterId} className="org-floating-sprite" />
               <strong>{member.name}</strong>
+              {roles.get(member.id) && <span className="org-role" data-role={roles.get(member.id)}>{roles.get(member.id)}</span>}
             </button>
             <button type="button" className="org-node-output" disabled={disabled || !member.editable}
               aria-label={`Connect from ${member.name}`} aria-pressed={source === member.id}
@@ -259,7 +272,7 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
         })}
       </div>
     </div>
-    <div className="org-graph-footer">
+    {!immersive && <div className="org-graph-footer">
       <span role="status">{source ? `Choose a recipient for ${byId.get(source)?.name}. Esc cancels.` : "Drag cards to arrange · connect to delegate"}</span>
       <details><summary aria-label="Canvas help">?</summary>
         <p>Connections go from the sender below to the recipient above, and control delegation, not reporting lines.
@@ -267,7 +280,8 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
           Move cards by dragging or using arrow keys; layout is local to this view, not saved.
           Use Tab and the canvas arrow keys to reach offscreen nodes. Manage archived agents in People.</p>
       </details>
-    </div>
+    </div>}
+    {immersive && <span className="sr-only" role="status">{source ? `Choose a recipient for ${byId.get(source)?.name}. Escape cancels.` : ""}</span>}
     {children}
   </div>;
 }

@@ -39,7 +39,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
 import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { MenuIcon, Settings2Icon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon } from "lucide-react";
+import { MenuIcon, Settings2Icon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon, InfoIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Meeting as ServerMeeting, type Room as ServerRoom } from "../../server/types";
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
 import { DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
@@ -76,6 +76,7 @@ import type { ModelProfile } from "../../server/providers";
 import type { RemoteRepository } from "../../server/github-repositories";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
   type ProgressEvent, type Specialty } from "../../server/progression";
+import { resumeLevel } from "../../shared/agent-resume";
 import { LIVE_OFFICE_ENVIRONMENT, WORKSTATION_ACTIONS, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint, type WorldEnvironmentDefinition, type WorkstationAffordance,
   type SpriteInteractionDefinition } from "../../agent-inc/game/environment-content";
 import { environmentNavigationIssues } from "../../agent-inc/game/live-layout";
@@ -615,7 +616,8 @@ function LiveOffice() {
   const [teamDrafts, setTeamDrafts] = useState<Record<string, TeamDraft>>({});
   const [teamSaving, setTeamSaving] = useState(false);
   const [orgMode, setOrgMode] = useState(false);
-  const [orgDialog, setOrgDialog] = useState<"cancel" | "confirm" | null>(null);
+  const [orgHelpOpen, setOrgHelpOpen] = useState(false);
+  const [orgHelpDismissed, setOrgHelpDismissed] = useState(false);
   const [orgSaveStatus, setOrgSaveStatus] = useState("");
   const orgModeRef = useRef(false);
   const orgSaveLock = useRef(false);
@@ -628,14 +630,18 @@ function LiveOffice() {
   useEffect(() => {
     if (!orgMode) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !orgDialog && !teamSaving) {
+      if (event.key === "Escape" && !event.defaultPrevented && !teamSaving) {
         event.preventDefault();
-        setOrgDialog("cancel");
+        setTeamDrafts({});
+        setOrgMode(false);
+        setOrgSaveStatus("");
+        setRosterView("people");
+        setPanelOpen(true);
       }
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [orgMode, orgDialog, teamSaving]);
+  }, [orgMode, teamSaving]);
   useEffect(() => {
     if (!Object.keys(teamDrafts).length) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
@@ -814,6 +820,15 @@ function LiveOffice() {
   const storeReturnClosing = useRef(false);
   const sceneRef = useRef<LiveWorldSceneState | null>(null);
   const worldRef = useRef<World | null>(null);
+  const [cameraTilt, setCameraTilt] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("hm:camera-tilt:v1");
+      const value = saved === null ? 0 : Number(saved);
+      return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+    } catch { return 0; }
+  });
+  const cameraTiltRef = useRef(cameraTilt);
+  cameraTiltRef.current = cameraTilt;
   const [homeProjection, setHomeProjection] = useState<HomeProjection | null>(null);
   const [commuteEffects, setCommuteEffects] = useState(true);
   const projectCommute = useCallback((slot: number) => worldRef.current?.projectDesk(slot) ?? null, []);
@@ -1991,6 +2006,7 @@ function LiveOffice() {
         },
       });
       worldRef.current = world;
+      world.setCameraTilt(cameraTiltRef.current);
       if (roomRef.current) syncScene(roomRef.current);
       const index = actorsRef.current.findIndex(actor => actor?.key === selectedRef.current);
       if (world && index >= 0) {
@@ -3051,7 +3067,30 @@ function LiveOffice() {
       .flatMap(assignment => assignment.verifiedObjectives ?? [])
       .sort((a, b) => b.verifiedAt - a.verifiedAt);
     const handoffHistory = acceptedHandoffHistory(sdkRoom?.meetings ?? [], persona.id);
+    const resume = sdkRoom?.resumes?.agents.find(item => item.personaId === persona.id);
     return <section className="career-panel panel-section" aria-label={`${persona.name} career`}>
+      <h4>Resume {resume && resume.creationOrdinal !== null && resume.creationOrdinal <= 10 && <Badge variant="secondary">Founding Agent</Badge>}</h4>
+      {resume ? <>
+        <p>Level {resumeLevel(resume)} · {resume.completions.length} recorded completed {resume.completions.length === 1 ? "work item" : "work items"}</p>
+        <p>Each recorded completed work item earns 10 points, plus 2 when holding a delegation role. Every 100 points advances one level, up to 99. History begins when resumes were enabled.</p>
+        <Disclosure.Root>
+          <Disclosure.Trigger className="overview-disclosure">Role history</Disclosure.Trigger>
+          <Disclosure.Panel className="ui-disclosure-panel">
+            {!resume.roleChanges.length ? <p>No recorded role changes.</p> : <ul>{[...resume.roleChanges].reverse().map((change, index) =>
+              <li key={`${change.at}-${index}`}><strong>{change.from ?? "No role"} → {change.to ?? "No role"}</strong>
+                <span>{new Date(change.at).toLocaleString()}</span></li>)}</ul>}
+          </Disclosure.Panel>
+        </Disclosure.Root>
+        <Disclosure.Root>
+          <Disclosure.Trigger className="overview-disclosure">Recorded work</Disclosure.Trigger>
+          <Disclosure.Panel className="ui-disclosure-panel">
+            {!resume.completions.length ? <p>No recorded work yet.</p> : <ul>{[...resume.completions].reverse().map(item =>
+              <li key={item.workId}><strong>Completed work item</strong>
+                <span>{new Date(item.at).toLocaleString()} · {item.role ?? "No delegation role"}</span>
+                <small>Work: {item.workId} · Task: {item.taskId}</small></li>)}</ul>}
+          </Disclosure.Panel>
+        </Disclosure.Root>
+      </> : <p>Resume history is unavailable until the server updates.</p>}
       <h4>Career · {RANKS[level].name}</h4>
       <p>{earned} XP · {level + 1 < RANKS.length ?
         `${RANKS[level + 1].xp - earned} XP to ${RANKS[level + 1].name}` : "Highest level eligible"}</p>
@@ -3907,7 +3946,7 @@ function LiveOffice() {
 
   const finishOrg = () => {
     setOrgMode(false);
-    setOrgDialog(null);
+    setOrgHelpOpen(false);
     setOrgSaveStatus("");
     setRosterView("people");
     setPanelOpen(true);
@@ -3948,11 +3987,17 @@ function LiveOffice() {
       finishOrg();
     } catch (error) {
       setOrgSaveStatus(`${completed} of ${pending.length} teams confirmed saved. Remaining drafts were kept.${requestInFlight ? " The last request may have been applied; check the latest team before retrying." : ""} ${error instanceof Error ? error.message : String(error)}`);
-      setOrgDialog(null);
     } finally { orgSaveLock.current = false; setTeamSaving(false); }
   };
   return (
-    <Drawer open={panelOpen} disablePointerDismissal onOpenChange={(open, details) => {
+    <Drawer open={panelOpen} disablePointerDismissal onOpenChangeComplete={open => {
+      if (!open && orgModeRef.current) requestAnimationFrame(() => {
+        if (orgModeRef.current && !(document.activeElement instanceof Element &&
+          document.activeElement.closest(".org-space, .top-stats"))) {
+          document.querySelector<HTMLElement>(".org-space-heading h1")?.focus({ preventScroll: true });
+        }
+      });
+    }} onOpenChange={(open, details) => {
       if (open) setPanelOpen(true);
       else if (details.reason === "escape-key" && tab === "store" && !selectedRef.current) backToOverview();
       else if (Date.now() >= preserveFocusUntil.current) closeActivity();
@@ -4089,10 +4134,21 @@ function LiveOffice() {
         </div>
         <div className="top-stats" aria-hidden={panelOpen} inert={panelOpen}>
           {orgMode ? <>
+            <div className="org-help" data-open={orgHelpOpen} data-dismissed={orgHelpDismissed}
+              onMouseEnter={() => { if (!document.activeElement?.closest(".org-help")) setOrgHelpDismissed(false); }}>
+              <button type="button" aria-label="Organization canvas help" aria-expanded={orgHelpOpen} aria-describedby="org-help-content"
+                onFocus={() => setOrgHelpDismissed(false)}
+                onClick={() => { setOrgHelpDismissed(false); setOrgHelpOpen(open => !open); }}
+                onKeyDown={event => { if (event.key === "Escape" && !orgHelpDismissed) { event.preventDefault(); event.stopPropagation(); setOrgHelpOpen(false); setOrgHelpDismissed(true); } }}><InfoIcon aria-hidden="true" /></button>
+              <div id="org-help-content" role="tooltip">Connections go from the sender below to the recipient above, and control delegation, not reporting lines.
+                Repository grants are checked separately. Link changes are drafts until saved.
+                Move cards by dragging or using arrow keys; layout is local to this view, not saved.
+                Use Tab and the canvas arrow keys to reach offscreen nodes. Manage archived agents in People.</div>
+            </div>
             <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Cancel organization changes"
-              title="Cancel organization changes" disabled={teamSaving} onClick={() => setOrgDialog("cancel")}><XIcon /></Button>
-            <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Review organization changes"
-              title="Review organization changes" disabled={teamSaving} onClick={() => setOrgDialog("confirm")}><CheckIcon /></Button>
+              title="Discard organization changes" disabled={teamSaving} onClick={() => { setTeamDrafts({}); finishOrg(); }}><XIcon /></Button>
+            <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Save organization changes"
+              title="Save organization changes" disabled={teamSaving || officeFeedStatus.state !== "live"} onClick={() => void saveOrg()}>{teamSaving ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <CheckIcon />}</Button>
           </> : <>
           <Button type="button" variant="ghost" size="icon" className="add-agent-button hud-action" disabled={firstEmptyDesk === undefined}
             aria-label={officeFull ? `${activeEnvironment.name} full (${deskCount} desks)` : "Add agent"}
@@ -4180,37 +4236,19 @@ function LiveOffice() {
         {sdkRoom && !sdkRoom.agents.some(agent => !agent.archived) && <p className="org-space-empty">
           No active agents. Return to People to add or restore an agent.</p>}
       </div>}
-      <Dialog open={orgDialog !== null} onOpenChange={open => { if (!open && !teamSaving) setOrgDialog(null); }}>
-        <DialogContent showCloseButton={false}>
-          <DialogHeader><DialogTitle>{orgDialog === "cancel" ? "Discard organization changes?" : "Review organization changes"}</DialogTitle>
-            <DialogDescription>{orgDialog === "cancel"
-              ? "Unsaved team drafts will be discarded. Already saved changes cannot be undone here."
-              : "Teams save one at a time. Repository grants never change. If a save fails, completed saves remain and other drafts are kept."}</DialogDescription>
-          </DialogHeader>
-          {orgDialog === "confirm" && <ul className="org-review-list">
-            {Object.entries(teamDrafts).map(([id, draft]) => {
-              const label = (ids: string[] | null) => ids?.length
-                ? ids.map(memberId => sdkRoom?.personas?.find(persona => persona.id === memberId)?.name ?? memberId).join(", ")
-                : "No connections";
-              return <li key={id}>
-                <strong>{sdkRoom?.personas?.find(persona => persona.id === id)?.name ?? id}</strong>
-                <div>Before: {label(JSON.parse(draft.base) as string[] | null)}</div>
-                <div>After: {label(draft.scope === "office" ? null : draft.memberIds)}</div>
-                {teamSnapshot(sdkRoom?.personas?.find(persona => persona.id === id)?.teamMemberIds) !== draft.base && "Changed elsewhere"}
-              </li>;
-            })}
-            {!Object.keys(teamDrafts).length && <li>No team changes.</li>}
-          </ul>}
-          <DialogFooter>
-            <Button variant="outline" disabled={teamSaving} onClick={() => setOrgDialog(null)}>Keep editing</Button>
-            {orgDialog === "cancel" ? <Button disabled={teamSaving} onClick={() => { setTeamDrafts({}); finishOrg(); }}>Discard and exit</Button> :
-              <Button disabled={teamSaving || officeFeedStatus.state !== "live"} onClick={() => void saveOrg()}>
-                {teamSaving ? "Saving…" : "Confirm changes"}</Button>}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <div className="layout">
         <section className="world-panel" aria-label="Live Copilot office" aria-hidden={orgMode} inert={orgMode}>
+          {!sceneAvailability && <label className="camera-tilt-control">
+            <span>Camera tilt</span>
+            <input type="range" min="0" max="100" step="1" value={Math.round(cameraTilt * 100)}
+              aria-label="Camera tilt" aria-valuetext={cameraTilt === 0 ? "Overhead" : `${Math.round(cameraTilt * 100)} percent toward floor level`}
+              onChange={event => {
+                const next = Number(event.currentTarget.value) / 100;
+                setCameraTilt(next);
+                worldRef.current?.setCameraTilt(next);
+                try { window.localStorage.setItem("hm:camera-tilt:v1", String(next)); } catch { /* Preference remains active for this session. */ }
+              }} />
+          </label>}
           {!sceneAvailability && <Homes residents={(sdkRoom?.agents ?? []).filter(isActive)
             .filter(agent => isVisibleHome(homeProjection, sdkRoom!.revision, Date.now(),
               { id: agent.id, slot: agent.deskIndex, session: agent.sessionId, archived: agent.archived }))

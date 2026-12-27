@@ -202,6 +202,26 @@ using that grant.
 
 ## Careers and the Store
 
+Each agent's **Resume** records role changes after saved delegation graph
+changes and completed work observed after the feature was enabled. It awards
+10 points for a completed work item with a finished response, plus 2 points
+when the agent held a delegation role. Each 100 points earns one level, up to
+99. Retries of the same work item are counted once; failed, stopped and
+internal recap turns do not count. Resume levels do not change permissions.
+Role badges reflect active, explicit outgoing links; cycles count as one
+layer, not an endlessly deep hierarchy.
+
+New offices track creation order and label the first ten created agents
+**Founding Agent**, including agents later archived or removed. For existing
+offices, creation history may be incomplete, so no founding label is inferred
+and later agents are not assigned a historical order. Role and work history
+starts at migration; earlier events are not reconstructed.
+Changes to an agent's own role while it is archived are not reconstructed
+when it returns; other active agents' resulting role changes are recorded.
+Room schema 43 is not readable by older versions; the first migration retains
+the previous state in a versioned backup. If a save reports an uncertain
+outcome, restart before making further changes.
+
 You can explicitly confirm an assignment outcome, an eligible historical review, or an
 attributed merged GitHub PR to earn XP and credits; an assignment gets its
 outcome *or* PR reward, not both. Merged PRs need authenticated GitHub

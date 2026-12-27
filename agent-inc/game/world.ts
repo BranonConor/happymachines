@@ -19,6 +19,7 @@ import { authoredCharacterFrameAt, loadAuthoredCharacterArt } from "./authored-c
 import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
 import { workstationChairVisible } from "./workstation-composition";
+import { tiltedCameraPosition } from "./camera-tilt";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateEnvironmentWallProfile, workstationApproachPoint,
@@ -657,6 +658,7 @@ export type World = {
   setUpgrades: (ids: readonly string[]) => void;
   render: (elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme?: boolean) => void;
   focusAgent: (index: number | null) => void;
+  setCameraTilt: (amount: number) => void;
   setAgentPersona: (index: number, persona: CharacterAppearanceRef) => void;
   setAgentCharacterArt: (index: number, art: AuthoredCharacterArt | null) => void;
   setAgentCharacterDefinition: (index: number, characterId: string) => Promise<void>;
@@ -2542,6 +2544,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let appliedCameraZoom = Number.NaN;
   let appliedCameraX = Number.NaN;
   let appliedCameraZ = Number.NaN;
+  let cameraTilt = 0;
+  let appliedCameraTilt = Number.NaN;
   const projected = new THREE.Vector3();
   const projectPoint = (x: number, y: number, z: number) => {
     projected.set(x, y, z).project(camera);
@@ -2553,6 +2557,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     setAgentPersona,
     setAgentCharacterArt,
     setAgentCharacterDefinition,
+    setCameraTilt(amount) {
+      if (Number.isFinite(amount)) cameraTilt = THREE.MathUtils.clamp(amount, 0, 1);
+    },
     setUpgrades(ids: readonly string[]) {
       for (const [id, object] of upgrades) object.visible = ids.includes(id);
     },
@@ -2970,16 +2977,18 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           returningView = null;
         }
       }
-      if (zoom !== appliedCameraZoom || panX !== appliedCameraX || panZ !== appliedCameraZ) {
+      if (zoom !== appliedCameraZoom || panX !== appliedCameraX || panZ !== appliedCameraZ || cameraTilt !== appliedCameraTilt) {
         const zoomChanged = zoom !== appliedCameraZoom;
         camera.zoom = zoom;
-        camera.position.set(cameraBase.x + panX, cameraBase.y, cameraBase.z + panZ);
+        const [x, y, z] = tiltedCameraPosition(cameraBase.toArray(), cameraTarget.toArray(), cameraTilt);
+        camera.position.set(x + panX, y, z + panZ);
         camera.lookAt(panX + cameraTarget.x, cameraTarget.y, panZ + cameraTarget.z);
         if (zoomChanged) camera.updateProjectionMatrix();
         sky.position.copy(camera.position);
         appliedCameraZoom = zoom;
         appliedCameraX = panX;
         appliedCameraZ = panZ;
+        appliedCameraTilt = cameraTilt;
       }
       const focusedAgent = focusIndex === null ? undefined : simulation.agents[focusIndex];
       const focusActive = !!depthFocus && focusIndex !== null && isSlotActive(focusIndex) &&
