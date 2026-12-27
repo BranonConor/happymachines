@@ -401,7 +401,7 @@ function saveQueuedPrompts(queued: readonly QueuedPrompt[]): void {
 type TeamDraft = { scope: "office" | "team"; memberIds: string[]; base: string };
 const teamSnapshot = (memberIds: string[] | undefined) => JSON.stringify(memberIds ?? null);
 
-function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, draft, onDraftChange, onSavingChange }: {
+function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, draft, onDraftChange, onSavingChange, stagedOnly = false }: {
   manager: AgentPersona;
   coworkers: { id: string; name: string; role?: string; specialties?: string[]; availability: string;
     projectAccess?: string; projectAccessDetail?: string }[];
@@ -410,6 +410,7 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, 
   draft?: TeamDraft;
   onDraftChange?: (draft: TeamDraft | null) => void;
   onSavingChange?: (saving: boolean) => void;
+  stagedOnly?: boolean;
 }) {
   const [scope, setScope] = useState<"office" | "team">(draft?.scope ?? (manager.teamMemberIds === undefined ? "office" : "team"));
   const [memberIds, setMemberIds] = useState(draft?.memberIds ?? manager.teamMemberIds ?? []);
@@ -471,7 +472,7 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, 
               onCheckedChange={next => updateDraft(scope, next ? [...memberIds, coworker.id] : memberIds.filter(id => id !== coworker.id))} />
             <span className="min-w-0 flex-1">
               <span className="block truncate">{coworker.name}</span>
-              {(coworker.role || coworker.specialties?.length) && <small className="block truncate text-muted-foreground">
+              {(coworker.role || !!coworker.specialties?.length) && <small className="block truncate text-muted-foreground">
                 {[coworker.role, ...(coworker.specialties ?? [])].filter(Boolean).join(" · ")}
               </small>}
             </span>
@@ -495,9 +496,10 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, 
     {draft && <p role="status">{conflict ? "This team changed elsewhere. Discard this draft to review the latest team." : "Draft kept in this session until saved or discarded."}</p>}
     {draft && <Button type="button" size="sm" variant="outline" className="self-start" disabled={saving}
       onClick={() => { onDraftChange?.(null); initialSnapshot.current = teamSnapshot(manager.teamMemberIds); setScope(manager.teamMemberIds === undefined ? "office" : "team"); setMemberIds(manager.teamMemberIds ?? []); }}>Discard draft</Button>}
-    <Button type="button" size="sm" className="self-start" disabled={saving || !changed || !updatesAvailable || conflict} onClick={() => void save()}>
+    {!stagedOnly && <Button type="button" size="sm" className="self-start" disabled={saving || !changed || !updatesAvailable || conflict} onClick={() => void save()}>
       {saving ? "Saving…" : "Save team"}
-    </Button>
+    </Button>}
+    {stagedOnly && changed && !conflict && <p role="status">Review and confirm all team changes using the check button.</p>}
   </section>;
 }
 
@@ -569,6 +571,28 @@ function LiveOffice() {
   const [rosterView, setRosterView] = useState<"people" | "organization">("people");
   const [teamDrafts, setTeamDrafts] = useState<Record<string, TeamDraft>>({});
   const [teamSaving, setTeamSaving] = useState(false);
+  const [orgMode, setOrgMode] = useState(false);
+  const [orgDialog, setOrgDialog] = useState<"cancel" | "confirm" | null>(null);
+  const [orgSaveStatus, setOrgSaveStatus] = useState("");
+  const orgModeRef = useRef(false);
+  const orgSaveLock = useRef(false);
+  orgModeRef.current = orgMode;
+  useEffect(() => {
+    if (!orgMode) return;
+    const timer = window.setTimeout(() => document.querySelector<HTMLElement>(".org-space-heading h1")?.focus({ preventScroll: true }), 0);
+    return () => window.clearTimeout(timer);
+  }, [orgMode]);
+  useEffect(() => {
+    if (!orgMode) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !orgDialog && !teamSaving) {
+        event.preventDefault();
+        setOrgDialog("cancel");
+      }
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [orgMode, orgDialog, teamSaving]);
   useEffect(() => {
     if (!Object.keys(teamDrafts).length) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
@@ -862,7 +886,7 @@ function LiveOffice() {
     if (needsProviderEntry(next)) return;
     for (const agent of next.agents) {
       const requestId = agent.review?.id ?? agent.accessRequest?.id;
-      if (!agent.archived && requestId && !seenReviews.current.has(requestId)) {
+      if (!orgModeRef.current && !agent.archived && requestId && !seenReviews.current.has(requestId)) {
         seenReviews.current.add(requestId);
         selectActor(agent.sessionId);
       }
@@ -3838,13 +3862,60 @@ function LiveOffice() {
     </section>
   </main>;
 
+  const finishOrg = () => {
+    setOrgMode(false);
+    setOrgDialog(null);
+    setOrgSaveStatus("");
+    setRosterView("people");
+    setPanelOpen(true);
+  };
+  const saveOrg = async () => {
+    if (orgSaveLock.current || officeFeedStatus.state !== "live") return;
+    const pending = Object.entries(teamDrafts);
+    orgSaveLock.current = true;
+    setTeamSaving(true);
+    setOrgSaveStatus("");
+    let completed = 0;
+    let requestInFlight = false;
+    try {
+      const validate = (personaId: string, draft: TeamDraft) => {
+        const current = roomRef.current;
+        const persona = current?.personas?.find(item => item.id === personaId);
+        const active = current?.agents.some(agent => !agent.archived && (agent.personaId ?? agent.id) === personaId);
+        if (!persona || !active) throw new Error("An edited agent is no longer active. Restore the agent or discard its draft.");
+        if (teamSnapshot(persona.teamMemberIds) !== draft.base) throw new Error(`${persona.name}'s team changed elsewhere. Discard its draft and review the latest team.`);
+      };
+      for (const [personaId, draft] of pending) validate(personaId, draft);
+      for (const [personaId, draft] of pending) {
+        validate(personaId, draft);
+        requestInFlight = true;
+        const next = await post("persona-delegation-team", {
+          personaId, memberIds: draft.scope === "office" ? null : draft.memberIds,
+          expectedMembers: JSON.parse(draft.base) as string[] | null,
+        });
+        requestInFlight = false;
+        updateRoom(next);
+        setTeamDrafts(currentDrafts => {
+          const remaining = { ...currentDrafts };
+          if (remaining[personaId] === draft) delete remaining[personaId];
+          return remaining;
+        });
+        completed++;
+      }
+      finishOrg();
+    } catch (error) {
+      setOrgSaveStatus(`${completed} of ${pending.length} teams confirmed saved. Remaining drafts were kept.${requestInFlight ? " The last request may have been applied; check the latest team before retrying." : ""} ${error instanceof Error ? error.message : String(error)}`);
+      setOrgDialog(null);
+    } finally { orgSaveLock.current = false; setTeamSaving(false); }
+  };
+
   return (
     <Drawer open={panelOpen} disablePointerDismissal onOpenChange={(open, details) => {
       if (open) setPanelOpen(true);
       else if (details.reason === "escape-key" && tab === "store" && !selectedRef.current) backToOverview();
       else if (Date.now() >= preserveFocusUntil.current) closeActivity();
     }} modal={false} swipeDirection="right">
-    <main className={`shell live-shell ${panelOpen ? "activity-visible" : ""} ${canvasLayoutOpen ? "canvas-layout" : ""} ${canvasOpen ? "canvas-open" : ""}`}>
+    <main className={`shell live-shell ${orgMode ? "org-mode" : ""} ${panelOpen ? "activity-visible" : ""} ${canvasLayoutOpen ? "canvas-layout" : ""} ${canvasOpen ? "canvas-open" : ""}`}>
       <div className="drawer-portal-container" ref={attachDrawerPortal} />
       <Drawer open={leftMenuOpen} onOpenChange={setLeftMenuOpen} modal={false} swipeDirection="left">
       <style>{`
@@ -3904,7 +3975,7 @@ function LiveOffice() {
         .meeting-panel .meeting-owner-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       `}</style>
       <header className="topbar">
-        <div className="identity">
+        <div className="identity" aria-hidden={orgMode} inert={orgMode}>
           <DrawerTrigger render={<Button ref={navigationToggle} variant="ghost" size="icon" type="button" className="navigation-toggle hud-action" aria-expanded={leftMenuOpen}
             aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close Overview" : "Open Overview"}
             title={leftMenuOpen ? "Close Overview" : "Open Overview"} /> }>
@@ -3975,6 +4046,12 @@ function LiveOffice() {
           </div>
         </div>
         <div className="top-stats" aria-hidden={panelOpen} inert={panelOpen}>
+          {orgMode ? <>
+            <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Cancel organization changes"
+              title="Cancel organization changes" disabled={teamSaving} onClick={() => setOrgDialog("cancel")}><XIcon /></Button>
+            <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Review organization changes"
+              title="Review organization changes" disabled={teamSaving} onClick={() => setOrgDialog("confirm")}><CheckIcon /></Button>
+          </> : <>
           <Button type="button" variant="ghost" size="icon" className="add-agent-button hud-action" disabled={firstEmptyDesk === undefined}
             aria-label={officeFull ? `${activeEnvironment.name} full (${deskCount} desks)` : "Add agent"}
             title={officeFull ? `All ${deskCount} desks in ${activeEnvironment.name} are occupied` : "Create an agent and open its setup"}
@@ -3987,6 +4064,7 @@ function LiveOffice() {
             {(blocked > 0 || !connected) && <span className={`activity-attention ${!connected ? "connection-attention" : ""}`}
               aria-hidden="true">{blocked || "!"}</span>}
           </Button>
+          </>}
         </div>
       </header>
       <DrawerContent id="workspace-navigation" container={drawerPortalContainer}
@@ -4020,8 +4098,78 @@ function LiveOffice() {
         </Tabs>
       </DrawerContent>
       </Drawer>
+      {orgMode && <div className="org-space" role="region" aria-label="Organization editor">
+        <div className="org-space-heading"><h1 tabIndex={-1}>Organization</h1>
+          <p>Direct delegation · repository access remains independent</p>
+          {orgSaveStatus && <p className="org-space-error" role="alert">{orgSaveStatus}</p>}
+          {officeFeedStatus.state !== "live" && <p role="status">Office updates are disconnected. Drafts are kept; reconnect before saving.</p>}
+        </div>
+        {sdkRoom && <Organization immersive members={sdkRoom.agents.filter(agent => !agent.archived).map(agent => ({
+          id: personaFor(sdkRoom, agent)?.id ?? agent.id, agentId: agent.id, sessionId: agent.sessionId, name: agentName(sdkRoom, agent),
+          title: personaFor(sdkRoom, agent)?.profile.title ?? "", portrait: agentPortrait(agentArt(sdkRoom, agent)),
+          appearance: agentArt(sdkRoom, agent), characterId: effectiveAgentCharacterDefinitionId(personaFor(sdkRoom, agent) ?? {}),
+          phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds,
+          contractors: contractorsFor(sdkRoom.tasks ?? [], agent.id), editable: !!personaFor(sdkRoom, agent),
+        }))} meetings={sdkRoom.meetings ?? []} open={selectActor} drafts={teamDrafts}
+          graphDisabled={teamSaving} onAdd={openNewHire} canAdd={false}
+          onConnect={(source, target) => setTeamDrafts(current => {
+            const persona = sdkRoom.personas?.find(item => item.id === source);
+            if (!persona) return current;
+            const existing = current[source];
+            if (existing && existing.base !== teamSnapshot(persona.teamMemberIds)) return current;
+            const ids = existing?.memberIds ?? persona.teamMemberIds;
+            if (!ids || existing?.scope === "office") return current;
+            const nextIds = ids.includes(target) ? ids.filter(id => id !== target) : [...ids, target];
+            if (nextIds.length >= MAX_AGENTS) return current;
+            return { ...current, [source]: { scope: "team", memberIds: nextIds,
+              base: existing?.base ?? teamSnapshot(persona.teamMemberIds) } };
+          })}
+          renderEditor={id => {
+            const agent = sdkRoom.agents.find(item => (personaFor(sdkRoom, item)?.id ?? item.id) === id);
+            const persona = agent && personaFor(sdkRoom, agent);
+            if (!agent || !persona) return <p role="status">Agent profile is unavailable. Reconnect and try again.</p>;
+            return <DelegationTeamSettings stagedOnly key={persona.id} manager={persona}
+              coworkers={teamCoworkers(persona, agent.id)} updatesAvailable={officeFeedStatus.state === "live" && !teamSaving}
+              draft={teamDrafts[persona.id]} onDraftChange={draft => setTeamDrafts(current => {
+                const next = { ...current };
+                if (draft) next[persona.id] = draft; else delete next[persona.id];
+                return next;
+              })} onSave={async () => false} />;
+          }} />}
+        {sdkRoom && !sdkRoom.agents.some(agent => !agent.archived) && <p className="org-space-empty">
+          No active agents. Return to People to add or restore an agent.</p>}
+      </div>}
+      <Dialog open={orgDialog !== null} onOpenChange={open => { if (!open && !teamSaving) setOrgDialog(null); }}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader><DialogTitle>{orgDialog === "cancel" ? "Discard organization changes?" : "Review organization changes"}</DialogTitle>
+            <DialogDescription>{orgDialog === "cancel"
+              ? "Unsaved team drafts will be discarded. Already saved changes cannot be undone here."
+              : "Teams are saved one at a time, not atomically. If a save fails, completed saves remain and other drafts are kept. Repository grants never change."}</DialogDescription>
+          </DialogHeader>
+          {orgDialog === "confirm" && <ul className="org-review-list">
+            {Object.entries(teamDrafts).map(([id, draft]) => {
+              const label = (ids: string[] | null) => ids === null ? "Entire office" : ids.length
+                ? ids.map(memberId => sdkRoom?.personas?.find(persona => persona.id === memberId)?.name ?? memberId).join(", ")
+                : "No selected teammates";
+              return <li key={id}>
+                <strong>{sdkRoom?.personas?.find(persona => persona.id === id)?.name ?? id}</strong>
+                <div>Before: {label(JSON.parse(draft.base) as string[] | null)}</div>
+                <div>After: {label(draft.scope === "office" ? null : draft.memberIds)}</div>
+                {teamSnapshot(sdkRoom?.personas?.find(persona => persona.id === id)?.teamMemberIds) !== draft.base && "Changed elsewhere"}
+              </li>;
+            })}
+            {!Object.keys(teamDrafts).length && <li>No team changes.</li>}
+          </ul>}
+          <DialogFooter>
+            <Button variant="outline" disabled={teamSaving} onClick={() => setOrgDialog(null)}>Keep editing</Button>
+            {orgDialog === "cancel" ? <Button disabled={teamSaving} onClick={() => { setTeamDrafts({}); finishOrg(); }}>Discard and exit</Button> :
+              <Button disabled={teamSaving || officeFeedStatus.state !== "live"} onClick={() => void saveOrg()}>
+                {teamSaving ? "Saving…" : "Confirm changes"}</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="layout">
-        <section className="world-panel" aria-label="Live Copilot office">
+        <section className="world-panel" aria-label="Live Copilot office" aria-hidden={orgMode} inert={orgMode}>
           {!sceneAvailability && <Homes residents={(sdkRoom?.agents ?? []).filter(isActive)
             .filter(agent => isVisibleHome(homeProjection, sdkRoom!.revision, Date.now(),
               { id: agent.id, slot: agent.deskIndex, session: agent.sessionId, archived: agent.archived }))
@@ -4179,6 +4327,7 @@ function LiveOffice() {
         </section>
         <DrawerContent id="system-panel" container={drawerPortalContainer}
           finalFocus={() => {
+            if (orgModeRef.current) return document.querySelector<HTMLElement>(".org-space-heading h1") ?? false;
             if (!storeReturnClosing.current) return true;
             storeReturnClosing.current = false;
             const target = storeEntry.current;
@@ -5250,6 +5399,11 @@ function LiveOffice() {
                 </div>}
                 <Tabs className="org-roster-views" value={rosterView} onValueChange={value => {
                   if (value === "organization" || value === "people") {
+                    if (value === "organization") {
+                      setSceneDeskPopover(null); setSceneInspectPopover(null);
+                      setLeftMenuOpen(false); setPanelOpen(false); setOrgMode(true);
+                      return;
+                    }
                     if (value !== rosterView && chatScroll.current) chatScroll.current.scrollTop = 0;
                     setRosterView(value);
                   }
@@ -5259,40 +5413,6 @@ function LiveOffice() {
                   <TabberItem value="organization" aria-label="Organization">Org</TabberItem>
                 </Tabber>}
                 <TabsContent className="org-roster-content" value={rosterView}>
-                {rosterView === "organization" && !!sdkRoom?.agents.some(agent => !agent.archived) &&
-                  <Organization members={sdkRoom.agents.filter(agent => !agent.archived).map(agent => ({
-                    id: personaFor(sdkRoom, agent)?.id ?? agent.id, agentId: agent.id, sessionId: agent.sessionId, name: agentName(sdkRoom, agent),
-                    title: personaFor(sdkRoom, agent)?.profile.title ?? "", portrait: agentPortrait(agentArt(sdkRoom, agent)),
-                    phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds,
-                    contractors: contractorsFor(sdkRoom.tasks ?? [], agent.id), editable: !!personaFor(sdkRoom, agent)
-                  }))} meetings={sdkRoom.meetings ?? []} open={selectActor} drafts={teamDrafts}
-                    onAdd={openNewHire} canAdd={firstEmptyDesk !== undefined && !agentCreationPending}
-                    graphDisabled={teamSaving}
-                    onConnect={(source, target) => setTeamDrafts(current => {
-                      const persona = sdkRoom.personas?.find(item => item.id === source);
-                      if (!persona) return current;
-                      const existing = current[source];
-                      if (existing && existing.base !== teamSnapshot(persona.teamMemberIds)) return current;
-                      const ids = existing?.memberIds ?? persona.teamMemberIds;
-                      if (!ids || existing?.scope === "office") return current;
-                      const nextIds = ids.includes(target) ? ids.filter(id => id !== target) : [...ids, target];
-                      if (nextIds.length >= MAX_AGENTS) return current;
-                      return { ...current, [source]: { scope: "team", memberIds: nextIds,
-                        base: existing?.base ?? teamSnapshot(persona.teamMemberIds) } };
-                    })}
-                    renderEditor={agentId => {
-                      const agent = sdkRoom.agents.find(item => (personaFor(sdkRoom, item)?.id ?? item.id) === agentId);
-                      const persona = agent && personaFor(sdkRoom, agent);
-                      if (!agent || !persona) return <p role="status">Agent profile is unavailable. Reconnect and try again.</p>;
-                      return <DelegationTeamSettings key={persona.id} manager={persona}
-                        coworkers={teamCoworkers(persona, agent.id)} updatesAvailable={officeFeedStatus.state === "live"}
-                        draft={teamDrafts[persona.id]} onSavingChange={setTeamSaving} onDraftChange={draft => setTeamDrafts(current => {
-                          const next = { ...current };
-                          if (draft) next[persona.id] = draft; else delete next[persona.id];
-                          return next;
-                        })}
-                        onSave={(memberIds, expectedMembers) => act("persona-delegation-team", { personaId: persona.id, memberIds, expectedMembers })} />;
-                    }} />}
                 {rosterView === "people" && !!sdkRoom?.agents.length && <div className="agent-roster-search">
                   <SearchIcon aria-hidden="true" />
                   <Input type="search" value={agentSearch} onChange={event => setAgentSearch(event.target.value)}

@@ -5,19 +5,22 @@ import { Button } from "./components/ui/button";
 import { XIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { OrganizationCanvas } from "./organization-canvas";
+import type { CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
 import "./organization.css";
 
 export type OrganizationMember = {
   id: string; agentId: string; sessionId: string; name: string; title: string; portrait: string;
   phase: Agent["phase"]; memberIds?: string[]; contractors: Contractor[]; editable: boolean;
+  appearance: CharacterAppearanceRef; characterId: string;
 };
 
-export function Organization({ members, meetings, open, renderEditor, drafts, onConnect, graphDisabled, onAdd, canAdd }: {
+export function Organization({ members, meetings, open, renderEditor, drafts, onConnect, graphDisabled, onAdd, canAdd, immersive = false }: {
   members: OrganizationMember[]; meetings: readonly Meeting[];
   open: (sessionId: string) => void; renderEditor: (memberId: string) => ReactNode;
   drafts: Record<string, { scope: "office" | "team"; memberIds: string[]; base: string }>;
   onConnect: (source: string, target: string) => void;
   graphDisabled: boolean; onAdd: () => void; canAdd: boolean;
+  immersive?: boolean;
 }) {
   const root = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -37,8 +40,11 @@ export function Organization({ members, meetings, open, renderEditor, drafts, on
     button?.focus({ preventScroll: true });
   };
 
-  return <section ref={root} className="org-chart" aria-label="Organization chart">
-    <OrganizationCanvas members={graphMembers} drafts={drafts} disabled={graphDisabled} open={open}
+  return <section ref={root} className={`org-chart ${immersive ? "org-chart-immersive" : ""}`} aria-label="Organization chart">
+    <OrganizationCanvas members={graphMembers} drafts={drafts} disabled={graphDisabled} open={immersive ? session => {
+      const member = members.find(item => item.sessionId === session);
+      if (member?.editable) setEditing(member.id);
+    } : open} immersive={immersive}
       selected={selected?.id} onEdit={id => { setEditing(id); setCanvasNotice(""); }}
       onAdd={onAdd} canAdd={canAdd} onConnect={(source, target) => {
         const manager = byId.get(source);
@@ -70,7 +76,7 @@ export function Organization({ members, meetings, open, renderEditor, drafts, on
           <Button size="icon-sm" variant="ghost" aria-label="Close team controls" disabled={graphDisabled}
             onClick={closeEditor}><XIcon /></Button>
         </div>
-        <div className="org-inspector-content">
+        <div className="org-inspector-content" inert={graphDisabled}>
           {canvasNotice && <p className="org-notice" role="status">{canvasNotice}</p>}
           {renderEditor(selected.id)}
           <ContractorList contractors={selected.contractors} />

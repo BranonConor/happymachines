@@ -88,6 +88,7 @@
         },
         "idle": {
           "assetId": "copper-idle-typing-review-01",
+          "front": { "row": 0, "column": 0 },
           "grid": {
             "frameWidth": 48,
             "frameHeight": 48,

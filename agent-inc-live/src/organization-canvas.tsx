@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent,
 import { GripVerticalIcon, PlusIcon, ScanIcon, Settings2Icon } from "lucide-react";
 import { Button } from "./components/ui/button";
 import type { OrganizationMember } from "./organization";
+import { ResidentSprite } from "./homes";
 
 type Point = { x: number; y: number };
 type Gesture = { kind: "pan" | "node" | "link"; id: string; start: Point; origin: Point; moved: boolean };
@@ -14,29 +15,32 @@ function curve(a: Point, b: Point) {
   return `M ${a.x} ${a.y} C ${a.x} ${a.y + bend * direction}, ${b.x} ${b.y - bend * direction}, ${b.x} ${b.y}`;
 }
 
-export function OrganizationCanvas({ members, onConnect, disabled, drafts, open, selected, onEdit, children, onAdd, canAdd }: {
+export function OrganizationCanvas({ members, onConnect, disabled, drafts, open, selected, onEdit, children, onAdd, canAdd, immersive = false }: {
   members: OrganizationMember[];
   onConnect: (source: string, target: string) => void;
   disabled: boolean; drafts: Record<string, unknown>; open: (sessionId: string) => void;
   selected?: string; onEdit: (id: string) => void; children?: ReactNode;
   onAdd: () => void; canAdd: boolean;
+  immersive?: boolean;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const ignoreClick = useRef(false);
   const frame = useRef<number | null>(null);
+  const nodeHeight = immersive ? 176 : NODE_HEIGHT;
   const [width, setWidth] = useState(300);
   const [positions, setPositions] = useState<Record<string, Point>>({});
   const [pending, setPending] = useState<{ source: string; point: Point } | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const marker = useId().replace(/:/g, "");
   const byId = new Map(members.map(member => [member.id, member]));
+  const columns = immersive ? Math.max(1, Math.floor((width - 48) / 260)) : width >= 500 ? 2 : 1;
   const points = new Map(members.map((member, index) => [member.id, positions[member.id] ?? {
-    x: 16 + (width >= 500 ? index % 2 * 260 : index % 2 * 12),
-    y: 24 + (width >= 500 ? Math.floor(index / 2) : index) * 172,
+    x: (immersive ? 32 : 16) + index % columns * 260 + (columns === 1 ? index % 2 * 12 : 0),
+    y: (immersive ? 120 : 24) + Math.floor(index / columns) * (immersive ? 210 : 172),
   }]));
   const worldWidth = Math.max(width, ...[...points.values()].map(point => point.x + NODE_WIDTH + 24));
-  const worldHeight = Math.max(840, ...[...points.values()].map(point => point.y + NODE_HEIGHT + 48));
+  const worldHeight = Math.max(840, ...[...points.values()].map(point => point.y + nodeHeight + 48));
 
   useLayoutEffect(() => {
     const root = viewport.current;
@@ -116,8 +120,9 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
         onClick={() => { setPositions({}); viewport.current?.scrollTo({ top: 0, left: 0 }); }}>
         <ScanIcon />
       </Button>
-      <Button size="icon-sm" variant="ghost" title={canAdd ? "Add agent" : "No open desks"} aria-label="Add agent to canvas"
+      {!immersive && <Button size="icon-sm" variant="ghost" title={canAdd ? "Add agent" : "No open desks"} aria-label="Add agent to canvas"
         disabled={!canAdd} onClick={onAdd}><PlusIcon /></Button>
+      }
     </div>
     <div className="org-graph-viewport" ref={viewport} tabIndex={0} role="region" aria-label="Pan delegation canvas"
       onPointerDown={event => {
@@ -138,20 +143,20 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
             const offset = reciprocal ? 18 : 0;
             return [<path key={`${member.id}:${id}`} data-org-link={`${member.id}:${id}`}
               className={drafts[member.id] ? "org-graph-preview" : undefined}
-              d={curve({ x: a.x + NODE_WIDTH - 28 + offset, y: a.y + (below ? NODE_HEIGHT : 0) },
-                { x: b.x + NODE_WIDTH / 2 + offset, y: b.y + (below ? -5 : NODE_HEIGHT + 5) })}
+              d={curve({ x: a.x + NODE_WIDTH - 28 + offset, y: a.y + (below ? nodeHeight : 0) },
+                { x: b.x + NODE_WIDTH / 2 + offset, y: b.y + (below ? -5 : nodeHeight + 5) })}
               markerEnd={`url(#${marker})`} />];
           }))}
           {pending && points.has(pending.source) && <path className="org-graph-preview"
             d={curve({ x: points.get(pending.source)!.x + NODE_WIDTH - 28,
-              y: points.get(pending.source)!.y + NODE_HEIGHT }, pending.point)} />}
+              y: points.get(pending.source)!.y + nodeHeight }, pending.point)} />}
         </svg>
         {members.map(member => {
           const point = points.get(member.id)!;
           const target = source && source !== member.id;
           const connected = target && byId.get(source)?.memberIds?.includes(member.id);
           return <div className="org-graph-node" data-org-node={member.id} data-selected={selected === member.id}
-            key={member.id} style={{ left: point.x, top: point.y, width: NODE_WIDTH, height: NODE_HEIGHT }}>
+            key={member.id} style={{ left: point.x, top: point.y, width: NODE_WIDTH, height: nodeHeight }}>
             <div className="org-node-heading">
               <button className="org-node-grip" type="button" aria-label={`Move ${member.name}'s node`}
                 title="Drag to move; arrow keys move this node. Layout is not saved."
@@ -165,8 +170,9 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
                   } }));
                 }}><GripVerticalIcon size={16} /></button>
               <button className="org-graph-person" type="button" onClick={() => open(member.sessionId)}
-                aria-label={`Open ${member.name}'s conversation`}>
-                <img src={member.portrait} alt="" width="32" height="32" />
+                aria-label={immersive ? `Edit ${member.name}'s delegation` : `Open ${member.name}'s conversation`}>
+                {immersive ? <ResidentSprite front appearance={member.appearance} characterId={member.characterId} className="org-floating-sprite" /> :
+                  <img src={member.portrait} alt="" width="32" height="32" />}
                 <span><strong>{member.name}</strong><small>{[member.title, member.phase].filter(Boolean).join(" · ")}</small></span>
               </button>
             </div>

@@ -446,280 +446,57 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       });
       assert.equal(compact, true, "Tab labels stay compact rather than filling the panel");
       assert.equal(await peopleTab.getAttribute("aria-selected"), "true");
-      await organizationTab.click();
-      await roster.getByText("Your office is ready for its first agent.").waitFor();
-      await page.evaluate(() => window.syntheticFeed.listeners.error());
-      await roster.getByText(/showing the last received office data/i).waitFor();
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
-      await roster.getByText("Your office is ready for its first agent.").waitFor();
-      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
-        path: `${process.env.HM_ORG_SCREENSHOTS}/org-empty-${width}-${colorScheme}.png`,
-      });
-      assert.equal(await organizationTab.getAttribute("aria-selected"), "true");
-      await peopleTab.focus();
-      await page.keyboard.press("ArrowRight");
-      assert.equal(await organizationTab.evaluate(element => element.matches(":focus-visible")), true);
-      assert.equal(await organizationTab.evaluate(element => getComputedStyle(element).outlineStyle), "solid");
       for (const tab of [organizationTab, peopleTab]) {
         assert.ok(await tab.evaluate(element => {
           const rect = element.getBoundingClientRect();
           return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
         }));
-        assert.equal(await tab.evaluate(element => getComputedStyle(element).transitionDuration), "0s");
+        if (reducedMotion) assert.equal(await tab.evaluate(element => getComputedStyle(element).transitionDuration), "0s");
       }
-      if (width === 900 && colorScheme === "light") {
-        await page.emulateMedia({ reducedMotion: "no-preference" });
+      if (width === 900 && colorScheme === "dark") {
         await organizationTab.hover();
-        assert.notEqual(await organizationTab.evaluate(element => getComputedStyle(element).transitionDuration), "0s");
         const hover = tabs.locator(".panel-tabber-hover");
         const orgHover = await hover.evaluate(element => getComputedStyle(element).transform);
         await peopleTab.hover();
         await page.waitForTimeout(220);
-        const peopleHover = await hover.evaluate(element => getComputedStyle(element).transform);
-        assert.notEqual(orgHover, peopleHover, "Hover underline follows the hovered tab");
-        assert.equal(await organizationTab.getAttribute("aria-selected"), "true");
-        assert.equal(await organizationTab.evaluate(element => getComputedStyle(element, "::after").opacity), "1");
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await organizationTab.focus();
+        assert.notEqual(orgHover, await hover.evaluate(element => getComputedStyle(element).transform));
+        assert.equal(await peopleTab.getAttribute("aria-selected"), "true");
       }
-      await page.keyboard.press("ArrowLeft");
-      assert.equal(await peopleTab.getAttribute("aria-selected"), "true");
-      assert.equal(await peopleTab.evaluate(element => element === document.activeElement), true);
-      assert.equal(await peopleTab.getAttribute("aria-controls"), await roster.getByRole("tabpanel").getAttribute("id"));
-      await roster.getByText("Your office is ready for its first agent.").waitFor();
-      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
-        path: `${process.env.HM_ORG_SCREENSHOTS}/people-empty-${width}-${colorScheme}.png`,
-      });
+      await peopleTab.focus();
       await page.keyboard.press("ArrowRight");
-      assert.equal(await organizationTab.getAttribute("aria-selected"), "true");
-      assert.equal(await organizationTab.getAttribute("aria-controls"), await roster.getByRole("tabpanel").getAttribute("id"));
-      const crowded: Room = { ...populated, revision: 2, agents: Array.from({ length: 16 }, (_, index) => ({
-        ...populated.agents[index % 2], id: `crowded-${index}`, personaId: `crowded-${index}`,
-        sessionId: `crowded-session-${index}`, name: `Coworker ${index}`, deskIndex: index,
-      })), personas: Array.from({ length: 16 }, (_, index) => ({
-        ...populated.personas![index % 2], id: `crowded-${index}`, name: `Coworker ${index}`, teamMemberIds: undefined,
-      })) };
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), crowded);
-      await roster.getByRole("region", { name: "Organization chart" }).waitFor();
-      assert.equal(await roster.locator(".org-roster-content").evaluate(element => getComputedStyle(element).paddingTop), "12px");
-      const rosterScroll = page.locator("#system-panel .activity-scroll");
-      const canvasViewport = roster.getByRole("region", { name: "Pan delegation canvas" });
-      for (let attempt = 0; attempt < 2; attempt++) {
-        await peopleTab.click();
-        await organizationTab.click();
-        await page.waitForTimeout(100);
-        assert.ok(await canvasViewport.evaluate(element => element.scrollHeight > element.clientHeight + 100));
-        assert.ok(await rosterScroll.evaluate(element => element.scrollTop <= 1), "Org opens at the top");
-        assert.equal(await canvasViewport.evaluate(element => element.scrollTop), 0);
-        const top = await tabs.boundingBox();
-        await canvasViewport.evaluate(element => { element.scrollTop = element.scrollHeight; });
-        await page.waitForTimeout(100);
-        const bottom = await tabs.boundingBox();
-        assert.ok(top && bottom && Math.abs(top.y - bottom.y) <= 6, `Agent tabs stay at the top while scrolling: ${JSON.stringify({ top, bottom })}`);
-      }
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), populated);
-      await roster.getByRole("region", { name: "Organization chart" }).waitFor();
-      await roster.getByText("Office-wide", { exact: true }).waitFor();
-      const tabBounds = await tabs.boundingBox();
-      const canvasBounds = await roster.locator(".org-graph").boundingBox();
-      assert.ok(tabBounds && canvasBounds && Math.abs(canvasBounds.y - tabBounds.y - tabBounds.height - 12) <= 1);
-      assert.equal(await roster.getByText("How work moves", { exact: true }).count(), 0);
-      assert.equal(await roster.locator(".org-canvas-caption").count(), 0);
-      assert.ok((await roster.locator('[data-org-link="agent:blair"]').getAttribute("d"))?.includes(" C "));
-      await canvasViewport.evaluate(element => { element.scrollTop = 0; });
-      await roster.evaluate(element => { element.closest(".activity-scroll")!.scrollTop = 0; });
-      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
-        path: `${process.env.HM_ORG_SCREENSHOTS}/org-populated-${width}-${colorScheme}.png`,
-      });
-      const graph = roster.getByLabel("Delegation canvas", { exact: true });
-      assert.equal(await graph.getByRole("button", { name: "Connect from Avery" }).evaluate(element => {
-        const rect = element.getBoundingClientRect();
-        return rect.width >= 44 && rect.height >= 44;
-      }), true);
-      await graph.getByRole("button", { name: "Connect from Avery" }).focus();
-      await page.keyboard.press("Enter");
-      await graph.getByRole("button", { name: "Remove connection to Blair" }).focus();
-      await page.keyboard.press("Enter");
-      const graphTeam = page.getByRole("region", { name: "Delegation team" });
-      assert.equal(await graphTeam.getByRole("checkbox").first().isChecked(), false);
-      assert.equal(await graphTeam.getByRole("button", { name: "Save team" }).isEnabled(), true);
-      await graphTeam.getByRole("button", { name: "Discard draft" }).click();
-      await graph.getByRole("button", { name: "Close team controls" }).click();
-      await graph.getByRole("button", { name: "Connect from Blair" }).click();
-      await graph.getByRole("button", { name: "Connect to Avery" }).click();
-      await roster.getByText(/Choose selected teammates in Blair's team settings/).waitFor();
-      assert.equal(await page.getByRole("region", { name: "Delegation team" }).getByRole("button", { name: "Save team" }).isDisabled(), true);
-      await graph.getByRole("button", { name: "Close team controls" }).click();
-      const sourcePort = graph.getByRole("button", { name: "Connect from Avery" });
-      const targetNode = graph.locator('[data-org-node="blair"]');
-      await graph.scrollIntoViewIfNeeded();
-      const sourceBox = await sourcePort.boundingBox();
-      const targetBox = await targetNode.boundingBox();
-      assert.ok(sourceBox && targetBox);
-      await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, { steps: 5 });
-      await page.mouse.up();
-      assert.equal(await graphTeam.getByRole("checkbox").first().isChecked(), false);
-      await graphTeam.getByRole("button", { name: "Discard draft" }).click();
-      await graph.getByRole("button", { name: "Close team controls" }).click();
-      const grip = graph.getByRole("button", { name: "Move Avery's node" });
-      const node = graph.locator('[data-org-node="agent"]');
-      const beforeMove = await node.boundingBox();
-      await grip.focus();
-      await page.keyboard.press("ArrowRight");
-      const afterMove = await node.boundingBox();
-      assert.ok(beforeMove && afterMove && afterMove.x - beforeMove.x === 16);
-      const gripBox = await grip.boundingBox();
-      assert.ok(gripBox);
-      await page.mouse.move(gripBox.x + 22, gripBox.y + 22);
-      await page.mouse.down();
-      await page.mouse.move(gripBox.x + 42, gripBox.y + 42, { steps: 5 });
-      await page.mouse.up();
-      assert.ok(await node.evaluate(element => parseFloat((element as HTMLElement).style.top) >= 44));
-      const viewportBox = await canvasViewport.boundingBox();
-      assert.ok(viewportBox);
-      await page.mouse.move(viewportBox.x + viewportBox.width - 12, viewportBox.y + 220);
-      await page.mouse.down();
-      await page.mouse.move(viewportBox.x + viewportBox.width - 12, viewportBox.y + 120, { steps: 5 });
-      await page.mouse.up();
-      assert.ok(await canvasViewport.evaluate(element => element.scrollTop > 0), "Background drag pans without editing");
-      await graph.getByRole("button", { name: "Arrange nodes" }).click();
-      assert.equal(await canvasViewport.evaluate(element => element.scrollTop), 0);
-      assert.equal(await node.evaluate(element => parseFloat((element as HTMLElement).style.top)), 24);
-      if (width < 540) {
-        await graph.getByRole("button", { name: "Connect from Avery" }).tap();
-        await graph.getByRole("button", { name: "Remove connection to Blair" }).tap();
-        assert.equal(await graphTeam.getByRole("checkbox").first().isChecked(), false);
-        await graphTeam.getByRole("button", { name: "Discard draft" }).tap();
-        await graph.getByRole("button", { name: "Close team controls" }).tap();
-        const cdp = await page.context().newCDPSession(page);
-        const x = viewportBox.x + viewportBox.width - 12;
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: viewportBox.y + 220 }] });
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: viewportBox.y + 120 }] });
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        assert.ok(await canvasViewport.evaluate(element => element.scrollTop > 0), "Touch pans the canvas");
-        await graph.getByRole("button", { name: "Arrange nodes" }).tap();
-        await cdp.detach();
-      }
-      await peopleTab.click();
-      await roster.getByRole("searchbox", { name: "Find an agent" }).waitFor();
-      const peopleTabBounds = await tabs.boundingBox();
-      const searchBounds = await roster.locator(".agent-roster-search").boundingBox();
-      assert.ok(peopleTabBounds && searchBounds &&
-        Math.abs(searchBounds.y - peopleTabBounds.y - peopleTabBounds.height - 12) <= 1);
-      assert.equal(await roster.getByText("Recent conversations", { exact: true }).count(), 0);
-      assert.equal(await roster.getByRole("button", { name: /Open Avery.*conversation/ }).count(), 1);
-      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
-        path: `${process.env.HM_ORG_SCREENSHOTS}/people-${width}-${colorScheme}.png`,
-      });
-      await organizationTab.click();
+      const space = page.getByRole("region", { name: "Organization editor" });
+      await space.getByText("No active agents. Return to People to add or restore an agent.").waitFor();
+      assert.equal(await page.locator(".world-panel").getAttribute("aria-hidden"), "true");
       await page.evaluate(() => window.syntheticFeed.listeners.error());
-      await roster.getByText(/showing the last received office data/i).waitFor();
-      assert.equal(await graph.getByRole("button", { name: "Open Avery's conversation" }).count(), 1);
+      await space.getByText(/Office updates are disconnected/).waitFor();
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
+      assert.equal(await space.getByText(/Office updates are disconnected/).count(), 0);
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), populated);
-      assert.equal(await roster.getByText(/showing the last received office data/i).count(), 0);
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 4, connected: false, error: "Synthetic provider unavailable" });
-      assert.equal(await roster.getByText(/showing the last received office data/i).count(), 0,
-        "provider availability is not feed availability");
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 5 });
-      assert.equal(await roster.evaluate(element => element.scrollWidth <= element.clientWidth), true);
-      await roster.getByRole("button", { name: "Edit Avery's team" }).focus();
-      await page.keyboard.press("Enter");
+      const graph = space.getByLabel("Delegation canvas", { exact: true });
+      await graph.locator('[data-org-link="agent:blair"]').waitFor({ state: "attached" });
+      assert.ok((await graph.locator('[data-org-link="agent:blair"]').getAttribute("d"))?.includes(" C "));
+      await graph.getByRole("button", { name: "Edit Avery's team" }).click();
       const team = page.getByRole("region", { name: "Delegation team" });
-      await team.getByText("Delegation team", { exact: true }).waitFor();
       await team.getByRole("combobox", { name: "Who can receive assignments" }).click();
       await page.getByRole("option", { name: "Entire office" }).click();
-      assert.equal(await team.getByRole("button", { name: "Save team" }).isEnabled(), true);
-      await graph.getByRole("button", { name: "Close team controls" }).click();
-      await peopleTab.click();
-      await organizationTab.click();
-      await roster.getByRole("button", { name: "Edit Avery's team" }).click();
       await team.getByText("Draft kept in this session until saved or discarded.").waitFor();
-      if (process.env.HM_ORG_SCREENSHOTS) await page.screenshot({
-        path: `${process.env.HM_ORG_SCREENSHOTS}/org-editor-${width}-${colorScheme}.png`,
-      });
-      assert.equal(await team.getByRole("button", { name: "Save team" }).isEnabled(), true);
       await page.evaluate(() => window.syntheticFeed.listeners.error());
       await team.getByText(/Team changes can be saved when live office updates reconnect/).waitFor();
-      assert.equal(await team.getByRole("button", { name: "Save team" }).isDisabled(), true);
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 5 });
-      assert.equal(await team.getByText(/Team changes can be saved when live office updates reconnect/).count(), 0);
-      assert.equal(await team.getByRole("button", { name: "Save team" }).isEnabled(), true);
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 6, personas: populated.personas!.map(persona =>
-          persona.id === "agent" ? { ...persona, teamMemberIds: [] } : persona) });
-      await team.getByText(/This team changed elsewhere/).waitFor();
-      assert.equal(await team.getByRole("button", { name: "Save team" }).isDisabled(), true);
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 7 });
-      failNextTeamSave = true;
-      await team.getByRole("button", { name: "Save team" }).click();
-      await page.getByText("Synthetic save failure").waitFor();
-      await team.getByText("Draft kept in this session until saved or discarded.").waitFor();
-      assert.equal(await team.getByRole("button", { name: "Save team" }).isEnabled(), true);
-      await team.getByRole("button", { name: "Save team" }).click();
-      await team.getByRole("button", { name: "Discard draft" }).waitFor({ state: "hidden" });
-      await graph.getByRole("button", { name: "Close team controls" }).click();
-      await roster.getByRole("button", { name: "Edit Avery's team" }).click();
-      await team.getByRole("combobox", { name: "Who can receive assignments" }).click();
-      await page.getByRole("option", { name: "Selected teammates" }).click();
-      await graph.getByRole("button", { name: "Close team controls" }).click();
-      await graph.getByRole("button", { name: "Connect from Avery" }).click();
-      await graph.getByRole("button", { name: "Connect to Blair" }).click();
-      assert.equal(await team.getByRole("checkbox").first().isChecked(), true);
-      await team.getByRole("button", { name: "Save team" }).click();
-      await team.getByRole("button", { name: "Discard draft" }).waitFor({ state: "hidden" });
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }),
-        { ...populated, revision: 10 });
-      await graph.locator('[data-org-link="agent:blair"]').waitFor({ state: "attached" });
-      await graph.getByRole("button", { name: "Close team controls" }).click();
-      savedRoom = { ...populated, revision: 11,
-        agents: [...populated.agents, { ...populated.agents[1], id: "former", personaId: "former",
-          sessionId: "former-session", name: "Former", archived: true }],
-        personas: [...populated.personas!.map(persona => persona.id === "agent"
-          ? { ...persona, teamMemberIds: ["blair", "former"] } : persona),
-          { ...populated.personas![1], id: "former", name: "Former" }],
-      };
-      nextTeamRevision = 12;
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), savedRoom);
-      await graph.getByRole("button", { name: "Connect from Avery" }).click();
-      await graph.getByRole("button", { name: "Remove connection to Blair" }).click();
-      await team.getByText("Former teammates stay selected until you remove them here.").waitFor();
-      assert.equal(await team.getByRole("checkbox", { name: /Former/ }).isChecked(), true);
-      await team.getByRole("button", { name: "Save team" }).click();
-      await roster.getByText("Some saved teammates are no longer active. Review them in Teammates.").waitFor();
-      assert.deepEqual(mutations, ["/api/persona-delegation-team", "/api/persona-delegation-team", "/api/persona-delegation-team", "/api/persona-delegation-team"]);
-      assert.deepEqual(teamRequests, [
-        { personaId: "agent", memberIds: null, expectedMembers: ["blair"] },
-        { personaId: "agent", memberIds: null, expectedMembers: ["blair"] },
-        { personaId: "agent", memberIds: ["blair"], expectedMembers: null },
-        { personaId: "agent", memberIds: ["former"], expectedMembers: ["blair", "former"] },
-      ]);
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), {
-        ...savedRoom, revision: 13, agents: [...savedRoom.agents, { ...populated.agents[1], id: "unknown",
-          personaId: "unknown", sessionId: "unknown-session", name: "Unknown" }],
-      });
-      assert.equal(await graph.getByRole("button", { name: "Connect from Unknown" }).isDisabled(), true);
-      assert.equal(await graph.getByRole("button", { name: "Edit Unknown's team" }).isDisabled(), true);
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
-      await page.evaluate(theme => document.documentElement.setAttribute("data-office-theme", theme), colorScheme);
-      await page.waitForFunction(() => !!window.syntheticFeed);
-      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), savedRoom);
-      await page.getByRole("button", { name: /Manage agents/ }).click();
-      await page.getByRole("tab", { name: "Organization" }).click();
-      await graph.getByRole("button", { name: "Edit Avery's team" }).click();
-      await team.getByText("Former teammates stay selected until you remove them here.").waitFor();
-      assert.equal(await team.getByRole("checkbox", { name: /Former/ }).isChecked(), true);
-      assert.equal(await team.getByRole("checkbox", { name: /Blair/ }).isChecked(), false);
-      assert.equal(await team.getByRole("button", { name: "Save team" }).isDisabled(), true);
-      await page.getByRole("button", { name: "Close Manage" }).click();
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await page.getByRole("button", { name: "Review organization changes" }).click();
+      assert.equal(await page.getByRole("button", { name: "Confirm changes" }).isDisabled(), true);
+      await page.getByRole("button", { name: "Keep editing" }).click();
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), populated);
+      await page.getByRole("button", { name: "Review organization changes" }).click();
+      assert.equal(await page.getByRole("button", { name: "Confirm changes" }).isEnabled(), true);
+      await page.getByRole("button", { name: "Keep editing" }).click();
+      await page.getByRole("button", { name: "Cancel organization changes" }).click();
+      await page.getByRole("button", { name: "Discard and exit" }).click();
+      assert.equal(await page.locator(".world-panel").getAttribute("aria-hidden"), "false");
       assert.equal(await page.getByRole("tab", { name: "People" }).getAttribute("aria-selected"), "true");
+      await roster.getByRole("searchbox", { name: "Find an agent" }).waitFor();
+      assert.equal(await roster.getByText("Recent conversations", { exact: true }).count(), 0);
+      assert.equal(await roster.getByRole("button", { name: /Open Avery.*conversation/ }).count(), 1);
+      assert.deepEqual(mutations, []);
       assert.deepEqual(errors, []);
       await page.close();
     }

@@ -27,6 +27,7 @@
         "staticFallback": "standing",
         "idle": {
           "assetId": "indigo-standing-8dir-review-01",
+          "front": { "row": 0, "column": 0 },
           "grid": { "frameWidth": 48, "frameHeight": 48, "columns": 4, "rows": 2 },
           "frames": {
             "left": { "row": 0, "column": 3 },

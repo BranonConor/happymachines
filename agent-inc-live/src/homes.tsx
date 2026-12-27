@@ -30,7 +30,7 @@ function HomeFurniture({ slot }: { slot: number }) {
   return <span ref={props} />;
 }
 
-function ResidentSprite({ appearance, characterId }: { appearance: CharacterAppearanceRef; characterId: string }) {
+export function ResidentSprite({ appearance, characterId, className = "home-resident", front = false }: { appearance: CharacterAppearanceRef; characterId: string; className?: string; front?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const canvas = ref.current;
@@ -39,6 +39,7 @@ function ResidentSprite({ appearance, characterId }: { appearance: CharacterAppe
     let disposed = false;
     canvas.width = 32;
     canvas.height = 40;
+    drawAgent(context, appearance, "idle", "right");
     void Promise.all([import("../../agent-inc/game/character-content"), import("../../agent-inc/game/authored-character-art")])
       .then(async ([{ characterDefinitionById }, { loadAuthoredCharacterArt }]) => {
         const definition = characterDefinitionById(characterId);
@@ -49,15 +50,15 @@ function ResidentSprite({ appearance, characterId }: { appearance: CharacterAppe
         const art = await loadAuthoredCharacterArt(definition.spriteArt);
         try {
           if (disposed) return;
-          const image = art.idle.right.image as HTMLCanvasElement;
+          const image = (front && art.front ? art.front : art.idle.right).image as HTMLCanvasElement;
           canvas.width = image.width;
           canvas.height = image.height;
           context.drawImage(image, 0, 0);
         } finally { art.dispose(); }
       }).catch(error => console.warn("Could not load home resident art", error));
     return () => { disposed = true; };
-  }, [appearance, characterId]);
-  return <canvas ref={ref} width={32} height={40} className="home-resident" />;
+  }, [appearance, characterId, front]);
+  return <canvas ref={ref} width={32} height={40} className={className} aria-hidden="true" />;
 }
 
 function sendPacket(layer: SVGSVGElement, from: Point, to: Point) {
