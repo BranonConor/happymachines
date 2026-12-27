@@ -3416,7 +3416,7 @@ test("a manager delegates only to saved teammates and queued work honors members
     assert.equal(owner.status, "queued");
     assert.equal(session(other).sent.length, 0);
 
-    await room.setDelegationTeam(manager.id, []);
+    await room.setDelegationTeam(manager.id, [setupIncomplete.id]);
     session(member).emit({ ...event("session.idle"), taskId: memberTask.id });
     for (let attempt = 0; attempt < 100 && !owner.waitingReason?.includes("rejoin"); attempt++) await delay(10);
     assert.match(owner.waitingReason ?? "", /Researcher to rejoin Manager's team/);
@@ -3426,9 +3426,9 @@ test("a manager delegates only to saved teammates and queued work honors members
     await room.close();
     room = await openReturningRoom(adapter, store, "/dedicated");
     await room.connect();
-    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, []);
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [setupIncomplete.id]);
     assert.equal(room.state.meetings![0].owners[0].status, "queued");
-    await room.setDelegationTeam(manager.id, null, []);
+    await room.setDelegationTeam(manager.id, [], [setupIncomplete.id]);
     for (let attempt = 0; attempt < 100 && session(member).sent.length < 2; attempt++) await delay(10);
     assert.equal(session(member).sent.length, 2);
     assert.match(session(member).sent[1], /Draft the note/);
@@ -3438,13 +3438,72 @@ test("a manager delegates only to saved teammates and queued work honors members
   }
 });
 
-test("a pending manager handoff survives an empty team and restart", async () => {
+test("incoming connections do not restrict the recipient's delegation", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const sender = await createReady(room, 0);
+    const recipient = await createReady(room, 1);
+    const coworker = await createReady(room, 2);
+    await room.setDelegationTeam(sender.id, [recipient.id]);
+    await room.setDelegationTeam(recipient.id, []);
+    await room.send(recipient.id, "Coordinate a small task.");
+    const prompt = adapter.sessions.get(recipient.sessionId)!.sent.at(-1)!;
+    assert.match(prompt, new RegExp(coworker.id));
+    await room.proposeTeamWork(recipient.id, { rationale: "Ask a coworker.",
+      tasks: [{ brief: "Draft a note.", suggestedAgentId: coworker.id }] });
+  } finally { await room.close(); }
+});
+
+test("archived-only connections expand eligibility without rewriting saved references", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  let room = await openReturningRoom(adapter, store, "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const former = await createReady(room, 1);
+    const other = await createReady(room, 2);
+    await room.setDelegationTeam(manager.id, [former.id]);
+    await room.archive(former.id);
+    await room.close();
+    room = await openReturningRoom(adapter, store, "/dedicated");
+    await room.connect();
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [former.id]);
+    await room.send(manager.id, "Ask a coworker to draft a note.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    const managerSession = adapter.sessions.get(manager.sessionId)!;
+    assert.match(managerSession.sent.at(-1)!, new RegExp(other.id));
+    await room.proposeTeamWork(manager.id, { rationale: "Ask an available coworker.",
+      tasks: [{ brief: "Draft the note.", suggestedAgentId: other.id }] });
+    managerSession.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 100 && !room.state.meetings?.[0]?.owners[0]?.taskId; attempt++) await delay(10);
+    const owner = room.state.meetings![0].owners[0];
+    assert.equal(owner.agentId, other.id);
+    assert.equal(owner.status, "running");
+    await room.restore(former.id);
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [former.id]);
+    assert.equal(owner.status, "running", "restoring a connection does not interrupt work already running");
+    await room.send(manager.id, "Coordinate another short note.");
+    await assert.rejects(room.proposeTeamWork(manager.id, { rationale: "Ask the other coworker.",
+      tasks: [{ brief: "Draft another note.", suggestedAgentId: other.id }] }), /active teammate/);
+    await room.proposeTeamWork(manager.id, { rationale: "Ask the restored teammate.",
+      tasks: [{ brief: "Draft another note.", suggestedAgentId: former.id }] });
+    await room.close();
+    room = await openReturningRoom(adapter, store, "/dedicated");
+    await room.connect();
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [former.id]);
+    assert.equal(room.state.agents.find(agent => agent.id === former.id)?.archived, false);
+  } finally { await room.close(); }
+});
+
+test("a pending manager handoff survives an unavailable active team and restart", async () => {
   const store = new MemoryStore();
   const adapter = new MockAdapter();
   let room = await openReturningRoom(adapter, store, "/dedicated");
   try {
     const manager = await room.create(0, { name: "Manager" });
     const teammate = await room.create(1, { name: "Researcher" });
+    const unavailable = await createReady(room, 2, false);
     for (let attempt = 0; attempt < 100 &&
       [manager, teammate].some(agent => agent.sessionConnection !== "ready"); attempt++) await delay(10);
     await room.setDelegationTeam(manager.id, [teammate.id]);
@@ -3455,19 +3514,19 @@ test("a pending manager handoff survives an empty team and restart", async () =>
       tasks: [{ brief: "Draft a concise welcome note." }] });
     const proposal = source.delegationProposals![0]!;
 
-    await room.setDelegationTeam(manager.id, []);
+    await room.setDelegationTeam(manager.id, [unavailable.id]);
     adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
     for (let attempt = 0; attempt < 100 && !proposal.waitingReason; attempt++) await delay(10);
-    assert.match(proposal.waitingReason ?? "", /choose teammates/);
+    assert.match(proposal.waitingReason ?? "", /available teammate/);
     assert.equal(room.state.meetings!.length, 0);
 
     await room.close();
     room = await openReturningRoom(adapter, store, "/dedicated");
     await room.connect();
     assert.equal(room.state.workItems?.find(item => item.id === source.workItemId)?.delegationProposals?.[0]?.status, "pending");
-    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, []);
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, [unavailable.id]);
     assert.equal(room.state.meetings!.length, 0);
-    await room.setDelegationTeam(manager.id, [teammate.id]);
+    await room.setDelegationTeam(manager.id, []);
     for (let attempt = 0; attempt < 100 && !room.state.meetings!.length; attempt++) await delay(10);
 
     const handoff = room.state.meetings![0];
@@ -3875,6 +3934,7 @@ test("one finished manager request is recapped while another request's teammate 
     const manager = await createReady(room, 0);
     const firstTeammate = await createReady(room, 1);
     const secondTeammate = await createReady(room, 2);
+    const unavailable = await createReady(room, 3, false);
     const managerSession = adapter.sessions.get(manager.sessionId)!;
     const firstSession = adapter.sessions.get(firstTeammate.sessionId)!;
     const secondSession = adapter.sessions.get(secondTeammate.sessionId)!;
@@ -3911,7 +3971,7 @@ test("one finished manager request is recapped while another request's teammate 
     await room.proposeTeamWork(manager.id, { rationale: "Wait for a teammate for gamma.",
       tasks: [{ brief: "Collect gamma setup notes.", suggestedAgentId: secondTeammate.id }] });
     room.state.workItems!.find(item => item.id === (gamma.workItemId ?? gamma.runGroupId))!.autonomousFollowUpsUsed = 3;
-    await room.setDelegationTeam(manager.id, []);
+    await room.setDelegationTeam(manager.id, [unavailable.id]);
     managerSession.emit({ ...event("session.idle"), taskId: gamma.id });
     const gammaProposal = gamma.delegationProposals![0]!;
     for (let attempt = 0; attempt < 100 && !gammaProposal.waitingReason; attempt++) await delay(10);
@@ -5147,7 +5207,7 @@ test("pending manager delegation pauses while archived and resumes when the mana
   }
 });
 
-test("a pending manager proposal waits for the team to be restored, then dispatches once", async () => {
+test("a pending legacy empty-team proposal survives restart and dispatches when a coworker returns", async () => {
   const adapter = new MockAdapter();
   const store = new MemoryStore();
   let room = await openReturningRoom(adapter, store, "/dedicated");
@@ -5164,23 +5224,24 @@ test("a pending manager proposal waits for the team to be restored, then dispatc
     const proposal = source.delegationProposals![0]!;
 
     await room.setDelegationTeam(manager.id, []);
+    await room.archive(teammate.id);
     adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
     for (let attempt = 0; attempt < 100 && !proposal.waitingReason; attempt++) await delay(10);
     assert.equal(proposal.status, "pending");
     assert.equal(room.state.meetings!.filter(item => item.sourceTaskId === source.id).length, 0,
-      "a proposal must not create a handoff while the manager has paused team assignments");
-    assert.match(proposal.waitingReason ?? "", /choose teammates in agent settings/i);
+      "a proposal must wait when no coworker is active");
+    assert.match(proposal.waitingReason ?? "", /available teammate/i);
     assert.equal(adapter.sessions.get(teammate.sessionId)?.sent.length, 0);
 
     await room.close();
     room = await openReturningRoom(adapter, store, "/dedicated");
     await room.connect();
-    const resumedManager = room.state.agents.find(agent => agent.id === manager.id)!;
     const resumedProposal = room.state.tasks!.find(task => task.id === source.id)!.delegationProposals![0]!;
     assert.equal(resumedProposal.status, "pending");
-    assert.match(resumedProposal.waitingReason ?? "", /choose teammates in agent settings/i);
+    assert.match(resumedProposal.waitingReason ?? "", /available teammate/i);
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === manager.id)?.teamMemberIds, []);
 
-    await room.setDelegationTeam(resumedManager.id, [teammate.id]);
+    await room.restore(teammate.id);
     for (let attempt = 0; attempt < 100 && resumedProposal.status === "pending"; attempt++) await delay(10);
     for (let attempt = 0; attempt < 100 && !adapter.sessions.get(teammate.sessionId)?.sent.length; attempt++) await delay(10);
     assert.equal(resumedProposal.status, "accepted");

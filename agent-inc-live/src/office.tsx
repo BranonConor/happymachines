@@ -490,7 +490,7 @@ function DelegationTeamSettings({ manager, coworkers, onSave, updatesAvailable, 
             </details>}
         </div>;
       })}
-      {memberIds.length === 0 && <p className="text-muted-foreground">With no teammates selected, new automatic assignments pause.</p>}
+      {memberIds.length === 0 && <p className="text-muted-foreground">With no active teammates selected, any eligible coworker can receive assignments.</p>}
     </fieldset>}
     {!updatesAvailable && <p role="status">Team changes can be saved when live office updates reconnect. Your selections remain here.</p>}
     {draft && <p role="status">{conflict ? "This team changed elsewhere. Discard this draft to review the latest team." : "Draft kept in this session until saved or discarded."}</p>}
@@ -518,10 +518,6 @@ function OrganizationTeamEditor({ manager, coworkers, draft, onDraftChange }: {
   return <section className="panel-section flex flex-col gap-3" aria-label="Delegation team">
     <h4>Delegation connections</h4>
     <p>Select recipients to create directed connections. Repository access is checked independently.</p>
-    {memberIds?.length === 0 && <div role="status">
-      <p>This older saved team pauses delegation. It stays paused until you explicitly change it.</p>
-      <Button variant="outline" size="sm" onClick={() => change(undefined)}>Allow eligible coworkers</Button>
-    </div>}
     {memberIds?.some(id => !coworkers.some(coworker => coworker.id === id && coworker.availability !== "Former teammate")) &&
       <p>Former teammates remain selected until explicitly removed.</p>}
     <fieldset className="flex flex-col gap-2">
@@ -2826,7 +2822,7 @@ function LiveOffice() {
   const meetingReady = (agent: SdkAgent) => isActive(agent) && canStartAssignment(agent);
   const selectedTeam = sdkRoom?.personas?.find(persona => persona.id === selectedAgent?.personaId)?.teamMemberIds;
   const hasAutomaticDelegates = !!selectedAgent && hasAvailableTeamDelegate(selectedAgent.id, selectedTeam,
-    activeAgents.filter(meetingReady).map(agent => agent.id));
+    activeAgents.filter(meetingReady).map(agent => agent.id), activeAgents.map(agent => agent.id));
   const openTeamHandoff = (meeting: Meeting, managerId?: string) => {
     closeCanvasImmediately();
     unfocusActor();
@@ -3955,14 +3951,6 @@ function LiveOffice() {
       setOrgDialog(null);
     } finally { orgSaveLock.current = false; setTeamSaving(false); }
   };
-  const activeOrgIds = new Set(sdkRoom?.agents.filter(agent => !agent.archived)
-    .map(agent => personaFor(sdkRoom, agent)?.id ?? agent.id) ?? []);
-  const legacyRestrictedAgents = sdkRoom?.agents.filter(agent => {
-    if (agent.archived) return false;
-    const ids = personaFor(sdkRoom, agent)?.teamMemberIds;
-    return ids !== undefined && !ids.some(id => activeOrgIds.has(id));
-  }).map(agent => agentName(sdkRoom, agent)) ?? [];
-
   return (
     <Drawer open={panelOpen} disablePointerDismissal onOpenChange={(open, details) => {
       if (open) setPanelOpen(true);
@@ -4155,9 +4143,6 @@ function LiveOffice() {
       {orgMode && <div className="org-space" role="region" aria-label="Organization editor">
         <div className="org-space-heading"><h1 tabIndex={-1}>Organization</h1>
           <p>Direct delegation · repository access remains independent</p>
-          {!!legacyRestrictedAgents.length && <p className="org-space-legacy" role="status">
-            Saved restrictions remain for {legacyRestrictedAgents.join(", ")}. Select a card to review before changing eligibility.
-          </p>}
           {orgSaveStatus && <p className="org-space-error" role="alert">{orgSaveStatus}</p>}
           {officeFeedStatus.state !== "live" && <p role="status">Office updates are disconnected. Drafts are kept; reconnect before saving.</p>}
         </div>
@@ -4200,13 +4185,13 @@ function LiveOffice() {
           <DialogHeader><DialogTitle>{orgDialog === "cancel" ? "Discard organization changes?" : "Review organization changes"}</DialogTitle>
             <DialogDescription>{orgDialog === "cancel"
               ? "Unsaved team drafts will be discarded. Already saved changes cannot be undone here."
-              : "Teams save one at a time. Removing the last saved recipient, including any former teammates, allows any eligible coworker to receive new work and may wake queued work. Repository grants never change. If a save fails, completed saves remain and other drafts are kept."}</DialogDescription>
+              : "Teams save one at a time. Repository grants never change. If a save fails, completed saves remain and other drafts are kept."}</DialogDescription>
           </DialogHeader>
           {orgDialog === "confirm" && <ul className="org-review-list">
             {Object.entries(teamDrafts).map(([id, draft]) => {
-              const label = (ids: string[] | null) => ids === null ? "Any eligible coworker" : ids.length
+              const label = (ids: string[] | null) => ids?.length
                 ? ids.map(memberId => sdkRoom?.personas?.find(persona => persona.id === memberId)?.name ?? memberId).join(", ")
-                : "Delegation paused (legacy)";
+                : "No connections";
               return <li key={id}>
                 <strong>{sdkRoom?.personas?.find(persona => persona.id === id)?.name ?? id}</strong>
                 <div>Before: {label(JSON.parse(draft.base) as string[] | null)}</div>

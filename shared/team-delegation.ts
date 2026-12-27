@@ -32,9 +32,17 @@ export function teamSuccessCheckSummary(checks: readonly TeamSuccessCheck[] | un
   return `Done checks · ${checks?.filter(check => check.status === "met").length ?? 0}/${total} met`;
 }
 
-/** Whether an agent is inside a manager's configured delegation roster. */
+/** Archived references remain saved, but only active outgoing connections restrict delegation. */
+export function activeDelegationTeam(teamMemberIds: readonly string[] | undefined,
+  activeAgentIds: readonly string[]): string[] | undefined {
+  const active = new Set(activeAgentIds);
+  const members = teamMemberIds?.filter(id => active.has(id));
+  return members?.length ? members : undefined;
+}
+
+/** Whether an agent is inside the effective delegation roster. */
 export function teamAllowsDelegationTo(teamMemberIds: readonly string[] | undefined, agentId: string): boolean {
-  return teamMemberIds === undefined || teamMemberIds.includes(agentId);
+  return !teamMemberIds?.length || teamMemberIds.includes(agentId);
 }
 
 export type DelegationTeamOption = { id: string; name: string; availability: string; role?: string; specialties?: string[];
@@ -55,7 +63,7 @@ export function delegationTeamOptions(selectedIds: readonly string[] | undefined
 
 /** Whether this manager currently has at least one available teammate to delegate to. */
 export function hasAvailableTeamDelegate(managerId: string, teamMemberIds: readonly string[] | undefined,
-  availableAgentIds: readonly string[]): boolean {
-  return teamMemberIds?.length !== 0 && availableAgentIds.some(agentId => agentId !== managerId &&
-    teamAllowsDelegationTo(teamMemberIds, agentId));
+  availableAgentIds: readonly string[], activeAgentIds: readonly string[]): boolean {
+  const team = activeDelegationTeam(teamMemberIds, activeAgentIds);
+  return availableAgentIds.some(agentId => agentId !== managerId && teamAllowsDelegationTo(team, agentId));
 }

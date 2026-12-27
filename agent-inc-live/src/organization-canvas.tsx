@@ -236,8 +236,9 @@ export function OrganizationCanvas({ members, onConnect, disabled, drafts, open,
               </button>
             </div>
             <div className="org-node-actions">
-              <span>{!member.editable ? "Profile unavailable" : member.memberIds === undefined ? "Office-wide" :
-                member.memberIds.length ? `${member.memberIds.length} selected` : "Delegation paused"}
+              <span>{!member.editable ? "Profile unavailable" :
+                member.memberIds?.some(id => byId.has(id))
+                  ? `${member.memberIds.filter(id => byId.has(id)).length} selected` : "No connections"}
                 {!!drafts[member.id] && <small> · Draft</small>}</span>
               <button type="button" className="org-node-settings" data-org-edit={member.id}
                 disabled={disabled || !member.editable} aria-expanded={selected === member.id}

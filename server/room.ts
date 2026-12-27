@@ -32,7 +32,7 @@ import { isTaskReviewVersion, sameTaskReviewVersion, taskReviewHasLaterCodeChang
 import { explicitTaskFilePathValues, explicitTaskScopePaths, latestTaskFileActivitySequence, normalizeTaskFilePath,
   normalizeTaskRepository, taskFileScopeIsUnbounded, taskPathsOverlap } from "../shared/task-file-scope.js";
 import { teamSuccessChecks } from "../shared/team-delegation.js";
-import { teamAllowsDelegationTo } from "../shared/team-delegation.js";
+import { activeDelegationTeam, teamAllowsDelegationTo } from "../shared/team-delegation.js";
 import { MAX_AUTONOMOUS_TEAM_FOLLOWUPS, MAX_AUTONOMOUS_TEAM_FOLLOWUP_TASKS, TEAM_RECAP_PROMPT,
   TEAM_RECOVERY_PROMPT, TEAM_FOLLOWUP_PROMPT } from "../shared/team-recap.js";
 import { isSafeAutomaticDelegationRetry } from "./delegation-retry.js";
@@ -4213,7 +4213,9 @@ export class RoomController {
       return `${teammate?.name ?? "The assigned teammate"} is away. Waiting for a replacement${qualifier}.`;
     }
     const manager = this.state.personas!.find(persona => persona.id === meeting.sourceAgentId);
-    if (manager?.teamMemberIds && !manager.teamMemberIds.includes(owner.agentId)) {
+    const activeTeam = activeDelegationTeam(manager?.teamMemberIds,
+      this.state.agents.filter(agent => !agent.archived).map(agent => agent.id));
+    if (manager && !teamAllowsDelegationTo(activeTeam, owner.agentId)) {
       const replacement = !replaceable ? "" :
         this.meetingRepositoryScope(meeting, owner) === "edit" ? " or for a teammate with Edit access to take over" :
           meeting.repository ? " or for a teammate with Read access to take over" : " or for another teammate to take over";
@@ -4273,8 +4275,8 @@ export class RoomController {
     if (recoveryDecision && (input.tasks.length !== 1 || workItem.delegationProposals?.length)) {
       throw new Error("A recovery decision can save only one follow-up task.");
     }
-    const team = this.persona(agent.personaId!).teamMemberIds;
-    if (team?.length === 0) throw new Error("Choose teammates in agent settings to enable automatic delegation.");
+    const team = activeDelegationTeam(this.persona(agent.personaId!).teamMemberIds,
+      this.state.agents.filter(candidate => !candidate.archived).map(candidate => candidate.id));
     const followupSourceTask = autonomousFollowup ? rootWorkItem?.runIds
       .map(id => this.state.tasks?.find(candidate => candidate.id === id))
       .find((candidate): candidate is AgentTask => !!candidate) : undefined;
@@ -4460,12 +4462,13 @@ export class RoomController {
       const scopes = proposal.tasks.map(item => repository ? access === "read" ? "read" : item.repositoryAccess ?? access : undefined);
       const editCount = scopes.filter(scope => scope === "edit").length;
       const mixedAccess = editCount > 0 && editCount < scopes.length;
-      const team = this.persona(source.personaId!).teamMemberIds;
+      const team = activeDelegationTeam(this.persona(source.personaId!).teamMemberIds,
+        this.state.agents.filter(agent => !agent.archived).map(agent => agent.id));
       const upstreamManagers = this.upstreamManagerIds(task);
       const replacedHandoffOwners = this.replacedHandoffOwnerIds(
         this.state.meetings?.find(meeting => meeting.id === task.sourceMeetingId));
       const availableTeam = this.state.agents.filter(agent => agent.id !== source.id && !agent.archived &&
-        !replacedHandoffOwners.has(agent.id) && (!team || team.includes(agent.id)) &&
+        !replacedHandoffOwners.has(agent.id) && teamAllowsDelegationTo(team, agent.id) &&
         this.persona(agent.personaId!).setupCompleted && !!assignmentFor(agent) &&
         (!repository || this.canRead(agent, repository)))
         .sort((left, right) => (left.deskIndex ?? Number.MAX_SAFE_INTEGER) - (right.deskIndex ?? Number.MAX_SAFE_INTEGER) ||
@@ -4493,8 +4496,6 @@ export class RoomController {
         waitingReason = "Waiting for another teammate to take this on; it can't go back to someone who already assigned this work.";
       } else if (repository && (!this.canRead(source, repository) || editCount > 0 && !this.canWrite(source, repository))) {
         waitingReason = `Waiting for the manager to regain ${editCount ? "Edit" : "Read"} access to ${repository}.`;
-      } else if (team?.length === 0) {
-        waitingReason = "Waiting for the manager to choose teammates in agent settings.";
       } else if (editors.size < requiredEditors) {
         const people = requiredEditors === 1 ? "a teammate" : `${requiredEditors} teammates`;
         waitingReason = `Waiting for ${people}${teamScope} with Edit access to ${repository}.`;
@@ -6578,8 +6579,9 @@ export class RoomController {
   private replacementDelegationOwner(meeting: Meeting, owner: Meeting["owners"][number]): Assignment | undefined {
     if (!this.canReplaceDelegationOwner(meeting, owner)) return;
     const manager = this.state.agents.find(agent => agent.id === meeting.sourceAgentId && !agent.archived);
-    const team = manager && this.persona(manager.personaId!).teamMemberIds;
-    if (!manager || team?.length === 0 || this.meetingRepositoryWait(meeting, manager, owner)) return;
+    const team = activeDelegationTeam(manager && this.persona(manager.personaId!).teamMemberIds,
+      this.state.agents.filter(agent => !agent.archived).map(agent => agent.id));
+    if (!manager || this.meetingRepositoryWait(meeting, manager, owner)) return;
     const currentOwners = new Set(meeting.owners.map(assigned => assigned.agentId));
     const queuedCounts = new Map<string, number>();
     for (const handoff of this.state.meetings!) {
@@ -6590,7 +6592,7 @@ export class RoomController {
       }
     }
     return this.state.agents.flatMap(agent => {
-      if (agent.id === manager.id || agent.archived || currentOwners.has(agent.id) || (team && !team.includes(agent.id)) ||
+      if (agent.id === manager.id || agent.archived || currentOwners.has(agent.id) || !teamAllowsDelegationTo(team, agent.id) ||
         agent.sessionConnection !== "ready" || !this.sessions.has(agent.id) || this.lifecycle.has(agent.id) ||
         !this.persona(agent.personaId!).setupCompleted || this.meetingRepositoryWait(meeting, agent, owner)) return [];
       const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId &&
@@ -8945,6 +8947,8 @@ export class RoomController {
       const projectNotes = projectMemoryContext(taskRepository ? this.project(taskRepository.repository.fullName) : undefined,
         prompt, value => this.redact(value));
       const teamMemberIds = this.persona(agent.personaId!).teamMemberIds;
+      const activeAgentIds = this.state.agents.filter(candidate => !candidate.archived).map(candidate => candidate.id);
+      const activeTeam = activeDelegationTeam(teamMemberIds, activeAgentIds);
       const delegationSourceTask = recoveryDecision ? recoverySourceTask! :
         autonomousTeamFollowup ? followupRootTask ?? task : task;
       const upstreamManagers = this.upstreamManagerIds(delegationSourceTask);
@@ -8954,9 +8958,9 @@ export class RoomController {
       const replacedHandoffOwners = this.replacedHandoffOwnerIds(delegationSourceMeeting);
       const delegationRepository = taskRepository?.repository.fullName;
       const delegationTeam = JSON.stringify(this.state.agents
-        .filter(teammate => !teammate.archived && !upstreamManagers.has(teammate.id) &&
+        .filter(teammate => teammate.id !== agent.id && !teammate.archived && !upstreamManagers.has(teammate.id) &&
           !replacedHandoffOwners.has(teammate.id) &&
-          (!teamMemberIds || teamMemberIds.includes(teammate.id)) &&
+          teamAllowsDelegationTo(activeTeam, teammate.id) &&
           this.persona(teammate.personaId!).setupCompleted && !!teammate.assignmentId &&
           this.state.assignments!.some(assignment => assignment.id === teammate.assignmentId &&
             assignment.personaId === teammate.id && assignment.status === "active") &&
@@ -9024,7 +9028,8 @@ ${delegationTeam}
       let outgoingPrompt = composedPrompt.prompt;
       const restrictedContext = [
         { label: "Delegation team", content: delegationContext,
-          canShare: () => this.persona(agent.personaId!).teamMemberIds === teamMemberIds },
+          canShare: () => this.persona(agent.personaId!).teamMemberIds === teamMemberIds &&
+            JSON.stringify(this.state.agents.filter(candidate => !candidate.archived).map(candidate => candidate.id)) === JSON.stringify(activeAgentIds) },
         { label: "Team outcomes", content: teamOutcomes?.content,
           canShare: () => [...(teamOutcomes?.repositories ?? [])].every(repository => this.canRead(agent, repository)) },
         { label: "Completed prerequisites", content: prerequisites?.content, canShare: () => prerequisites?.canShare() },

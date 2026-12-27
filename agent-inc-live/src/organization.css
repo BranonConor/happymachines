@@ -91,9 +91,6 @@
 .org-space-heading h1 { margin: 0; font-size: clamp(1.2rem, 2.5vw, 2rem); font-weight: 650; letter-spacing: -.025em; outline: none; }
 .org-space-heading p { margin: 5px 0 0; font-size: .75rem; color: var(--muted-foreground); }
 .org-space-heading .org-space-error { color: var(--destructive); background: var(--background); border: 1px solid var(--destructive); border-radius: 6px; padding: 8px; }
-.org-space-heading .org-space-legacy { position: fixed; left: 24px; bottom: 86px; max-width: min(440px, calc(100vw - 48px));
-  max-height: 18dvh; overflow: auto; pointer-events: auto; padding: 9px 12px; border: 1px solid var(--border);
-  border-radius: 8px; background: var(--card); color: var(--foreground); line-height: 1.4; }
 .org-chart-immersive { position: absolute; inset: 0; padding: 0; }
 .org-chart-immersive .org-graph { height: 100%; border: 0; border-radius: 0; background: transparent; }
 .org-chart-immersive .org-graph-toolbar { position: absolute; z-index: 2; right: 24px; bottom: 24px; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
@@ -133,7 +130,6 @@
 @media (max-width: 540px) {
   .org-space-heading { top: 18px; left: 18px; }
   .org-space-heading p { max-width: 24ch; }
-  .org-space-heading .org-space-legacy { left: 12px; bottom: 76px; max-width: calc(100vw - 24px); }
   .org-chart-immersive .org-graph-toolbar { right: 12px; bottom: 12px; }
   .org-chart-immersive .org-graph-footer { left: 12px; bottom: 12px; }
   .org-chart-immersive .org-inspector { top: 92px; right: 8px; max-height: calc(100% - 160px); }
