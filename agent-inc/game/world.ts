@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { HAPPY_MACHINES_FACE, happyMachinesFacePose } from "../../shared/happy-machines-face";
 import type { SceneAgent as Agent, SceneRequestStatus as RequestStatus, WorldSceneState } from "./scene-state";
 import { deskPropsFor, isLoungeSeat, routeThroughEnvironment, visualCommuteQueuePoints } from "./live-layout";
 import { sampleDaylight } from "./lighting";
@@ -487,26 +488,56 @@ function createSignMascot(animation: NonNullable<NonNullable<WorldEnvironmentDef
   return { texture, animate };
 }
 
-async function monitorFaceTexture(): Promise<THREE.CanvasTexture> {
-  const source = await new THREE.TextureLoader().loadAsync("/brand/happymachines-icon-dark.svg");
+function createProviderFaceSign(): { texture: THREE.CanvasTexture; animate: (time: number, reducedMotion: boolean) => void } {
   const canvas = document.createElement("canvas");
-  canvas.width = 90;
-  canvas.height = 45;
+  canvas.width = 384;
+  canvas.height = 96;
   const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    source.dispose();
-    throw new Error("Canvas 2D is required for the HappyMachines monitor logo.");
-  }
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(source.image, 5, 27, 90, 45, 16, 8, 58, 29);
-  source.dispose();
+  if (!ctx) throw new Error("Canvas 2D is required for the animated environment sign.");
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
   texture.generateMipmaps = false;
-  texture.needsUpdate = true;
-  return texture;
+  const eye = new Path2D(HAPPY_MACHINES_FACE.eye);
+  const mouth = new Path2D(HAPPY_MACHINES_FACE.mouth);
+  const star = new Path2D(HAPPY_MACHINES_FACE.star);
+  let lastFrame = -1;
+  const animate = (time: number, reducedMotion: boolean) => {
+    const frame = reducedMotion ? 0 : Math.floor(time * 30);
+    if (frame === lastFrame) return;
+    lastFrame = frame;
+    const pose = happyMachinesFacePose(time, reducedMotion);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#25282a";
+    ctx.fillRect(2, 7, 380, 82);
+    ctx.fillStyle = "#68645c";
+    ctx.fillRect(5, 10, 374, 76);
+    ctx.fillStyle = "#333638";
+    ctx.fillRect(8, 13, 368, 70);
+    ctx.fillStyle = "#f8f3e5";
+    ctx.save();
+    ctx.translate(192, 48);
+    ctx.scale(.8, .8);
+    ctx.translate(-100, -100);
+    ctx.save();
+    ctx.translate(70.04135, 95.619);
+    ctx.scale(1, pose.eyeScale);
+    ctx.translate(-70.04135, -95.619);
+    ctx.fill(eye);
+    ctx.restore();
+    ctx.fill(mouth);
+    ctx.save();
+    ctx.translate(127.765, 95.65755);
+    ctx.rotate(pose.starRotation);
+    ctx.translate(-127.765, -95.65755);
+    ctx.fill(star);
+    ctx.restore();
+    ctx.restore();
+    texture.needsUpdate = true;
+  };
+  animate(0, false);
+  return { texture, animate };
 }
 
 function createSteamEmitter(parent: THREE.Object3D, map: THREE.Texture,
@@ -1307,7 +1338,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let neonHalo: THREE.Mesh | null = null;
   let neonLight: THREE.PointLight | null = null;
   let signMascot: ReturnType<typeof createSignMascot> | null = null;
-  const environmentSign = studioOffice ? undefined : environment.sign;
+  const environmentSign = environment.sign;
   if (environmentSign && (isLive || gameScene.titleSign)) {
   lampHaloMap = isLive ? track(screenHaloTexture()) : null;
   if (isLive) {
@@ -1346,7 +1377,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     scene.add(neonLight);
   }
   signMascot = environmentSign.animation?.kind === "happymachines-mascot"
-    ? createSignMascot(environmentSign.animation) : null;
+    ? studioOffice ? createProviderFaceSign() : createSignMascot(environmentSign.animation) : null;
+  if (signMascot) track(signMascot.texture);
   const titleMap = signMascot?.texture ?? (environmentSign.source === "catalog" ? null :
     track(createPixelAsset(environmentSign.assetId as PixelAssetId, environmentSign.variant ?? 0)));
   const titleMaterial = new THREE.MeshBasicMaterial({
@@ -1962,9 +1994,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const computerDefinition = computerDefinitions[index];
     if (!screenDefinition) return null;
     const screenMaterial = new THREE.MeshStandardMaterial({
-      transparent: true, opacity: 0.9, alphaTest: 0.02, side: THREE.DoubleSide,
-      depthWrite: false, roughness: 0.9, emissive: 0xffffff,
-      emissiveIntensity: 0.36,
+      transparent: true, opacity: 1, alphaTest: 0.02, side: THREE.DoubleSide,
+      depthWrite: false, roughness: 0.9, color: 0x101518, emissive: 0x000000,
+      emissiveIntensity: 0,
     });
     const screen = new THREE.Mesh(
       new THREE.PlaneGeometry(...screenDefinition.size), screenMaterial,
@@ -1972,57 +2004,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     screen.position.set(computerDefinition.offset[0] + screenDefinition.offset[0],
       computerDefinition.offset[1] + screenDefinition.offset[1],
       computerDefinition.offset[2] + screenDefinition.offset[2] + monitorDepth);
-    screen.visible = screenDefinition.idleContent === "off";
-    if (screenDefinition.idleContent === "off") {
-      screenMaterial.color.setHex(0x20272b);
-      screenMaterial.emissive.setHex(0x111619);
-    }
+    screen.visible = true;
     deskEquipment[index].add(screen);
     return screen;
   });
-  const idleScreenTextures: (THREE.Texture | null)[] = screenDefinitions.map(() => null);
-  const usesBrandMark = (screen: NonNullable<typeof screenDefinitions[number]>) =>
-    screen.idleContent === undefined || screen.idleContent === "brand-mark";
-  if (screenDefinitions.some((screen) => screen && usesBrandMark(screen))) void monitorFaceTexture().then((texture) => {
-    if (worldDisposed) {
-      texture.dispose();
-      return;
-    }
-    const idleTexture = track(texture);
-    monitorScreens.forEach((screen, index) => {
-      const definition = screenDefinitions[index];
-      if (!screen || !definition || !usesBrandMark(definition)) return;
-      idleScreenTextures[index] = idleTexture;
-      const screenMaterial = screen.material as THREE.MeshStandardMaterial;
-      screenMaterial.map = idleTexture;
-      screenMaterial.emissiveMap = idleTexture;
-      screenMaterial.needsUpdate = true;
-      screen.visible = true;
-    });
-  }).catch((error: unknown) => console.warn("Could not load the HappyMachines monitor face:", error));
-  const authoredIdleAssets = new Set(screenDefinitions.flatMap((screen) =>
-    screen && typeof screen.idleContent === "object" ? [screen.idleContent.source === "catalog"
-      ? `catalog:${screen.idleContent.assetId}` : screen.idleContent.assetId] : []));
-  for (const assetId of authoredIdleAssets) void loadCatalogSprite(assetId.replace(/^catalog:/, "")).then(({ texture }) => {
-    if (worldDisposed) {
-      texture.dispose();
-      return;
-    }
-    const idleTexture = track(texture);
-    monitorScreens.forEach((screen, index) => {
-      const idleContent = screenDefinitions[index]?.idleContent;
-      const screenAssetId = typeof idleContent === "object"
-        ? idleContent.source === "catalog" ? `catalog:${idleContent.assetId}` : idleContent.assetId
-        : undefined;
-      if (!screen || screenAssetId !== assetId) return;
-      idleScreenTextures[index] = idleTexture;
-      const screenMaterial = screen.material as THREE.MeshStandardMaterial;
-      screenMaterial.map = idleTexture;
-      screenMaterial.emissiveMap = idleTexture;
-      screenMaterial.needsUpdate = true;
-      screen.visible = true;
-    });
-  }).catch((error: unknown) => console.warn(`Could not load workstation idle screen ${assetId}:`, error));
   if (isLive) {
     stationPositions.forEach(({ x, z }, index) => {
       const workstation = stationWorkstations[index];
@@ -2986,9 +2971,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
             }
             screenGlows[index].color.setHex(color);
           }
-          screenGlows[index].intensity = isSlotActive(slot) ?
-            isLive ? 0.25 + night * 0.5 + (active ? 0.12 : 0) :
-              0.12 + night * 1.45 + (active ? 0.3 : 0) : 0;
+          screenGlows[index].intensity = isSlotActive(slot) && active ? 0.6 + night * 0.65 : 0;
         });
         skyMaterial.uniforms.uDay.value = Math.min(1, light.sun / lightingResponse.shadowSunReference);
         skyMaterial.uniforms.uWarm.value = light.warmth;
@@ -3078,24 +3061,22 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         });
         monitors.forEach((monitor, i) => {
           const slot = stationPlacements[i].slot;
-          const powered = !isLive || isSlotActive(slot);
-          const active = simulation.agents[slot]?.state === "working";
+          const active = isSlotActive(slot) && simulation.agents[slot]?.state === "working";
           const monitorScreen = monitorScreens[i];
           if (monitorScreen) {
             const screenMaterial = monitorScreen.material as THREE.MeshStandardMaterial;
-            const screenTexture = active ? workingScreenFrames[i] : idleScreenTextures[i];
+            const screenTexture = active ? workingScreenFrames[i] : null;
             if (screenMaterial.map !== screenTexture) {
               screenMaterial.map = screenTexture;
               screenMaterial.emissiveMap = screenTexture;
               screenMaterial.needsUpdate = true;
             }
-            screenMaterial.color.setHex(screenTexture ? 0xffffff : 0x20272b);
-            screenMaterial.emissive.setHex(screenTexture ? 0xffffff : 0x111619);
-            monitorScreen.visible = powered || active;
-            screenMaterial.opacity = active ? 0.56 : 0.9;
-            screenMaterial.emissiveIntensity = active ? 0.24 : powered ? 0.36 : 0.2;
+            screenMaterial.color.setHex(active ? 0xffffff : 0x101518);
+            screenMaterial.emissive.setHex(active ? 0xffffff : 0x000000);
+            screenMaterial.opacity = 1;
+            screenMaterial.emissiveIntensity = active ? 1.25 : 0;
           }
-          if (isLive && monitorHalos[i]) monitorHalos[i].visible = powered;
+          if (isLive && monitorHalos[i]) monitorHalos[i].visible = active;
         });
         workflowKits.forEach((kit, i) => {
           kit.visible = isSlotActive(stationPlacements[i].slot) && workflowLevel() > 0;

@@ -15,6 +15,9 @@ declare global {
     syntheticDisposedCount: number;
     syntheticProgramLinks: number;
     syntheticSun: { actual: number; expected: number };
+    syntheticScreens: () => { mapped: boolean; emissive: number; glow: number; halo: boolean }[];
+    syntheticSign: { texture: { version: number; image: HTMLCanvasElement };
+      animate: (time: number, reducedMotion: boolean) => void } | null;
     syntheticGrounding: (index: number) => { distance: number; spritePixels: number; shadowPixels: number };
     syntheticFrameOverride?: { facing: "left" | "right" | "away" | "front"; frame: number | null };
     syntheticRenderer: { info: { render: { calls: number; triangles: number } } };
@@ -43,14 +46,24 @@ test("visual time preview changes the real scene without changing actor work", {
         const sunMarker = "ambient.color.setHex(light.skyColor)";
         const groundingMarker = "const focusedAgent = focusIndex === null ? undefined : simulation.agents[focusIndex];";
         const frameMarker = "if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {";
+        const sceneStateMarker = "let lastLightingUpdate = -Infinity;";
         assert.ok(source.includes(rendererMarker));
         assert.ok(source.includes(roomMarker));
         assert.ok(source.includes(sunMarker));
         assert.ok(source.includes(groundingMarker));
         assert.ok(source.includes(frameMarker));
+        assert.ok(source.includes(sceneStateMarker));
         return { contents: source.replace(marker, `${marker}\nObject.assign(window, { syntheticAgentMeshes: agentMeshes });`)
           .replace(rendererMarker, `${rendererMarker}\nObject.assign(window, { syntheticRenderer: renderer });`)
           .replace(roomMarker, `${roomMarker}\nObject.assign(window, { syntheticRooms: apartmentRooms });`)
+          .replace(sceneStateMarker, `${sceneStateMarker}
+            Object.assign(window, {
+              syntheticSign: signMascot,
+              syntheticScreens: () => monitorScreens.map((screen, index) => ({
+                mapped: !!screen?.material.map, emissive: screen?.material.emissiveIntensity ?? 0,
+                glow: screenGlows[index].intensity, halo: !!monitorHalos[index]?.visible
+              }))
+            });`)
           .replace("const frame = faceFront ? authored.front!", "let frame = faceFront ? authored.front!")
           .replace(frameMarker, `if (index === 0 && window.syntheticFrameOverride && authored) {
             const { facing, frame: frameIndex } = window.syntheticFrameOverride;
@@ -215,6 +228,28 @@ test("visual time preview changes the real scene without changing actor work", {
       return extension ? gl?.getParameter(extension.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER);
     });
     assert.ok(renderer, "a real WebGL renderer is available");
+    await page.waitForFunction(() => window.syntheticScreens?.()[3]?.emissive === 1.25);
+    const screens = await page.evaluate(() => window.syntheticScreens());
+    assert.ok(screens.slice(0, 3).every(screen => !screen.mapped && !screen.emissive && !screen.glow && !screen.halo),
+      `idle screens are off: ${JSON.stringify(screens)}`);
+    assert.ok(screens[3].mapped && screens[3].emissive > 1 && screens[3].glow > 0 && screens[3].halo,
+      `working screen emits light: ${JSON.stringify(screens[3])}`);
+    assert.ok(await page.evaluate(() => !!window.syntheticSign), "the office sign is present");
+    const signFrames = await page.evaluate(() => {
+      const sign = window.syntheticSign!;
+      sign.animate(0, true);
+      const still = sign.texture.image.toDataURL();
+      const version = sign.texture.version;
+      sign.animate(1, true);
+      const reducedVersion = sign.texture.version;
+      sign.animate(6.8 * .3, false);
+      const animated = sign.texture.image.toDataURL();
+      sign.animate(2, true);
+      return { still, version, reducedVersion, animated, returned: sign.texture.image.toDataURL() };
+    });
+    assert.equal(signFrames.version, signFrames.reducedVersion, "reduced motion does not redraw the static sign");
+    assert.notEqual(signFrames.still, signFrames.animated, "the star visibly animates");
+    assert.equal(signFrames.still, signFrames.returned, "reduced motion restores the exact still pose");
     const position = (index: number) => page.getByRole("button", { name: `Chat with Agent ${index} at desk ${index + 1}` })
       .evaluate(element => ({ x: parseFloat((element.parentElement as HTMLElement).style.left),
         y: parseFloat((element.parentElement as HTMLElement).style.top) }));
@@ -258,6 +293,8 @@ test("visual time preview changes the real scene without changing actor work", {
         await tilt.focus();
         await page.keyboard.press(key);
         await page.waitForTimeout(150);
+        if (key === "End" && process.env.HM_APARTMENT_SCREENSHOTS) await page.screenshot({
+          path: `${process.env.HM_APARTMENT_SCREENSHOTS}/morning-tilt-${width}-${colorScheme}.png` });
         for (const index of [0, 1, 3]) {
           const contact = await page.evaluate(index => window.syntheticGrounding(index), index);
           assert.ok(contact.spritePixels > 0 && contact.shadowPixels > 0 && contact.distance <= 1,
@@ -304,6 +341,8 @@ test("visual time preview changes the real scene without changing actor work", {
     await page.waitForTimeout(500);
     assert.deepEqual(await page.evaluate(() => window.syntheticSun.actual), await page.evaluate(() => window.syntheticSun.expected),
       "night lighting retains the authored sun and moon interpolation");
+    if (process.env.HM_APARTMENT_SCREENSHOTS) await page.screenshot({
+      path: `${process.env.HM_APARTMENT_SCREENSHOTS}/night-${width}-${colorScheme}.png` });
     if (width === 1280) {
       const contact = await page.evaluate(() => window.syntheticGrounding(3));
       assert.ok(contact.spritePixels > 0 && contact.shadowPixels > 0 && contact.distance <= 1,
@@ -316,6 +355,7 @@ test("visual time preview changes the real scene without changing actor work", {
     const recalled = { ...fixture, revision: 2, agents: agents.map((agent, index) =>
       index === 0 ? { ...agent, phase: "thinking" } : agent) };
     await page.evaluate(snapshot => window.syntheticApartmentFeed.onmessage({ data: JSON.stringify(snapshot) }), recalled);
+    await page.waitForFunction(() => window.syntheticScreens()[0].emissive === 1.25);
     const recalledPosition = await page.waitForFunction(({ daytime, nighttime }) => {
       const target = document.querySelector<HTMLElement>('[data-agent-desk="0"]')?.parentElement;
       if (!target) return false;
@@ -329,6 +369,10 @@ test("visual time preview changes the real scene without changing actor work", {
       `starting work recalls the visual actor: ${JSON.stringify({ daytime, nighttime, afterRecall })}`);
     await page.evaluate(snapshot => window.syntheticApartmentFeed.onmessage({ data: JSON.stringify(snapshot) }),
       { ...fixture, revision: 3 });
+    await page.waitForFunction(() => {
+      const screen = window.syntheticScreens()[0];
+      return !screen.mapped && !screen.emissive && !screen.glow && !screen.halo;
+    });
     await page.waitForTimeout(500);
     await page.keyboard.press("Home");
     for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
@@ -371,12 +415,16 @@ test("visual time preview changes the real scene without changing actor work", {
           (element as HTMLElement).style.removeProperty("transition");
         });
       }
+      const beforeReverse = await position(0);
       await page.evaluate(() => { window.syntheticSparkTrace.draws = []; });
       await page.keyboard.press("End");
-      await page.waitForTimeout(700);
-      const reversed = await position(0);
-      assert.ok(Math.hypot(nighttime.x - reversed.x, nighttime.y - reversed.y) <
-        Math.hypot(nighttime.x - inFlight.x, nighttime.y - inFlight.y), "scrubbing reverses an in-flight commute");
+      await page.waitForFunction(({ nighttime, beforeReverse }) => {
+        const target = document.querySelector<HTMLElement>('[data-agent-desk="0"]')?.parentElement;
+        if (!target) return false;
+        const x = parseFloat(target.style.left), y = parseFloat(target.style.top);
+        return Math.hypot(nighttime.x - x, nighttime.y - y) <
+          Math.hypot(nighttime.x - beforeReverse.x, nighttime.y - beforeReverse.y) - 1;
+      }, { nighttime, beforeReverse }, { timeout: 5000 });
       assert.ok(await page.evaluate(() => window.syntheticSparkTrace.draws.some(draw => draw.direction === 1)),
         "the spark reverses along with the actor");
       await page.emulateMedia({ reducedMotion: "reduce" });
