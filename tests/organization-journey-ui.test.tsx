@@ -97,6 +97,8 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
         "agent-inc-live/design-system.css", "agent-inc-live/src/organization.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
+      if (existsSync("dist/assets")) await page.addStyleTag({ content:
+        ["agent-inc-live/sdk-chat.css", "agent-inc-live/src/organization.css"].map(path => readFileSync(path, "utf8")).join("\n") });
       await page.waitForFunction(() => !!window.syntheticFeed);
       if (process.env.HM_OVERVIEW_BENCHMARK) {
         const crowded: Room = { ...populated, revision: 10,
@@ -442,7 +444,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       assert.equal(titleStyle.font.includes("Martian Mono") && titleStyle.transform === "uppercase" &&
         Math.abs(parseFloat(titleStyle.spacing) - parseFloat(titleStyle.size) * .05) < .02 &&
         titleStyle.left >= 0 && titleStyle.right <= titleStyle.width, true, JSON.stringify(titleStyle));
-      const tabs = roster.getByRole("tablist", { name: "Agent views" });
+      const tabs = page.getByRole("tablist", { name: "Agent views" });
       const organizationTab = tabs.getByRole("tab", { name: "Organization" });
       const peopleTab = tabs.getByRole("tab", { name: "People" });
       assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["People", "Org"]);
@@ -496,6 +498,33 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await roster.getByRole("searchbox", { name: "Find an agent" }).waitFor();
       assert.equal(await roster.getByText("Recent conversations", { exact: true }).count(), 0);
       assert.equal(await roster.getByRole("button", { name: /Open Avery.*conversation/ }).count(), 1);
+      const crowded: Room = { ...populated, revision: 40, agents: [
+        ...populated.agents,
+        ...Array.from({ length: 18 }, (_, index) => ({ ...populated.agents[0], id: `archived-${index}`,
+          personaId: `archived-${index}`, sessionId: `archived-session-${index}`, name: `Archived ${index}`,
+          deskIndex: undefined, lastDeskIndex: 0, archived: true })),
+      ] };
+      await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), crowded);
+      const rosterScroll = page.locator("#system-panel .activity-scroll");
+      await roster.getByRole("button", { name: /Open Archived 17 archived conversation/ }).waitFor();
+      assert.ok(await rosterScroll.evaluate(element => element.scrollHeight > element.clientHeight),
+        `roster must scroll: ${JSON.stringify(await rosterScroll.evaluate(element => {
+          const result = []; let node: HTMLElement | null = element as HTMLElement;
+          while (node && result.length < 7) { const css = getComputedStyle(node); result.push({
+            className: node.className, height: node.clientHeight, scroll: node.scrollHeight,
+            display: css.display, minHeight: css.minHeight, flex: css.flex,
+          }); node = node.parentElement; }
+          return result;
+        }))}`);
+      const before = await tabs.boundingBox();
+      await rosterScroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      assert.ok(await rosterScroll.evaluate(element => element.scrollTop > 0));
+      const after = await tabs.boundingBox(), viewport = await rosterScroll.boundingBox();
+      assert.ok(before && after && viewport && Math.abs(before.y - after.y) < 1 &&
+        viewport.y >= after.y + after.height - 1, "the tabber stays outside and above scrolling content");
+      if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
+        path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/agents-scrolled-${width}-${colorScheme}.png`,
+      });
       assert.deepEqual(mutations, []);
       assert.deepEqual(errors, []);
       await page.close();

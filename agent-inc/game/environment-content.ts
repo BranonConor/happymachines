@@ -1253,6 +1253,7 @@ function validSpriteInteraction(value: EnvironmentSpritePlacement["interaction"]
   if (!value || !value.hitArea || !Array.isArray(value.hitArea.offset) || value.hitArea.offset.length !== 3 ||
       !value.hitArea.offset.every(Number.isFinite) || !Array.isArray(value.hitArea.size) || value.hitArea.size.length !== 2 ||
       !value.hitArea.size.every((dimension) => Number.isFinite(dimension) && dimension > 0)) return false;
+  // Accept the retired action in older custom packs, but scene inspection no longer executes it.
   if (value.affordance === "inspect") return (value.action === undefined || value.action === "open-team-update") &&
     typeof value.title === "string" && !!value.title.trim() && value.title.length <= 80 &&
     typeof value.description === "string" && !!value.description.trim() && value.description.length <= 500;

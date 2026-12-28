@@ -17,12 +17,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { TaskHumanReview } from "./task-human-review";
 import { isShellTraceTool, normalizeTraceToolName } from "./trace-tools";
 import { TEAM_FOLLOWUP_PROMPT } from "../../shared/team-recap.js";
+import { visibleConversationMessages } from "./visible-conversation-messages";
 
 const REVIEWER_PROFILE_KEY = "happymachines:reviewer-profile:v1:";
-
-function visibleReplyKey(content: string): string {
-  return content.normalize("NFKC").replace(/[\u00a0\s]+/g, " ").trim();
-}
 
 function readReviewerProfilePreference(agentId: string): string | undefined {
   try {
@@ -55,6 +52,8 @@ type Props = {
   reviewAssignments?: readonly { id: string; modelProfileId?: string }[];
   showThinking: boolean;
   setActionError: Dispatch<SetStateAction<string>>;
+  onMessageSeen?: (sessionId: string, messageId: string) => void;
+  chatVisible?: boolean;
   onRetryTask: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
   onReviewTask: (task: AgentTask, showChecklist?: boolean) => void;
   onRunAutomatedReview: (taskId: string, reviewerProfileId: string) => Promise<boolean>;
@@ -67,7 +66,7 @@ type Props = {
 export const ConversationTranscript = memo(function ConversationTranscript({
   sessionId, messages, name, artId, characterId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
   onReviewTask, onRunAutomatedReview, onSaveTaskReview, onStartTaskRevision,
-  onDismissDelegationProposal, onOpenTeammate,
+  onDismissDelegationProposal, onOpenTeammate, onMessageSeen, chatVisible,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -88,27 +87,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
     if (!messages[index].pending || messages[index].content.length >= streamed.message.content.length) return messages;
     return messages.map((message, messageIndex) => messageIndex === index ? streamed.message : message);
   }, [messages, streamed, streamSettled]);
-  const conversationMessages: Message[] = [];
-  const repliesByTask = new Map<string, Set<string>>();
-  let legacyReplies = new Set<string>();
-  for (const message of displayedMessages) {
-    if ((message.role === "system" && message.content.trim() === "Turn stopped by user.") ||
-      message.content.startsWith("Trusted-local autonomy enabled") ||
-      message.content.startsWith("Trusted-local autoapproval:")) continue;
-    if (message.role === "user") legacyReplies = new Set<string>();
-    if (message.role === "assistant" && !message.pending) {
-      const replyKey = visibleReplyKey(message.content);
-      if (!replyKey) continue;
-      let replies = legacyReplies;
-      if (message.taskId) {
-        replies = repliesByTask.get(message.taskId) ?? new Set<string>();
-        repliesByTask.set(message.taskId, replies);
-      }
-      if (replies.has(replyKey)) continue;
-      replies.add(replyKey);
-    }
-    conversationMessages.push(message);
-  }
+  const conversationMessages = visibleConversationMessages(displayedMessages);
   const latestUserMessageId = [...conversationMessages].reverse().find(message => message.role === "user")?.id;
   const liveTask = [...tasks].reverse().find(task => task.status === "running");
   const latestRequestTask = tasks.filter(task => task.userMessageId === latestUserMessageId)
@@ -192,6 +171,8 @@ export const ConversationTranscript = memo(function ConversationTranscript({
             <SafeMarkdown content={message.content} />
             </BubbleContent>
           </Bubble>
+          {onMessageSeen && message.role === "assistant" && !message.pending && message.content.trim() !== "" &&
+            <SeenMessage sessionId={sessionId} messageId={message.id} visible={!!chatVisible} onSeen={onMessageSeen} />}
           {copiedId === message.id && <span className="sr-only" role="status">Message copied</span>}
           </MessageContent>
         </ShadcnMessage>;
@@ -225,6 +206,42 @@ export const ConversationTranscript = memo(function ConversationTranscript({
     </Trace>}
   </>;
 });
+
+function SeenMessage({ sessionId, messageId, visible, onSeen }: {
+  sessionId: string; messageId: string; visible: boolean; onSeen: (sessionId: string, messageId: string) => void;
+}) {
+  const marker = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!visible || !marker.current) return;
+    let intersecting = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const mark = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      if (intersecting && document.visibilityState === "visible" && document.hasFocus()) {
+        timer = setTimeout(() => {
+          if (intersecting && document.visibilityState === "visible" && document.hasFocus()) onSeen(sessionId, messageId);
+        }, 350);
+      }
+    };
+    const observer = new IntersectionObserver(entries => {
+      intersecting = entries.some(entry => entry.isIntersecting);
+      mark();
+    });
+    observer.observe(marker.current);
+    window.addEventListener("focus", mark);
+    window.addEventListener("blur", mark);
+    document.addEventListener("visibilitychange", mark);
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer.disconnect();
+      window.removeEventListener("focus", mark);
+      window.removeEventListener("blur", mark);
+      document.removeEventListener("visibilitychange", mark);
+    };
+  }, [sessionId, messageId, visible, onSeen]);
+  return <span aria-hidden="true" style={{ display: "block", width: 1, height: 1 }} ref={marker} />;
+}
 
 function LiveActivityTrace({ step }: { step: AgentTraceStep }) {
   const summary = traceActionSummary(step);

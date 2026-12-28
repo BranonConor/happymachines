@@ -655,6 +655,30 @@ function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt,
     facing: "away" as Facing, shadow, idleBlend: 0 };
 }
 
+const spriteFeet = new WeakMap<THREE.Texture, { x: number; y: number }>();
+function spriteFoot(texture: THREE.Texture): { x: number; y: number } {
+  const cached = spriteFeet.get(texture);
+  if (cached) return cached;
+  const canvas = texture.image;
+  if (!(canvas instanceof HTMLCanvasElement)) throw new TypeError("Agent sprite frame must be a canvas.");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Canvas 2D is required to ground agent sprites.");
+  const { width, height } = canvas;
+  const pixels = context.getImageData(0, 0, width, height).data;
+  for (let y = height - 1; y >= 0; y--) {
+    let total = 0, count = 0;
+    for (let x = 0; x < width; x++) {
+      if (pixels[(y * width + x) * 4 + 3] >= 97) { total += x + 0.5; count++; }
+    }
+    if (count) {
+      const foot = { x: total / count / width - 0.5, y: 0.5 - (y + 1) / height };
+      spriteFeet.set(texture, foot);
+      return foot;
+    }
+  }
+  throw new Error("Agent sprite frame has no opaque pixels to ground.");
+}
+
 export type World = {
   capturePositions: () => void;
   setUpgrades: (ids: readonly string[]) => void;
@@ -1699,6 +1723,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     return { ...model, mugSteam, halo };
   };
   const agentMeshes = simulation.agents.map((agent) => makeAgentModel(agent.id));
+  const spriteFootPosition = new THREE.Vector3();
   const sharedCharacterArt = new Map<string, { refs: number; promise: Promise<AuthoredCharacterArt> }>();
   const acquireCharacterArt = async (id: string, definition: NonNullable<CharacterDefinition["spriteArt"]>) => {
     let entry = sharedCharacterArt.get(id);
@@ -2909,8 +2934,6 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           THREE.MathUtils.lerp(light.sunY, environment.lightingRig.sun.nightPosition[1], moonShare),
           THREE.MathUtils.lerp(environment.lightingRig.sun.position[2], environment.lightingRig.sun.nightPosition[2], moonShare),
         );
-        if (studioOffice) sunlight.position.y = Math.max(sunlight.position.y,
-          Math.hypot(sunlight.position.x, sunlight.position.z) * 1.6);
         ambient.color.setHex(light.skyColor)
           .lerp(moonAmbient, moonStrength * lightingResponse.moonAmbientBlend)
           .lerp(warmAmbient, light.lamp * (lightingResponse.warmthBase - moonStrength * lightingResponse.warmthNightReduction))
@@ -3154,7 +3177,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const atDesk = isLive && agent.target.x === agentDeskPositions[index]?.x &&
           agent.target.z === agentDeskPositions[index]?.z;
         const seated = isLive && !commute?.progress && agent.state === "idle" &&
-          (atDesk || (agent.meetingSeated || !defaultDeskSlots.has(index)) && isLoungeSeat(agent.target, environment));
+          (atDesk || !defaultDeskSlots.has(index) && isLoungeSeat(agent.target, environment));
         model.idleBlend = THREE.MathUtils.damp(model.idleBlend, agent.state === "idle" ? 1 : 0, 5, frameDelta);
         const activityMotion = isLive && agent.state === "working" && agent.activity !== "celebrating"
           ? (model.characterDefinition.activityMotion ?? DEFAULT_CHARACTER_ACTIVITY_MOTION)[agent.activity ?? "working"] : undefined;
@@ -3180,7 +3203,6 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const activityTilt = activityMotion
           ? (index % 2 ? -1 : 1) * activityMotion.tiltAmplitude * activityBlend : 0;
         model.group.rotation.z = reducedMotion ? 0 : idleSway + activitySway + activityTilt;
-        model.shadow.position.set(position.x, floorRecipe.contactY, position.z);
         model.shadow.scale.setScalar(index === selectedAgent && isLive ? 1.22 : 1);
         (model.shadow.material as THREE.MeshBasicMaterial).opacity =
           (index === selectedAgent && isLive ? 0.7 : 0.54) * (0.72 + daylightShadow * 0.28);
@@ -3283,6 +3305,21 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         appliedCameraZ = panZ;
         appliedCameraTilt = cameraTilt;
       }
+      agentMeshes.forEach(model => {
+        if (!model.shadow.visible) return;
+        const frame = (model.figure.material as THREE.MeshStandardMaterial).map;
+        if (!frame) throw new Error("Visible agent sprite is missing its frame.");
+        const foot = spriteFoot(frame);
+        const { width, height } = model.figure.geometry.parameters;
+        const position = model.figure.localToWorld(spriteFootPosition.set(foot.x * width, foot.y * height, 0));
+        // Project the visible foot through the camera onto the floor so padding and bob cannot detach its contact shadow.
+        const distance = (floorRecipe.contactY - camera.position.y) / (position.y - camera.position.y);
+        model.shadow.position.set(
+          camera.position.x + (position.x - camera.position.x) * distance,
+          floorRecipe.contactY,
+          camera.position.z + (position.z - camera.position.z) * distance,
+        );
+      });
       const focusedAgent = focusIndex === null ? undefined : simulation.agents[focusIndex];
       const focusActive = !!depthFocus && focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) &&
         !focusCameraPanned && focusedAgent !== undefined && focusedAgent.x < 50;

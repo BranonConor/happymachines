@@ -54,7 +54,7 @@
 .org-handoff-history { font-size: .75rem; margin-top: 12px; }
 .org-handoff-history summary { cursor: pointer; padding-block: 8px; }
 .org-handoff-history ul { padding-left: 16px; }
-.live-shell #system-panel .org-roster-views { display: block; min-width: 0; }
+.live-shell #system-panel .activity-tabs-container { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; gap: 0; }
 .live-shell .panel-tabber { position: relative; display: flex; justify-content: flex-start; width: auto; height: auto; gap: 0; margin: 4px 16px 0; padding: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
 .live-shell .panel-tabber-item { position: relative; display: flex; flex: none; justify-content: center; min-width: 64px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 4px 4px 0 0; background: transparent; color: var(--muted-foreground); box-shadow: none; transition: color 160ms ease, background-color 160ms ease; }
 .live-shell .panel-tabber-item + .panel-tabber-item::before { content: "/"; position: absolute; left: 0; color: var(--border); font-weight: 400; }
@@ -66,8 +66,7 @@
 .panel-tabber-label { font-weight: 650; }
 .panel-tabber-hover { pointer-events: none; position: absolute; left: 0; bottom: 3px; height: 1px; background: var(--muted-foreground); opacity: 0; transition: opacity 150ms ease, transform 180ms cubic-bezier(.16, 1, .3, 1); }
 .live-shell #system-panel .org-roster-content { min-width: 0; padding-top: 12px; }
-.live-shell #system-panel .agent-tabber { position: sticky; top: 0; z-index: 2; background: var(--popover); }
-.live-shell #system-panel .agent-tabber::before { content: ""; position: absolute; z-index: -1; inset: 0 -16px -1px; background: var(--popover); }
+.live-shell #system-panel .agent-tabber { flex: none; }
 .org-contractors { margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: .6875rem; }
 .org-contractors summary { cursor: pointer; border-radius: 4px; }
 .org-contractors summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }

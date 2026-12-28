@@ -14,6 +14,9 @@ declare global {
       authoredArt?: { idle: { left: { addEventListener: (type: string, listener: () => void) => void } } } }[];
     syntheticDisposedCount: number;
     syntheticProgramLinks: number;
+    syntheticSun: { actual: number; expected: number };
+    syntheticGrounding: (index: number) => { distance: number; spritePixels: number; shadowPixels: number };
+    syntheticFrameOverride?: { facing: "left" | "right" | "away" | "front"; frame: number | null };
     syntheticRenderer: { info: { render: { calls: number; triangles: number } } };
     syntheticRooms: Map<number, { group: { visible: boolean; children: {
       geometry?: { type: string; index: { count: number } | null }; castShadow: boolean; receiveShadow: boolean;
@@ -37,11 +40,60 @@ test("visual time preview changes the real scene without changing actor work", {
         assert.ok(source.includes(marker));
         const rendererMarker = 'const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });';
         const roomMarker = "apartmentRooms.set(slot, { group, home, path, wire, spark });";
+        const sunMarker = "ambient.color.setHex(light.skyColor)";
+        const groundingMarker = "const focusedAgent = focusIndex === null ? undefined : simulation.agents[focusIndex];";
+        const frameMarker = "if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {";
         assert.ok(source.includes(rendererMarker));
         assert.ok(source.includes(roomMarker));
+        assert.ok(source.includes(sunMarker));
+        assert.ok(source.includes(groundingMarker));
+        assert.ok(source.includes(frameMarker));
         return { contents: source.replace(marker, `${marker}\nObject.assign(window, { syntheticAgentMeshes: agentMeshes });`)
           .replace(rendererMarker, `${rendererMarker}\nObject.assign(window, { syntheticRenderer: renderer });`)
-          .replace(roomMarker, `${roomMarker}\nObject.assign(window, { syntheticRooms: apartmentRooms });`),
+          .replace(roomMarker, `${roomMarker}\nObject.assign(window, { syntheticRooms: apartmentRooms });`)
+          .replace("const frame = faceFront ? authored.front!", "let frame = faceFront ? authored.front!")
+          .replace(frameMarker, `if (index === 0 && window.syntheticFrameOverride && authored) {
+            const { facing, frame: frameIndex } = window.syntheticFrameOverride;
+            const override = facing === "front" ? authored.front :
+              frameIndex === null ? authored.idle[facing] : authored.walking[facing]?.frames[frameIndex];
+            if (!override) throw new Error("Missing synthetic grounding frame.");
+            frame = override;
+          }\n${frameMarker}`)
+          .replace(sunMarker, `Object.assign(window, { syntheticSun: { actual: sunlight.position.y,
+            expected: THREE.MathUtils.lerp(light.sunY, environment.lightingRig.sun.nightPosition[1], moonShare) } });\n${sunMarker}`)
+          .replace(groundingMarker, `window.syntheticGrounding = (index) => {
+            const model = agentMeshes[index], objects = scene.children.map(object => [object, object.visible]);
+            const previousMaterial = model.figure.material, previousBacking = model.backing.visible;
+            const material = new THREE.MeshBasicMaterial({ map: previousMaterial.map, transparent: true, alphaTest: .5, side: THREE.DoubleSide });
+            const gl = renderer.getContext(), width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+            const sprite = new Uint8Array(width * height * 4), shadow = new Uint8Array(width * height * 4);
+            try {
+              scene.children.forEach(object => { object.visible = object === model.group; });
+              model.group.visible = model.figure.visible = true; model.backing.visible = false; model.figure.material = material;
+              renderer.render(scene, camera); gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, sprite);
+              scene.children.forEach(object => { object.visible = object === model.shadow; });
+              model.shadow.visible = true;
+              renderer.render(scene, camera); gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, shadow);
+              let bottom = height, spritePixels = 0, shadowPixels = 0;
+              for (let i = 0; i < width * height; i++) {
+                if (sprite[i * 4 + 3] > 128) { spritePixels++; bottom = Math.min(bottom, Math.floor(i / width)); }
+                if (shadow[i * 4 + 3] > 8) shadowPixels++;
+              }
+              let distance = Infinity;
+              for (let y = bottom; y <= Math.min(height - 1, bottom + 1); y++) for (let x = 0; x < width; x++) {
+                if (sprite[(y * width + x) * 4 + 3] <= 128) continue;
+                for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+                  const sx = x + dx, sy = y + dy;
+                  if (sx >= 0 && sx < width && sy >= 0 && sy < height && shadow[(sy * width + sx) * 4 + 3] > 8)
+                    distance = Math.min(distance, Math.hypot(dx, dy));
+                }
+              }
+              return { distance, spritePixels, shadowPixels };
+            } finally {
+              objects.forEach(([object, visible]) => { object.visible = visible; });
+              model.figure.material = previousMaterial; model.backing.visible = previousBacking; material.dispose();
+            }
+          };\n${groundingMarker}`),
           loader: "ts", resolveDir: args.path.slice(0, args.path.lastIndexOf("/")) };
       });
     } }] });
@@ -195,9 +247,68 @@ test("visual time preview changes the real scene without changing actor work", {
     await page.keyboard.press("Home");
     for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
     await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => window.syntheticSun.actual), await page.evaluate(() => window.syntheticSun.expected),
+      "daylight uses the authored dynamic sun height without a fixed overhead clamp");
+    if (width === 1280) {
+      await page.keyboard.press("Escape");
+      const tilt = page.getByRole("slider", { name: "Camera tilt" });
+      const originalTilt = Number(await tilt.getAttribute("aria-valuenow"));
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      for (const key of ["Home", "End"]) {
+        await tilt.focus();
+        await page.keyboard.press(key);
+        await page.waitForTimeout(150);
+        for (const index of [0, 1, 3]) {
+          const contact = await page.evaluate(index => window.syntheticGrounding(index), index);
+          assert.ok(contact.spritePixels > 0 && contact.shadowPixels > 0 && contact.distance <= 1,
+            `${key} tilt, sprite ${index} visibly touches its shadow: ${JSON.stringify(contact)}`);
+        }
+        for (const facing of ["left", "right", "away", "front"] as const) {
+          for (const frame of facing === "front" ? [null] : [null, 0, 7]) {
+            await page.evaluate(value => { window.syntheticFrameOverride = value; }, { facing, frame });
+            await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+            const contact = await page.evaluate(() => window.syntheticGrounding(0));
+            assert.ok(contact.spritePixels > 0 && contact.shadowPixels > 0 && contact.distance <= 1,
+              `${key} tilt, ${facing} frame ${frame} touches its shadow: ${JSON.stringify(contact)}`);
+          }
+        }
+      }
+      await page.evaluate(() => { delete window.syntheticFrameOverride; });
+      await tilt.focus();
+      await page.keyboard.press("Home");
+      for (let step = 0; step < originalTilt; step++) await page.keyboard.press("ArrowRight");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.getByRole("button", { name: /Office time settings/ }).click();
+      await slider.focus();
+    }
+    const morningSun = await page.evaluate(() => window.syntheticSun.actual);
+    if (process.env.HM_APARTMENT_SCREENSHOTS) await page.screenshot({
+      path: `${process.env.HM_APARTMENT_SCREENSHOTS}/daylight-${width}-${colorScheme}.png` });
+    for (let index = 0; index < 15; index++) await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(200);
+    assert.notEqual(await page.evaluate(() => window.syntheticSun.actual), morningSun,
+      "the directional light changes with the scene time");
+    assert.equal(await page.evaluate(() => window.syntheticSun.actual), await page.evaluate(() => window.syntheticSun.expected));
+    if (width === 1280) {
+      const contact = await page.evaluate(() => window.syntheticGrounding(3));
+      assert.ok(contact.spritePixels > 0 && contact.shadowPixels > 0 && contact.distance <= 1,
+        `afternoon sprite touches its shadow: ${JSON.stringify(contact)}`);
+    }
+    if (process.env.HM_APARTMENT_SCREENSHOTS) await page.screenshot({
+      path: `${process.env.HM_APARTMENT_SCREENSHOTS}/afternoon-${width}-${colorScheme}.png` });
+    await page.keyboard.press("Home");
+    for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(200);
     const daytime = await position(0), working = await position(3);
     await page.keyboard.press("End");
     await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => window.syntheticSun.actual), await page.evaluate(() => window.syntheticSun.expected),
+      "night lighting retains the authored sun and moon interpolation");
+    if (width === 1280) {
+      const contact = await page.evaluate(() => window.syntheticGrounding(3));
+      assert.ok(contact.spritePixels > 0 && contact.shadowPixels > 0 && contact.distance <= 1,
+        `night sprite touches its shadow: ${JSON.stringify(contact)}`);
+    }
     const nighttime = await position(0), workingAtNight = await position(3);
     assert.ok(Math.hypot(daytime.x - nighttime.x, daytime.y - nighttime.y) > 20,
       `idle actor moves to its home: ${JSON.stringify({ daytime, nighttime, value: await slider.getAttribute("aria-valuenow") })}`);

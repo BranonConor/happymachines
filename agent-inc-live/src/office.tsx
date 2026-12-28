@@ -7,6 +7,9 @@ import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
+import { useMessageReceipts } from "./message-receipts";
+import { getStreamedMessage, streamedRosterRevision, subscribeToStreamedRoster } from "./streamed-message-store";
+import { visibleConversationMessages } from "./visible-conversation-messages";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppButton, IconButton, Disclosure, SelectField, Toggle } from "./controls";
@@ -58,7 +61,7 @@ import { applyShift, homeEligible, isOfficeHours, isVisibleHome, localClockTime,
 import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "./live-world-simulation";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { findOverlappingTasks } from "./task-conflicts";
-import { advanceTeamResultReceipt, hasTeamDeskNotice, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel, teamOwnerLabel,
+import { advanceTeamResultReceipt, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel, teamOwnerLabel,
   teamOwnerRetry, teamUpdateCounts, teamUpdatesByManager, type TeamOwnerUpdate, type TeamResultReceipt } from "./team-updates";
 import { TeamUpdateGoal } from "./team-update-goal";
 import { currentMeetingPreview, meetingIntegrationReviewProgress, meetingPreviewTaskRevision,
@@ -678,8 +681,8 @@ function LiveOffice() {
   const [sceneDeskPopover, setSceneDeskPopover] = useState<{
     deskId: string; workstationId: string; x: number; y: number;
   } | null>(null);
-  const [inspectHover, setInspectHover] = useState<{ title: string; action?: "open-team-update";
-    placementId: string; x: number; y: number } | null>(null);
+  const [inspectHover, setInspectHover] = useState<{
+    title: string; placementId: string; x: number; y: number } | null>(null);
   const [sceneInspectPopover, setSceneInspectPopover] = useState<{
     interaction: Extract<SpriteInteractionDefinition, { affordance: "inspect" }>;
     placementId: string; x: number; y: number;
@@ -713,6 +716,15 @@ function LiveOffice() {
   const [selectedRepository, setSelectedRepository] = useState("");
   const [freshSnapshot, setFreshSnapshot] = useState(false);
   const [actionError, setActionError] = useState("");
+  const { receipts: messageReceipts, markSeen: markMessageSeen } = useMessageReceipts(setActionError);
+  useSyncExternalStore(subscribeToStreamedRoster, streamedRosterRevision, streamedRosterRevision);
+  const unreadAgents = new Set((sdkRoom?.agents ?? []).filter(agent => {
+    const seen = new Set(messageReceipts[agent.sessionId] ?? []);
+    const streamed = getStreamedMessage(agent.sessionId);
+    return visibleConversationMessages(agent.messages).some(message => message.role === "assistant" && !!message.content.trim() &&
+      (message.pending || !seen.has(message.id))) || !!streamed?.message.content.trim() &&
+      !agent.messages.some(message => message.id === streamed.message.id && !message.pending);
+  }).map(agent => agent.id));
   const [searchCapability, setSearchCapability] = useState("Checking web search availability…");
   const [drawerPortalContainer, setDrawerPortalContainer] = useState<HTMLElement | null>(null);
   const attachDrawerPortal = useCallback((node: HTMLDivElement | null) => {
@@ -896,6 +908,12 @@ function LiveOffice() {
     };
   }, [canvasLayoutOpen, preferredChatWidth]);
   const roomRef = useRef<SdkRoom | null>(null);
+  const onMessageSeen = useCallback((sessionId: string, messageId: string) => {
+    if (roomRef.current?.agents.some(agent => agent.sessionId === sessionId &&
+      agent.messages.some(message => message.id === messageId && message.role === "assistant" && !message.pending))) {
+      markMessageSeen(sessionId, messageId);
+    }
+  }, [markMessageSeen]);
   const room = useMemo(() => projectOfficeRoom(sdkRoom), [sdkRoom]);
   const darkTheme = themePreference === "system" ? systemDark : themePreference === "dark";
   useLayoutEffect(() => {
@@ -1872,7 +1890,7 @@ function LiveOffice() {
       try {
         const now = Date.now();
         world?.capturePositions();
-        const workstations = projectRoomToWorkstations(snapshot, activeEnvironment, teamResultsSeenRef.current);
+        const workstations = projectRoomToWorkstations(snapshot, activeEnvironment);
         const actors: (DeskActor | null)[] = [];
         for (const workstation of workstations) actors[workstation.slot] = workstation.actor;
         actorsRef.current = actors;
@@ -1928,7 +1946,7 @@ function LiveOffice() {
         },
         onWorkstationNoticeSelect(slot) {
           const actor = actorsRef.current[slot];
-          if (actor) selectActor(actor.key, { openTeamUpdate: hasTeamDeskNotice(actor.teamTone) });
+          if (actor) selectActor(actor.key);
         },
         onDeskHover(index, kind, affordance, _clientX, _clientY, placementId, deskId, workstationId) {
           if (furnitureHoverTimer.current !== null) window.clearTimeout(furnitureHoverTimer.current);
@@ -1974,8 +1992,7 @@ function LiveOffice() {
           }
           const hostBounds = host.current?.getBoundingClientRect();
           if (placementId && hostBounds) setInspectHover(previous => previous?.placementId === placementId ? previous : {
-            title: spriteInteraction.action === "open-team-update" ? "Open Team update" : spriteInteraction.title,
-            action: spriteInteraction.action,
+            title: spriteInteraction.title,
             placementId, x: clientX - hostBounds.left, y: clientY - hostBounds.top,
           });
           hoverDeskRef.current = null;
@@ -1983,15 +2000,6 @@ function LiveOffice() {
           setFurnitureHover(null);
         },
         onSpriteSelect(spriteInteraction, clientX, clientY, placementId) {
-          if (spriteInteraction.action === "open-team-update") {
-            const snapshot = roomRef.current;
-            const manager = snapshot?.agents.find(agent => agent.sessionId === selectedRef.current && !agent.archived);
-            const hasTeamUpdate = manager && teamUpdatesByManager(snapshot ?? undefined, teamResultsSeenRef.current).has(manager.id);
-            if (manager && hasTeamUpdate) {
-              selectActor(manager.sessionId, { openTeamUpdate: true });
-              return;
-            }
-          }
           setSceneInspectPopover({ interaction: spriteInteraction, placementId, x: clientX, y: clientY });
         },
         onEmptySelect(clientX, clientY) {
@@ -2358,13 +2366,6 @@ function LiveOffice() {
     catch { /* The in-memory receipt still clears the scene cue. */ }
     if (roomRef.current) refreshWorld.current?.(roomRef.current, false);
   };
-  const hoveredAgent = hover ? sdkRoom?.agents.find(agent => agent.sessionId === hover.sessionId) : undefined;
-  const hoveredTeamStatus = hoveredAgent ? teamCoordinationByAgent.get(hoveredAgent.id) : undefined;
-  const hoveredTeamLabel = hoveredTeamStatus?.tone === "attention" ? "Team needs attention" :
-    hoveredTeamStatus?.tone === "review" ? "Team ready for review" :
-      hoveredTeamStatus?.tone === "working" ? "Team at work" :
-        hoveredTeamStatus?.tone === "queued" ? "Team waiting" :
-          hoveredTeamStatus?.tone === "result" ? hoveredTeamStatus.shortLabel : undefined;
   const pendingQueuedPrompts = useMemo<QueuedPrompt[]>(() => {
     if (!selectedAgent) return [];
     const durable = sdkRoom?.queuedPrompts?.filter(item => item.agentId === selectedAgent.id) ?? [];
@@ -4180,10 +4181,9 @@ function LiveOffice() {
             <PlusIcon aria-hidden="true" />
           </Button>
           <Button variant="ghost" size="icon" ref={activityToggle} type="button" className="system-toggle hud-action" aria-expanded={panelOpen} aria-controls="system-panel"
-            aria-label={`Manage agents${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}${!connected ? `; ${signLabel}` : ""}`}
+            aria-label={`Manage agents${unreadAgents.size ? `, ${unreadAgents.size} with unread messages` : ""}${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}${!connected ? `; ${signLabel}` : ""}`}
             title="Manage agents" onClick={() => { if (!panelOpen) setRosterView("people"); setPanelOpen(true); }}><UsersIcon aria-hidden="true" />
-            {(blocked > 0 || !connected) && <span className={`activity-attention ${!connected ? "connection-attention" : ""}`}
-              aria-hidden="true">{blocked || "!"}</span>}
+            {unreadAgents.size > 0 && <span className="agent-unread-pulse" aria-hidden="true" />}
           </Button>
           </>}
         </div>
@@ -4291,11 +4291,10 @@ function LiveOffice() {
               </div>
             </Alert>}
             {hover && <Badge ref={hoverLabelRef} variant="secondary" className="agent-hover" style={{ left: hover.x, top: hover.y }}>
-              {hover.name}{hoveredTeamLabel && ` · ${hoveredTeamLabel}`}
+              {hover.name}
             </Badge>}
             {inspectHover && <Badge variant="secondary" className="agent-hover world-inspect-hover"
-              style={{ left: inspectHover.x, top: inspectHover.y }}>{inspectHover.action === "open-team-update"
-                ? inspectHover.title : `Inspect ${inspectHover.title}`}</Badge>}
+              style={{ left: inspectHover.x, top: inspectHover.y }}>Inspect {inspectHover.title}</Badge>}
             <Popover open={!!sceneInspectPopover} onOpenChange={open => { if (!open) setSceneInspectPopover(null); }}>
               {sceneInspectPopover && <PopoverTrigger tabIndex={-1}
                 aria-label={`Inspect ${sceneInspectPopover.interaction.title}`}
@@ -4305,16 +4304,6 @@ function LiveOffice() {
                 aria-label={sceneInspectPopover?.interaction.title ?? "Room detail"}>
                 <PopoverTitle>{sceneInspectPopover?.interaction.title}</PopoverTitle>
                 <p>{sceneInspectPopover?.interaction.description}</p>
-                {sceneInspectPopover?.interaction.action === "open-team-update" && <div className="flex flex-col gap-1.5">
-                  {(sdkRoom?.agents ?? []).filter(agent => !agent.archived && teamCoordinationByAgent.has(agent.id))
-                    .map(agent => <Button key={agent.id} type="button" size="sm" variant="outline" className="justify-start"
-                      onClick={() => {
-                        setSceneInspectPopover(null);
-                        selectActor(agent.sessionId, { openTeamUpdate: true });
-                      }}>{agentName(sdkRoom, agent)} · Team update</Button>)}
-                  {!(sdkRoom?.agents ?? []).some(agent => !agent.archived && teamCoordinationByAgent.has(agent.id)) &&
-                    <p className="text-sm text-muted-foreground">No active manager team updates yet.</p>}
-                </div>}
               </PopoverContent>
             </Popover>
             <Popover open={!!sceneDeskPopover && !!sceneDeskPlacement} onOpenChange={open => { if (!open) setSceneDeskPopover(null); }}>
@@ -4366,7 +4355,6 @@ function LiveOffice() {
               {furnitureHover && (() => {
                 const occupant = activeAgents.find(agent => agent.deskIndex === furnitureHover.deskIndex);
                 const firstName = occupant ? agentName(sdkRoom, occupant).trim().split(/\s+/)[0] : null;
-                const teamStatus = occupant ? teamCoordinationByAgent.get(occupant.id) : undefined;
                 const recoveryDetail = occupant && ["error", "interrupted"].includes(occupant.phase) ? occupant.activity : undefined;
                 return <div className="scene-furniture-control" role="group"
                   data-affordance={furnitureHover.affordance} data-workstation-placement={furnitureHover.placementId}
@@ -4381,20 +4369,11 @@ function LiveOffice() {
                       setCanvasOpen(true);
                       setCanvasLayoutOpen(true);
                     }}>{firstName ? `${firstName}'s computer` : "Available computer"}</Button>
-                  {occupant && teamStatus && hasTeamDeskNotice(teamStatus.tone) &&
-                    <Button type="button" size="icon-sm" variant="secondary"
-                      title={`Team update: ${teamStatus.shortLabel}`}
-                      aria-label={`Open ${agentName(sdkRoom, occupant)}'s team update: ${teamStatus.detail}`}
-                      data-team-state={teamStatus.tone}
-                      onClick={() => selectActor(occupant.sessionId, { openTeamUpdate: true })}>
-                      <UsersIcon aria-hidden="true" />
-                    </Button>}
                 </div>;
               })()}
             </div>
             {activeAgents.map(agent => {
               const actor = actors.find(item => item.key === agent.sessionId);
-              const teamStatus = teamCoordinationByAgent.get(agent.id);
               return <div key={agent.id} hidden className="keyboard-agent-actions" ref={target => {
                 if (target) agentFocusTargets.current.set(agent.deskIndex, target);
                 else agentFocusTargets.current.delete(agent.deskIndex);
@@ -4417,12 +4396,6 @@ function LiveOffice() {
                     }
                   }}
                   onClick={() => selectActor(agent.sessionId)} />
-                {teamStatus && hasTeamDeskNotice(teamStatus.tone) &&
-                  <Button type="button" size="sm" variant="secondary" className="keyboard-team-target"
-                    aria-label={`Open ${actor?.name ?? agentName(sdkRoom, agent)}'s team update: ${teamStatus.detail}`}
-                    onClick={() => selectActor(agent.sessionId, { openTeamUpdate: true })}>
-                    <UsersIcon aria-hidden="true" /> Team update
-                  </Button>}
               </div>;
             })}
           </div>
@@ -5101,7 +5074,22 @@ function LiveOffice() {
                   act("task-review", { taskId, decision, criteria, note, requestId, version })}
                 onStartRevision={(taskId, requestId) => act("task-revision", { taskId, requestId })} />
             </Suspense></div>
-          </section> : <MessageScrollerProvider key={selectedAgent ? selectedAgent.id : "activity-list"}
+          </section> : <Tabs className="activity-tabs-container" value={rosterView} onValueChange={value => {
+            if (value !== "organization" && value !== "people") return;
+            if (value === "organization") {
+              setSceneDeskPopover(null); setSceneInspectPopover(null);
+              setLeftMenuOpen(false); setPanelOpen(false); setOrgMode(true);
+              return;
+            }
+            if (value !== rosterView && chatScroll.current) chatScroll.current.scrollTop = 0;
+            setRosterView(value);
+          }}>
+          {!selectedAgent && !newHireOpen && !agentCreationPending && tab === "agents" && sdkRoom &&
+            <Tabber className="agent-tabber" aria-label="Agent views">
+              <TabberItem value="people" aria-label="People">People</TabberItem>
+              <TabberItem value="organization" aria-label="Organization">Org</TabberItem>
+            </Tabber>}
+          <MessageScrollerProvider key={selectedAgent ? selectedAgent.id : "activity-list"}
             autoScroll={!!selectedAgent && !setupOpen && !settingsOpen} defaultScrollPosition={selectedAgent ? "end" : "start"} scrollPreviousItemPeek={64}>
           <MessageScroller className="activity-scroll-shell">
           <MessageScrollerViewport ref={chatScroll} className={`activity-scroll ${selectedAgent && !setupOpen && !settingsOpen ? "conversation-scroll" : "activity-list-scroll"}`}
@@ -5495,21 +5483,6 @@ function LiveOffice() {
                   <p>{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Connecting to live office updates…"}
                     {" "}Agent status and team membership may have changed.</p>
                 </div>}
-                <Tabs className="org-roster-views" value={rosterView} onValueChange={value => {
-                  if (value === "organization" || value === "people") {
-                    if (value === "organization") {
-                      setSceneDeskPopover(null); setSceneInspectPopover(null);
-                      setLeftMenuOpen(false); setPanelOpen(false); setOrgMode(true);
-                      return;
-                    }
-                    if (value !== rosterView && chatScroll.current) chatScroll.current.scrollTop = 0;
-                    setRosterView(value);
-                  }
-                }}>
-                {sdkRoom && <Tabber className="agent-tabber" aria-label="Agent views">
-                  <TabberItem value="people" aria-label="People">People</TabberItem>
-                  <TabberItem value="organization" aria-label="Organization">Org</TabberItem>
-                </Tabber>}
                 <TabsContent className="org-roster-content" value={rosterView}>
                 {rosterView === "people" && !!sdkRoom?.agents.length && <div className="agent-roster-search">
                   <SearchIcon aria-hidden="true" />
@@ -5555,7 +5528,7 @@ function LiveOffice() {
                     <button type="button"
                       className="agent-row-main h-auto min-h-0 w-full justify-start rounded-none px-0 py-3 text-left font-normal whitespace-normal"
                       onClick={() => selectActor(agent.sessionId)}
-                      aria-label={`Open ${name}${agent.archived ? " archived" : ""} conversation${teamRoleDescription ? `, ${teamRoleDescription}` : ""}`}>
+                      aria-label={`Open ${name}${agent.archived ? " archived" : ""} conversation${unreadAgents.has(agent.id) ? ", unread messages" : ""}${teamRoleDescription ? `, ${teamRoleDescription}` : ""}`}>
                       <span className="worker-avatar" aria-hidden="true">
                         <ResidentSprite appearance={agentArt(sdkRoom, agent)}
                           characterId={effectiveAgentCharacterDefinitionId(personaFor(sdkRoom, agent) ?? {})} front head className="worker-headshot" /></span>
@@ -5569,6 +5542,7 @@ function LiveOffice() {
                           `Home desk ${agent.deskIndex! + 1} · ${activityLabel}`}</small>
                         {agent.accessRequest && <small>Repository access request awaiting you</small>}
                       </span>
+                      {unreadAgents.has(agent.id) && <span className="agent-unread-dot" aria-hidden="true" />}
                       {teamStatus?.tone && <Badge variant="secondary" className="activity-tag activity-tag-team"
                         data-team-state={teamStatus.tone} title={teamStatus.detail}>{teamStatus.shortLabel}</Badge>}
                       {teamRole && <Badge variant="outline" className="activity-tag agent-team-role"
@@ -5658,7 +5632,6 @@ function LiveOffice() {
                     </Disclosure.Root>)}
                 </>}
                 </TabsContent>
-                </Tabs>
               </section>
             )}
             {selectedAgent && setupOpen && selectedPersona && (
@@ -5832,6 +5805,7 @@ function LiveOffice() {
                       <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> Loading conversation…
                     </div>}>
                     <ConversationTranscript sessionId={selectedAgent.sessionId} messages={displayedMessages}
+                      chatVisible={panelOpen && !activeTaskReview} onMessageSeen={onMessageSeen}
                       name={agentName(sdkRoom, selectedAgent)} artId={agentArt(sdkRoom, selectedAgent)}
                       characterId={effectiveAgentCharacterDefinitionId(selectedPersona ?? {})}
                       trace={selectedAgent.trace}
@@ -5976,12 +5950,18 @@ function LiveOffice() {
           </MessageScrollerViewport>
           <MessageScrollerButton direction="end" aria-label="Scroll to latest activity" />
           </MessageScroller>
-          </MessageScrollerProvider>}
-          {selectedAgent?.sessionConnection === "paused" && !selectedAgent.archived && <Alert className="conversation-setup-failure" role="status">
-            <AlertTitle>Agent connection paused</AlertTitle>
-            <AlertDescription>Provider sessions were not restored at startup. Reconnecting this agent may send its queued messages and resume eligible team work.</AlertDescription>
-            <AppButton type="button" onClick={() => void act("retry", { agentId: selectedAgent.id })}>Reconnect agent</AppButton>
-          </Alert>}
+          </MessageScrollerProvider></Tabs>}
+          {selectedAgent?.sessionConnection === "paused" && !selectedAgent.archived && !setupOpen && !settingsOpen && !activeTaskReview &&
+            <div className="conversation-recovery">
+              <Popover>
+                <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>Reconnect agent</PopoverTrigger>
+                <PopoverContent side="top" align="start" sideOffset={8} className="conversation-reconnect">
+                  <PopoverTitle>Reconnect agent?</PopoverTitle>
+                  <p>Reconnecting may send queued messages and resume eligible team work.</p>
+                  <AppButton type="button" onClick={() => void act("retry", { agentId: selectedAgent.id })}>Reconnect now</AppButton>
+                </PopoverContent>
+              </Popover>
+            </div>}
           {selectedAgent && selectedAgent.sessionConnection !== "paused" && (selectedAgent.sessionStartup === "failed" || selectedCopilotAuthFailure) && !selectedAgent.archived && <Alert variant="destructive"
             className="conversation-setup-failure" role="alert">
             <AlertTitle>{selectedCopilotAuthFailure ? "Copilot needs authentication" : `Could not start ${selectedActor?.name ?? "agent"}`}</AlertTitle>
@@ -6053,13 +6033,6 @@ function LiveOffice() {
             });
           }}>
             <section className="hackathon-tools" aria-label="Hackathons">
-              <Button type="button" variant={goalMode ? "secondary" : "ghost"} size="sm"
-                aria-pressed={goalMode} disabled={!goalMode && draft.length + goalCommand.length > 12000}
-                title="Pursue a persistent objective with visible stop conditions and durable limits"
-                onClick={() => {
-                  updateChatDraft(selectedAgent.id, goalMode ? draft.replace(/^\s*\/goal\s*/, "") : goalCommand + draft);
-                  document.getElementById("chat-prompt")?.focus();
-                }}>⚑ Hackathon</Button>
               {goalMode && <span>{defaultObjectiveLimits.maxTurns} turns · 30-minute lifetime · pause or cancel anytime.
                 {" "}Configure: /goal [turns=100 minutes=30] objective</span>}
               {!!hackathons.length && <details key={selectedAgent.id}>

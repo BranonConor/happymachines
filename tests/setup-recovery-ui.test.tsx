@@ -22,13 +22,14 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
     for (const viewport of [{ width: 393, height: 852 }, { width: 320, height: 568 }, { width: 1280, height: 900 }]) {
-      for (const startup of [false, true]) {
+      for (const mode of ["paused", "failed", "startup"] as const) {
+        const startup = mode === "startup";
         const now = Date.now();
         const agent = {
           id: "agent-1", personaId: "persona-1", assignmentId: "assignment-1", sessionId: "session-1",
           name: "Avery", deskIndex: 0, archived: false, workspace: "/tmp/fixture", workspaceKind: "scratch",
           createdAt: now, updatedAt: now, phase: "error", activity: authError, messages: [],
-          sessionConnection: "failed", sessionStartup: startup ? "failed" : undefined,
+          sessionConnection: mode === "paused" ? "paused" : "failed", sessionStartup: startup ? "failed" : undefined,
         };
         const fixture = {
           revision: 1, workspace: "/tmp/fixture", connected: false, error: null, agents: [agent],
@@ -46,7 +47,8 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
         const posts: string[] = [];
         let recover = false;
         page.on("pageerror", error => errors.push(error.message));
-        await page.addInitScript(`window.EventSource = class { onmessage = null; addEventListener() {} close() {} };`);
+        await page.addInitScript(`if (!crypto.randomUUID) crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
+          window.EventSource = class { onmessage = null; addEventListener() {} close() {} };`);
         await page.route("http://office.test/**", async route => {
           const path = new URL(route.request().url()).pathname;
           if (path === "/api/state") return route.fulfill({ json: fixture });
@@ -74,7 +76,44 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
         try {
           await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
           await page.getByRole("button", { name: /Manage agents/ }).click();
-          await page.getByRole("button", { name: "Open Avery's conversation", exact: true }).click();
+          await page.getByRole("tab", { name: "People", exact: true }).click();
+          await page.getByRole("button", { name: /Open Avery conversation/ }).click();
+          if (mode === "paused") {
+            assert.equal(await page.getByText("Agent connection paused", { exact: true }).count(), 0);
+            assert.equal(await page.getByRole("button", { name: /Hackathon/ }).count(), 0);
+            const reconnect = page.getByRole("button", { name: "Reconnect agent", exact: true });
+            await reconnect.focus();
+            await page.keyboard.press("Enter");
+            await page.getByText(/Reconnecting may send queued messages/).waitFor();
+            for (const theme of ["light", "dark"]) {
+              await page.evaluate(value => document.documentElement.setAttribute("data-office-theme", value), theme);
+              await page.waitForTimeout(250);
+              const colors = await page.locator(".conversation-reconnect").evaluate(element => ({
+                background: getComputedStyle(element).backgroundColor,
+                token: getComputedStyle(element).getPropertyValue("--popover").trim(),
+                foreground: getComputedStyle(element).color,
+              }));
+              if (theme === "dark") assert.ok(!/rgb\(255, 255, 255\)/.test(colors.background), JSON.stringify(colors));
+              assert.ok(await page.locator(".conversation-reconnect").evaluate(element => {
+                const rect = element.getBoundingClientRect();
+                return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+              }), `Recovery help fits ${viewport.width}px in ${theme}`);
+              if (process.env.OFFICE_SCREENSHOT_DIR) await page.screenshot({
+                path: join(process.env.OFFICE_SCREENSHOT_DIR, `paused-${viewport.width}-${theme}.png`),
+              });
+            }
+            assert.deepEqual(posts, [], "opening recovery does not reconnect or release work");
+            await page.keyboard.press("Escape");
+            await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Reconnect agent");
+            assert.equal(await reconnect.evaluate(element => element === document.activeElement), true);
+            await reconnect.click();
+            recover = true;
+            await page.getByRole("button", { name: "Reconnect now", exact: true }).click();
+            await reconnect.waitFor({ state: "hidden" });
+            assert.deepEqual(posts, ["/api/retry"]);
+            assert.deepEqual(errors, []);
+            continue;
+          }
           const banner = page.locator(".conversation-setup-failure");
           const fitsPanel = () => banner.evaluate(element => {
             const rect = element.getBoundingClientRect();

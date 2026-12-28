@@ -79,7 +79,11 @@
 .activity-title-row h2 { flex: 1; }
 .chat-status { margin-left: auto; }
 .chat-options { position: relative; flex: none; }
-.activity-attention { position: absolute; top: -9px; right: -8px; box-sizing: border-box; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 3px; }
+.agent-unread-dot, .agent-unread-pulse { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
+.agent-unread-pulse { position: absolute; top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--background); }
+.agent-unread-pulse::after { content: ""; position: absolute; inset: -3px; border: 1px solid var(--primary); border-radius: 50%; animation: agent-unread-pulse 2.4s ease-out infinite; }
+@keyframes agent-unread-pulse { 0% { transform: scale(.65); opacity: .8; } 80%, 100% { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .agent-unread-pulse::after { animation: none; opacity: 0; } }
 .agents-empty { display: grid; justify-items: start; gap: 8px; }
 .agents-empty p { margin: 0; }
 .agents-empty button { margin-top: 6px; cursor: pointer; }
@@ -250,6 +254,16 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+.live-shell .conversation-recovery {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 0 var(--panel-inline) 6px;
+}
+.conversation-reconnect { display: grid; gap: 10px; max-width: min(320px, calc(100vw - 32px));
+  background: var(--popover); color: var(--popover-foreground); }
+.conversation-reconnect p { margin: 0; color: var(--muted-foreground); font-size: .8125rem; }
+.conversation-reconnect button { justify-self: start; }
 .live-shell .storage-error {
   position: fixed;
   z-index: 50;

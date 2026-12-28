@@ -4,7 +4,7 @@ import { roomActors, type Actor, type RecoveryCause, type Room as OfficeRoom, ty
 import type { WorldTaskActivitySnapshot } from "./world-activity-contract";
 import { workstationApproachPoint, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 import type { Point } from "../../agent-inc/game/geometry";
-import { hasTeamDeskNotice, teamUpdatesByManager, type TeamDeskNotice, type TeamResultReceipt, type TeamUpdateRoom } from "./team-updates";
+import type { TeamUpdateRoom } from "./team-updates";
 
 /** The small, provider-neutral slice of saved room data needed by the world. */
 export type WorldProjectionRoom = Omit<TeamUpdateRoom, "agents"> & {
@@ -29,7 +29,6 @@ export type WorldProjectionRoom = Omit<TeamUpdateRoom, "agents"> & {
 export type WorldDeskActor = Actor & {
   idleSince?: number;
   activeTask?: WorldTaskActivitySnapshot;
-  teamTone?: TeamDeskNotice;
   meetingTurn?: boolean;
 };
 export type WorkstationActorProjection = { workstationRecipeId: string; slot: number; actor: WorldDeskActor | null; destination: Point };
@@ -98,8 +97,7 @@ export function projectOfficeRoom(room: WorldProjectionRoom | null): OfficeRoom 
  * Adapt saved harness state into the legacy office actor feed.
  * This is presentation-only: it never writes task, agent, or workspace state.
  */
-function projectAgentsByLogicalSlot(room: WorldProjectionRoom,
-  teamResultsSeenThrough?: ReadonlyMap<string, number | TeamResultReceipt>): Map<number, WorldDeskActor> {
+function projectAgentsByLogicalSlot(room: WorldProjectionRoom): Map<number, WorldDeskActor> {
   const personasById = new Map((room.personas ?? []).map(persona => [persona.id, persona.name]));
   const names = new Map(room.agents.map(agent => [agent.sessionId,
     personasById.get(agent.personaId ?? "") || agent.name || agent.id]));
@@ -112,7 +110,6 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom,
   const active = room.agents.filter((agent): agent is typeof agent & { deskIndex: number } =>
     !agent.archived && agent.deskIndex !== null);
   const workItems = new Map((room.workItems ?? []).map(item => [item.id, item]));
-  const teamUpdates = teamUpdatesByManager(room, teamResultsSeenThrough);
   const meetingSpeakers = new Set((room.meetings ?? []).flatMap(meeting => {
     if (meeting.status !== "running" || !Number.isSafeInteger(meeting.nextIndex) ||
         meeting.nextIndex < 0 || !meeting.participantIds.length) return [];
@@ -160,7 +157,6 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom,
     // the reusable character profile and can differ from that record ID.
     const latestTask = agent.assignmentId ? latestTasks.get(JSON.stringify([agent.id, agent.assignmentId])) : undefined;
     if (!actor) continue;
-    const teamTone = teamUpdates.get(agent.id)?.tone;
     slots.set(agent.deskIndex, {
       ...actor,
       idleSince: agent.phase === "idle" ? agent.idleSince ?? agent.updatedAt : undefined,
@@ -168,7 +164,6 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom,
       // Keep the latest outcome available to the scene adapter so it can
       // reconcile a stale provider phase after completion or cancellation.
       activeTask: projectTaskActivity(latestTask),
-      teamTone: hasTeamDeskNotice(teamTone) ? teamTone : undefined,
       meetingTurn: meetingSpeakers.has(agent.id),
     });
   }
@@ -182,9 +177,8 @@ function projectAgentsByLogicalSlot(room: WorldProjectionRoom,
 export function projectRoomToWorkstations(
   room: WorldProjectionRoom,
   environment: WorldEnvironmentDefinition,
-  teamResultsSeenThrough?: ReadonlyMap<string, number | TeamResultReceipt>,
 ): WorkstationActorProjection[] {
-  const actors = projectAgentsByLogicalSlot(room, teamResultsSeenThrough);
+  const actors = projectAgentsByLogicalSlot(room);
   return [...environment.desks].sort((left, right) => left.slot - right.slot).map((workstation) => {
     const point = workstationApproachPoint(workstation);
     // `id` identifies this desk placement; `workstationId` identifies the

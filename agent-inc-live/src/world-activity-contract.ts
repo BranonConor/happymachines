@@ -3,14 +3,12 @@ import type { AgentTaskEventType } from "../../shared/agent-task-events.js";
 
 /** Small presentation contract between the live harness adapter and the office scene. */
 export type WorldRecoveryCue = "error" | "interrupted" | "disconnected";
-export type WorldTeamDeskNotice = "attention" | "review" | "result" | "working" | "queued";
 export type WorldActorActivitySnapshot = {
   status: "idle" | "thinking" | "tool" | "blocked" | "offline";
   activity: string;
   recentTool?: { kind: string; at: number };
   recoveryCause?: WorldRecoveryCue;
   updatedAt?: number;
-  teamTone?: WorldTeamDeskNotice;
 };
 export type WorldTaskActivitySnapshot = {
   version: 1;

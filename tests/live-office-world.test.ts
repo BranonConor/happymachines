@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateWorldObjectCatalog, workstationApproachPoint, workstationFacing } from "../agent-inc/game/environment-content.js";
-import { approvedSpriteAssetById, ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
+import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
 import { assignLoungeSpots, isLoungeSeat, routeThroughEnvironment, unreachablePresentationTargets, visualCommuteQueuePoints } from "../agent-inc/game/live-layout.js";
@@ -86,7 +86,7 @@ test("office lounge uses the two approved sofa seats per side and returns overfl
   }
 });
 
-test("only an active handoff speaker visits a lounge seat and returns to real work", () => {
+test("active handoff work stays at the workstation without a scene handoff visual", () => {
   const environment = LIVE_OFFICE_ENVIRONMENT;
   const meeting: Meeting = { id: "handoff", kind: "meeting", status: "open", agenda: "Coordinate",
     participantIds: ["speaker", "other"], sharedText: "", maxTurns: 2, nextIndex: 0,
@@ -121,15 +121,14 @@ test("only an active handoff speaker visits a lounge seat and returns to real wo
   const speaker = scene.agents[0]!;
   assert.equal(placements[0]!.actor!.meetingTurn, true);
   assert.equal(placements[1]!.actor!.meetingTurn, false);
-  assert.equal(speaker.meetingSeated, true);
-  assert.ok(isLoungeSeat(speaker.target, environment));
+  assert.deepEqual(speaker.target, placements[0]!.destination);
   assert.deepEqual(scene.agents[1]!.target, placements[1]!.destination);
-  const occupiedSeats = [0, 4, 5, 6, 7].map(slot => scene.agents[slot]!.target)
+  const occupiedSeats = [4, 5, 6, 7].map(slot => scene.agents[slot]!.target)
     .filter(point => isLoungeSeat(point, environment));
   assert.equal(occupiedSeats.length, 4);
   assert.equal(new Set(occupiedSeats.map(point => JSON.stringify(point))).size, 4);
   for (let i = 0; i < 80; i++) moveLiveWorldAgents(scene, 0.5);
-  assert.equal(speaker.state, "idle", "the speaker uses the existing seated idle pose at the lounge");
+  assert.equal(speaker.state, "working", "active work remains visible at the workstation");
   assert.deepEqual({ x: speaker.x, z: speaker.z }, speaker.target);
   assert.equal(speaker.taskId, 1, "the running turn remains visibly active");
   assert.ok(!applyShift(scene, placements, new Date(2026, 6, 7, 22).getTime()).includes(0));
@@ -143,7 +142,6 @@ test("only an active handoff speaker visits a lounge seat and returns to real wo
   snapshot.agents[0]!.phase = "working";
   snapshot.agents[0]!.updatedAt = 201_000;
   placements = project();
-  assert.equal(speaker.meetingSeated, false);
   assert.deepEqual(speaker.target, placements[0]!.destination);
   for (let i = 0; i < 80; i++) moveLiveWorldAgents(scene, 0.5);
   assert.equal(speaker.state, "working");
@@ -160,7 +158,7 @@ test("only an active handoff speaker visits a lounge seat and returns to real wo
   assert.equal(snapshot.tasks![0]!.status, "running");
 });
 
-test("a running handoff falls back to the workstation in a room without lounge seating", () => {
+test("a running handoff remains active in a room without lounge seating", () => {
   const environment = { ...LIVE_OFFICE_ENVIRONMENT, lounge: undefined };
   const meeting: Meeting = { id: "handoff", kind: "review", status: "running", agenda: "Review",
     participantIds: ["speaker", "other"], sharedText: "Material", maxTurns: 1, nextIndex: 0,
@@ -173,7 +171,6 @@ test("a running handoff falls back to the workstation in a room without lounge s
   const scene = createLiveWorldScene(environment);
   reconcileLiveWorldScene(scene, placements, [], environment, 200_000);
   assert.deepEqual(scene.agents[0]!.target, placements[0]!.destination);
-  assert.equal(scene.agents[0]!.meetingSeated, false);
   assert.equal(scene.agents[0]!.taskId, 1);
 });
 
@@ -412,42 +409,31 @@ test("world object catalog validation checks unused recipes and duplicate IDs", 
   assert.throws(() => validateWorldObjectCatalog({ ...catalog, version: 2 }), /version must be 1/);
 });
 
-test("the HappyMachines Office includes the approved manager handoff board as authored room content", async () => {
+test("the HappyMachines Office omits the manager handoff board", async () => {
   const directory = new URL("../agent-inc/game/environments/", import.meta.url);
   const content = await readFile(new URL("happymachines.office.json", directory), "utf8");
   const [office] = loadEnvironmentPacks([{ fileName: "happymachines.office.json", content }]);
-  const board = office?.spritePlacements.find(placement => placement.id === "office-team-handoff-board");
-  assert.ok(board, "the default office should include the board without renderer-specific wiring");
-  assert.equal(board.assetId, "team-handoff-board");
-  assert.equal(board.source, "catalog");
-  assert.ok(board.interaction?.affordance === "inspect");
-  assert.equal(board.interaction.action, "open-team-update");
-  assert.equal(board.interaction.title, "Team handoffs");
-  assert.match(board.interaction.description, /manager’s live Team update/);
-  const registeredAsset = ENVIRONMENT_ASSET_REGISTRY.find(asset => asset.id === `catalog:${board.assetId}`);
-  assert.ok(registeredAsset && "sceneEligible" in registeredAsset && registeredAsset.sceneEligible);
-  const art = approvedSpriteAssetById(board.assetId);
-  assert.ok(art?.anchorPixels);
-  assert.ok(board.size[1] >= 1.2, "the floor-standing action should be legible at room scale");
-  assert.equal(board.position[1], office.floor.contactY, "the board anchor should meet the floor contact plane");
-  assert.ok(Math.abs(board.size[0] / board.size[1] - art.width / art.height) < 0.01,
-    "the approved board must retain its authored aspect ratio");
-  const [anchorX, anchorY] = art.anchorPixels;
-  const left = -anchorX / art.width * board.size[0];
-  const right = left + board.size[0];
-  const top = anchorY / art.height * board.size[1];
-  const bottom = top - board.size[1];
-  const { offset, size } = board.interaction.hitArea;
-  assert.ok(offset[0] - size[0] / 2 <= left && offset[0] + size[0] / 2 >= right);
-  assert.ok(offset[1] - size[1] / 2 <= bottom && offset[1] + size[1] / 2 >= top);
+  assert.ok(office);
+  assert.ok(!office.spritePlacements.some(placement => placement.id === "office-team-handoff-board"));
   assert.deepEqual(unreachablePresentationTargets(office), []);
+});
+
+test("bundled room inspection does not route to a team update", async () => {
+  const directory = new URL("../agent-inc/game/environments/", import.meta.url);
+  const content = await readFile(new URL("happymachines.moonwell-cafe.json", directory), "utf8");
+  const [cafe] = loadEnvironmentPacks([{ fileName: "happymachines.moonwell-cafe.json", content }]);
+  const board = cafe?.geometryPlacements.find(placement => placement.id === "moonwell-community-board");
+  assert.ok(board?.interaction?.affordance === "inspect");
+  assert.equal(board.interaction.action, undefined);
+  assert.doesNotMatch(board.interaction.description, /team update|handoff/i);
 });
 
 test("room-authored sprite actions reject unrecognized harness routes", () => {
   const candidate = structuredClone(LIVE_OFFICE_ENVIRONMENT);
-  const board = candidate.spritePlacements.find(placement => placement.id === "office-team-handoff-board");
-  assert.ok(board?.interaction?.affordance === "inspect");
-  board.interaction.action = "delete-agent" as "open-team-update";
+  candidate.spritePlacements = [...candidate.spritePlacements, { id: "invalid-action", assetId: "team-handoff-board", source: "catalog",
+    position: [0, 0.065, 0], size: [1, 1.24], interaction: { affordance: "inspect",
+      title: "Test", description: "Test", action: "delete-agent" as "open-team-update",
+      hitArea: { offset: [0, .45, 0], size: [1.12, 1.4] } } }];
   assert.throws(() => validateEnvironmentDefinition(candidate), /sprite placements for happymachines\.office live room are invalid/);
 });
 
@@ -687,35 +673,35 @@ test("a saved team result lights the leader's desk until viewed, while a blocker
   const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
   const occupied: boolean[] = [];
   const seen = new Map<string, number>();
-  const notice = (now = 9_000) => reconcileLiveWorldScene(scene, projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT, seen),
+  const notice = (now = 9_000) => reconcileLiveWorldScene(scene, projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT),
     occupied, LIVE_OFFICE_ENVIRONMENT, now).get(0);
   const teamUpdate = () => teamUpdatesByManager(snapshot, seen).get("lead");
   assert.equal(teamUpdate()?.shortLabel, "1 new result");
   assert.equal(teamUpdate()?.updates[0]?.teammates?.[0]?.agentId, "writer");
-  assert.deepEqual(notice(), { presence: "waiting", workstationNotice: "complete", recoveryCue: null });
+  assert.deepEqual(notice(), { presence: "waiting", workstationNotice: null, recoveryCue: null });
 
   meeting.owners[1]!.status = "failed";
-  assert.deepEqual(notice(6_000), { presence: "waiting", workstationNotice: "blocked", recoveryCue: null });
+  assert.equal(notice(9_000)?.workstationNotice, null, "team failures do not add a scene-specific manager notice");
   assert.equal(teamUpdate()?.newestUnseenResult, 4_000);
   meeting.owners[1]!.status = "completed";
   meeting.owners[1]!.outcome = { completedAt: 5_000,
     review: { decision: "accepted", criteria: [], note: "", updatedAt: 5_000, stale: true } };
-  assert.equal(notice(6_000)?.workstationNotice, "review");
+  assert.equal(notice(9_000)?.workstationNotice, null);
   delete meeting.owners[1]!.outcome;
   meeting.owners[1]!.status = "running";
   seen.set("lead", teamUpdate()!.newestUnseenResult!);
-  assert.deepEqual(notice(), { presence: "waiting", workstationNotice: "delegating", recoveryCue: null });
+  assert.deepEqual(notice(), { presence: "waiting", workstationNotice: null, recoveryCue: null });
   assert.equal(teamUpdate()?.shortLabel, "1 working");
 
   meeting.updatedAt = 6_000;
-  assert.equal(notice()?.workstationNotice, "delegating", "A metadata refresh must not make a viewed result new again.");
+  assert.equal(notice()?.workstationNotice, null);
   meeting.owners[1]!.status = "queued";
-  assert.equal(notice()?.workstationNotice, "delegating");
+  assert.equal(notice()?.workstationNotice, null);
   assert.equal(teamUpdate()?.shortLabel, "1 waiting");
   meeting.owners[1]!.status = "completed";
   meeting.owners[1]!.outcome = { completedAt: 5_500, finalSummary: "Adopt the short guide." };
   assert.equal(teamUpdate()?.newestUnseenResult, 5_500);
-  assert.equal(notice()?.workstationNotice, "complete");
+  assert.equal(notice()?.workstationNotice, null);
   seen.set("lead", 5_500);
   assert.equal(notice()?.workstationNotice, null);
 });
@@ -1129,7 +1115,7 @@ test("team updates show a running or failed autonomous follow-up decision", () =
     "a successful later check for the same manager request clears only the stale decision warning");
 });
 
-test("the manager desk shows its own task first, then returns to the team's signal", () => {
+test("the manager desk shows its own task without a team-update scene signal", () => {
   const managerTask: AgentTask = {
     id: "manager-task", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "manager-prompt",
     goal: "Edit the team plan", status: "running", startedAt: 2_000, updatedAt: 3_000, traceIds: [], trace: [],
@@ -1163,8 +1149,8 @@ test("the manager desk shows its own task first, then returns to the team's sign
   manager.activity = "Ready";
   manager.updatedAt = 4_000;
   manager.idleSince = 4_000;
-  assert.equal(notice(11_000)?.workstationNotice, "delegating",
-    "once the manager is idle, ongoing teammate work is visible at their desk again");
+  assert.equal(notice(11_000)?.workstationNotice, null,
+    "teammate work remains available in team updates without a scene-specific manager signal");
 });
 
 test("an actively working manager stays working while delegated work waits", () => {
