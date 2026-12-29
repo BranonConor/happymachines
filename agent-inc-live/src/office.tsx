@@ -4983,7 +4983,7 @@ function LiveOffice() {
                         {update.orchestrationRootWorkItemId && (update.canStopOrchestration || update.orchestrationStopped) &&
                           <Button type="button" size="xs" variant="outline" className="self-start"
                             disabled={!connected || update.orchestrationStopped}
-                            onClick={() => void act("/api/team-stop", { workItemId: update.orchestrationRootWorkItemId })}>
+                            onClick={() => void act("team-stop", { workItemId: update.orchestrationRootWorkItemId })}>
                             {update.orchestrationStopped ? "Team request stopped" :
                               update.orchestrationStopPending ? "Retry team stop" : "Stop team request"}
                           </Button>}

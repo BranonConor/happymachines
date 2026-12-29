@@ -2,8 +2,9 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 class FixtureSession {
-  constructor(sessionId) {
+  constructor(sessionId, proposeTeamWork) {
     this.sessionId = sessionId;
+    this.proposeTeamWork = proposeTeamWork;
     this.listeners = new Set();
     this.timers = new Set();
   }
@@ -26,13 +27,35 @@ class FixtureSession {
   }
 
   async send(prompt, taskId) {
+    const companyGoal = prompt.match(/^fixture-ceo:(alpha|beta):([a-z0-9-]+)/i);
+    if (companyGoal && this.proposeTeamWork) {
+      const [, root, runId] = companyGoal;
+      await this.proposeTeamWork({
+        rationale: `Synthetic isolated ${root} delegation`,
+        tasks: [{
+          brief: `fixture-${root === "alpha" ? "hold" : "complete"}:${runId}`,
+          successCriteria: ["Finish the synthetic root task."],
+        }],
+      });
+      this.later(() => this.emit({
+        type: "assistant.message",
+        ...(taskId ? { taskId } : {}),
+        data: { content: `Synthetic ${root} root was delegated.` },
+      }), 20);
+      this.later(() => this.emit({
+        type: "session.idle",
+        ...(taskId ? { taskId } : {}),
+        data: {},
+      }), 30);
+      return;
+    }
     const secret = process.env.HAPPYMACHINES_FIXTURE_API_KEY ?? "synthetic-canary";
     this.later(() => this.emit({
       type: "assistant.message_delta",
       ...(taskId ? { taskId } : {}),
       data: { deltaContent: `Synthetic streaming canary: ${secret}` },
     }), 80);
-    if (prompt.startsWith("fixture-hold:")) return;
+    if (prompt.includes("fixture-hold:")) return;
     this.later(() => this.emit({
       type: "assistant.message",
       ...(taskId ? { taskId } : {}),
@@ -71,15 +94,16 @@ export class SdkAdapter {
     return workspace;
   }
 
-  async create(_workspace, _permission, sessionId) {
-    const session = new FixtureSession(sessionId ?? `fixture-session-${this.nextSession++}`);
+  async create(_workspace, _permission, sessionId, _repository, _requestAccess, _getGrant,
+    _profile, _personaGuidance, proposeTeamWork) {
+    const session = new FixtureSession(sessionId ?? `fixture-session-${this.nextSession++}`, proposeTeamWork);
     this.sessions.set(session.sessionId, session);
     return session;
   }
 
   async resume(sessionId) {
-    const session = this.sessions.get(sessionId);
-    if (!session) throw new Error(`Synthetic fixture session not found: ${sessionId}`);
+    const session = this.sessions.get(sessionId) ?? new FixtureSession(sessionId);
+    this.sessions.set(sessionId, session);
     return session;
   }
 
