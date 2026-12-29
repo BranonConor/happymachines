@@ -6,6 +6,34 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Startup investigation
+
+The same isolated 16-agent UI fixture was run sequentially at commit
+`eeeda91b8e4e9de49b1855f2702e8fdb924a8059`, once with the existing campus
+pack and once with the synthetic spatial draft. Without the CPU profiler, the
+largest startup long tasks were 413ms/335ms (legacy desktop/narrow) and
+369ms/368ms (draft desktop/narrow); both complete UI runs passed and reported
+RAF p95 16.7–16.8ms. These single runs do not establish a performance bound.
+
+An additional paired run with Chrome's 1ms sampling profiler captured startup
+only. Longest measured tasks were 5401ms/5359ms for legacy and 5083ms/4644ms
+for draft. The profiler substantially changes the measured timings, so these
+numbers are diagnostic, not comparable to unprofiled startup. Source-mapped
+samples in both profiles concentrate in the shared
+`createSpriteNormalMap` (`sprite-normalization.ts`), including calls from
+`cutout` during desk construction and `normalMapForSprite` during rendering.
+This identifies a shared hotspot, not which pixel operation or resource
+condition caused the earlier unprofiled multi-second stalls. A separate
+profiled legacy run observed a 2909ms startup task and later timed out waiting
+for a canvas; it was not a passing full UI run.
+
+Logs and profiles are in the session's `files/campus-perf-compare/`; profiling
+instrumentation was temporary and removed. There is no sound attribution of
+the severe stalls to spatial-campus geometry and no performance fix in this
+iteration. Investigate normal-map creation/readback and cache ownership under
+representative hardware before changing rendering; maintain pixel/lighting
+equivalence and resource disposal. The drawer freeze remains unconfirmed.
+
 The synthetic draft now opens the engineering courtyard-facing wall between
 two retained wall sections, reveals the existing planter on a stone terrace,
 moves the bench toward the garden and staggers the six engineering desks.
