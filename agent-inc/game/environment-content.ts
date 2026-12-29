@@ -305,11 +305,12 @@ export function geometryPlacementBounds(placement: EnvironmentGeometryPlacement)
   const corners = placement.pieces.flatMap(piece => {
     const halfWidth = piece.size[0] / 2;
     const halfDepth = piece.size[2] / 2;
+    const [offsetX, , offsetZ] = rotateGeometryOffset(piece.offset, placement.rotationDegrees);
     const localCorners: readonly (readonly [number, number])[] = [[-halfWidth, -halfDepth], [halfWidth, -halfDepth], [halfWidth, halfDepth], [-halfWidth, halfDepth]];
     return localCorners
       .map(([x, z]) => ({
-        x: placement.position[0] + piece.offset[0] + x * cosine + z * sine,
-        z: placement.position[2] + piece.offset[2] - x * sine + z * cosine,
+        x: placement.position[0] + offsetX + x * cosine + z * sine,
+        z: placement.position[2] + offsetZ - x * sine + z * cosine,
       }));
   });
   return { minX: Math.min(...corners.map(point => point.x)), maxX: Math.max(...corners.map(point => point.x)),

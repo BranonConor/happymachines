@@ -6,6 +6,34 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Engineering audit: rotated geometry footprints
+
+The renderer rotates each composed fixture as a group, but navigation and
+validation previously rotated the piece corners without rotating their
+offsets. A synthetic offset piece at 90 degrees therefore had a footprint at
+x=2.5..3.5, z=-1..1 instead of the rendered x=0.5..1.5, z=-3..-1; a direct
+route crossed the rendered piece. Shared bounds now rotate the offset too.
+Regression coverage checks all quarter turns, the unchanged zero-degree
+case, and a route around the rendered position. The current spatial draft
+uses unrotated geometry, so this is not evidence that a draft route was
+previously blocked or that its appearance changed.
+
+Existing draft route tests cover all workstation approaches, connectors and
+transit; the focused clearance audit found each approach inside only its own
+expanded workstation footprint. A fresh isolated 16-agent UI test exercised
+desktop/narrow zone controls, keyboard focus, reduced-motion control styling
+and metadata contrast; its captures are in `files/campus-audit-15/`. The
+pass did not re-prove every camera interruption, picking or resource-lifecycle
+scenario. In that run startup long tasks reached 478ms desktop and 436ms
+narrow; RAF p95 was 33.4ms and 16.8ms. These synthetic measurements do not
+establish supported-device performance or resolve the reported drawer freeze.
+Focused routing/world tests, typecheck, world validation and build passed.
+No preview or real state was accessed. The creative gap remains a landscape-scale
+landmark and distinctive actor-compatible engineering vignette. Both tree
+candidates remain ineligible and were rejected for approval; do not iterate
+or request promotion without further owner direction. CAMP-2 golden-room
+approval remains separate and has not been granted.
+
 ### Landmark candidate and desk fit review
 
 The manifest has no approved plant-category sprite. `office-monstera-01`

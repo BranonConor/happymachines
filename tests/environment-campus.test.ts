@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content.js";
+import { geometryPlacementBounds, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content.js";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { environmentNavigationIssues, routeThroughEnvironment, visualCommuteQueuePoints } from "../agent-inc/game/live-layout.js";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
@@ -141,5 +141,41 @@ test("review-only courtyard trees cannot be placed in a room", async () => {
         position: [0, 0, 0] as [number, number, number], size: [1, 2] as [number, number] }] };
     assert.throws(() => validateEnvironmentAssetReferences(draft, ENVIRONMENT_ASSET_REGISTRY),
       /references unknown pixel asset/);
+  }
+});
+
+test("composed geometry footprints follow rotated piece offsets", () => {
+  const piece = { offset: [2, 0.5, 0] as const, size: [2, 1, 1] as const, color: 0x777777 };
+  const cases = [
+    { rotationDegrees: 0 as const, center: [3, 0], half: [1, 0.5] },
+    { rotationDegrees: 90 as const, center: [1, -2], half: [0.5, 1] },
+    { rotationDegrees: 180 as const, center: [-1, 0], half: [1, 0.5] },
+    { rotationDegrees: 270 as const, center: [1, 2], half: [0.5, 1] },
+  ];
+  for (const { rotationDegrees, center, half } of cases) {
+    const bounds = geometryPlacementBounds({ id: "fixture", position: [1, 0, 0], rotationDegrees, pieces: [piece] });
+    const expected = [center[0]! - half[0]!, center[0]! + half[0]!, center[1]! - half[1]!, center[1]! + half[1]!];
+    [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].forEach((value, index) =>
+      assert.ok(Math.abs(value - expected[index]!) < 1e-8, `${rotationDegrees} degrees: ${JSON.stringify(bounds)}`));
+  }
+});
+
+test("navigation avoids the rendered position of rotated geometry", () => {
+  const draft = livingCampusDraft();
+  const environment = { ...draft, desks: [], plants: [], floorLamps: [], navigationObstacles: [],
+    lounge: undefined, coffee: undefined, spatialLayout: undefined, spritePlacements: [], characterPlacements: [],
+    geometryPlacements: [{ id: "fixture", position: [1, 0, 0] as const, rotationDegrees: 90 as const,
+      pieces: [{ offset: [2, 0.5, 0] as const, size: [2, 1, 1] as const, color: 0x777777 }] }] };
+  const route = routeThroughEnvironment({ x: 0, z: -2 }, { x: 2, z: -2 }, environment);
+  assert.ok(route && route.length > 0, "route must detour around the rotated obstacle");
+  const points = [{ x: 0, z: -2 }, ...route, { x: 2, z: -2 }];
+  for (let index = 1; index < points.length; index++) {
+    const from = points[index - 1]!, to = points[index]!;
+    if (from.z === to.z) {
+      assert.ok(from.z <= -3 || from.z >= -1 || Math.max(from.x, to.x) <= 0.5 || Math.min(from.x, to.x) >= 1.5);
+    } else {
+      assert.equal(from.x, to.x, "route segments must be orthogonal");
+      assert.ok(from.x <= 0.5 || from.x >= 1.5 || Math.max(from.z, to.z) <= -3 || Math.min(from.z, to.z) >= -1);
+    }
   }
 });
