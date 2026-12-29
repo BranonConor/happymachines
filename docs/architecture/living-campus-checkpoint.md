@@ -98,20 +98,73 @@ No new assets were generated, approved, or promoted; Pixel Lab usage is zero.
 
 ## Next implementation and gates
 
-The approved inventory does not include a courtyard-scale tree, outdoor
-landscaping, or varied workstation decor. Before further expansion, propose a
-small, individually reviewed candidate set: one original courtyard tree with
-a readable canopy and ground anchor, one alternate workstation silhouette or
-modular desk accessory set, and one warm task-light fixture. Use pxl for props
-and document provenance, scene scale and palette; stage each as a review
-candidate, never overwrite approved assets or promote without explicit user
-approval. The existing monstera and monitor remain legacy scene-eligible
-**proposed** assets, not approved assets; none was newly generated.
+### Candidate-art plan: inventory and decision gates
 
-After candidate review, revisit courtyard wall occlusion and engineering
-composition with walkability preserved. The owner must explicitly approve
-actual golden-room renderer evidence before rollout. Neither this checkpoint
-nor the current captures are that approval.
+This is a plan only: **no candidate has been generated or approved**. The
+actual manifest records approved `studio-oak-desk-review-01` (96x64, anchor
+[48,51]) and `studio-oak-desk-review-02` (80x70, [40,54]), plus the Studio
+chair, bookcase, sofa, coffee counter and file cabinet. Test the first desk as
+an alternative before commissioning another desk: the live renderer currently
+replaces desk art with desk-02 in `world.ts`, so using desk-01 per workstation
+would require an explicit, tested mapping change rather than assuming a recipe
+alone selects it. Neither desk variant establishes a courtyard landmark.
+
+The manifest has no approved plant in its plants category or approved lighting
+sprite; the active `office-monstera-01` and `modern-sleek-monitor-01` are
+scene-eligible **proposed** legacy assets, not approved art.
+`task-folio-review-01` and `team-review-tray-review-01` are existing unapproved
+review candidates, not available for live placement. The extracted floor lamps
+are also review candidates. The current fixture's procedural lamp and real
+local lights are reusable; they do not supply a distinctive task-light sprite.
+
+Recommended individual candidates, ordered by evidence from
+`files/campus-stage-10/{overview-16,engineering-16,engineering-20}.png`:
+
+1. **Courtyard tree**: one original canopy-and-trunk sprite with a legible
+   silhouette above the engineering wall, planted in the existing geometry.
+   Start with a provisional 128x160 canvas and bottom-center ground anchor;
+   determine final dimensions and anchor after outline and in-render scale
+   review. Match density against approved Studio furniture and the 48px
+   character contract, not the proposed monstera as an approved palette source.
+   After approval, map as a catalog plant or grounded catalog placement with a
+   suitably sized physical footprint; verify the canopy is not hidden, the
+   trunk contacts ground, and connectors and sightlines remain clear.
+2. **Workstation accessory**: first compare the existing folio candidate and
+   approved desk-01 against desk-02 in a review-only scene. Only if neither
+   solves the repeated silhouette, propose one compact, neutral tool caddy
+   (provisional 32x24 canvas, bottom-center surface-contact anchor), with no
+   invented work status or text. After approval, adapt the workstation's
+   local `decorationSlots`/rendering to place it at an authored desk-relative
+   offset; do not treat a floor anchor as a tabletop position. Check chair,
+   screen and actor occlusion at room zoom and maintain interaction targets.
+3. **Task light**: one small adjustable tabletop lamp (provisional 32x40,
+   bottom-center base anchor), with a separate emitter rather than baked glow.
+   After approval, map its sprite to a desk-local placement and pair it with
+   an appropriately positioned existing `localLights` point light or a tested
+   local-light recipe. Compare morning and evening pools, legibility, and
+   contrast; avoid brightening the whole scene or implying task activity.
+
+Use the local pxl DSL for these props, one representative candidate at a time,
+not Pixel Lab. The local tool is pinned at
+`c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`; its `SKILL.md` and `reference.md`
+and the existing `art-src/studio-file-cabinet.px.js` / `prompts.md` workflow
+were inspected. Record source file, exact brief, approved palette references,
+tool commit, build and lint parameters, date, dimensions, final anchor and
+output SHA-256. Build only the selected source into `.local/art-staging/`,
+perform deterministic RGBA/alpha and palette checks, and retain review
+candidate status; never overwrite approved pixels. pxl runs locally without
+per-generation service charges; Pixel Lab balance and prices were not queried
+and are unknown. Any paid generation needs separate explicit user authorization.
+
+For each candidate, review native pixels and room-scale comparisons against
+approved neighbors, binary alpha, zero off-palette pixels, clean pxl lint,
+contact anchor and no baked shadows/glow, then capture actual renderer neutral,
+morning and evening views at desktop and narrow widths. Review-only rendering
+is not permission to set scene eligibility or publish. Obtain explicit user
+approval **for each candidate before promotion**, then separately revisit
+wall occlusion and routing; the owner must explicitly approve the actual
+golden-room renderer evidence before rollout. Neither this plan nor the
+current captures constitute either approval.
 
 No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
