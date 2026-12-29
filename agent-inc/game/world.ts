@@ -1249,11 +1249,14 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   floor.receiveShadow = true;
   scene.add(floor);
   if (spatialLayout) {
-    for (const surface of spatialLayout.surfaces) {
+    for (const [index, surface] of spatialLayout.surfaces.entries()) {
       const { minX, maxX, minZ, maxZ } = surface.bounds;
       const slab = block(scene, (minX + maxX) / 2, floorRecipe.planeY - 0.025, (minZ + maxZ) / 2,
         maxX - minX, 0.06, maxZ - minZ, surface.color);
       slab.receiveShadow = true;
+      slab.material.polygonOffset = true;
+      slab.material.polygonOffsetFactor = 0;
+      slab.material.polygonOffsetUnits = -index;
       if (surface.material === "wood") slab.material.map = floorMap;
     }
     for (const wall of spatialLayout.walls) {
@@ -2770,6 +2773,18 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let spatialOverviewFov = 0;
   let spatialFocusFov = 0;
   let spatialFocusBlend = 0;
+  let spatialStandardFov = 0;
+  let cameraTilt = 0;
+  const fitSpatialCamera = () => {
+    if (!spatialLayout) return;
+    spatialOverviewFov = spatialOverviewFieldOfView(
+      tiltedCameraPosition(environment.camera.position, environment.camera.target, cameraTilt), environment.camera.target,
+      { ...room, height: Math.max(0, ...spatialLayout.walls.map(wall => wall.height + 0.09)) },
+      camera.aspect, environment.camera.fieldOfView);
+    spatialFocusFov = Math.min(spatialOverviewFov, spatialStandardFov);
+    camera.fov = THREE.MathUtils.lerp(spatialOverviewFov, spatialFocusFov, spatialFocusBlend);
+    camera.updateProjectionMatrix();
+  };
   const resize = () => {
     const width = Math.max(1, host.clientWidth);
     const height = Math.max(1, host.clientHeight);
@@ -2784,13 +2799,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       2 * Math.atan(Math.max(Math.tan(THREE.MathUtils.degToRad(28 / 2)), minimumHalfWidth / (cameraDistance * aspect))),
     );
     if (spatialLayout) {
-      spatialOverviewFov = spatialOverviewFieldOfView(environment.camera.position, environment.camera.target,
-        { ...room, height: Math.max(0, ...spatialLayout.walls.map(wall => wall.height + 0.09)) },
-        aspect, environment.camera.fieldOfView);
-      spatialFocusFov = Math.min(spatialOverviewFov, standardFov);
-      camera.fov = THREE.MathUtils.lerp(spatialOverviewFov, spatialFocusFov, spatialFocusBlend);
-    } else camera.fov = standardFov;
-    camera.updateProjectionMatrix();
+      spatialStandardFov = standardFov;
+      fitSpatialCamera();
+    } else {
+      camera.fov = standardFov;
+      camera.updateProjectionMatrix();
+    }
   };
   const observer = new ResizeObserver(resize);
   observer.observe(host);
@@ -2826,7 +2840,6 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let appliedCameraZoom = Number.NaN;
   let appliedCameraX = Number.NaN;
   let appliedCameraZ = Number.NaN;
-  let cameraTilt = 0;
   let appliedCameraTilt = Number.NaN;
   const projected = new THREE.Vector3();
   const projectPoint = (x: number, y: number, z: number) => {
@@ -2840,7 +2853,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     setAgentCharacterArt,
     setAgentCharacterDefinition,
     setCameraTilt(amount) {
-      if (Number.isFinite(amount)) cameraTilt = THREE.MathUtils.clamp(amount, 0, 1);
+      if (Number.isFinite(amount)) {
+        cameraTilt = THREE.MathUtils.clamp(amount, 0, 1);
+        fitSpatialCamera();
+      }
     },
     setUpgrades(ids: readonly string[]) {
       for (const [id, object] of upgrades) object.visible = ids.includes(id);
@@ -3303,7 +3319,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const chair = chairBySlot.get(index);
         const deskPosition = agentDeskPositions[index];
         if (chair) chair.visible = workstationChairVisible({
-          office: studioOffice, active: isSlotActive(index), atDesk,
+          office: residentialOffice, active: isSlotActive(index), atDesk,
           nearDesk: !!deskPosition && Math.hypot(position.x - deskPosition.x, position.z - deskPosition.z) < 0.2,
           artLoaded: !!authored?.poseClips.working?.[model.facing]?.frames.length,
           art: model.characterDefinition.spriteArt, pose, facing: model.facing, motionState,

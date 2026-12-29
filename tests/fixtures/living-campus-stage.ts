@@ -4,9 +4,22 @@ import { routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { createWorld } from "../../agent-inc/game/world";
 import { livingCampusDraft } from "./living-campus-draft";
 
+declare global {
+  interface Window {
+    campusStage: { projectAgent: () => { x: number; y: number } | null };
+  }
+}
+
 const parameters = new URLSearchParams(location.search);
 const clock = Number(parameters.get("hour") ?? "16") / 24;
-const environment = livingCampusDraft();
+const draft = livingCampusDraft();
+const environment = parameters.get("neutral") === "1" ? {
+  ...draft,
+  daylight: draft.daylight.map(frame => ({
+    ...frame, sun: 1.2, ambient: 1.2, lamp: 0.25, warmth: 0.15,
+    sunColor: 0xffffff, skyColor: 0xffffff, bounceColor: 0xffffff,
+  })),
+} : draft;
 const scene = createLiveWorldScene(environment, clock);
 const slot = 5;
 const agent = scene.agents[slot]!;
@@ -26,12 +39,14 @@ scene.activeAgentSlots = empty ? [] : [slot];
 const host = document.getElementById("stage");
 if (!host) throw new Error("Synthetic stage is missing.");
 const world = createWorld(host, scene, environment, {
-  onAgentHover() {},
-  onAgentSelect() {},
+  onAgentHover(index) { document.documentElement.dataset.hoveredAgent = index === null ? "" : String(index); },
+  onAgentSelect(index) { document.documentElement.dataset.selectedAgent = String(index); },
   noticeActivityForStation: () => null,
 });
+window.campusStage = { projectAgent: () => world.projectAgent(slot) };
 async function startStage() {
   if (!empty) await world.setAgentCharacterDefinition(slot, "happymachines.studio-copper");
+  world.setCameraTilt(Number(parameters.get("tilt") ?? "0"));
   if (parameters.get("view") === "individual") {
     world.focusAgent(slot);
     const canvas = host!.querySelector("canvas");

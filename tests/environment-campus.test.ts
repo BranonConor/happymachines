@@ -96,7 +96,7 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   const draft = livingCampusDraft();
   validateEnvironmentDefinition(draft);
   assert.deepEqual(environmentNavigationIssues(draft), []);
-  assert.equal(draft.spatialLayout?.surfaces.length, 6);
+  assert.equal(draft.spatialLayout?.surfaces.length, 8);
   assert.equal(draft.spatialLayout?.walls.length, 8);
   const invalid = structuredClone(draft);
   Object.assign(invalid.spatialLayout!.walls[0]!.bounds, { minX: -50 });

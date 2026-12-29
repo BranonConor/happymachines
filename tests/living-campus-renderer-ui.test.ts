@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium, type Browser, type BrowserContext } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { build } from "vite";
 
 const chrome = process.platform === "darwin"
@@ -27,6 +27,22 @@ async function installRoutes(context: BrowserContext, output: string) {
   });
 }
 
+async function clickSyntheticWorker(page: Page) {
+  const projected = await page.evaluate(() => window.campusStage.projectAgent());
+  assert.ok(projected, "the synthetic worker has a projected screen position");
+  for (const dy of [0, -6, 6, -12, 12]) {
+    for (const dx of [0, -6, 6, -12, 12]) {
+      await page.mouse.move(projected.x + dx, projected.y + dy);
+      if (await page.locator("html").getAttribute("data-hovered-agent") === "5") {
+        await page.mouse.click(projected.x + dx, projected.y + dy);
+        assert.equal(await page.locator("html").getAttribute("data-selected-agent"), "5");
+        return;
+      }
+    }
+  }
+  assert.fail("the visible worker could not be picked");
+}
+
 test("isolated production renderer captures a synthetic actor and fixed lighting views", {
   skip: !evidence ? "Set HM_CAMPUS_STAGE_DIRECTORY to an existing evidence directory" :
     !existsSync(chrome) && "A local Chromium installation is required",
@@ -45,6 +61,9 @@ test("isolated production renderer captures a synthetic actor and fixed lighting
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      if (message.type() === "warning" && message.text().includes("Could not load")) errors.push(message.text());
+    });
     await installRoutes(context, output);
     for (const [view, hour, empty] of [
       ["overview", 16, true], ["overview", 8, false], ["overview", 16, false], ["overview", 20, false],
@@ -56,6 +75,22 @@ test("isolated production renderer captures a synthetic actor and fixed lighting
       await page.waitForTimeout(1200);
       await page.screenshot({ path: join(evidence, `${view}-${hour}${empty ? "-empty" : ""}.png`) });
     }
+    await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?view=individual&hour=12&motion=still&neutral=1");
+    await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: join(evidence, "individual-neutral.png") });
+    await clickSyntheticWorker(page);
+    await page.setViewportSize({ width: 390, height: 740 });
+    await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?view=individual&hour=16&motion=still&tilt=1");
+    await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: join(evidence, "individual-tilted-390.png") });
+    await clickSyntheticWorker(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?view=overview&hour=16&motion=still&tilt=1");
+    await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: join(evidence, "overview-tilted.png") });
     assert.equal(errors.length, 0, errors.join("\n"));
     await context.close();
     if (process.env.HM_CAMPUS_STAGE_VIDEO === "1") {

@@ -15,22 +15,27 @@ not the selectable or persisted campus. It keeps all 16 desk slots, uses the
 neutral handoff anchor and reuses existing scene-eligible artwork. No new art
 has been generated, approved or promoted.
 
-Renderer captures are under the session's `files/campus-review-5/` (16
+Renderer captures are under the session's `files/campus-review-9/` (16
 synthetic agents at 1280x800 and 390x740, zone views, chat, and lighting) and
-`files/campus-stage/` (empty and single-worker views plus
+`files/campus-stage-9/` (empty and single-worker views, neutral and tilted
+views, morning/afternoon/evening, and
 `individual-walk-work.webm`). The roughly 18-second video scripts a synthetic actor
 along a computed presentation route into a working pose; it is not evidence of
 provider or scheduler activity. At 390px the overview fits without cutting off
 the campus, but is small; focus enlarges a pavilion and intentionally crops
-its surroundings. The screenshots show a rudimentary, mostly symmetric
-composition, a potted-plant stand-in rather than a tree, bare room furnishings,
-and insufficiently resolved evening lighting. The engineering slice is not yet
-the requested distinctive, polished room. Fixed neutral-light detail, thorough
-picking and camera-tilt review, and visual design iteration remain open.
+its surroundings. The engineering room now has staggered furnished desks, a
+rug, seating and storage; the courtyard has benches and a geometric trellis.
+Picking was exercised at desktop and narrow widths, and the overview was
+captured with camera tilt. The screenshots still show a relatively symmetric,
+sparse composition and a potted plant under a simple trellis instead of a
+convincing courtyard landmark. Evening light remains uneven and the engineering
+slice does not yet demonstrate the requested exceptional golden-room quality.
+These captures are design evidence, not a visual approval request.
 
-In the latest headless 16-agent fixture the desktop startup included a 381ms
-long task; RAF p95 was 16.8ms desktop and narrow. Another run reached
-1928ms during startup. These variable synthetic measurements do not establish
+In the latest headless 16-agent fixture startup included long tasks up to 370ms
+desktop and 1207ms narrow; RAF p95 was 16.8ms at both sizes. Earlier runs
+reached 2221ms during startup and 33.3ms desktop RAF p95. These variable
+synthetic measurements do not establish
 supported-device performance or a fix; prior synthetic hardware showed 755ms
 and 85ms RAF p95, and the reported drawer freeze remains unconfirmed fixed.
 
@@ -101,10 +106,5 @@ No new assets were generated, approved, or promoted; Pixel Lab usage is zero.
    must explicitly approve the actual golden-room renderer evidence before
    rollout. Do not treat this checkpoint or the baseline as that approval.
 
-The isolated headless fixture's 16-agent RAF p95 was 16.8ms desktop and
-16.7ms narrow, with desktop startup long tasks up to 355ms. These are one
-synthetic run, not a supported-device performance claim. Prior synthetic
-hardware observations included a 755ms long task and 85ms RAF p95; the
-reported drawer freeze remains unconfirmed fixed. No performance regression,
-long-running memory, real-provider, live-state, or golden-room assessment was
-performed here.
+No supported-device performance regression, long-running memory, real-provider
+or live-state assessment was performed here.

@@ -21,15 +21,18 @@ test("spatial overview fits near and far corners at desktop and narrow aspect ra
   const target: [number, number, number] = [0, 0.4, 0];
   const bounds = { halfWidth: 11, back: -10, front: 10, height: 2.6 };
   for (const aspect of [1280 / 800, 318 / 740]) {
-    const camera = new THREE.PerspectiveCamera(spatialOverviewFieldOfView(position, target, bounds, aspect, 28), aspect, 0.1, 100);
-    camera.position.set(...position);
-    camera.lookAt(...target);
-    camera.updateMatrixWorld();
-    camera.updateProjectionMatrix();
-    for (const x of [-bounds.halfWidth, bounds.halfWidth]) for (const y of [0, bounds.height]) {
-      for (const z of [bounds.back, bounds.front]) {
-        const point = new THREE.Vector3(x, y, z).project(camera);
-        assert.ok(Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1, JSON.stringify({ aspect, x, y, z, point }));
+    for (const tilt of [0, 0.5, 1]) {
+      const tiltedPosition = tiltedCameraPosition(position, target, tilt);
+      const camera = new THREE.PerspectiveCamera(spatialOverviewFieldOfView(tiltedPosition, target, bounds, aspect, 28), aspect, 0.1, 100);
+      camera.position.set(...tiltedPosition);
+      camera.lookAt(...target);
+      camera.updateMatrixWorld();
+      camera.updateProjectionMatrix();
+      for (const x of [-bounds.halfWidth, bounds.halfWidth]) for (const y of [0, bounds.height]) {
+        for (const z of [bounds.back, bounds.front]) {
+          const point = new THREE.Vector3(x, y, z).project(camera);
+          assert.ok(Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1, JSON.stringify({ aspect, tilt, x, y, z, point }));
+        }
       }
     }
   }
