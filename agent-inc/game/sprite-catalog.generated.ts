@@ -675,6 +675,28 @@ export const SPRITE_CATALOG = [
     "sha256": "8d1f53f0a4a0f51db7399bc2776ac74eb7945097fb050d3a9096023de9ccbaf9"
   },
   {
+    "id": "campus-courtyard-grove-review-01",
+    "file": "candidates/plants/campus-courtyard-grove-review-01.png",
+    "width": 128,
+    "height": 160,
+    "anchorPixels": [
+      63.5,
+      151
+    ],
+    "category": "plants",
+    "status": "review candidate; not approved for scene use",
+    "source": "pxl",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "provisional trunk contact; unverified in a scene",
+    "sha256": "8f70dd387c6de6df8b56e7f42249f961e885965f982c0dd1b9b35590dbda82be",
+    "provenance": {
+      "tool": "pxl",
+      "parameters": "pxl c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; 126x158 plus selective outline; approved Studio palette; local build and lossless RGBA conversion",
+      "prompt": "Original courtyard landmark tree with two overlapping cool teal canopy masses and warm branching trunk, upright low-oblique view, neutral upper-left form shading, binary transparency, no ground, baked shadow, glow or text; match approved Studio palette and 48px character scale.",
+      "createdAt": "2026-12-29T22:39:49.837Z"
+    }
+  },
+  {
     "id": "campus-courtyard-tree-review-01",
     "file": "candidates/plants/campus-courtyard-tree-review-01.png",
     "width": 128,

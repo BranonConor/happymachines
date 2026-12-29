@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content.js";
+import { validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content.js";
+import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { environmentNavigationIssues, routeThroughEnvironment, visualCommuteQueuePoints } from "../agent-inc/game/live-layout.js";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { livingCampusDraft } from "./fixtures/living-campus-draft.js";
@@ -115,6 +116,7 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   Object.assign(overlap.spatialLayout!.walls[4]!.bounds, {
     minX: -8.5, maxX: -7.5, minZ: -7.5, maxZ: -7,
   });
+
   assert.throws(() => validateEnvironmentDefinition(overlap), /overlaps workstation/i);
   const invalidWindow = structuredClone(draft);
   Object.assign(invalidWindow.spatialLayout!.walls[0]!.window!, { width: 100 });
@@ -123,5 +125,21 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   Object.assign(blockedConnector.spatialLayout!.walls[0]!.bounds, {
     minX: -3, maxX: -2.1, minZ: -3.8, maxZ: -3,
   });
+
   assert.ok(environmentNavigationIssues(blockedConnector).some(issue => issue.path === "campus.connectors[0]"));
+});
+
+test("review-only courtyard trees cannot be placed in a room", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../public/assets/hd2d/happymachines-assets/manifest.json", import.meta.url), "utf8")) as {
+    assets: { id: string; sceneEligible?: boolean }[];
+  };
+  for (const id of ["campus-courtyard-tree-review-01", "campus-courtyard-grove-review-01"]) {
+    assert.equal(manifest.assets.find(asset => asset.id === id)?.sceneEligible, false);
+    const source = livingCampusDraft();
+    const draft = { ...source, spritePlacements: [...source.spritePlacements,
+      { id: "unapproved-tree", assetId: id, source: "catalog" as const,
+        position: [0, 0, 0] as [number, number, number], size: [1, 2] as [number, number] }] };
+    assert.throws(() => validateEnvironmentAssetReferences(draft, ENVIRONMENT_ASSET_REGISTRY),
+      /references unknown pixel asset/);
+  }
 });

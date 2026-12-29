@@ -6,6 +6,39 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Landmark candidate and desk fit review
+
+The manifest has no approved plant-category sprite. `office-monstera-01`
+remains scene-eligible proposed legacy art, while the extracted floor plants
+and prior tree are review candidates, not approved for placement.
+
+One new local pxl candidate, `campus-courtyard-grove-review-01`, was staged
+with `sceneEligible: false`. Its source, reproducible build, provenance,
+provisional anchor and hash are recorded in `prompts.md`. Binary alpha and
+palette checks pass; pxl lint reports one jagged corner at [63,95]. The
+bounded showcase review also shows a flat, simplified canopy, so this is not
+an approval-ready asset. See
+`files/campus-asset-review-14/candidate-contact-sheet.png` and
+`grove-showcase.png`. Neither tree has been put into a room. Both require
+quality fixes and explicit individual asset approval before any promotion;
+golden-room approval is separate.
+
+The existing actual-renderer `DeskSceneReview` now offers an isolated view
+without the selected station's occupant or equipment, alongside the normal
+occupied view. In `files/campus-asset-review-14/`, compare
+`desk-01-isolated-width.png`, `desk-01-isolated-height.png`,
+`desk-02-isolated.png`, and the occupied views. Width-fit desk-01 is notably
+shorter than the current desk; height-fit is much wider. The occupied views
+show that monitor and person still obscure much of the silhouette. Neither
+fit establishes a compatible replacement without further workstation fit and
+footprint work, so the existing runtime mapping stays unchanged.
+
+No paid service, live preview, provider or real user state was accessed.
+The best next decision is whether to authorize a further bounded candidate
+revision/new approach to the landscape landmark, or accept a different
+approved-asset direction. Neither candidate is ready for promotion; this is
+not the CAMP-2 visual-approval gate.
+
 ### Wider courtyard structure and occupied-room review
 
 The synthetic draft widens and raises the existing timber arbor and stone

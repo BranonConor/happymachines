@@ -1,5 +1,32 @@
 # Prompt set
 
+## Campus courtyard grove — review candidate, not scene-eligible
+
+Exact brief: Original courtyard landmark tree with two overlapping cool teal
+canopy masses and warm branching trunk, upright low-oblique view, neutral
+upper-left form shading, binary transparency, no ground, baked shadow, glow
+or text; match approved Studio palette and 48px character scale.
+
+Authored 2026-12-29 using local pxl commit
+`c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`; source
+`art-src/campus-courtyard-grove.px.js`. Build with
+`node .local/tools/pxl/bin/pxl.js build art-src/campus-courtyard-grove.px.js --out .local/art-staging/campus-courtyard-grove --only campus-courtyard-grove`
+and convert with `scripts/pxl-png-to-rgba.mjs`. The 126x158 source becomes
+128x160 after outline. RGBA SHA-256:
+`8f70dd387c6de6df8b56e7f42249f961e885965f982c0dd1b9b35590dbda82be`.
+Palette sampled from approved `studio-oak-desk-review-02`,
+`studio-file-cabinet-review-01` and
+`teammate-mint-cardigan-8dir-review-01`: `#1e1b1c`, `#2d2e38`,
+`#426a7e`, `#568b8d`, `#5b462f`, `#917051`, `#a77649`. Alpha is
+binary, off-palette opaque pixels zero, visible bounds inclusive
+[13,16,119,151], provisional trunk contact [63.5,151]. No paid service used.
+
+**QA blocked:** pxl lint reports one jagged corner at [63,95]. The single
+bounded showcase review also shows a flat, simplified canopy, without enough
+foliage structure for the requested visual bar. The anchor, scene density and
+scale are unverified. It remains showcase-only and must not enter a room or be
+promoted. Resolving QA and explicit user approval are separate prerequisites.
+
 ## Campus courtyard tree — review candidate, not scene-eligible
 
 Exact brief: One original courtyard tree with a broad cool teal canopy and warm

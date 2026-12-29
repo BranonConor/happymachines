@@ -33,6 +33,7 @@ export function DeskSceneReview({ asset }: { asset: ApprovedSpriteAsset }) {
   const [candidate, setCandidate] = useState(true);
   const [fit, setFit] = useState<"width" | "height">("width");
   const [evening, setEvening] = useState(false);
+  const [isolated, setIsolated] = useState(false);
   const [error, setError] = useState("");
   const [dimensions, setDimensions] = useState("");
   useEffect(() => {
@@ -41,18 +42,18 @@ export function DeskSceneReview({ asset }: { asset: ApprovedSpriteAsset }) {
     setError("");
     setDimensions("");
     const base = LIVE_OFFICE_ENVIRONMENT;
-    const environment = { ...base, camera: { ...base.camera, interaction: {
+    const environment = { ...base, defaultDeskCount: isolated ? 1 : base.defaultDeskCount, camera: { ...base.camera, interaction: {
       ...base.camera.interaction,
       zoom: { ...base.camera.interaction.zoom, maximum: 3.5, focused: 3.2 },
       focus: { ...base.camera.interaction.focus, horizontalOffset: 0 },
     } } };
-    const station = environment.desks[0];
+    const station = environment.desks[1];
     const approach = workstationApproachPoint(station);
     const time = (evening ? 18 : 9) / 24;
     const scene: WorldSceneState = {
       mode: "live", time: ((time - environment.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS,
-      agents: [{ id: 1, ...approach, target: approach, state: "idle", route: [], workLeft: 0, workTotal: 0, visitedContext: false }],
-      activeAgentSlots: [0], workflowIndicators: false,
+      agents: [0, 1].map(id => ({ id, ...approach, target: approach, state: "idle", route: [], workLeft: 0, workTotal: 0, visitedContext: false })),
+      activeAgentSlots: isolated ? [] : [1], workflowIndicators: false,
     };
     let world: World | undefined;
     let texture: THREE.Texture | undefined;
@@ -69,7 +70,8 @@ export function DeskSceneReview({ asset }: { asset: ApprovedSpriteAsset }) {
         noticeActivityForStation: () => null,
       }, texture && bounds ? { slot: station.slot, texture, bounds, fit } : undefined);
       world.capturePositions();
-      world.focusAgent(0);
+      if (isolated) world.focusZone(approach);
+      else world.focusAgent(1);
       const draw = (time: number) => {
         if (disposed || !world) return;
         try {
@@ -89,7 +91,7 @@ export function DeskSceneReview({ asset }: { asset: ApprovedSpriteAsset }) {
       if (world) world.dispose();
       else texture?.dispose();
     };
-  }, [asset, candidate, evening, fit]);
+  }, [asset, candidate, evening, fit, isolated]);
 
   return <section className="hm-character-scene-review" aria-label="Desk candidate in the actual office renderer">
     <header><div><strong>Workstation fit</strong><span>Review the silhouette alongside the production monitor, chair and coworker.</span></div>
@@ -103,6 +105,7 @@ export function DeskSceneReview({ asset }: { asset: ApprovedSpriteAsset }) {
       <AppButton size="sm" variant={!candidate ? "default" : "outline"} aria-pressed={!candidate} onClick={() => setCandidate(false)}>Current desk</AppButton>
       <AppButton size="sm" variant={fit === "width" ? "secondary" : "outline"} disabled={!candidate} aria-pressed={fit === "width"} onClick={() => setFit("width")}>Fit width</AppButton>
       <AppButton size="sm" variant={fit === "height" ? "secondary" : "outline"} disabled={!candidate} aria-pressed={fit === "height"} onClick={() => setFit("height")}>Fit height</AppButton>
+      <AppButton size="sm" variant={isolated ? "secondary" : "outline"} aria-pressed={isolated} onClick={() => setIsolated(value => !value)}>Isolate desks</AppButton>
     </div>
     {dimensions && <small className="px-3 text-muted-foreground">{dimensions} · sprite aspect ratio preserved</small>}
     {error ? <p className="hm-character-scene-error" role="alert">{error}</p> :

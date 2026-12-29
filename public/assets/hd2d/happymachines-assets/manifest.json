@@ -6653,7 +6653,10 @@
       "status": "review candidate; not approved for scene use",
       "sceneEligible": false,
       "alphaMode": "binary",
-      "anchorPixels": [63.5, 151],
+      "anchorPixels": [
+        63.5,
+        151
+      ],
       "anchorConvention": "provisional bottom-center trunk contact; tune in scene after approval",
       "source": "pxl",
       "method": "Review-only pxl revision, losslessly expanded to RGBA; prior candidate retained in Git history",
@@ -6663,6 +6666,29 @@
         "parameters": "pxl c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; art-src/campus-courtyard-tree.px.js; 126x158 source, 128x160 outlined; lossless RGBA conversion; palette sampled from approved studio furniture and mint character; revised 2026-12-29",
         "prompt": "One original courtyard tree with a broad cool teal canopy and warm trunk, low-oblique upright sprite, neutral form shading, transparent binary alpha, no baked shadow, glow, ground or text; match approved HappyMachines studio furniture and 48-pixel character scale.",
         "createdAt": "2026-12-29T19:13:58.112Z"
+      }
+    },
+    {
+      "id": "campus-courtyard-grove-review-01",
+      "file": "candidates/plants/campus-courtyard-grove-review-01.png",
+      "category": "plants",
+      "width": 128,
+      "height": 160,
+      "rgba": true,
+      "kind": "sprite",
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "alphaMode": "binary",
+      "anchorPixels": [63.5, 151],
+      "anchorConvention": "provisional trunk contact; unverified in a scene",
+      "source": "pxl",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "8f70dd387c6de6df8b56e7f42249f961e885965f982c0dd1b9b35590dbda82be",
+      "provenance": {
+        "tool": "pxl",
+        "parameters": "pxl c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; 126x158 plus selective outline; approved Studio palette; local build and lossless RGBA conversion",
+        "prompt": "Original courtyard landmark tree with two overlapping cool teal canopy masses and warm branching trunk, upright low-oblique view, neutral upper-left form shading, binary transparency, no ground, baked shadow, glow or text; match approved Studio palette and 48px character scale.",
+        "createdAt": "2026-12-29T22:39:49.837Z"
       }
     }
   ],
