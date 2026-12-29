@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { build } from "vite";
 import { COPILOT_PROFILE } from "../server/providers.js";
 import { RoomController } from "../server/room.js";
 import { FileStore } from "../server/storage.js";
@@ -147,7 +149,7 @@ function stateFrom(value: unknown): Room {
 }
 
 test("production HTTP/SSE reconnect replays fresh state and redacts synthetic provider output", {
-  timeout: 40_000,
+  timeout: 180_000,
 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "production-http-sse-"));
   const tempEnvironment = {
@@ -180,6 +182,7 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       cp("package.json", join(root, "package.json")),
       symlink(join(process.cwd(), "node_modules"), join(root, "node_modules"), "dir"),
     ]);
+    await build({ logLevel: "silent", build: { outDir: join(root, "dist"), emptyOutDir: true } });
     await writeFile(join(root, "server/sdk.ts"),
       await readFile(new URL("./fixtures/fake-sdk-adapter.mjs", import.meta.url), "utf8"));
     execFileSync("git", ["init", "-q", "--template=/dev/null", root], { env: tempEnvironment });
@@ -311,6 +314,70 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
     assert.ok(!firstStreamRaw.includes(fixtureSecret));
     assert.ok(!reconnectStream.rawText.includes(fixtureSecret));
     assert.doesNotMatch(serverOutput, /Provider network access is disabled/);
+
+    const secondCreated = await requestJson(port, "/api/create", "POST", cookie, {
+      deskIndex: 1,
+      profile: { name: "Synthetic Beta", workingStyle: "Test fixture", instructions: "Use only synthetic fixture behavior." },
+    });
+    assert.equal(secondCreated.status, 200, secondCreated.raw);
+    const secondAgentId = stateFrom(secondCreated.value).agents.find(agent => agent.deskIndex === 1)?.id;
+    assert.ok(secondAgentId);
+    const secondReadyDeadline = Date.now() + 5_000;
+    let secondReadyState = stateFrom(secondCreated.value);
+    while (Date.now() < secondReadyDeadline &&
+      !secondReadyState.agents.some(agent => agent.id === secondAgentId && agent.sessionConnection === "ready")) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      secondReadyState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+    }
+    assert.ok(secondReadyState.agents.some(agent => agent.id === secondAgentId && agent.sessionConnection === "ready"));
+
+    const chrome = process.platform === "darwin"
+      ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
+    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const browserErrors: string[] = [];
+    try {
+      const firstContext = await browser.newContext();
+      const firstPage = await firstContext.newPage();
+      firstPage.on("pageerror", error => browserErrors.push(error.message));
+      await firstPage.goto(`http://127.0.0.1:${port}/`);
+      await firstPage.getByRole("button", { name: "Manage agents" }).waitFor({ state: "visible", timeout: 15_000 });
+      await firstPage.getByRole("button", { name: "Manage agents" }).click();
+      await firstPage.getByRole("button", { name: "Open Synthetic coworker conversation" }).click();
+      await firstPage.getByRole("textbox", { name: "Message" }).fill("fixture-hold: independent root alpha");
+      await firstPage.getByRole("button", { name: "Send message" }).click();
+      await firstPage.getByRole("button", { name: "Stop agent response" }).waitFor({ state: "visible", timeout: 5_000 });
+
+      await firstPage.getByRole("button", { name: "Close conversation" }).click();
+      await firstPage.getByRole("button", { name: "Manage agents" }).click();
+      await firstPage.getByRole("button", { name: "Open Synthetic Beta conversation" }).click();
+      await firstPage.getByRole("textbox", { name: "Message" }).fill("Complete independent root beta.");
+      await firstPage.getByRole("button", { name: "Send message" }).click();
+      await firstPage.getByText(/Synthetic fixture completed/).waitFor({ state: "visible", timeout: 8_000 });
+
+      await firstPage.getByRole("button", { name: "Close conversation" }).click();
+      await firstPage.getByRole("button", { name: "Manage agents" }).click();
+      await firstPage.getByRole("button", { name: "Open Synthetic coworker conversation" }).click();
+      await firstPage.getByRole("button", { name: "Stop agent response" }).click();
+      await firstContext.close();
+
+      const secondContext = await browser.newContext();
+      const reopenedPage = await secondContext.newPage();
+      reopenedPage.on("pageerror", error => browserErrors.push(error.message));
+      await reopenedPage.goto(`http://127.0.0.1:${port}/`);
+      await reopenedPage.getByRole("button", { name: "Manage agents" }).waitFor({ state: "visible", timeout: 15_000 });
+      await reopenedPage.getByRole("button", { name: "Manage agents" }).click();
+      await reopenedPage.getByRole("button", { name: "Open Synthetic Beta conversation" }).click();
+      await reopenedPage.getByText(/Synthetic fixture completed/).waitFor({ state: "visible", timeout: 5_000 });
+      const finalState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+      const alphaTask = finalState.tasks?.find(task => task.agentId === agentId && task.goal.includes("independent root alpha"));
+      const betaTask = finalState.tasks?.find(task => task.agentId === secondAgentId && task.goal.includes("independent root beta"));
+      assert.equal(alphaTask?.status, "cancelled", "stopping Alpha cancels only Alpha's root");
+      assert.equal(betaTask?.status, "completed", "Beta's independent root survives client close and reopen");
+      assert.deepEqual(browserErrors, []);
+      await secondContext.close();
+    } finally {
+      await browser.close();
+    }
   } finally {
     firstStream?.close();
     reconnectStream?.close();

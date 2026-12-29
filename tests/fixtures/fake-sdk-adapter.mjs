@@ -25,13 +25,14 @@ class FixtureSession {
     this.timers.add(timer);
   }
 
-  async send(_prompt, taskId) {
+  async send(prompt, taskId) {
     const secret = process.env.HAPPYMACHINES_FIXTURE_API_KEY ?? "synthetic-canary";
     this.later(() => this.emit({
       type: "assistant.message_delta",
       ...(taskId ? { taskId } : {}),
       data: { deltaContent: `Synthetic streaming canary: ${secret}` },
     }), 80);
+    if (prompt.startsWith("fixture-hold:")) return;
     this.later(() => this.emit({
       type: "assistant.message",
       ...(taskId ? { taskId } : {}),
