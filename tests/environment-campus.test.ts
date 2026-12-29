@@ -97,10 +97,19 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   const draft = livingCampusDraft();
   validateEnvironmentDefinition(draft);
   assert.deepEqual(environmentNavigationIssues(draft), []);
-  assert.equal(draft.spatialLayout?.surfaces.length, 9);
+  assert.equal(draft.spatialLayout?.surfaces.length, 12);
   assert.equal(draft.spatialLayout?.walls.length, 9);
   assert.equal(draft.spatialLayout?.overheads?.[0]?.id, "engineering-courtyard-lintel");
+  assert.ok(draft.spatialLayout!.surfaces.some(surface => surface.id === "engineering-courtyard-apron"));
   assert.ok(draft.spatialLayout!.surfaces.some(surface => surface.id === "garden-planter-terrace"));
+  const withoutNewPaving = structuredClone(draft);
+  withoutNewPaving.spatialLayout!.surfaces = withoutNewPaving.spatialLayout!.surfaces.filter(surface =>
+    !["engineering-courtyard-apron", "engineering-west-garden-walk", "engineering-east-garden-walk"].includes(surface.id));
+  for (const connector of draft.campus!.connectors) {
+    assert.deepEqual(routeThroughEnvironment(connector.from, connector.to, draft),
+      routeThroughEnvironment(connector.from, connector.to, withoutNewPaving),
+      `${connector.id} route must not be changed by paving`);
+  }
   const courtyardWallSegments = draft.spatialLayout!.walls.filter(wall =>
     wall.id === "engineering-rear" || wall.id === "engineering-courtyard-pier");
   assert.equal(courtyardWallSegments.length, 2);

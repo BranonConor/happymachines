@@ -6,6 +6,27 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Engineering threshold and roof-massing trial
+
+The isolated draft now has a paved engineering courtyard apron and two
+garden walks using existing shared ground surfaces. They clarify the
+threshold without changing connector routes. This is a modest ground-plane
+change, not the requested architectural transformation. The production
+renderer images at `files/campus-apron-20/overview-16.png`,
+`engineering-8.png`, `engineering-20.png` and
+`engineering-16-390.png` show the result: the landmark remains small,
+engineering remains desk-heavy, and narrow framing still crops the room.
+
+A single deeper fascia, soffit and side-eave massing trial was removed after
+review: `files/campus-massing-20/engineering-16.png` and
+`engineering-16-390.png` show the broad band obscuring the courtyard
+landmark. The trial does not solve the concept's transparent, distinctive
+pavilion architecture. A stronger architectural approach and a suitable
+landmark remain necessary before the CAMP-2 review gate; this is not a
+claim that asset approval is the only blocker. The unapproved tree was not
+placed or promoted, no art was generated, and no existing preview or user
+state was accessed.
+
 ### Isolated tree comparison, not room integration
 
 `tests/fixtures/campus-asset-fit.html` is a synthetic, non-room review stage.
