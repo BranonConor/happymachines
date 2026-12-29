@@ -15,7 +15,7 @@ import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, typ
 import { RoomController } from "../server/room.js";
 import { FileStore } from "../server/storage.js";
 import type { Adapter, Agent, AgentRuntimeEvent, LiveSession, Room } from "../server/types.js";
-import { TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
+import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
 
 type JsonResult = { status: number; value: unknown; raw: string };
 type SseRecord = { event: string; data: unknown };
@@ -39,7 +39,7 @@ class ReviewSeedSession implements LiveSession {
   private readonly listeners = new Set<(event: AgentRuntimeEvent) => void>();
   constructor(readonly sessionId: string) {}
   async send(prompt: string, taskId?: string): Promise<void> {
-    if (!prompt.includes(TEAM_RECAP_PROMPT)) return;
+    if (!prompt.includes(TEAM_RECAP_PROMPT) && !prompt.includes(TEAM_FOLLOWUP_PROMPT)) return;
     queueMicrotask(() => {
       this.emit(fixtureEvent("assistant.message", { content: "Synthetic fixture recap complete." }, taskId));
       this.emit(fixtureEvent("session.idle", {}, taskId));
@@ -617,9 +617,10 @@ test("production browser review and fake publication use isolated production HTT
     await room.addProject(verifiedRepository, true, true);
     const manager = await createReadyAgent(0, "Synthetic Review Manager");
     const engineer = await createReadyAgent(1, "Synthetic Review Engineer");
-    for (const agent of [manager, engineer]) await room.setPersonaProject(agent.id, repoFullName, "write");
+    const quality = await createReadyAgent(2, "Synthetic Review Quality");
+    for (const agent of [manager, engineer, quality]) await room.setPersonaProject(agent.id, repoFullName, "write");
     await room.setTeamConcurrency(1);
-    await room.setDelegationTeam(manager.id, [engineer.id]);
+    await room.setDelegationTeam(manager.id, [engineer.id, quality.id]);
     await room.setCompanyExperience("ceo", manager.id);
     const goal = `Coordinate an isolated production review in ${repoFullName}.`;
     await room.send(manager.id, goal);
@@ -627,36 +628,58 @@ test("production browser review and fake publication use isolated production HTT
     assert.ok(sourceTask);
     const managerSession = adapter.sessions.get(manager.sessionId);
     const engineerSession = adapter.sessions.get(engineer.sessionId);
-    assert.ok(managerSession && engineerSession);
+    const qualitySession = adapter.sessions.get(quality.sessionId);
+    assert.ok(managerSession && engineerSession && qualitySession);
     await room.proposeTeamWork(manager.id, {
-      rationale: "Complete one synthetic engineering change for production-route verification.",
-      tasks: [{ brief: "Add the accepted synthetic review note.", repositoryAccess: "edit",
-        successCriteria: ["The synthetic review note is committed on the isolated branch."] }],
+      rationale: "Complete a dependent synthetic implementation and quality pass for production-route verification.",
+      tasks: [
+        { brief: "Add the synthetic implementation note.", suggestedAgentId: engineer.id, repositoryAccess: "edit",
+          successCriteria: ["The implementation note is committed on the isolated branch."] },
+        { brief: "Add the synthetic quality note after implementation.", suggestedAgentId: quality.id, repositoryAccess: "edit",
+          dependsOn: [1], successCriteria: ["The quality note is committed after implementation."] },
+      ],
     });
     managerSession.emit(fixtureEvent("session.idle", {}, sourceTask.id));
     await waitFor(() => !!room!.state.meetings?.some(meeting => meeting.sourceTaskId === sourceTask.id),
       "the delegated handoff");
     await waitFor(() => !!room!.state.meetings?.find(item => item.sourceTaskId === sourceTask.id)?.owners[0]?.taskId,
-      "the delegated owner task");
+      "the implementation owner task");
     const meeting = room.state.meetings!.find(item => item.sourceTaskId === sourceTask.id)!;
-    const ownerTaskId = meeting.owners[0]?.taskId;
-    assert.ok(ownerTaskId);
-    await waitFor(() => !!room!.state.tasks?.find(task => task.id === ownerTaskId)?.branch,
-      "the delegated edit worktree");
-    const ownerTask = room.state.tasks!.find(task => task.id === ownerTaskId)!;
-    const grant = await room.taskReviewGrant(ownerTask.id, ownerTask.branch);
-    assert.ok(grant?.worktree);
-    await mkdir(join(grant.worktree.path, "docs"), { recursive: true });
-    await writeFile(join(grant.worktree.path, "docs", "synthetic-review.md"),
-      "Approved only by the isolated production-handler browser fixture.\n");
-    runGit(grant.worktree.path, "add", "docs/synthetic-review.md");
-    commit(grant.worktree.path, "Add synthetic review note");
-    engineerSession.emit(fixtureEvent("assistant.message", { content: "Committed the synthetic review note." }, ownerTask.id));
-    engineerSession.emit(fixtureEvent("session.idle", {}, ownerTask.id));
+    const waitForOwner = async (agentId: string, label: string) => {
+      await waitFor(() => {
+        const owner = room!.state.meetings?.find(item => item.id === meeting.id)?.owners.find(item => item.agentId === agentId);
+        const task = owner?.taskId ? room!.state.tasks?.find(item => item.id === owner.taskId) : undefined;
+        return !!task?.branch;
+      }, `${label} edit worktree`);
+      const owner = room!.state.meetings!.find(item => item.id === meeting.id)!.owners.find(item => item.agentId === agentId)!;
+      const task = room!.state.tasks!.find(item => item.id === owner.taskId)!;
+      const ownerGrant = await room!.taskReviewGrant(task.id, task.branch);
+      if (!ownerGrant?.worktree) throw new Error(`${label} did not retain an Edit worktree.`);
+      return { owner, task, worktree: ownerGrant.worktree };
+    };
+    const implementation = await waitForOwner(engineer.id, "implementation");
+    await mkdir(join(implementation.worktree.path, "docs"), { recursive: true });
+    await writeFile(join(implementation.worktree.path, "docs", "synthetic-implementation.md"),
+      "Synthetic implementation evidence from the isolated production-handler fixture.\n");
+    runGit(implementation.worktree.path, "add", "docs/synthetic-implementation.md");
+    commit(implementation.worktree.path, "Add synthetic implementation note");
+    engineerSession.emit(fixtureEvent("assistant.message", { content: "Committed the synthetic implementation note." }, implementation.task.id));
+    engineerSession.emit(fixtureEvent("session.idle", {}, implementation.task.id));
+    const qualityWork = await waitForOwner(quality.id, "quality");
+    await mkdir(join(qualityWork.worktree.path, "docs"), { recursive: true });
+    await writeFile(join(qualityWork.worktree.path, "docs", "synthetic-quality.md"),
+      "Synthetic quality evidence after the implementation dependency completed.\n");
+    runGit(qualityWork.worktree.path, "add", "docs/synthetic-quality.md");
+    commit(qualityWork.worktree.path, "Add synthetic quality note");
+    qualitySession.emit(fixtureEvent("assistant.message", { content: "Committed the synthetic quality note." }, qualityWork.task.id));
+    qualitySession.emit(fixtureEvent("session.idle", {}, qualityWork.task.id));
     managerSession.emit(fixtureEvent("assistant.message", { content: "The isolated task is ready for human review." }, sourceTask.id));
     await waitFor(() => room!.state.meetings?.find(item => item.id === meeting.id)?.status === "completed" &&
       !!room!.state.meetings?.find(item => item.id === meeting.id)?.integrationWorktree,
     "the completed handoff and combined review branch");
+    const ownerTasks = [implementation.task, qualityWork.task];
+    assert.ok(ownerTasks.every(task => task.status === "completed"), "both dependent work items complete before review");
+    assert.equal(room.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree?.branchCommits.length, 2);
     await room.close();
     room = undefined;
 
@@ -748,12 +771,6 @@ esac
       await manageAgents.click();
       await page.getByRole("button", { name: `Open ${manager.name} conversation` }).click();
     }
-    await page.getByRole("button", { name: "Show work details" }).first().click();
-    await page.getByRole("button", { name: `Review ${engineer.name}'s changes` }).click({ timeout: 15_000 });
-    await page.getByRole("button", { name: "Open task branch" }).click({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Review result" }).click({ timeout: 10_000 });
-    await page.getByRole("combobox", { name: "Review check 1" }).click();
-    await page.getByRole("option", { name: "Met" }).click();
 
     const beforeReviewPublish = await page.evaluate(async meetingId => {
       const response = await fetch("/api/meeting-integration-publish", {
@@ -763,23 +780,33 @@ esac
     }, meeting.id);
     assert.notEqual(beforeReviewPublish.status, 200, "production publish handler rejects an unreviewed exact tree");
     assert.match(beforeReviewPublish.text, /no longer ready to publish/);
-    await page.getByRole("button", { name: "Accept result" }).click();
-    await page.getByRole("status").filter({ hasText: "Result accepted" }).waitFor({ state: "visible", timeout: 10_000 });
+    for (const reviewer of [engineer, quality]) {
+      await page.getByRole("button", { name: "Show work details" }).first().click();
+      await page.getByRole("button", { name: `Review ${reviewer.name}'s changes` }).click({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Open task branch" }).click({ timeout: 10_000 });
+      await page.getByRole("button", { name: "Review result" }).click({ timeout: 10_000 });
+      await page.getByRole("combobox", { name: "Review check 1" }).click();
+      await page.getByRole("option", { name: "Met" }).click();
+      await page.getByRole("button", { name: "Accept result" }).click();
+      await page.getByRole("status").filter({ hasText: "Result accepted" }).waitFor({ state: "visible", timeout: 10_000 });
+      await page.getByRole("button", { name: "Back to chat" }).click();
+      const returnToCeo = page.getByRole("button", { name: "Return to CEO" });
+      if (await returnToCeo.isVisible()) await returnToCeo.click();
+      const backToManager = page.getByRole("button", { name: `Back to ${manager.name}` });
+      if (await backToManager.isVisible()) await backToManager.click();
+    }
     const afterReview = stateFrom(await page.evaluate(async () => {
       const response = await fetch("/api/state");
       if (!response.ok) throw new Error(`Could not read the reviewed fixture state (${response.status}).`);
       return response.json();
     }));
-    const reviewedTask = afterReview.tasks?.find(task => task.id === ownerTask.id);
-    assert.equal(reviewedTask?.humanReview?.decision, "accepted");
-    assert.equal(reviewedTask?.humanReview?.reviewedCommit, reviewedTask?.diffSnapshot?.headCommit,
-      "the production UI records acceptance against the exact saved branch commit");
+    for (const ownerTask of ownerTasks) {
+      const reviewedTask = afterReview.tasks?.find(task => task.id === ownerTask.id);
+      assert.equal(reviewedTask?.humanReview?.decision, "accepted");
+      assert.equal(reviewedTask?.humanReview?.reviewedCommit, reviewedTask?.diffSnapshot?.headCommit,
+        "the production UI records acceptance against the exact saved branch commit");
+    }
 
-    await page.getByRole("button", { name: "Back to chat" }).click();
-    const returnToManager = page.getByRole("button", { name: "Return to CEO" });
-    if (await returnToManager.isVisible()) await returnToManager.click();
-    const backToManager = page.getByRole("button", { name: `Back to ${manager.name}` });
-    if (await backToManager.isVisible()) await backToManager.click();
     await page.getByRole("button", { name: /^Team update:/ }).click({ timeout: 15_000 });
     await page.getByRole("button", { name: `Open handoff for ${goal}` }).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "Check team changes" }).click({ timeout: 15_000 });
@@ -807,8 +834,11 @@ esac
     const published = publishedState.meetings?.find(item => item.id === meeting.id)?.integrationWorktree;
     assert.equal(published?.pullRequestUrl, `https://github.com/${repoFullName}/pull/42`);
     assert.ok(published?.commit);
-    assert.equal(runGit(published!.path, "rev-parse", "HEAD^{tree}"), published!.mergedTree,
-      "the published commit tree is the exact combined tree that was reviewed");
+    const publishedTree = runGit(published!.path, "rev-parse", "HEAD^{tree}");
+    assert.equal(publishedTree, published!.mergedTree, "the published commit tree is the exact combined tree that was reviewed");
+    assert.deepEqual(runGit(published!.path, "ls-tree", "--name-only", `${publishedTree}:docs`).split("\n").sort(),
+      ["synthetic-implementation.md", "synthetic-quality.md"],
+      "the reviewed delivery contains both dependent worktree changes");
     assert.ok(browserRequests.includes("/api/task-review"));
     assert.ok(browserRequests.includes("/api/task-diff"));
     assert.ok(browserRequests.includes("/api/meeting-integration-preview"));
