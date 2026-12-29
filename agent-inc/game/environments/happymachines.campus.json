@@ -14,10 +14,18 @@
           {
             "id": "executive-workstations",
             "kind": "workstation",
-            "workstationIds": ["office-desk-01", "office-desk-02", "office-desk-03", "office-desk-04"],
+            "workstationIds": ["office-desk-03", "office-desk-04"],
             "approach": { "x": 0, "z": 0.9 },
-            "capacity": 4,
+            "capacity": 2,
             "supportedActions": ["work", "talk", "review"]
+          },
+          {
+            "id": "executive-handoff-point",
+            "kind": "handoff-point",
+            "workstationIds": ["office-desk-01", "office-desk-02"],
+            "approach": { "x": 0, "z": 2.2 },
+            "capacity": 2,
+            "supportedActions": ["handoff"]
           }
         ]
       },
@@ -1520,7 +1528,20 @@
       "flipX": true
     }
   ],
-  "spritePlacements": [],
+  "spritePlacements": [
+    {
+      "id": "campus-handoff-board",
+      "assetId": "team-handoff-board",
+      "source": "catalog",
+      "position": [0, 0.028, 3.05],
+      "size": [0.58, 0.72],
+      "contact": {
+        "size": [0.48, 0.28],
+        "y": 0.065,
+        "opacity": 0.44
+      }
+    }
+  ],
   "floorLamps": [
     {
       "id": "office-floor-lamp-left",

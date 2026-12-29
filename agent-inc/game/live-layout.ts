@@ -223,6 +223,78 @@ export function campusWorkstationDestination(sourceId: string, action: Environme
   return destination;
 }
 
+export type CampusHandoffDestination = {
+  affordance: EnvironmentCampusAffordance;
+  points: readonly [Point, Point];
+  routes: readonly [Point[], Point[]];
+};
+
+function handoffStagingPoints(affordance: EnvironmentCampusAffordance): readonly [Point, Point] {
+  return [
+    { x: affordance.approach.x - 0.48, z: affordance.approach.z },
+    { x: affordance.approach.x + 0.48, z: affordance.approach.z },
+  ];
+}
+
+function presentationPointIsClear(point: Point, environment: WorldEnvironmentDefinition,
+  blockedPoints: readonly Point[]): boolean {
+  const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
+  if (Math.abs(point.x) > environment.room.halfWidth - clearance ||
+      point.z < environment.room.back + clearance || point.z > environment.room.front - clearance) return false;
+  if (environmentFloorObstacleBounds(environment).some(rect =>
+    point.x > rect.minX - clearance && point.x < rect.maxX + clearance &&
+    point.z > rect.minZ - clearance && point.z < rect.maxZ + clearance)) return false;
+  return !blockedPoints.some(blocked => Math.hypot(point.x - blocked.x, point.z - blocked.z) < 0.62);
+}
+
+/** Reserve one authored two-person endpoint and safe routes for a confirmed, presentation-only handoff. */
+export function campusHandoffDestination(sources: readonly [Point, Point],
+  reservedEndpointIds: ReadonlySet<string>, environment: WorldEnvironmentDefinition,
+  reservations: readonly NavigationReservation[] = [], blockedPoints: readonly Point[] = []): CampusHandoffDestination | null {
+  const campus = environment.campus;
+  if (!campus) return null;
+  const leftIndex = sources[0].x <= sources[1].x ? 0 : 1;
+  const rightIndex = 1 - leftIndex;
+  let destination: CampusHandoffDestination | null = null;
+  let shortestRoute = Number.POSITIVE_INFINITY;
+  for (const zone of campus.zones) for (const affordance of zone.affordances) {
+    if (affordance.kind !== "handoff-point" || !affordance.supportedActions.includes("handoff") ||
+        affordance.capacity < 2 || reservedEndpointIds.has(affordance.id)) continue;
+    const [leftPoint, rightPoint] = handoffStagingPoints(affordance);
+    if (!presentationPointIsClear(leftPoint, environment, blockedPoints) ||
+        !presentationPointIsClear(rightPoint, environment, blockedPoints)) continue;
+    const leftRoute = routeThroughEnvironment(sources[leftIndex]!, leftPoint, environment, [
+      ...reservations, { point: rightPoint, radius: 0.3 },
+    ]);
+    if (leftRoute === null) continue;
+    const leftPathReservations: NavigationReservation[] = [
+      ...reservations,
+      ...[sources[leftIndex]!, ...leftRoute, leftPoint].map(point => ({ point, radius: 0.16 })),
+      { point: rightPoint, radius: 0.3 },
+    ];
+    const rightRoute = routeThroughEnvironment(sources[rightIndex]!, rightPoint, environment, leftPathReservations);
+    if (rightRoute === null) continue;
+    const routes: [Point[], Point[]] = [[], []];
+    routes[leftIndex] = leftRoute;
+    routes[rightIndex] = rightRoute;
+    const points: [Point, Point] = [leftPoint, rightPoint];
+    points[leftIndex] = leftPoint;
+    points[rightIndex] = rightPoint;
+    const distance = routes.reduce((total, route, index) => {
+      const start = sources[index]!;
+      const path = [start, ...route, points[index]!];
+      return total + path.slice(1).reduce((sum, point, pathIndex) =>
+        sum + Math.abs(point.x - path[pathIndex]!.x) + Math.abs(point.z - path[pathIndex]!.z), 0);
+    }, 0);
+    if (distance < shortestRoute || distance === shortestRoute &&
+        affordance.id < (destination?.affordance.id ?? "\uffff")) {
+      destination = { affordance, points, routes };
+      shortestRoute = distance;
+    }
+  }
+  return destination;
+}
+
 /** Distinct, obstacle-free waiting points near the office transit node. */
 export function visualCommuteQueuePoints(environment: WorldEnvironmentDefinition, count: number): Point[] {
   const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
@@ -328,6 +400,19 @@ export function environmentNavigationIssues(environment: WorldEnvironmentDefinit
         path: "campus.connectors",
         message: `Environment ${environment.id} campus zones are disconnected: ${disconnected.map(zone => zone.id).join(", ")}.`,
       });
+    }
+    for (const zone of campus.zones) for (const affordance of zone.affordances) {
+      if (affordance.kind !== "handoff-point" || !affordance.supportedActions.includes("handoff")) continue;
+      const points = handoffStagingPoints(affordance);
+      const unreachableDesk = environment.desks.find(desk => points.some(point =>
+        !presentationPointIsClear(point, environment, []) ||
+        routeThroughEnvironment(workstationApproachPoint(desk), point, environment) === null));
+      if (unreachableDesk) {
+        issues.push({
+          path: `campus.zones[${zone.id}].affordances[${affordance.id}]`,
+          message: `Environment ${environment.id} handoff point "${affordance.id}" is not safely reachable from every workstation.`,
+        });
+      }
     }
   }
   for (const target of unreachablePresentationTargets(environment)) {

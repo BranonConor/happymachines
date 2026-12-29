@@ -6,13 +6,15 @@ import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, 
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
 import { loadEnvironmentPackManifest, loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { sampleDaylight } from "../agent-inc/game/lighting.js";
-import { assignLoungeSpots, isLoungeSeat, routeThroughEnvironment, unreachablePresentationTargets, visualCommuteQueuePoints } from "../agent-inc/game/live-layout.js";
-import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
+import { assignLoungeSpots, campusHandoffDestination, isLoungeSeat, routeThroughEnvironment,
+  unreachablePresentationTargets, visualCommuteQueuePoints } from "../agent-inc/game/live-layout.js";
+import { createLiveWorldScene, LIVE_HANDOFF_PRESENTATION_MS, moveLiveWorldAgents,
+  reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
 import { applyShift } from "../agent-inc-live/src/commute.js";
 import { advanceTeamResultReceipt, advanceTeamResultsReceipt, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel,
   teamUpdateCounts, teamUpdatesByManager, type NestedTeamWork, type TeamOwnerUpdate } from "../agent-inc-live/src/team-updates.js";
 import { projectRoomToWorkstations, type WorldProjectionRoom } from "../agent-inc-live/src/world-projection.js";
-import type { AgentTask, AgentWorkItem, Meeting } from "../server/types.js";
+import type { AgentTask, AgentTaskEvent, AgentWorkItem, Meeting } from "../server/types.js";
 import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT, TEAM_RECOVERY_PROMPT } from "../shared/team-recap.js";
 
 test("live routes follow floor axes between office workstations", () => {
@@ -86,76 +88,152 @@ test("office lounge uses the two approved sofa seats per side and returns overfl
   }
 });
 
-test("active handoff work stays at the workstation without a scene handoff visual", () => {
-  const environment = LIVE_OFFICE_ENVIRONMENT;
-  const meeting: Meeting = { id: "handoff", kind: "meeting", status: "open", agenda: "Coordinate",
-    participantIds: ["speaker", "other"], sharedText: "", maxTurns: 2, nextIndex: 0,
-    turns: [], summary: "", owners: [], createdAt: 1_000, updatedAt: 1_000 };
-  const snapshot: WorldProjectionRoom = {
-    agents: [
-      { id: "speaker", sessionId: "speaker-session", assignmentId: "speaker-assignment", phase: "idle",
-        activity: "Ready", archived: false, deskIndex: 0, createdAt: 1_000, updatedAt: 1_000, idleSince: 1_000 },
-      { id: "other", sessionId: "other-session", phase: "working", activity: "Working", archived: false,
-        deskIndex: 1, createdAt: 1_000, updatedAt: 1_000 },
-      ...Array.from({ length: 4 }, (_, index) => ({ id: `idle-${index}`, sessionId: `idle-session-${index}`,
-        phase: "idle" as const, activity: "Ready", archived: false, deskIndex: index + 4,
-        createdAt: 1_000, updatedAt: 1_000, idleSince: 1_000 })),
-    ],
-    meetings: [meeting],
-    tasks: [{ id: "real-work", agentId: "speaker", assignmentId: "speaker-assignment", userMessageId: "prompt",
-      goal: "Prepare the handoff", status: "running", startedAt: 1_000, updatedAt: 1_000, traceIds: [], trace: [] }],
+function acceptedHandoffRoom(occurredAt: number): WorldProjectionRoom {
+  const meeting: Meeting = {
+    id: "accepted-meeting", kind: "meeting", status: "completed", sourceTaskId: "manager-task",
+    sourceAgentId: "manager", agenda: "Coordinate the release", participantIds: ["manager", "worker"],
+    sharedText: "", maxTurns: 2, nextIndex: 2, turns: [], summary: "",
+    owners: [{ agentId: "worker", task: "Prepare the review", assignmentId: "worker-assignment",
+      startApproved: true, status: "running", taskId: "worker-task", handoffFromTaskId: "manager-task",
+      queuedAt: occurredAt - 1 }],
+    createdAt: occurredAt - 1, updatedAt: occurredAt,
   };
+  const event = (id: string, sequence: number, type: AgentTaskEvent["type"], at: number): AgentTaskEvent => ({
+    id, sequence, type, occurredAt: at, summary: "Assigned from an approved team handoff.",
+  });
+  const tasks: AgentTask[] = [
+    { id: "manager-task", agentId: "manager", assignmentId: "manager-assignment", userMessageId: "manager-prompt",
+      goal: "Coordinate the release", status: "running", startedAt: occurredAt - 2, updatedAt: occurredAt,
+      traceIds: [], trace: [], events: [event("manager-started", 1, "task.started", occurredAt - 2),
+        event("manager-delegated", 2, "task.delegated", occurredAt)] },
+    { id: "worker-task", agentId: "worker", assignmentId: "worker-assignment", userMessageId: "worker-prompt",
+      goal: "Prepare the review", sourceMeetingId: meeting.id, handoffFromTaskId: "manager-task",
+      status: "running", startedAt: occurredAt - 1, updatedAt: occurredAt,
+      traceIds: [], trace: [], events: [event("worker-started", 1, "task.started", occurredAt - 1),
+        event("worker-delegated", 2, "task.delegated", occurredAt)] },
+  ];
+  return {
+    meetings: [meeting],
+    tasks,
+    agents: [
+      { id: "manager", sessionId: "manager-session", assignmentId: "manager-assignment", phase: "idle",
+        activity: "Ready", archived: false, deskIndex: 0, createdAt: occurredAt - 2, updatedAt: occurredAt },
+      { id: "worker", sessionId: "worker-session", assignmentId: "worker-assignment", phase: "idle",
+        activity: "Ready", archived: false, deskIndex: 1, createdAt: occurredAt - 1, updatedAt: occurredAt },
+    ],
+  };
+}
+
+async function loadCampusEnvironment() {
+  const content = await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8");
+  return loadEnvironmentPacks([{ fileName: "happymachines.campus.json", content }])[0]!;
+}
+
+test("accepted handoff uses the authored campus endpoint and returns without changing saved work", async () => {
+  const environment = await loadCampusEnvironment();
+  const now = 20_000;
+  const snapshot = acceptedHandoffRoom(now);
+  const saved = structuredClone(snapshot);
+  const placements = projectRoomToWorkstations(snapshot, environment);
+  assert.deepEqual(placements[0]!.confirmedHandoff, {
+    id: "accepted-meeting:worker-task", partnerSlot: 1, occurredAt: now,
+  });
+  assert.deepEqual(placements[1]!.confirmedHandoff, {
+    id: "accepted-meeting:worker-task", partnerSlot: 0, occurredAt: now,
+  });
+
+  const affordance = environment.campus!.zones.flatMap(zone => zone.affordances)
+    .find(item => item.kind === "handoff-point")!;
+  const endpoint = campusHandoffDestination(
+    [placements[0]!.destination, placements[1]!.destination], new Set(), environment);
+  assert.ok(endpoint);
+  assert.equal(endpoint.affordance.id, affordance.id);
+  const reversedEndpoint = campusHandoffDestination(
+    [placements[1]!.destination, placements[0]!.destination], new Set(), environment);
+  assert.ok(reversedEndpoint);
+  assert.deepEqual(reversedEndpoint.points, [endpoint.points[1], endpoint.points[0]],
+    "the deterministic left/right lanes stay aligned when task ownership is reversed");
+
   const scene = createLiveWorldScene(environment);
   const occupied: boolean[] = [];
-  const project = () => {
-    const saved = structuredClone(snapshot);
-    const placements = projectRoomToWorkstations(snapshot, environment);
-    reconcileLiveWorldScene(scene, placements, occupied, environment, 200_000);
-    assert.deepEqual(snapshot, saved, "scene projection never changes the durable meeting or actors");
-    return placements;
-  };
-  let placements = project();
-  assert.equal(placements[0]!.actor!.meetingTurn, false, "an open handoff is not an active turn");
-  meeting.status = "running";
-  placements = project();
-  const speaker = scene.agents[0]!;
-  assert.equal(placements[0]!.actor!.meetingTurn, true);
-  assert.equal(placements[1]!.actor!.meetingTurn, false);
-  assert.deepEqual(speaker.target, placements[0]!.destination);
-  assert.deepEqual(scene.agents[1]!.target, placements[1]!.destination);
-  const occupiedSeats = [4, 5, 6, 7].map(slot => scene.agents[slot]!.target)
-    .filter(point => isLoungeSeat(point, environment));
-  assert.equal(occupiedSeats.length, 4);
-  assert.equal(new Set(occupiedSeats.map(point => JSON.stringify(point))).size, 4);
-  for (let i = 0; i < 80; i++) moveLiveWorldAgents(scene, 0.5);
-  assert.equal(speaker.state, "working", "active work remains visible at the workstation");
-  assert.deepEqual({ x: speaker.x, z: speaker.z }, speaker.target);
-  assert.equal(speaker.taskId, 1, "the running turn remains visibly active");
-  assert.ok(!applyShift(scene, placements, new Date(2026, 6, 7, 22).getTime()).includes(0));
-  const restored = structuredClone(snapshot);
-  const rebuilt = createLiveWorldScene(environment);
-  reconcileLiveWorldScene(rebuilt, projectRoomToWorkstations(restored, environment), [], environment, 200_000);
-  assert.deepEqual(rebuilt.agents[0]!.target, speaker.target, "a saved running turn reconstructs its presentation");
-  assert.deepEqual(restored, snapshot);
+  reconcileLiveWorldScene(scene, placements, occupied, environment, now, {
+    reducedMotion: false, sceneVisible: true,
+  });
+  assert.deepEqual(scene.agents[0]!.target, endpoint.points[0]);
+  assert.deepEqual(scene.agents[1]!.target, endpoint.points[1]);
+  assert.equal(scene.agents[0]!.presentationHandoff?.id, "accepted-meeting:worker-task");
+  assert.equal(scene.agents[1]!.presentationHandoff?.partnerSlot, 0);
+  assert.equal(scene.agents[0]!.taskId, 1);
+  assert.equal(scene.agents[1]!.taskId, 2);
 
-  meeting.status = "open";
-  snapshot.agents[0]!.phase = "working";
-  snapshot.agents[0]!.updatedAt = 201_000;
-  placements = project();
-  assert.deepEqual(speaker.target, placements[0]!.destination);
-  for (let i = 0; i < 80; i++) moveLiveWorldAgents(scene, 0.5);
-  assert.equal(speaker.state, "working");
-  for (const status of ["completed", "cancelled", "interrupted"] as const) {
-    meeting.status = status;
-    assert.equal(project()[0]!.actor!.meetingTurn, false);
-    assert.deepEqual(speaker.target, placements[0]!.destination);
-  }
-  meeting.status = "running";
-  meeting.nextIndex = 1;
-  placements = project();
-  assert.equal(placements[0]!.actor!.meetingTurn, false);
-  assert.equal(placements[1]!.actor!.meetingTurn, true, "nextIndex selects the next actual speaker");
-  assert.equal(snapshot.tasks![0]!.status, "running");
+  for (let step = 0; step < 90; step++) moveLiveWorldAgents(scene, 0.05);
+  assert.deepEqual({ x: scene.agents[0]!.x, z: scene.agents[0]!.z }, endpoint.points[0]);
+  assert.deepEqual({ x: scene.agents[1]!.x, z: scene.agents[1]!.z }, endpoint.points[1]);
+  reconcileLiveWorldScene(scene, placements, occupied, environment, now + LIVE_HANDOFF_PRESENTATION_MS, {
+    reducedMotion: false, sceneVisible: true,
+  });
+  assert.deepEqual(scene.agents[0]!.target, placements[0]!.destination, "the cue returns the manager to its assigned station");
+  assert.deepEqual(scene.agents[1]!.target, placements[1]!.destination, "the cue returns the worker to its assigned station");
+  assert.equal(scene.agents[0]!.presentationHandoff, undefined);
+  assert.deepEqual(snapshot, saved, "presentation never mutates the durable meeting, tasks, or assignments");
+});
+
+test("proposed, unapproved, stale, reduced-motion, hidden, and occupied handoffs stay at workstations", async () => {
+  const environment = await loadCampusEnvironment();
+  const now = 20_000;
+  const stationaryOptions = { reducedMotion: false, sceneVisible: true };
+  const assertStationary = (snapshot: WorldProjectionRoom, activeEnvironment = environment,
+    options = stationaryOptions) => {
+    const placements = projectRoomToWorkstations(snapshot, activeEnvironment);
+    const scene = createLiveWorldScene(activeEnvironment);
+    reconcileLiveWorldScene(scene, placements, [], activeEnvironment, now, options);
+    assert.deepEqual(scene.agents[0]!.target, placements[0]!.destination);
+    assert.deepEqual(scene.agents[1]!.target, placements[1]!.destination);
+    assert.equal(scene.agents[0]!.presentationHandoff, undefined);
+    assert.equal(scene.agents[1]!.presentationHandoff, undefined);
+  };
+
+  const proposed = acceptedHandoffRoom(now);
+  proposed.meetings = [];
+  assertStationary(proposed);
+
+  const unapproved = acceptedHandoffRoom(now);
+  unapproved.meetings![0]!.owners[0]!.startApproved = false;
+  assertStationary(unapproved);
+
+  assertStationary(acceptedHandoffRoom(now - LIVE_HANDOFF_PRESENTATION_MS), environment, stationaryOptions);
+  assertStationary(acceptedHandoffRoom(now), environment, { reducedMotion: true, sceneVisible: true });
+  assertStationary(acceptedHandoffRoom(now), environment, { reducedMotion: false, sceneVisible: false });
+  assertStationary(acceptedHandoffRoom(now), { ...environment, campus: undefined });
+  const blockedEnvironment = {
+    ...environment,
+    navigationObstacles: [...environment.navigationObstacles,
+      { id: "blocked-handoff-fixture", position: { x: 0, z: 2.2 }, size: [2, 0.5] as const }],
+  };
+  assertStationary(acceptedHandoffRoom(now), blockedEnvironment);
+
+  const baseOccupiedSnapshot = acceptedHandoffRoom(now);
+  const occupiedSnapshot: WorldProjectionRoom = {
+    ...baseOccupiedSnapshot,
+    agents: [...baseOccupiedSnapshot.agents, {
+      id: "observer", sessionId: "observer-session", assignmentId: "observer-assignment", phase: "working",
+      activity: "Working", archived: false, deskIndex: 2, createdAt: now, updatedAt: now,
+    }],
+  };
+  const placements = projectRoomToWorkstations(occupiedSnapshot, environment);
+  const scene = createLiveWorldScene(environment);
+  const occupied = [false, false, true];
+  const endpoint = campusHandoffDestination(
+    [placements[0]!.destination, placements[1]!.destination], new Set(), environment);
+  assert.ok(endpoint);
+  scene.agents[2]!.x = endpoint.points[0].x;
+  scene.agents[2]!.z = endpoint.points[0].z;
+  scene.agents[2]!.target = { ...endpoint.points[0] };
+  scene.agents[2]!.state = "working";
+  scene.agents[2]!.taskId = 3;
+  reconcileLiveWorldScene(scene, placements, occupied, environment, now, stationaryOptions);
+  assert.deepEqual(scene.agents[0]!.target, placements[0]!.destination);
+  assert.deepEqual(scene.agents[1]!.target, placements[1]!.destination);
 });
 
 test("campus research moves to a spare authored research desk after a brief hold", async () => {

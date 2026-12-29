@@ -60,7 +60,7 @@ import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as De
 import { Homes } from "./homes";
 import { ResidentSprite } from "./resident-sprite";
 import { applyShift, homeEligible, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
-import { createLiveWorldScene, moveLiveWorldAgents, reconcileLiveWorldScene } from "./live-world-simulation";
+import { createLiveWorldScene, LIVE_HANDOFF_PRESENTATION_MS, moveLiveWorldAgents, reconcileLiveWorldScene } from "./live-world-simulation";
 import type { Actor, PersonaRepositoryPolicy, ProjectPolicy, Room as OfficeRoom, Status } from "./room";
 import { findOverlappingTasks } from "./task-conflicts";
 import { advanceTeamResultReceipt, prioritizeTeamManagerUpdates, teamOwnerBadgeLabel, teamOwnerLabel,
@@ -1886,6 +1886,7 @@ function LiveOffice() {
     let disposed = false;
     let worldFailureReported = false;
     let contextLost = false;
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     const clearSceneOverlays = () => {
       if (furnitureHoverTimer.current !== null) window.clearTimeout(furnitureHoverTimer.current);
       furnitureHoverTimer.current = null;
@@ -1913,15 +1914,18 @@ function LiveOffice() {
       setSceneAvailability("unavailable");
     };
     reportSceneFailure.current = failWorldPresentation;
+    let refreshVisibleHandoff = () => {};
     const onSceneContextLost = () => {
       if (worldFailureReported) return;
       contextLost = true;
       clearSceneOverlays();
       for (const target of agentFocusTargets.current.values()) target.hidden = true;
+      refreshVisibleHandoff();
       setSceneAvailability("context-lost");
     };
     const onSceneContextRestored = () => {
       contextLost = false;
+      refreshVisibleHandoff();
       if (!worldFailureReported) setSceneAvailability(null);
     };
     sceneHost.addEventListener("webglcontextlost", onSceneContextLost, true);
@@ -1935,7 +1939,13 @@ function LiveOffice() {
         const actors: (DeskActor | null)[] = [];
         for (const workstation of workstations) actors[workstation.slot] = workstation.actor;
         actorsRef.current = actors;
-        activity = reconcileLiveWorldScene(scene, workstations, occupied, activeEnvironment, now);
+        const bounds = sceneHost.getBoundingClientRect();
+        const sceneVisible = !document.hidden && !contextLost && bounds.width > 0 && bounds.height > 0 &&
+          bounds.bottom > 0 && bounds.top < window.innerHeight && bounds.right > 0 && bounds.left < window.innerWidth;
+        activity = reconcileLiveWorldScene(scene, workstations, occupied, activeEnvironment, now, {
+          reducedMotion: reducedMotionQuery.matches,
+          sceneVisible,
+        });
         scene.visualResidents = workstations.flatMap(workstation => workstation.actor ? [{
           slot: workstation.slot,
           identity: workstation.actor.key,
@@ -1955,6 +1965,11 @@ function LiveOffice() {
           nextDeskBreak(actors.filter((actor): actor is DeskActor => !!actor), now),
           activeEnvironment.id === "happymachines.office"
             ? nextVisualBreakChange(actors.filter((actor): actor is DeskActor => !!actor), now) : Infinity,
+          ...workstations.map(workstation => {
+            const expiresAt = workstation.confirmedHandoff &&
+              workstation.confirmedHandoff.occurredAt + LIVE_HANDOFF_PRESENTATION_MS;
+            return expiresAt !== undefined && expiresAt > now ? expiresAt : Infinity;
+          }),
           ...Array.from(activity.values(), intent => intent?.refreshAt ?? Infinity),
         );
         if (updateAppearance && world) {
@@ -1963,6 +1978,14 @@ function LiveOffice() {
         }
       } catch (error) { failWorldPresentation(error); }
     };
+    refreshVisibleHandoff = () => {
+      if (!disposed && roomRef.current) syncScene(roomRef.current, false);
+    };
+    const handoffVisibilityObserver = typeof IntersectionObserver === "undefined"
+      ? undefined
+      : new IntersectionObserver(refreshVisibleHandoff, { threshold: 0 });
+    handoffVisibilityObserver?.observe(sceneHost);
+    reducedMotionQuery.addEventListener("change", refreshVisibleHandoff);
     clearSceneOverlays();
     actorsRef.current = [];
     refreshWorld.current = syncScene;
@@ -2098,6 +2121,7 @@ function LiveOffice() {
       last = performance.now();
       accumulator = 0;
       captureWorldPositions();
+      refreshVisibleHandoff();
     };
     const frame = (now: number) => {
       if (!worldFailureReported && roomRef.current &&
@@ -2184,6 +2208,8 @@ function LiveOffice() {
       sceneClockRef.current = sampleDaylight(scene.time, activeEnvironment.daylight, activeEnvironment.daylightMotion).time;
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", onVisibility);
+      reducedMotionQuery.removeEventListener("change", refreshVisibleHandoff);
+      handoffVisibilityObserver?.disconnect();
       sceneHost.removeEventListener("webglcontextlost", onSceneContextLost, true);
       sceneHost.removeEventListener("webglcontextrestored", onSceneContextRestored, true);
       disposed = true;

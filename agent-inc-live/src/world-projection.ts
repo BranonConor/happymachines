@@ -31,7 +31,9 @@ export type WorldDeskActor = Actor & {
   activeTask?: WorldTaskActivitySnapshot;
   meetingTurn?: boolean;
 };
-export type WorkstationActorProjection = { workstationRecipeId: string; slot: number; actor: WorldDeskActor | null; destination: Point };
+export type ConfirmedHandoffProjection = { id: string; partnerSlot: number; occurredAt: number };
+export type WorkstationActorProjection = { workstationRecipeId: string; slot: number; actor: WorldDeskActor | null;
+  destination: Point; confirmedHandoff?: ConfirmedHandoffProjection };
 
 function taskIsLater(candidate: AgentTask, current: AgentTask): boolean {
   if (candidate.startedAt !== current.startedAt) return candidate.startedAt > current.startedAt;
@@ -179,10 +181,53 @@ export function projectRoomToWorkstations(
   environment: WorldEnvironmentDefinition,
 ): WorkstationActorProjection[] {
   const actors = projectAgentsByLogicalSlot(room);
+  const activeAgents = new Map(room.agents.filter(agent => !agent.archived && agent.deskIndex !== null)
+    .map(agent => [agent.id, agent]));
+  const tasks = new Map((room.tasks ?? []).map(task => [task.id, task]));
+  const confirmedHandoffs = new Map<number, ConfirmedHandoffProjection>();
+  const meetings = [...(room.meetings ?? [])].filter(meeting =>
+    meeting.status !== "cancelled" && meeting.status !== "interrupted")
+    .sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+  for (const meeting of meetings) {
+    if (!meeting.sourceTaskId) continue;
+    const sourceTask = tasks.get(meeting.sourceTaskId);
+    if (!sourceTask) continue;
+    const source = activeAgents.get(meeting.sourceAgentId ?? sourceTask.agentId);
+    if (!source || source.id !== sourceTask.agentId || source.assignmentId !== sourceTask.assignmentId ||
+        typeof source.deskIndex !== "number" || !Number.isSafeInteger(source.deskIndex) || source.deskIndex < 0) continue;
+    const sourceSlot = source.deskIndex;
+    const owners = [...meeting.owners].sort((left, right) =>
+      left.agentId < right.agentId ? -1 : left.agentId > right.agentId ? 1 : 0);
+    for (const owner of owners) {
+      if (!owner.startApproved || owner.status !== "running" || !owner.taskId) continue;
+      const task = tasks.get(owner.taskId);
+      const recipient = activeAgents.get(owner.agentId);
+      const delegatedEvent = task?.events?.filter(event => event.type === "task.delegated")
+        .sort((left, right) => right.occurredAt - left.occurredAt || right.sequence - left.sequence)[0];
+      if (!task || task.status !== "running" || task.sourceMeetingId !== meeting.id ||
+          task.handoffFromTaskId !== sourceTask.id || owner.handoffFromTaskId !== sourceTask.id ||
+          owner.assignmentId !== task.assignmentId || task.agentId !== owner.agentId ||
+          !delegatedEvent || !Number.isFinite(delegatedEvent.occurredAt) || !recipient ||
+          recipient.assignmentId !== task.assignmentId || typeof recipient.deskIndex !== "number" ||
+          !Number.isSafeInteger(recipient.deskIndex) || recipient.deskIndex < 0 || recipient.id === source.id) continue;
+      const recipientSlot = recipient.deskIndex;
+      const sourceProjection = { id: `${meeting.id}:${task.id}`, partnerSlot: recipientSlot,
+        occurredAt: delegatedEvent.occurredAt };
+      const recipientProjection = { id: sourceProjection.id, partnerSlot: sourceSlot,
+        occurredAt: delegatedEvent.occurredAt };
+      if (!confirmedHandoffs.has(sourceSlot) && !confirmedHandoffs.has(recipientSlot)) {
+        confirmedHandoffs.set(sourceSlot, sourceProjection);
+        confirmedHandoffs.set(recipientSlot, recipientProjection);
+      }
+    }
+  }
   return [...environment.desks].sort((left, right) => left.slot - right.slot).map((workstation) => {
     const point = workstationApproachPoint(workstation);
     // `id` identifies this desk placement; `workstationId` identifies the
     // content recipe the renderer uses to build its computer and activity UI.
-    return { workstationRecipeId: workstation.workstationId, slot: workstation.slot, actor: actors.get(workstation.slot) ?? null, destination: point };
+    const actor = actors.get(workstation.slot) ?? null;
+    return { workstationRecipeId: workstation.workstationId, slot: workstation.slot, actor, destination: point,
+      ...(actor && confirmedHandoffs.has(workstation.slot)
+        ? { confirmedHandoff: confirmedHandoffs.get(workstation.slot)! } : {}) };
   });
 }

@@ -17,6 +17,11 @@ test("campus draft maps all workstations to three connected functional zones", a
   assert.deepEqual([...new Set(zones.flatMap(zone => zone.workstationIds))].sort(),
     campus.desks.map(desk => desk.id).sort());
   assert.ok(zones.every(zone => zone.affordances.length && zone.departmentIds.length));
+  const handoff = zones.flatMap(zone => zone.affordances).filter(item => item.kind === "handoff-point");
+  assert.equal(handoff.length, 1);
+  assert.equal(handoff[0]!.capacity, 2);
+  assert.ok(handoff[0]!.supportedActions.includes("handoff"));
+  assert.ok(campus.spritePlacements.some(placement => placement.assetId === "team-handoff-board"));
   assert.deepEqual(environmentNavigationIssues(campus), []);
 });
 
@@ -31,4 +36,9 @@ test("campus schema rejects overlapping workstation ownership and unknown depart
   const unknownDepartment = structuredClone(source);
   Object.assign(unknownDepartment.campus!.zones[0], { departmentIds: ["untrusted-role"] });
   assert.throws(() => validateEnvironmentDefinition(unknownDepartment), /invalid or duplicate campus zone/i);
+
+  const singlePersonHandoff = structuredClone(source);
+  const handoff = singlePersonHandoff.campus!.zones[0]!.affordances.find(item => item.kind === "handoff-point")!;
+  Object.assign(handoff, { capacity: 1 });
+  assert.throws(() => validateEnvironmentDefinition(singlePersonHandoff), /invalid or duplicate campus affordance/i);
 });

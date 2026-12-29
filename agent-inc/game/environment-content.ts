@@ -320,7 +320,7 @@ export type EnvironmentFloorBounds = { minX: number; maxX: number; minZ: number;
 export type EnvironmentCampusAffordanceKind =
   | "workstation" | "research-desk" | "design-table" | "review-station"
   | "meeting-table" | "handoff-point" | "lounge" | "arrival" | "standing";
-export type EnvironmentCampusAction = "idle" | "work" | "read" | "talk" | "review" | "wait" | "cheer";
+export type EnvironmentCampusAction = "idle" | "work" | "read" | "talk" | "review" | "wait" | "cheer" | "handoff";
 export type EnvironmentCampusAffordance = {
   id: string;
   kind: EnvironmentCampusAffordanceKind;
@@ -2094,7 +2094,7 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       "workstation", "research-desk", "design-table", "review-station",
       "meeting-table", "handoff-point", "lounge", "arrival", "standing",
     ]);
-    const campusActions = new Set<string>(["idle", "work", "read", "talk", "review", "wait", "cheer"]);
+    const campusActions = new Set<string>(["idle", "work", "read", "talk", "review", "wait", "cheer", "handoff"]);
     for (const [index, zone] of zones.entries()) {
       const path = `campus.zones[${index}]`;
       if (!zone || !/^[a-z][a-z0-9-]*$/.test(zone.id) || zoneIds.has(zone.id) ||
@@ -2120,7 +2120,10 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
             affordance.workstationIds.some((id: unknown) => typeof id !== "string" || !zoneDeskIds.has(id) || coveredDeskIds.has(id)) ||
             !Array.isArray(affordance.supportedActions) || !affordance.supportedActions.length ||
             affordance.supportedActions.some((action: unknown) => typeof action !== "string" || !campusActions.has(action)) ||
-            new Set(affordance.supportedActions).size !== affordance.supportedActions.length) {
+            new Set(affordance.supportedActions).size !== affordance.supportedActions.length ||
+            (affordance.kind === "handoff-point"
+              ? affordance.capacity !== 2 || !affordance.supportedActions.includes("handoff")
+              : affordance.supportedActions.includes("handoff"))) {
           invalidEnvironmentContent(affordancePath, `Environment ${environment.id} has an invalid or duplicate campus affordance.`);
         }
         affordanceIds.add(affordance.id);

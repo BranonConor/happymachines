@@ -22,6 +22,8 @@ export type SceneAgent = {
     oneShotAtByRule: Readonly<Record<string, number>>;
     oneShotUntilByRule: Readonly<Record<string, number>>;
   };
+  /** Render-only campus handoff movement; never persisted as assignment or task state. */
+  presentationHandoff?: { id: string; partnerSlot: number; expiresAt: number };
   deskIdle?: boolean;
   x: number;
   z: number;
