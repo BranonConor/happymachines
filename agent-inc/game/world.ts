@@ -2533,9 +2533,16 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let focusCameraPanned = false;
   let focusBlend = 0;
   let focusedZoom = cameraInteraction.zoom.focused;
-  type CameraView = { panX: number; panZ: number; zoom: number };
+  type CameraView = { panX: number; panZ: number; zoom: number; spatialFocusBlend: number };
   let viewBeforeFocus: CameraView | null = null;
   let returningView: CameraView | null = null;
+  let spatialFocusBlend = 0;
+  let spatialFocusOverride: number | null = null;
+  const interruptViewReturn = () => {
+    // A spatial camera's FOV is part of the view, independently of zoom and pan.
+    if (returningView && spatialLayout) spatialFocusOverride = spatialFocusBlend;
+    returningView = null;
+  };
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const pickableFigures: THREE.Object3D[] = [];
@@ -2716,7 +2723,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const dy = event.clientY - previousY;
     pointerTravel += Math.hypot(dx, dy);
     if (interaction && pointerTravel <= 5) return;
-    returningView = null;
+    interruptViewReturn();
     if (focusIndex !== null || zoneFocus) {
       focusCameraPanned = true;
       zoneFocus = null;
@@ -2745,6 +2752,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           focusIndex = null;
           selectedAgent = null;
           returningView = isLive ? viewBeforeFocus : null;
+          spatialFocusOverride = returningView?.spatialFocusBlend ?? null;
           viewBeforeFocus = null;
           focusCameraPanned = false;
           interaction.onFocusCleared?.(event.clientX, event.clientY);
@@ -2761,7 +2769,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   };
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
-    returningView = null;
+    interruptViewReturn();
     const current = focusIndex !== null ? focusedZoom : zoom;
     const next = THREE.MathUtils.clamp(current * (event.deltaY > 0 ? 0.9 : 1.1),
       cameraInteraction.zoom.minimum, cameraInteraction.zoom.maximum);
@@ -2779,7 +2787,6 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
 
   let spatialOverviewFov = 0;
   let spatialFocusFov = 0;
-  let spatialFocusBlend = 0;
   let spatialStandardFov = 0;
   let cameraTilt = 0;
   const fitSpatialCamera = () => {
@@ -2875,12 +2882,16 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     focusAgent(index) {
       const next = index !== null && index >= 0 && (isSlotActive(index) || commuteProgress.has(index)) ? index : null;
       if (next !== null && selectedAgent === null) {
-        viewBeforeFocus = { panX, panZ, zoom };
+        viewBeforeFocus = { panX, panZ, zoom, spatialFocusBlend };
       } else if (next === null && selectedAgent !== null) {
         returningView = isLive ? viewBeforeFocus : null;
+        spatialFocusOverride = returningView?.spatialFocusBlend ?? null;
         viewBeforeFocus = null;
       }
-      if (next !== null) returningView = null;
+      if (next !== null) {
+        returningView = null;
+        spatialFocusOverride = null;
+      }
       if (next !== null && next !== selectedAgent) focusedZoom = cameraInteraction.zoom.focused;
       zoneFocus = null;
       focusCameraPanned = false;
@@ -2892,12 +2903,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         throw new RangeError("Campus focus requires finite world coordinates.");
       }
       if (!zoneFocus && selectedAgent === null && !viewBeforeFocus) {
-        viewBeforeFocus = { panX, panZ, zoom };
+        viewBeforeFocus = { panX, panZ, zoom, spatialFocusBlend };
       }
       zoneFocus = {
         x: THREE.MathUtils.clamp(point.x, -cameraInteraction.focus.panBounds[0], cameraInteraction.focus.panBounds[0]),
         z: THREE.MathUtils.clamp(point.z, -cameraInteraction.focus.panBounds[1], cameraInteraction.focus.panBounds[1]),
       };
+      spatialFocusOverride = null;
       focusIndex = null;
       selectedAgent = null;
       returningView = null;
@@ -2910,6 +2922,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       selectedAgent = null;
       viewBeforeFocus = null;
       returningView = null;
+      spatialFocusOverride = null;
       focusCameraPanned = false;
       panX = 0;
       panZ = 0;
@@ -3379,7 +3392,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         }
       }
       if (spatialLayout) {
-        const target = zoneFocus || focusIndex !== null ? 1 : 0;
+        const target = spatialFocusOverride ?? (zoneFocus || focusIndex !== null ? 1 : 0);
         const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
         spatialFocusBlend = THREE.MathUtils.lerp(spatialFocusBlend, target, easing);
         const fieldOfView = THREE.MathUtils.lerp(spatialOverviewFov, spatialFocusFov, spatialFocusBlend);

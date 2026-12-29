@@ -6,6 +6,32 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Camera field-of-view interruption and candidate fit boundary
+
+The campus wheel failure was not continued pan: two stationary desk
+projections moved toward screen center after input while the legacy views
+stayed fixed. Before the fix, the campus wheel moved the near desk 15.26px
+and a second desk 73.96px; campus drag moved them 7.82px and 60.62px.
+Canceling the pan/zoom return had left the separate spatial field-of-view
+blend easing back to overview. Manual drag or wheel during a return now
+holds that blend too. A subsequent agent focus and return restores the
+manually chosen view; Fit Campus restores the original overview. The focused
+isolated test covers wheel and drag in campus and legacy, two projected
+desks, refocus/return and overview reset.
+
+The permitted review-only showcase renders the tree as native and enlarged
+images. The environment workbench's imported-image marker is a 2D room-plan
+overlay excluded from exports, not a scene-lit sprite. The existing
+`HD2DPlantStage` is an isolated WebGL demonstration for a different fixed
+candidate with its own lighting and camera; it does not establish this tree's
+actual campus scale, lighting, anchor, occlusion or fit. The production room
+loader rejects review-only sprites. No eligibility bypass or misleading
+room-fit image was introduced. A dedicated non-room scene-lit comparison
+using shared rendering and lighting, or an explicitly approved review
+workflow with equivalent safeguards, remains needed before visual asset
+approval. The candidate's pixel warnings and provenance remain as documented
+below; no new generation, promotion or spending occurred.
+
 ### PixelLab tree warning review and massing trial
 
 The tree's pxl "orphan" finding is an isolated-color heuristic, not a count

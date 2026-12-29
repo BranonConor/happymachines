@@ -141,6 +141,9 @@ test("manual camera input interrupts a return from agent focus", {
     ] as const) {
       await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?legacy=${scene === "legacy" ? 1 : 0}&motion=still`);
       await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      await page.waitForTimeout(1000);
+      const overview = await page.evaluate(() => window.campusStage.projectDesk(0));
+      assert.ok(overview);
       await page.evaluate(() => window.campusStage.focusAgent(5));
       await page.waitForTimeout(1200);
       const focused = await page.evaluate(() => window.campusStage.projectDesk());
@@ -159,17 +162,34 @@ test("manual camera input interrupts a return from agent focus", {
       await page.evaluate(() => new Promise<void>(resolve =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const afterInput = await page.evaluate(() => window.campusStage.projectDesk());
+      const afterReference = await page.evaluate(() => window.campusStage.projectDesk(0));
       await page.waitForTimeout(800);
       await page.evaluate(() => new Promise<void>(resolve =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const settled = await page.evaluate(() => window.campusStage.projectDesk());
+      const settledReference = await page.evaluate(() => window.campusStage.projectDesk(0));
       assert.ok(focused && afterInput && settled);
+      assert.ok(afterReference && settledReference);
       assert.ok(Math.hypot(focused.x - afterInput.x, focused.y - afterInput.y) > 2,
         `${input} must actually change the view`);
       drift[`${scene}-${input}`] = Math.hypot(settled.x - afterInput.x, settled.y - afterInput.y);
+      drift[`${scene}-${input}-reference`] = Math.hypot(settledReference.x - afterReference.x, settledReference.y - afterReference.y);
+      if (scene === "campus") {
+        await page.evaluate(() => window.campusStage.focusAgent(5));
+        await page.waitForTimeout(1000);
+        await page.evaluate(() => window.campusStage.focusAgent(null));
+        await page.waitForTimeout(1200);
+        const restored = await page.evaluate(() => window.campusStage.projectDesk(0));
+        assert.ok(restored && Math.hypot(restored.x - settledReference.x, restored.y - settledReference.y) < 2,
+          "refocusing and returning must preserve the interrupted view, including its field of view");
+        await page.evaluate(() => window.campusStage.fitCampus());
+        await page.waitForTimeout(1200);
+        const fitted = await page.evaluate(() => window.campusStage.projectDesk(0));
+        assert.ok(fitted && Math.hypot(fitted.x - overview.x, fitted.y - overview.y) < 2,
+          "fit campus must restore the original overview after manual interruption");
+      }
     }
-    // The campus camera also eases its field of view back to overview after focus.
-    assert.ok(Object.entries(drift).every(([key, value]) => value < (key.startsWith("campus") ? 15 : 2)),
+    assert.ok(Object.values(drift).every(value => value < 2),
       `camera should stay at the manually adjusted view, not resume the old return: ${JSON.stringify(drift)}`);
     await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?legacy=1&motion=still");
     await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });

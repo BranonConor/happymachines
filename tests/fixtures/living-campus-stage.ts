@@ -8,8 +8,9 @@ declare global {
   interface Window {
     campusStage: {
       projectAgent: () => { x: number; y: number } | null;
-      projectDesk: () => { x: number; y: number } | null;
+      projectDesk: (index?: number) => { x: number; y: number } | null;
       focusAgent: (index: number | null) => void;
+      fitCampus: () => void;
     };
   }
 }
@@ -49,8 +50,9 @@ const world = createWorld(host, scene, environment, {
 });
 window.campusStage = {
   projectAgent: () => world.projectAgent(slot),
-  projectDesk: () => world.projectDesk(slot),
+  projectDesk: index => world.projectDesk(index ?? slot),
   focusAgent: index => world.focusAgent(index),
+  fitCampus: () => world.fitCampus(),
 };
 async function startStage() {
   if (!empty) await world.setAgentCharacterDefinition(slot, "happymachines.studio-copper");
