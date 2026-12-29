@@ -148,9 +148,26 @@ test("immersive organization stages and safely saves real delegation scopes", {
       const graph = space.getByLabel("Delegation canvas", { exact: true });
       const viewport = space.getByRole("region", { name: "Pan delegation canvas" });
       await page.locator("#system-panel").waitFor({ state: "hidden" });
-      assert.equal(await page.locator(".world-panel").getAttribute("aria-hidden"), "true");
+      const worldPanel = page.locator(".world-panel");
+      assert.equal(await worldPanel.getAttribute("aria-hidden"), "true");
       await page.waitForFunction(() => document.activeElement?.textContent === "Organization");
-      assert.equal(await page.locator(".world-panel").evaluate(element => (element as HTMLElement).inert), true);
+      assert.equal(await worldPanel.evaluate(element => (element as HTMLElement).inert), true);
+      const cameraTilt = page.getByRole("slider", { name: "Camera tilt" });
+      if (await cameraTilt.count()) {
+        await cameraTilt.evaluate(element => (element as HTMLElement).focus());
+        assert.equal(await cameraTilt.evaluate(element => document.activeElement === element),
+          false, "hidden world controls cannot receive keyboard focus");
+      }
+      for (let index = 0; index < 24; index++) {
+        await page.keyboard.press("Tab");
+        assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".world-panel")), false,
+          "forward keyboard navigation skips the hidden world");
+      }
+      for (let index = 0; index < 8; index++) {
+        await page.keyboard.press("Shift+Tab");
+        assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".world-panel")), false,
+          "reverse keyboard navigation skips the hidden world");
+      }
       await page.waitForFunction(() => getComputedStyle(document.querySelector(".world-panel")!).opacity === "0");
       if (colorScheme === "dark") assert.equal(await page.locator(".world-panel").evaluate(element => getComputedStyle(element).transitionDuration), "0s");
       assert.deepEqual(await page.locator(".top-stats button").allTextContents(), ["", "", ""]);
@@ -401,6 +418,8 @@ test("immersive organization stages and safely saves real delegation scopes", {
       await page.getByRole("button", { name: "Cancel organization changes" }).click();
       assert.equal(saveCount, 0, "cancel never saves");
       assert.equal(await page.locator(".world-panel").getAttribute("aria-hidden"), "false");
+      assert.equal(await worldPanel.evaluate(element => (element as HTMLElement).inert), false,
+        "the world becomes keyboard-operable again when the organization editor closes");
       await page.getByRole("button", { name: "Close Manage" }).click();
       const tilt = page.getByRole("slider", { name: "Camera tilt" });
       assert.ok((await tilt.boundingBox())!.width >= 44, "tilt slider retains a touch-sized target");

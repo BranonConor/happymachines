@@ -47,6 +47,23 @@ test("queued and idle fixture frames never produce active work cues", () => {
   }
 });
 
+test("pending delegation proposals stay distinct from accepted handoffs", () => {
+  const step = COMPANY_ACTIVITY_FIXTURE.find(item => item.id === "turn-started")!;
+  const proposal = {
+    ...step.task!,
+    events: [{ id: "proposal", sequence: 2, type: "delegation.proposed" as AgentTaskEventType,
+      occurredAt: step.now, summary: "Suggested a follow-up task." }],
+  };
+  assert.equal(projectWorldActivity(step.actor, step.now, proposal).workstationNotice, "thinking");
+
+  const accepted = {
+    ...proposal,
+    events: [{ id: "delegated", sequence: 3, type: "task.delegated" as AgentTaskEventType,
+      occurredAt: step.now + 1, summary: "Assigned a follow-up task." }],
+  };
+  assert.equal(projectWorldActivity(step.actor, step.now + 1, accepted).workstationNotice, "delegating");
+});
+
 test("snapshot replay and incrementally accumulated events resolve identical activity", () => {
   const states = new Map<string, {
     taskId: string;

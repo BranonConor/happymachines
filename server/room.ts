@@ -1125,6 +1125,8 @@ export class RoomController {
   private creating = new Set<number>();
   private createRequests = new Map<string, { fingerprint: string; pending: Promise<Agent> }>();
   private provisioningRootLocks = new Set<string>();
+  private provisioningDeskReservations = new Map<number, string>();
+  private provisioningReservations = new Set<string>();
   /** Identical concurrent review submissions share the durable save. */
   private taskReviewOperations = new Map<string, { fingerprint: string; pending: Promise<void> }>();
   /** Different review submissions for one task apply in arrival order. */
@@ -3933,9 +3935,12 @@ export class RoomController {
     }
   }
 
-  private availableDesk(preferred?: number): number | null {
+  private availableDesk(preferred?: number, requestId?: string): number | null {
     const occupied = new Set(this.state.agents.filter(agent => !agent.archived).map(agent => agent.deskIndex));
     for (const reserved of this.creating) occupied.add(reserved);
+    for (const [reserved, owner] of this.provisioningDeskReservations) {
+      if (owner !== requestId) occupied.add(reserved);
+    }
     if (preferred !== undefined && !occupied.has(preferred)) return preferred;
     return Array.from({ length: MAX_AGENTS }, (_, index) => index).find(index => !occupied.has(index)) ?? null;
   }
@@ -4009,7 +4014,9 @@ export class RoomController {
     if (this.shuttingDown) throw new Error("The local office is shutting down; try again after it restarts.");
     if (!Number.isInteger(deskIndex) || deskIndex < 0 || deskIndex >= MAX_AGENTS) throw new Error("Invalid desk.");
     if (this.state.agents.filter(agent => !agent.archived).length >= MAX_AGENTS) throw new Error("All office desks are occupied.");
-    if (this.availableDesk(deskIndex) !== deskIndex) throw new Error("This desk is already occupied.");
+    if (this.availableDesk(deskIndex, provisioning ? requestId : undefined) !== deskIndex) {
+      throw new Error("This desk is already occupied.");
+    }
     const requestedName = newProfile?.name?.trim() ?? "";
     const workingStyle = newProfile?.workingStyle?.trim() ?? "";
     const instructions = newProfile?.instructions?.trim() ?? "";
@@ -4060,6 +4067,7 @@ export class RoomController {
         sessionStartup: provisioning ? "deferred" : "starting", sessionConnection: provisioning ? "paused" : "starting",
         activity: provisioning ? "Waiting for assigned work" : "Preparing agent workspace", messages: [] };
       this.state.agents.push(agent);
+      if (provisioning && requestId) this.provisioningReservations.delete(requestId);
       this.state.personas!.push({ id, name, artId: persona, appearanceId: characterAppearanceFor(persona).id,
         characterDefinitionId,
         createdAt: now, updatedAt: now, setupCompleted: !!newProfile,
@@ -4573,15 +4581,26 @@ export class RoomController {
     if (!uniqueRequests.length) return [];
 
     this.provisioningRootLocks.add(rootWorkItemId);
+    const unclaimedReservationIds = new Set<string>();
     try {
       const alreadyProvisioned = this.state.agents.filter(agent => agent.provisioning?.rootWorkItemId === rootWorkItemId).length;
       const rootSlots = Math.max(0, MAX_PROVISIONED_AGENTS_PER_ROOT - alreadyProvisioned);
-      const globalSlots = Math.max(0, MAX_ACTIVE_PROVISIONED_AGENTS - this.activeProvisionedAgentCount());
+      const globalSlots = Math.max(0,
+        MAX_ACTIVE_PROVISIONED_AGENTS - this.activeProvisionedAgentCount() - this.provisioningReservations.size);
       const created: Agent[] = [];
-      for (const request of uniqueRequests.slice(0, Math.min(rootSlots, globalSlots))) {
-        const ordinal = alreadyProvisioned + created.length + 1;
+      const boundedRequests = uniqueRequests.slice(0, Math.min(rootSlots, globalSlots));
+      const reservedRequestIds = boundedRequests.map((_, index) =>
+        provisionedAgentRequestId(rootWorkItemId, alreadyProvisioned + index + 1));
+      for (const requestId of reservedRequestIds) {
+        this.provisioningReservations.add(requestId);
+        unclaimedReservationIds.add(requestId);
+      }
+      for (const [index, request] of boundedRequests.entries()) {
+        const ordinal = alreadyProvisioned + index + 1;
         const deskIndex = this.availableDesk(0);
         if (deskIndex === null || this.activeProvisionedAgentCount() >= MAX_ACTIVE_PROVISIONED_AGENTS) break;
+        const requestId = reservedRequestIds[index]!;
+        this.provisioningDeskReservations.set(deskIndex, requestId);
         const departmentId = request.departmentId ??
           COMPANY_DEPARTMENTS.find(item => item.defaultCapabilities.some(capability =>
             request.capabilities?.includes(capability)))?.id ?? "operations";
@@ -4593,11 +4612,19 @@ export class RoomController {
           homeDepartmentId: departmentId,
           capabilities,
         };
-        created.push(await this.create(deskIndex, profile, provisionedAgentRequestId(rootWorkItemId, ordinal),
-          { rootWorkItemId, ordinal }));
+        try {
+          created.push(await this.create(deskIndex, profile, requestId, { rootWorkItemId, ordinal }));
+          this.provisioningReservations.delete(requestId);
+          unclaimedReservationIds.delete(requestId);
+        } finally {
+          if (this.provisioningDeskReservations.get(deskIndex) === requestId) {
+            this.provisioningDeskReservations.delete(deskIndex);
+          }
+        }
       }
       return created;
     } finally {
+      for (const requestId of unclaimedReservationIds) this.provisioningReservations.delete(requestId);
       this.provisioningRootLocks.delete(rootWorkItemId);
     }
   }

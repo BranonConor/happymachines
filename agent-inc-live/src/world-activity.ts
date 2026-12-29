@@ -63,7 +63,7 @@ const TASK_EVENT_CUE: Record<AgentTaskEventType, TaskEventCue> = {
   "task.completed": "ignore",
   "task.cancelled": "ignore",
   "task.failed": "blocked",
-  "delegation.proposed": "delegating",
+  "delegation.proposed": "ignore",
   "delegation.dismissed": "thinking",
   "task.interrupted": "blocked",
   "task.overlap.detected": "blocked",

@@ -158,6 +158,71 @@ test("active handoff work stays at the workstation without a scene handoff visua
   assert.equal(snapshot.tasks![0]!.status, "running");
 });
 
+test("campus research moves to a spare authored research desk after a brief hold", async () => {
+  const content = await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8");
+  const environment = loadEnvironmentPacks([{ fileName: "happymachines.campus.json", content }])[0]!;
+  const sourceDesk = environment.desks.find(desk => desk.id === "office-desk-05")!;
+  const snapshot: WorldProjectionRoom = { agents: [{
+    id: "researcher", sessionId: "researcher-session", phase: "working", activity: "Research",
+    archived: false, deskIndex: sourceDesk.slot, createdAt: 1_000, updatedAt: 1_000,
+  }] };
+  const placements = projectRoomToWorkstations(snapshot, environment);
+  const scene = createLiveWorldScene(environment);
+  const occupied: boolean[] = [];
+
+  const immediate = reconcileLiveWorldScene(scene, placements, occupied, environment, 10_000);
+  assert.equal(immediate.get(sourceDesk.slot)?.workstationNotice, "research",
+    "the semantic activity cue is immediate even while movement is held");
+  assert.deepEqual(scene.agents[sourceDesk.slot]!.target, placements[sourceDesk.slot]!.destination);
+
+  const settled = reconcileLiveWorldScene(scene, placements, occupied, environment, 11_500);
+  const destination = environment.desks.find(desk =>
+    desk.slot !== sourceDesk.slot && workstationApproachPoint(desk).x === scene.agents[sourceDesk.slot]!.target.x &&
+    workstationApproachPoint(desk).z === scene.agents[sourceDesk.slot]!.target.z);
+  assert.ok(destination, "research uses a distinct existing workstation placement");
+  assert.ok(environment.campus!.zones.find(zone => zone.id === "research-design-studio")!
+    .workstationIds.includes(destination.id));
+  assert.equal(settled.get(sourceDesk.slot), null);
+  assert.equal(settled.get(destination.slot)?.workstationNotice, "research",
+    "the activity indicator follows the worker to its actual destination station");
+  assert.deepEqual(snapshot.agents[0]!.deskIndex, sourceDesk.slot,
+    "presentation movement never reassigns the durable workstation");
+});
+
+test("campus semantic destinations honor authored capacity and occupied desks", async () => {
+  const content = await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8");
+  const baseEnvironment = loadEnvironmentPacks([{ fileName: "happymachines.campus.json", content }])[0]!;
+  const environment = structuredClone(baseEnvironment);
+  const researchAffordance = environment.campus!.zones.find(zone => zone.id === "research-design-studio")!.affordances[0]!;
+  researchAffordance.capacity = 1;
+  const sourceDesks = ["office-desk-05", "office-desk-07"].map(id =>
+    environment.desks.find(desk => desk.id === id)!);
+  const snapshot: WorldProjectionRoom = { agents: sourceDesks.map((desk, index) => ({
+    id: `researcher-${index}`, sessionId: `researcher-session-${index}`, phase: "working",
+    activity: "Research", archived: false, deskIndex: desk.slot, createdAt: 1_000, updatedAt: 1_000,
+  })) };
+  const placements = projectRoomToWorkstations(snapshot, environment);
+  const scene = createLiveWorldScene(environment);
+  const occupied: boolean[] = [];
+  reconcileLiveWorldScene(scene, placements, occupied, environment, 10_000);
+  const activity = reconcileLiveWorldScene(scene, placements, occupied, environment, 11_500);
+  const moved = sourceDesks.filter(desk =>
+    scene.agents[desk.slot]!.target.x !== placements[desk.slot]!.destination.x ||
+    scene.agents[desk.slot]!.target.z !== placements[desk.slot]!.destination.z);
+  assert.equal(moved.length, 1, "only one coworker may claim the one-person affordance capacity");
+  const mover = moved[0]!;
+  const stay = sourceDesks.find(desk => desk.slot !== mover.slot)!;
+  assert.equal(activity.get(mover.slot), null, "the origin station stops advertising activity after its coworker moves");
+  assert.equal(activity.get(stay.slot)?.workstationNotice, "research");
+  const target = environment.desks.find(desk => workstationApproachPoint(desk).x === scene.agents[mover.slot]!.target.x &&
+    workstationApproachPoint(desk).z === scene.agents[mover.slot]!.target.z);
+  assert.ok(target && !sourceDesks.some(desk => desk.slot === target.slot), "the destination is a distinct desk");
+  assert.equal(placements[target.slot]!.actor, null, "the route uses an unoccupied workstation");
+  assert.equal(activity.get(target.slot)?.workstationNotice, "research");
+  assert.deepEqual(snapshot.agents.map(agent => agent.deskIndex), sourceDesks.map(desk => desk.slot),
+    "only scene presentation moves; saved workstation assignments remain unchanged");
+});
+
 test("a running handoff remains active in a room without lounge seating", () => {
   const environment = { ...LIVE_OFFICE_ENVIRONMENT, lounge: undefined };
   const meeting: Meeting = { id: "handoff", kind: "review", status: "running", agenda: "Review",

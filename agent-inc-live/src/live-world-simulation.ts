@@ -1,6 +1,6 @@
 import { simulationSecondsForClockTime } from "../../agent-inc/game/lighting";
 import { deskPresence, visualBreakStage } from "../../agent-inc/game/desk-behavior";
-import { assignLoungeSpots, routeThroughEnvironment } from "../../agent-inc/game/live-layout";
+import { assignLoungeSpots, campusWorkstationDestination, routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { workstationDefinitionFor, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 import type { LiveWorldSceneState, SceneAgent } from "../../agent-inc/game/scene-state";
 import { officeSceneActivity, resolveOfficeBehavior } from "./office-behavior";
@@ -84,6 +84,31 @@ export function reconcileLiveWorldScene(
   const coffeeSpots = breakKind.map((kind, index) => kind === "coffee"
     ? environment.id === "happymachines.office" ? availableCoffee.shift() : environment.coffee?.breakSpots[index]
     : undefined);
+  const semanticDestinations = new Map<number, { point: { x: number; z: number }; slot: number }>();
+  const reservedWorkstations = new Set(shown.flatMap(({ actor, slot }) => actor
+    ? environment.desks.find(desk => desk.slot === slot)?.id ?? [] : []));
+  const semanticOccupancy = new Map<object, number>();
+  for (const [index, { slot, actor }] of shown.entries()) {
+    const intent = activity[index];
+    const behavior = behaviors[index];
+    const target = intent?.workstationNotice === "research" ?
+      { action: "read" as const, kind: "research-desk" as const } :
+      intent?.workstationNotice === "checks" || intent?.workstationNotice === "review" ?
+        { action: "review" as const, kind: "review-station" as const } : null;
+    if (!actor || !target || !behavior || now - (behavior.memory.enteredAt ?? now) < 1_500) continue;
+    const source = environment.desks.find(desk => desk.slot === slot);
+    if (!source) continue;
+    const destination = campusWorkstationDestination(source.id, target.action, target.kind, reservedWorkstations, environment);
+    if (!destination) continue;
+    const inUse = semanticOccupancy.get(destination.affordance) ?? 0;
+    if (inUse >= destination.affordance.capacity) continue;
+    const targetProjection = shown.find(item => item.slot === destination.workstation.slot && !item.actor);
+    if (!targetProjection) continue;
+    semanticDestinations.set(slot, { point: targetProjection.destination, slot: destination.workstation.slot });
+    reservedWorkstations.add(destination.workstation.id);
+    semanticOccupancy.set(destination.affordance, inUse + 1);
+  }
+  const activeSemanticDestinations = new Map<number, number>();
   const representedSlots = new Set<number>();
   shown.forEach(({ slot, actor, destination: deskDestination }, workstationIndex) => {
     representedSlots.add(slot);
@@ -105,8 +130,10 @@ export function reconcileLiveWorldScene(
     const intent = activity[workstationIndex];
     agent.activity = behavior && intent ? officeSceneActivity(intent, behavior, !!actor.meetingTurn) : undefined;
     const busy = !!actor.meetingTurn || projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
+    const semanticDestination = semanticDestinations.get(slot);
     const destination = (breakKind[workstationIndex] === "coffee" ? coffeeSpots[workstationIndex] :
-      breakKind[workstationIndex] === "lounge" ? loungeSpots[workstationIndex] : null) ?? deskDestination;
+      breakKind[workstationIndex] === "lounge" ? loungeSpots[workstationIndex] : null) ??
+      semanticDestination?.point ?? deskDestination;
     if (!destination) {
       // A room pack may be incomplete at runtime despite passing validation
       // earlier (for example, after a hot reload). Keep the last safe visual
@@ -148,9 +175,11 @@ export function reconcileLiveWorldScene(
       } else {
         agent.route = route;
         agent.target = { ...destination };
+        if (semanticDestination) activeSemanticDestinations.set(slot, semanticDestination.slot);
       }
     } else {
       agent.target = { ...destination };
+      if (semanticDestination) activeSemanticDestinations.set(slot, semanticDestination.slot);
     }
     agent.taskId = busy ? slot + 1 : undefined;
   });
@@ -168,7 +197,13 @@ export function reconcileLiveWorldScene(
     agent.deskIdle = false;
   }
   occupied.length = scene.agents.length;
-  return new Map(shown.map(({ slot }, index) => [slot, activity[index] ?? null]));
+  const stationActivity = new Map(shown.map(({ slot }, index) => [slot, activity[index] ?? null]));
+  for (const [sourceSlot, destinationSlot] of activeSemanticDestinations) {
+    const sourceIndex = shown.findIndex(workstation => workstation.slot === sourceSlot);
+    stationActivity.set(sourceSlot, null);
+    stationActivity.set(destinationSlot, sourceIndex < 0 ? null : activity[sourceIndex] ?? null);
+  }
+  return stationActivity;
 }
 
 /** Advance only the visual position of live-office characters. */

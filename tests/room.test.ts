@@ -6,6 +6,9 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RoomController } from "../server/room.js";
+import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content.js";
+import { createLiveWorldScene, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
+import { projectRoomToWorkstations } from "../agent-inc-live/src/world-projection.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { uniqueAgentName } from "../agent-inc-live/src/room.js";
 import { teamUpdatesByManager } from "../agent-inc-live/src/team-updates.js";
@@ -15,7 +18,7 @@ import { acceptedHandoffHistory } from "../shared/achievement-history.js";
 import { readWorktreeDiff, validateResearchWorktree, type RepositoryGrant } from "../server/repository.js";
 import { CURRENT_ROOM_SCHEMA_VERSION, MAX_AGENTS, type Adapter, type Agent, type AgentPermissionDecision, type AgentPermissionRequest,
   type AgentDelegationProposalInput, type AgentRuntimeEvent, type AgentTask, type LegacyRoom, type LiveSession, type Meeting,
-  type Room } from "../server/types.js";
+  MAX_ACTIVE_PROVISIONED_AGENTS, type Room } from "../server/types.js";
 import { FileStore, type Store } from "../server/storage.js";
 import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "../server/github-repositories.js";
 import { COPILOT_PROFILE, type ModelProfile } from "../server/providers.js";
@@ -9359,6 +9362,62 @@ test("department preference ranks eligible specialists ahead of suggested genera
   } finally { await room.close(); }
 });
 
+test("controller-published provider events feed the world projection without changing task outcomes", async () => {
+  const run = async (observeWorld: boolean) => {
+    const adapter = new MockAdapter();
+    const room = await openReturningRoom(adapter, new MemoryStore(), "/synthetic-company");
+    try {
+      const agent = await createReady(room, 0);
+      let published = structuredClone(room.state);
+      const unsubscribe = room.subscribe(snapshot => { published = structuredClone(snapshot); });
+      try {
+        await room.send(agent.id, "Research the synthetic fixture.");
+        const task = room.state.tasks!.find(candidate => candidate.agentId === agent.id && candidate.status === "running")!;
+        const session = adapter.sessions.get(agent.sessionId)!;
+        session.emit(event("tool.execution_start", {
+          toolCallId: "synthetic-read", toolName: "read_file", args: { path: "fixture-only.txt" },
+        }));
+        for (let attempt = 0; attempt < 100 && !published.tasks?.find(candidate => candidate.id === task.id)
+          ?.events?.some(candidate => candidate.type === "tool.started"); attempt++) await delay(10);
+
+        const publishedTask = published.tasks!.find(candidate => candidate.id === task.id)!;
+        assert.equal(publishedTask.events?.at(-1)?.type, "tool.started");
+        assert.equal(publishedTask.trace.find(step => step.toolCallId === "synthetic-read")?.status, "running");
+        if (observeWorld) {
+          const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+          const activity = reconcileLiveWorldScene(scene, projectRoomToWorkstations(published, LIVE_OFFICE_ENVIRONMENT),
+            [], LIVE_OFFICE_ENVIRONMENT, Date.now());
+          assert.equal(activity.get(0)?.workstationNotice, "research",
+            "the controller's saved provider event reaches the same scene projector used by the live office");
+          assert.deepEqual(Object.keys(activity.get(0) ?? {}).sort(), ["presence", "recoveryCue", "workstationNotice"]);
+          assert.deepEqual(published.tasks!.find(candidate => candidate.id === task.id), publishedTask,
+            "presentation projection does not mutate its controller snapshot");
+        }
+
+        session.emit(event("tool.execution_complete", {
+          toolCallId: "synthetic-read", result: { stdout: "fixture result", exitCode: 0 },
+        }));
+        session.emit(event("assistant.message", { content: "Research is complete." }));
+        session.emit(event("session.idle"));
+        for (let attempt = 0; attempt < 100 &&
+          room.state.tasks!.find(candidate => candidate.id === task.id)?.status === "running"; attempt++) await delay(10);
+        const completed = room.state.tasks!.find(candidate => candidate.id === task.id)!;
+        assert.equal(completed.status, "completed");
+        return {
+          status: completed.status,
+          events: completed.events?.map(({ sequence, type }) => [sequence, type]),
+          finalSummary: completed.finalSummary,
+          workItemStatus: room.state.workItems?.find(item => item.id === completed.workItemId)?.status,
+        };
+      } finally {
+        unsubscribe();
+      }
+    } finally { await room.close(); }
+  };
+  assert.deepEqual(await run(true), await run(false),
+    "task completion and lineage stay identical with world projection enabled or disabled");
+});
+
 test("CEO provisioning is opt-in, bounded, idempotent, and starts only with queued no-repository work", { timeout: 30000 }, async () => {
   const adapter = new MockAdapter();
   const store = new MemoryStore();
@@ -9522,6 +9581,63 @@ test("CEO provisioned worker startup failures remain visible and retry the queue
     assert.equal(room.state.agents.filter(agent => agent.provisioning?.rootWorkItemId === source.workItemId).length, 1,
       "retry reuses the persisted worker identity");
   } finally { await room.close(); }
+});
+
+test("CEO provisioning serializes duplicate roots and reserves global capacity across concurrent roots", { timeout: 30000 }, async () => {
+  class GatedMemoryStore extends MemoryStore {
+    gate: Promise<void> | undefined;
+    onWriteStarted: (() => void) | undefined;
+    override async write(room: Room): Promise<void> {
+      const gate = this.gate;
+      if (gate) {
+        this.gate = undefined;
+        this.onWriteStarted?.();
+        await gate;
+      }
+      await super.write(room);
+    }
+  }
+  const store = new GatedMemoryStore();
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  let releaseWrite!: () => void;
+  let signalWrite!: () => void;
+  const writeGate = new Promise<void>(resolve => { releaseWrite = resolve; });
+  const writeStarted = new Promise<void>(resolve => { signalWrite = resolve; });
+  try {
+    const ceo = await createReady(room, 0);
+    await room.setCompanyExperience("ceo", ceo.id);
+    await room.setCompanyProvisioningEnabled(true);
+    await room.send(ceo.id, "Coordinate independent synthetic goals.");
+    const source = room.state.tasks!.find(task => task.agentId === ceo.id && task.status === "running")!;
+    const originalRoot = room.state.workItems!.find(item => item.id === source.workItemId)!;
+    const rootIds = [originalRoot.id, ...Array.from({ length: MAX_ACTIVE_PROVISIONED_AGENTS - 1 }, () => randomUUID())];
+    room.state.workItems!.push(...rootIds.slice(1).map(id => ({ ...structuredClone(originalRoot), id })));
+    const work = [{ brief: "Complete one bounded synthetic research assignment.",
+      departmentId: "research" as const, requiredCapabilities: ["research" as const] }];
+    const provision = (rootWorkItemId: string) => (room as unknown as {
+      provisionForDelegation(sourceAgentId: string, root: string,
+        tasks: readonly AgentDelegationProposalInput["tasks"][number][], eligible: readonly Agent[],
+        repository?: string, team?: readonly string[]): Promise<Agent[]>;
+    }).provisionForDelegation(ceo.id, rootWorkItemId, work, []);
+
+    store.gate = writeGate;
+    store.onWriteStarted = signalWrite;
+    const first = provision(rootIds[0]!);
+    await writeStarted;
+    assert.deepEqual(await provision(rootIds[0]!), [], "a concurrent request for the same root cannot duplicate workers");
+    const independentRoots = rootIds.slice(1).map(provision);
+    releaseWrite();
+    const results = await Promise.all([first, ...independentRoots]);
+
+    assert.equal(results.reduce((total, workers) => total + workers.length, 0), MAX_ACTIVE_PROVISIONED_AGENTS);
+    assert.equal(room.state.agents.filter(agent => agent.provisioning).length, MAX_ACTIVE_PROVISIONED_AGENTS,
+      "concurrent roots cannot oversubscribe the shared active-worker budget");
+    assert.equal(adapter.sessions.size, 1, "deferred workers do not start provider sessions while idle");
+  } finally {
+    releaseWrite();
+    await room.close();
+  }
 });
 
 test("CEO provisioning enforces the active global worker budget across independent goals", { timeout: 60000 }, async () => {

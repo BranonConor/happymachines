@@ -1,5 +1,5 @@
 import type { Point } from "./geometry";
-import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, workstationApproachPoint, type EnvironmentFloorBounds, type WorkstationDefinition, type WorkstationDecorationKind, type WorldEnvironmentDefinition } from "./environment-content";
+import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, workstationApproachPoint, type EnvironmentCampusAction, type EnvironmentCampusAffordance, type EnvironmentCampusAffordanceKind, type EnvironmentFloorBounds, type WorkstationDefinition, type WorkstationDecorationKind, type WorkstationPlacementDefinition, type WorldEnvironmentDefinition } from "./environment-content";
 
 export function assignLoungeSpots(idle: readonly boolean[], environment: WorldEnvironmentDefinition,
   reserved: readonly Point[] = []): (Point | null)[] {
@@ -190,6 +190,37 @@ export function routeThroughEnvironment(from: Point, to: Point,
     start = waypoint;
   }
   return route;
+}
+
+export function campusWorkstationDestination(sourceId: string, action: EnvironmentCampusAction,
+  affordanceKind: EnvironmentCampusAffordanceKind, reservedWorkstationIds: ReadonlySet<string>,
+  environment: WorldEnvironmentDefinition): { workstation: WorkstationPlacementDefinition; affordance: EnvironmentCampusAffordance } | null {
+  const campus = environment.campus;
+  const source = environment.desks.find(desk => desk.id === sourceId);
+  if (!campus || !source) return null;
+  const start = workstationApproachPoint(source);
+  let destination: { workstation: WorkstationPlacementDefinition; affordance: EnvironmentCampusAffordance } | null = null;
+  let shortestRoute = Number.POSITIVE_INFINITY;
+  for (const zone of campus.zones) for (const affordance of zone.affordances) {
+    if (affordance.kind !== affordanceKind || !affordance.supportedActions.includes(action) ||
+        affordance.capacity < 1) continue;
+    for (const workstationId of affordance.workstationIds) {
+      if (workstationId === sourceId || reservedWorkstationIds.has(workstationId)) continue;
+      const workstation = environment.desks.find(desk => desk.id === workstationId);
+      if (!workstation) continue;
+      const end = workstationApproachPoint(workstation);
+      const route = routeThroughEnvironment(start, end, environment);
+      if (route === null) continue;
+      const points = [start, ...route, end];
+      const distance = points.slice(1).reduce((total, point, index) =>
+        total + Math.abs(point.x - points[index]!.x) + Math.abs(point.z - points[index]!.z), 0);
+      if (distance < shortestRoute) {
+        destination = { workstation, affordance };
+        shortestRoute = distance;
+      }
+    }
+  }
+  return destination;
 }
 
 /** Distinct, obstacle-free waiting points near the office transit node. */
