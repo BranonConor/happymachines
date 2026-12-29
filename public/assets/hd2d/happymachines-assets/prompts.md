@@ -17,11 +17,20 @@ completion cue and Studio oak desk, is `#153428`, `#1c412c`, `#234d31`,
 off-palette pixels, visible bounds inclusive [9,10,121,118]. The [64,115]
 trunk anchor is provisional and not scene-tested.
 
-**QA blocked:** pxl trace reported 100% fidelity; lint reported 91 stray
-same-color pixels and six jagged corners. Density, anchoring and lighting
-beside a coworker are not established. The unchanged candidate stays
-showcase-only, not approval-ready or eligible for a room. No correction or
-asset promotion has been authorized.
+**QA blocked:** pxl trace reported 100% fidelity; lint reported 91 isolated
+low-contrast color pixels and six doubled corners. The lint's "orphan" rule
+detects isolated *colors inside opaque shapes*, not disconnected alpha.
+All 6,123 opaque pixels form one 8-connected component; there are no
+disconnected alpha islands to remove. Of the 91 color warnings, 68 occur
+above row 80 and 23 below. The marked review shows distributed canopy and
+trunk texture; some may be noisy, but automated removal could erase meaningful
+detail. Six thin-line corners also remain flagged. No pixels were changed:
+the candidate already has binary alpha and zero off-palette opaque pixels,
+and no deterministic correction was justified without repainting texture.
+This is not a clean lint result or proof that every mark is intentional.
+Density, anchoring and lighting beside a coworker are not established.
+The unchanged candidate stays showcase-only, not approval-ready or eligible
+for a room.
 
 ## Campus courtyard grove — review candidate, not scene-eligible
 

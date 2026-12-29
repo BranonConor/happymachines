@@ -6,6 +6,43 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### PixelLab tree warning review and massing trial
+
+The tree's pxl "orphan" finding is an isolated-color heuristic, not a count
+of detached opaque pixels: all 6,123 opaque pixels belong to one 8-connected
+component, so there are no alpha islands to remove. Sixty-eight of the 91
+flagged low-contrast color pixels lie above row 80, 23 below. The annotated
+image shows scattered canopy and trunk detail; some may be noise, but deleting
+them all would impose an unreviewed texture change. Six doubled thin-line
+corners also remain flagged. The candidate already has binary alpha and zero
+off-palette opaque pixels; this bounded correction assessment changed no
+pixels and does not claim clean lint or intentionality for every mark.
+
+The native, 3x nearest-neighbor and lint sheet is
+`files/campus-pixellab-tree-pilot/candidate-native-lint-review.png`; the
+sanctioned review-only showcase remains
+`files/campus-pixellab-showcase/pixellab-tree-showcase.png`. The native sheet
+includes approved actor and desk images as a pixel-size comparison, not a
+production-renderer fit test. The candidate remains room-ineligible; anchor,
+world-scale integration, lighting and occlusion are unverified. Source,
+prompt, palette, provisional anchor and hash are recorded in `prompts.md`
+and the manifest. No generation or spending occurred in this follow-up.
+Before asset approval, the unresolved lint marks and permitted in-renderer
+fit review need an explicit path through the existing approval policy; this
+is not a request to promote an asset that has not passed QA.
+
+A trial of two shared overhead rooflines is captured at
+`files/campus-massing-18/overview-16.png`. They read as thin trim rather
+than meaningful pavilion massing, so the trial was discarded instead of
+claiming a structural improvement. No other scene change was retained. The
+actual-renderer capture and campus route tests passed, but the separate
+camera-interruption assertion failed: campus-wheel drift was 16.68px against
+a 15px threshold. After removing the trial, it failed again at 16.50px;
+legacy wheel and drag were 0px, and campus drag 7.68px. The test notes a
+separate overview field-of-view transition, but this run does not establish
+whether the excess wheel drift is a regression or test-threshold sensitivity.
+No camera fix or supported-device performance claim is made.
+
 ### Concept-informed engineering and PixelLab pilot
 
 The new concept pack was inspected as visual direction only. Its third-party
