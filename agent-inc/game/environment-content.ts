@@ -4,6 +4,7 @@ import type { Point } from "./geometry";
 import { characterDefinitionById, hasCharacterDefinition } from "./character-definition-catalog";
 import { hasCharacterAppearance } from "./character-appearance-content";
 import type { CharacterPose, Facing, LiveNoticeActivity } from "./sprite-art";
+import { isDepartmentId, type DepartmentId } from "../../shared/company-organization";
 import { DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, type WorkstationActivityKeywords,
   type WorkstationTaskActivity } from "../../shared/world-activity.js";
 export { DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, type WorkstationActivityKeywords, type WorkstationTaskActivity }
@@ -316,6 +317,37 @@ export function geometryPlacementBounds(placement: EnvironmentGeometryPlacement)
 }
 
 export type EnvironmentFloorBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
+export type EnvironmentCampusAffordanceKind =
+  | "workstation" | "research-desk" | "design-table" | "review-station"
+  | "meeting-table" | "handoff-point" | "lounge" | "arrival" | "standing";
+export type EnvironmentCampusAction = "idle" | "work" | "read" | "talk" | "review" | "wait" | "cheer" | "handoff";
+export type EnvironmentCampusAffordance = {
+  id: string;
+  kind: EnvironmentCampusAffordanceKind;
+  workstationIds: readonly string[];
+  approach: EnvironmentPoint;
+  capacity: number;
+  supportedActions: readonly EnvironmentCampusAction[];
+};
+export type EnvironmentCampusZone = {
+  id: string;
+  label: string;
+  departmentIds: readonly DepartmentId[];
+  bounds: EnvironmentFloorBounds;
+  workstationIds: readonly string[];
+  affordances: readonly EnvironmentCampusAffordance[];
+};
+export type EnvironmentCampusConnector = {
+  id: string;
+  fromZoneId: string;
+  toZoneId: string;
+  from: EnvironmentPoint;
+  to: EnvironmentPoint;
+};
+export type EnvironmentCampus = {
+  zones: readonly EnvironmentCampusZone[];
+  connectors: readonly EnvironmentCampusConnector[];
+};
 
 /** Floor-space occupied by the coffee station's authored character-contact area. */
 export function coffeeCounterFootprintBounds(coffee: NonNullable<WorldEnvironmentDefinition["coffee"]>): EnvironmentFloorBounds {
@@ -493,6 +525,8 @@ export type WorldEnvironmentDefinition = {
   };
   /** Optional rest area. Seat groups are presentation zones; idle agents simply stay at work when omitted. */
   lounge?: { seatGroups: readonly { id: string; seats: readonly EnvironmentPoint[] }[]; sofas: readonly LoungeSofaDefinition[] };
+  /** Optional semantic campus map; it only describes existing room geometry and workstations. */
+  campus?: EnvironmentCampus;
   /** Shared namespaced layout for reusable lounge furniture and seating zones. */
   loungeRecipeId?: string;
   upgrades?: EnvironmentDecorativeUpgrades;
@@ -1253,6 +1287,7 @@ function validSpriteInteraction(value: EnvironmentSpritePlacement["interaction"]
   if (!value || !value.hitArea || !Array.isArray(value.hitArea.offset) || value.hitArea.offset.length !== 3 ||
       !value.hitArea.offset.every(Number.isFinite) || !Array.isArray(value.hitArea.size) || value.hitArea.size.length !== 2 ||
       !value.hitArea.size.every((dimension) => Number.isFinite(dimension) && dimension > 0)) return false;
+  // Accept the retired action in older custom packs, but scene inspection no longer executes it.
   if (value.affordance === "inspect") return (value.action === undefined || value.action === "open-team-update") &&
     typeof value.title === "string" && !!value.title.trim() && value.title.length <= 80 &&
     typeof value.description === "string" && !!value.description.trim() && value.description.length <= 500;
@@ -1544,7 +1579,8 @@ export type FloorLampStructureDefinition = {
   light: { y: number; zOffset: number; color: number; distance: number; decay: number };
 };
 /** Stable authored position and footprint for an environment rug. */
-export type RugPlacementDefinition = { id: string; position: EnvironmentPoint; size: readonly [number, number]; surfaceY?: number };
+export type RugPlacementDefinition = { id: string; position: EnvironmentPoint; size: readonly [number, number]; surfaceY?: number;
+  palette?: EnvironmentLoungeRugPalette };
 /** Previous shared rug height, retained when loading older room packs. */
 export const DEFAULT_LOUNGE_RUG_SURFACE_Y = 0.053;
 /** Lounge furniture is authored as placed sprite layers and a ground shadow. */
@@ -2036,6 +2072,95 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
     other.position.x === desk.position.x && other.position.z === desk.position.z));
   if (duplicateDeskPosition) invalidEnvironmentContent(`desks[${duplicateDeskPosition.id}].position`, `Environment ${environment.id} has duplicate workstation positions.`);
   const deskIds = new Set(desks.map(({ id }) => id));
+  if (environment.campus !== undefined) {
+    const campus = environment.campus;
+    const zones = campus?.zones;
+    const connectors = campus?.connectors;
+    if (!campus || !Array.isArray(zones) || zones.length < 3 || zones.length > 12 ||
+        !Array.isArray(connectors) || connectors.length < 2 || connectors.length > 32) {
+      invalidEnvironmentContent("campus", `Environment ${environment.id} campus needs 3–12 zones and 2–32 connectors.`);
+    }
+    const zoneIds = new Set<string>();
+    const assignedDesks = new Set<string>();
+    const affordanceIds = new Set<string>();
+    const validBounds = (bounds: EnvironmentFloorBounds) => !!bounds &&
+      [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].every(finite) &&
+      bounds.minX < bounds.maxX && bounds.minZ < bounds.maxZ &&
+      bounds.minX >= -room.halfWidth && bounds.maxX <= room.halfWidth &&
+      bounds.minZ >= room.back && bounds.maxZ <= room.front;
+    const inside = (point: EnvironmentPoint, bounds: EnvironmentFloorBounds) =>
+      point && finite(point.x) && finite(point.z) &&
+      point.x >= bounds.minX && point.x <= bounds.maxX && point.z >= bounds.minZ && point.z <= bounds.maxZ;
+    const affordanceKinds = new Set<EnvironmentCampusAffordanceKind>([
+      "workstation", "research-desk", "design-table", "review-station",
+      "meeting-table", "handoff-point", "lounge", "arrival", "standing",
+    ]);
+    const campusActions = new Set<string>(["idle", "work", "read", "talk", "review", "wait", "cheer", "handoff"]);
+    for (const [index, zone] of zones.entries()) {
+      const path = `campus.zones[${index}]`;
+      if (!zone || !/^[a-z][a-z0-9-]*$/.test(zone.id) || zoneIds.has(zone.id) ||
+          typeof zone.label !== "string" || !zone.label.trim() || zone.label.length > 80 ||
+          !validBounds(zone.bounds) || !Array.isArray(zone.departmentIds) || !zone.departmentIds.length ||
+          zone.departmentIds.some((id: unknown) => !isDepartmentId(id)) || new Set(zone.departmentIds).size !== zone.departmentIds.length ||
+          !Array.isArray(zone.workstationIds) || !zone.workstationIds.length ||
+          zone.workstationIds.some((id: unknown) => typeof id !== "string" || !deskIds.has(id) || assignedDesks.has(id)) ||
+          !Array.isArray(zone.affordances) || !zone.affordances.length) {
+        invalidEnvironmentContent(path, `Environment ${environment.id} has an invalid or duplicate campus zone.`);
+      }
+      zoneIds.add(zone.id);
+      for (const deskId of zone.workstationIds) assignedDesks.add(deskId);
+      const zoneDeskIds = new Set(zone.workstationIds);
+      const coveredDeskIds = new Set<string>();
+      for (const [affordanceIndex, affordance] of zone.affordances.entries()) {
+        const affordancePath = `${path}.affordances[${affordanceIndex}]`;
+        if (!affordance || !/^[a-z][a-z0-9-]*$/.test(affordance.id) || affordanceIds.has(affordance.id) ||
+            !affordanceKinds.has(affordance.kind) || !inside(affordance.approach, zone.bounds) ||
+            !Number.isInteger(affordance.capacity) || affordance.capacity < 1 ||
+            !Array.isArray(affordance.workstationIds) || !affordance.workstationIds.length ||
+            affordance.capacity > affordance.workstationIds.length ||
+            affordance.workstationIds.some((id: unknown) => typeof id !== "string" || !zoneDeskIds.has(id) || coveredDeskIds.has(id)) ||
+            !Array.isArray(affordance.supportedActions) || !affordance.supportedActions.length ||
+            affordance.supportedActions.some((action: unknown) => typeof action !== "string" || !campusActions.has(action)) ||
+            new Set(affordance.supportedActions).size !== affordance.supportedActions.length ||
+            (affordance.kind === "handoff-point"
+              ? affordance.capacity !== 2 || !affordance.supportedActions.includes("handoff")
+              : affordance.supportedActions.includes("handoff"))) {
+          invalidEnvironmentContent(affordancePath, `Environment ${environment.id} has an invalid or duplicate campus affordance.`);
+        }
+        affordanceIds.add(affordance.id);
+        for (const deskId of affordance.workstationIds) coveredDeskIds.add(deskId);
+      }
+      if (coveredDeskIds.size !== zoneDeskIds.size) {
+        invalidEnvironmentContent(`${path}.affordances`, `Environment ${environment.id} campus affordances must cover each zone workstation exactly once.`);
+      }
+    }
+    if (assignedDesks.size !== desks.length) {
+      invalidEnvironmentContent("campus.zones[].workstationIds",
+        `Environment ${environment.id} campus zones must assign every workstation exactly once.`);
+    }
+    for (let left = 0; left < zones.length; left++) {
+      for (let right = left + 1; right < zones.length; right++) {
+        const a = zones[left]!.bounds;
+        const b = zones[right]!.bounds;
+        if (Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) > 1e-6 &&
+            Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ) > 1e-6) {
+          invalidEnvironmentContent(`campus.zones[${right}].bounds`, `Environment ${environment.id} campus zones must not overlap.`);
+        }
+      }
+    }
+    const connectorIds = new Set<string>();
+    for (const [index, connector] of connectors.entries()) {
+      const path = `campus.connectors[${index}]`;
+      const from = zones.find(zone => zone.id === connector?.fromZoneId);
+      const to = zones.find(zone => zone.id === connector?.toZoneId);
+      if (!connector || !/^[a-z][a-z0-9-]*$/.test(connector.id) || connectorIds.has(connector.id) ||
+          !from || !to || from.id === to.id ||
+          !inside(connector.from, from.bounds) || !inside(connector.to, to.bounds)) {
+        invalidEnvironmentContent(path, `Environment ${environment.id} has an invalid or duplicate campus connector.`);
+      }
+      connectorIds.add(connector.id);
+    }
+  }
   const gameDeskIds = new Set([...desks].sort((left, right) => left.slot - right.slot)
     .slice(0, environment.defaultDeskCount).map(({ id }) => id));
   const liveSpritePlacements: readonly EnvironmentSpritePlacement[] =
@@ -2492,6 +2617,8 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
   if (environment.loungeRugs.some((rug) => !Array.isArray(rug.size) || rug.size.length !== 2 ||
       rug.size.some((dimension) => !finite(dimension) || dimension <= 0) ||
       (rug.surfaceY !== undefined && !finite(rug.surfaceY)) ||
+      (rug.palette !== undefined && (!rug.palette || !["base", "border", "field", "weaveLight", "weaveDark"]
+        .every(key => isColor(rug.palette![key as keyof EnvironmentLoungeRugPalette])))) ||
       Math.abs(rug.position.x) + rug.size[0] / 2 > room.halfWidth ||
       rug.position.z + rug.size[1] / 2 > room.front || rug.position.z - rug.size[1] / 2 < room.back)) {
     invalidEnvironmentContent("loungeRugs[]", `Environment ${environment.id} has a lounge rug outside its room bounds or with invalid dimensions.`);

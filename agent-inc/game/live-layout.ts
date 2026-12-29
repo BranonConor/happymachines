@@ -1,5 +1,5 @@
 import type { Point } from "./geometry";
-import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, workstationApproachPoint, type EnvironmentFloorBounds, type WorkstationDefinition, type WorkstationDecorationKind, type WorldEnvironmentDefinition } from "./environment-content";
+import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, workstationApproachPoint, type EnvironmentCampusAction, type EnvironmentCampusAffordance, type EnvironmentCampusAffordanceKind, type EnvironmentFloorBounds, type WorkstationDefinition, type WorkstationDecorationKind, type WorkstationPlacementDefinition, type WorldEnvironmentDefinition } from "./environment-content";
 
 export function assignLoungeSpots(idle: readonly boolean[], environment: WorldEnvironmentDefinition,
   reserved: readonly Point[] = []): (Point | null)[] {
@@ -67,6 +67,8 @@ type WalkableRect = EnvironmentFloorBounds;
 export type NavigationReservation = { point: Point; radius: number };
 
 function segmentEntersRect(from: Point, to: Point, rect: WalkableRect): boolean {
+  if (Math.max(from.x, to.x) <= rect.minX || Math.min(from.x, to.x) >= rect.maxX ||
+      Math.max(from.z, to.z) <= rect.minZ || Math.min(from.z, to.z) >= rect.maxZ) return false;
   let enter = 0;
   let leave = 1;
   const axes = [
@@ -115,7 +117,15 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
     !(from.x > rect.minX && from.x < rect.maxX && from.z > rect.minZ && from.z < rect.maxZ) &&
     !(to.x > rect.minX && to.x < rect.maxX && to.z > rect.minZ && to.z < rect.maxZ));
   const clear = (a: Point, b: Point) => blockers.every(rect => !segmentEntersRect(a, b, rect));
-  if (clear(from, to)) return [];
+  const orthogonalSegment = (a: Point, b: Point): Point[] | null => {
+    if (Math.abs(a.x - b.x) < 1e-8 || Math.abs(a.z - b.z) < 1e-8) return clear(a, b) ? [] : null;
+    for (const bend of [{ x: b.x, z: a.z }, { x: a.x, z: b.z }]) {
+      if (clear(a, bend) && clear(bend, b)) return [bend];
+    }
+    return null;
+  };
+  const direct = orthogonalSegment(from, to);
+  if (direct) return direct;
 
   const corners = blockers.flatMap(rect => [
     { x: rect.minX - inset, z: rect.minZ - inset },
@@ -131,17 +141,22 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
   const visited = points.map(() => false);
   distances[0] = 0;
 
+  // Manhattan distance is a consistent lower bound for these orthogonal edges.
   for (let step = 0; step < points.length; step++) {
     let current = -1;
     for (let index = 0; index < points.length; index++) {
-      if (!visited[index] && (current < 0 || distances[index] < distances[current])) current = index;
+      if (visited[index]) continue;
+      const estimate = distances[index] + Math.abs(points[index].x - to.x) + Math.abs(points[index].z - to.z);
+      const currentEstimate = current < 0 ? Number.POSITIVE_INFINITY :
+        distances[current] + Math.abs(points[current].x - to.x) + Math.abs(points[current].z - to.z);
+      if (current < 0 || estimate < currentEstimate) current = index;
     }
     if (current < 0 || !Number.isFinite(distances[current])) break;
     if (current === 1) break;
     visited[current] = true;
     for (let next = 0; next < points.length; next++) {
-      if (visited[next] || next === current || !clear(points[current], points[next])) continue;
-      const distance = distances[current] + Math.hypot(points[next].x - points[current].x, points[next].z - points[current].z);
+      if (visited[next] || next === current || !orthogonalSegment(points[current], points[next])) continue;
+      const distance = distances[current] + Math.abs(points[next].x - points[current].x) + Math.abs(points[next].z - points[current].z);
       if (distance < distances[next]) {
         distances[next] = distance;
         previous[next] = current;
@@ -155,8 +170,16 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
   const route: Point[] = [];
   for (let current = 1; current > 0; current = previous[current]) route.push(points[current]);
   route.reverse();
-  route.pop(); // The destination is already stored as the agent's target.
-  return route;
+  const axisRoute: Point[] = [];
+  let start = from;
+  for (const waypoint of route) {
+    const bends = orthogonalSegment(start, waypoint);
+    if (!bends) return null;
+    axisRoute.push(...bends, waypoint);
+    start = waypoint;
+  }
+  axisRoute.pop(); // The destination is already stored as the agent's target.
+  return axisRoute;
 }
 
 /** Route between destinations through the open aisle, then around authored floor footprints. */
@@ -174,6 +197,127 @@ export function routeThroughEnvironment(from: Point, to: Point,
     start = waypoint;
   }
   return route;
+}
+
+export function campusWorkstationDestination(sourceId: string, action: EnvironmentCampusAction,
+  affordanceKind: EnvironmentCampusAffordanceKind, reservedWorkstationIds: ReadonlySet<string>,
+  environment: WorldEnvironmentDefinition): { workstation: WorkstationPlacementDefinition; affordance: EnvironmentCampusAffordance } | null {
+  const campus = environment.campus;
+  const source = environment.desks.find(desk => desk.id === sourceId);
+  if (!campus || !source) return null;
+  const start = workstationApproachPoint(source);
+  let destination: { workstation: WorkstationPlacementDefinition; affordance: EnvironmentCampusAffordance } | null = null;
+  let shortestRoute = Number.POSITIVE_INFINITY;
+  for (const zone of campus.zones) for (const affordance of zone.affordances) {
+    if (affordance.kind !== affordanceKind || !affordance.supportedActions.includes(action) ||
+        affordance.capacity < 1) continue;
+    for (const workstationId of affordance.workstationIds) {
+      if (workstationId === sourceId || reservedWorkstationIds.has(workstationId)) continue;
+      const workstation = environment.desks.find(desk => desk.id === workstationId);
+      if (!workstation) continue;
+      const end = workstationApproachPoint(workstation);
+      const route = routeThroughEnvironment(start, end, environment);
+      if (route === null) continue;
+      const points = [start, ...route, end];
+      const distance = points.slice(1).reduce((total, point, index) =>
+        total + Math.abs(point.x - points[index]!.x) + Math.abs(point.z - points[index]!.z), 0);
+      if (distance < shortestRoute) {
+        destination = { workstation, affordance };
+        shortestRoute = distance;
+      }
+    }
+  }
+  return destination;
+}
+
+export type CampusHandoffDestination = {
+  affordance: EnvironmentCampusAffordance;
+  points: readonly [Point, Point];
+  routes: readonly [Point[], Point[]];
+};
+
+function handoffStagingPoints(affordance: EnvironmentCampusAffordance): readonly [Point, Point] {
+  return [
+    { x: affordance.approach.x - 0.48, z: affordance.approach.z },
+    { x: affordance.approach.x + 0.48, z: affordance.approach.z },
+  ];
+}
+
+function presentationPointIsClear(point: Point, environment: WorldEnvironmentDefinition,
+  blockedPoints: readonly Point[]): boolean {
+  const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
+  if (Math.abs(point.x) > environment.room.halfWidth - clearance ||
+      point.z < environment.room.back + clearance || point.z > environment.room.front - clearance) return false;
+  if (environmentFloorObstacleBounds(environment).some(rect =>
+    point.x > rect.minX - clearance && point.x < rect.maxX + clearance &&
+    point.z > rect.minZ - clearance && point.z < rect.maxZ + clearance)) return false;
+  return !blockedPoints.some(blocked => Math.hypot(point.x - blocked.x, point.z - blocked.z) < 0.62);
+}
+
+/** Reserve one authored two-person endpoint and safe routes for a confirmed, presentation-only handoff. */
+export function campusHandoffDestination(sources: readonly [Point, Point],
+  reservedEndpointIds: ReadonlySet<string>, environment: WorldEnvironmentDefinition,
+  reservations: readonly NavigationReservation[] = [], blockedPoints: readonly Point[] = []): CampusHandoffDestination | null {
+  const campus = environment.campus;
+  if (!campus) return null;
+  const leftIndex = sources[0].x <= sources[1].x ? 0 : 1;
+  const rightIndex = 1 - leftIndex;
+  let destination: CampusHandoffDestination | null = null;
+  let shortestRoute = Number.POSITIVE_INFINITY;
+  for (const zone of campus.zones) for (const affordance of zone.affordances) {
+    if (affordance.kind !== "handoff-point" || !affordance.supportedActions.includes("handoff") ||
+        affordance.capacity < 2 || reservedEndpointIds.has(affordance.id)) continue;
+    const [leftPoint, rightPoint] = handoffStagingPoints(affordance);
+    if (!presentationPointIsClear(leftPoint, environment, blockedPoints) ||
+        !presentationPointIsClear(rightPoint, environment, blockedPoints)) continue;
+    const leftRoute = routeThroughEnvironment(sources[leftIndex]!, leftPoint, environment, [
+      ...reservations, { point: rightPoint, radius: 0.3 },
+    ]);
+    if (leftRoute === null) continue;
+    const leftPathReservations: NavigationReservation[] = [
+      ...reservations,
+      ...[sources[leftIndex]!, ...leftRoute, leftPoint].map(point => ({ point, radius: 0.16 })),
+      { point: rightPoint, radius: 0.3 },
+    ];
+    const rightRoute = routeThroughEnvironment(sources[rightIndex]!, rightPoint, environment, leftPathReservations);
+    if (rightRoute === null) continue;
+    const routes: [Point[], Point[]] = [[], []];
+    routes[leftIndex] = leftRoute;
+    routes[rightIndex] = rightRoute;
+    const points: [Point, Point] = [leftPoint, rightPoint];
+    points[leftIndex] = leftPoint;
+    points[rightIndex] = rightPoint;
+    const distance = routes.reduce((total, route, index) => {
+      const start = sources[index]!;
+      const path = [start, ...route, points[index]!];
+      return total + path.slice(1).reduce((sum, point, pathIndex) =>
+        sum + Math.abs(point.x - path[pathIndex]!.x) + Math.abs(point.z - path[pathIndex]!.z), 0);
+    }, 0);
+    if (distance < shortestRoute || distance === shortestRoute &&
+        affordance.id < (destination?.affordance.id ?? "\uffff")) {
+      destination = { affordance, points, routes };
+      shortestRoute = distance;
+    }
+  }
+  return destination;
+}
+
+/** Distinct, obstacle-free waiting points near the office transit node. */
+export function visualCommuteQueuePoints(environment: WorldEnvironmentDefinition, count: number): Point[] {
+  const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
+  const obstacles = environmentFloorObstacleBounds(environment);
+  const node = { x: -environment.room.halfWidth + .15, z: environment.room.back + 1.9 };
+  const candidates: Point[] = [];
+  for (let x = -environment.room.halfWidth + .65; x <= -environment.room.halfWidth + 3; x += .65) {
+    for (let z = environment.room.back + .65; z <= environment.room.front - .65; z += .65) {
+      if (obstacles.some(rect => x > rect.minX - clearance && x < rect.maxX + clearance &&
+        z > rect.minZ - clearance && z < rect.maxZ + clearance)) continue;
+      candidates.push({ x, z });
+    }
+  }
+  candidates.sort((a, b) => Math.hypot(a.x - node.x, a.z - node.z) - Math.hypot(b.x - node.x, b.z - node.z)
+    || a.z - b.z || a.x - b.x);
+  return candidates.slice(0, count);
 }
 
 /**
@@ -233,6 +377,51 @@ export function environmentNavigationIssues(environment: WorldEnvironmentDefinit
     path: `desks[${unreachable[0]}].approachPoint`,
     message: `Environment ${environment.id} has workstations without safe routes between every workstation pair: ${unreachable.join(", ")}.`,
   }] : [];
+  const campus = environment.campus;
+  if (campus) {
+    const connected = new Map(campus.zones.map(zone => [zone.id, new Set<string>()]));
+    campus.connectors.forEach((connector, index) => {
+      if (routeThroughEnvironment(connector.from, connector.to, environment) === null) {
+        issues.push({
+          path: `campus.connectors[${index}]`,
+          message: `Environment ${environment.id} campus connector "${connector.id}" has no safe route.`,
+        });
+        return;
+      }
+      connected.get(connector.fromZoneId)?.add(connector.toZoneId);
+      connected.get(connector.toZoneId)?.add(connector.fromZoneId);
+    });
+    const start = campus.zones[0]?.id;
+    const reached = new Set(start ? [start] : []);
+    const queue = [...reached];
+    for (let index = 0; index < queue.length; index++) {
+      for (const neighbor of connected.get(queue[index]!) ?? []) {
+        if (reached.has(neighbor)) continue;
+        reached.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+    const disconnected = campus.zones.filter(zone => !reached.has(zone.id));
+    if (disconnected.length) {
+      issues.push({
+        path: "campus.connectors",
+        message: `Environment ${environment.id} campus zones are disconnected: ${disconnected.map(zone => zone.id).join(", ")}.`,
+      });
+    }
+    for (const zone of campus.zones) for (const affordance of zone.affordances) {
+      if (affordance.kind !== "handoff-point" || !affordance.supportedActions.includes("handoff")) continue;
+      const points = handoffStagingPoints(affordance);
+      const unreachableDesk = environment.desks.find(desk => points.some(point =>
+        !presentationPointIsClear(point, environment, []) ||
+        routeThroughEnvironment(workstationApproachPoint(desk), point, environment) === null));
+      if (unreachableDesk) {
+        issues.push({
+          path: `campus.zones[${zone.id}].affordances[${affordance.id}]`,
+          message: `Environment ${environment.id} handoff point "${affordance.id}" is not safely reachable from every workstation.`,
+        });
+      }
+    }
+  }
   for (const target of unreachablePresentationTargets(environment)) {
     issues.push({
       path: target.path,

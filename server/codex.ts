@@ -276,54 +276,6 @@ export class CodexAppServerSession implements LiveSession {
 
   sessionId = "";
 
-  /**
-   * Ask Codex for a one-off plan suggestion in an isolated, disposable context.
-   * Never resume or append to a worker's thread: planning sees only the bounded
-   * meeting data supplied in the prompt and cannot access a repository.
-   */
-  static async samplePlan(options: { model: string; token: string; getToken: () => Promise<string>;
-    prompt: string; credentialDirectory: string }): Promise<string> {
-    // Keep this run outside the agents' repositories, conversation history, and
-    // normal Codex configuration. The permission callback rejects any tool call.
-    const privateRoot = await mkdtemp(join(tmpdir(), "happymachines-plan-"));
-    const workspace = join(privateRoot, "workspace");
-    const codexHome = join(privateRoot, "codex-home");
-    let client: CodexAppServerSession | undefined;
-    try {
-      await chmod(privateRoot, 0o700);
-      await mkdir(workspace, { mode: 0o700 });
-      client = await CodexAppServerSession.start({ cwd: workspace, model: options.model, token: options.token,
-        getToken: options.getToken, permission: async () => ({ kind: "reject", feedback: "Plan suggestions cannot use tools." }),
-        developerInstructions: "This is a one-off team-plan suggestion. You have no tools. Use only the supplied meeting data. Do not claim work was performed or reveal private reasoning. Return only the requested JSON object.",
-        access: "read", codexHome, credentialDirectory: options.credentialDirectory });
-      const response = await new Promise<string>((resolve, reject) => {
-        let content = "";
-        let settled = false;
-        const timer = setTimeout(() => finish(new Error("The plan suggestion took too long. Try again or draft tasks from action items.")), 45_000);
-        const finish = (error?: Error) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          unsubscribe();
-          if (error) reject(error);
-          else resolve(content.trim());
-        };
-        const unsubscribe = client!.onEvent(event => {
-          if (event.type === "assistant.message_delta") content += event.data.deltaContent;
-          else if (event.type === "assistant.message") content = event.data.content;
-          else if (event.type === "session.error") finish(new Error(event.data.message || "Codex could not draft a team plan."));
-          else if (event.type === "session.idle") finish();
-        });
-        void client!.send(options.prompt).catch(error => finish(error instanceof Error ? error : new Error(String(error))));
-      });
-      if (!response) throw new Error("Codex returned no plan suggestion. Try again or draft tasks from action items.");
-      return response.slice(0, 20_000);
-    } finally {
-      await client?.disconnect().catch(() => {});
-      await rm(privateRoot, { recursive: true, force: true }).catch(() => {});
-    }
-  }
-
   /** Run a read-only review in its own disposable Codex home and empty workspace. */
   static async sampleReview(options: { model: string; token: string; getToken: () => Promise<string>;
     prompt: string; credentialDirectory: string }): Promise<string> {

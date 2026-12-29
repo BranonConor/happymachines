@@ -101,6 +101,7 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
           await page.getByRole("button", { name: "Open Overview" }).click();
           const panel = page.locator("#workspace-navigation");
+          await panel.getByRole("tab", { name: "Profile", exact: true }).click();
           assert.doesNotMatch(await panel.innerText(), /unencrypted|plaintext|storage consent/i);
           const chatgptStart = panel.getByRole("button", { name: "Continue with ChatGPT" });
           await panel.getByRole("alert").getByText(/Provider sign-in is unavailable/).waitFor();
@@ -143,9 +144,10 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           serverForgotAttempt = true;
           await page.reload({ waitUntil: "domcontentloaded" });
           await page.getByRole("button", { name: "Open Overview" }).click();
+          await panel.getByRole("tab", { name: "Profile", exact: true }).click();
           await panel.getByText(/sign-in outcome is unknown because the server no longer has this attempt/i).waitFor();
-          assert.equal(await panel.getByText("Account A", { exact: true }).count(), 1);
-          assert.equal(await panel.getByText("Account B", { exact: true }).count(), 1);
+          assert.equal(await panel.getByText("Account A", { exact: true }).count(), 2);
+          assert.equal(await panel.getByText("Account B", { exact: true }).count(), 2);
           assert.equal(await chatgptStart.isDisabled(), true);
           const acknowledge = panel.getByRole("button", { name: "Acknowledge unknown outcome" });
           await acknowledge.focus();
@@ -172,10 +174,11 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           assert.equal(connectRequests[2].path, "/api/connections/chatgpt/start");
           assert.deepEqual(connectRequests[3], { path: "/api/connections/claude/connect",
             body: { token: claudeToken } });
-          const overflow = await panel.locator(".overview-model").first().evaluate(element =>
+          const overflow = await panel.locator('[role="tabpanel"]:visible .overview-model').first().evaluate(element =>
             [...element.querySelectorAll("*")].filter(child => child.getBoundingClientRect().right > element.getBoundingClientRect().right + 1)
               .map(child => `${child.tagName}.${child.className}: ${Math.round(child.getBoundingClientRect().right - element.getBoundingClientRect().right)}px`));
           assert.deepEqual(overflow, [], `Connected accounts fits at ${width}px`);
+          await panel.getByRole("tab", { name: "Settings", exact: true }).click();
           await panel.getByRole("button", { name: "Add a model profile" }).click();
           assert.match(await panel.innerText(), /Changing the default affects new agents only/);
           await panel.getByRole("radio", { name: /ChatGPT/ }).check();
@@ -221,7 +224,7 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           await model.click();
           await page.getByRole("option", { name: "Model B", exact: true }).click();
           assert.equal(await save.isEnabled(), true);
-          assert.ok(await panel.locator(".overview-model-form").last().evaluate(element =>
+          assert.ok(await panel.locator('[role="tabpanel"]:visible .overview-model-form').last().evaluate(element =>
             element.scrollWidth <= element.clientWidth), `Form fits at ${width}px`);
           await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/model-profile")), save.click()]);
           assert.deepEqual(requests, ["account-a", "account-b", "account-b", "account-b", "account-a", "account-b"]);

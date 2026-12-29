@@ -87,6 +87,41 @@ test("manual startup serves a saved errored agent without starting the provider 
     });
     assert.equal(state.agents[0].sessionConnection, "paused");
     assert.equal(state.agents[0].activity, "Saved provider error");
+    for (const route of ["meeting-create", "meeting-advance", "meeting-cancel", "meeting-draft-plan",
+      "meeting-draft-save", "meeting-finish", "meeting-start-followups"]) {
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const post = request(`http://127.0.0.1:${port}/api/${route}`, {
+          method: "POST", headers: { cookie, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" },
+        }, response => { response.resume(); response.on("end", () => resolve(response.statusCode)); });
+        post.on("error", reject);
+        post.end("{}");
+      });
+      assert.equal(status, 404, `${route} must no longer be accessible`);
+    }
+    const saveTeam = (body: object) => new Promise<{ status: number | undefined; body: {
+      error?: string; personas?: { id: string; teamMemberIds?: string[] }[];
+    } }>((resolve, reject) => {
+      const post = request(`http://127.0.0.1:${port}/api/persona-delegation-team`, {
+        method: "POST", headers: { cookie, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" },
+      }, response => {
+        let data = "";
+        response.setEncoding("utf8");
+        response.on("data", chunk => { data += chunk; });
+        response.on("end", () => { try { resolve({ status: response.statusCode, body: JSON.parse(data) }); } catch (error) { reject(error); } });
+      });
+      post.on("error", reject);
+      post.end(JSON.stringify(body));
+    });
+    const selected = await saveTeam({ personaId: "agent-1", memberIds: [], expectedMembers: null });
+    assert.equal(selected.status, 200);
+    assert.deepEqual(selected.body.personas?.find(persona => persona.id === "agent-1")?.teamMemberIds, []);
+    const stale = await saveTeam({ personaId: "agent-1", memberIds: null, expectedMembers: null });
+    assert.equal(stale.status, 422);
+    assert.match(stale.body.error ?? "", /changed elsewhere/);
+    assert.equal((await saveTeam({ personaId: "agent-1", memberIds: null, expectedMembers: "invalid" })).status, 422);
+    const legacy = await saveTeam({ personaId: "agent-1", memberIds: null });
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.body.personas?.find(persona => persona.id === "agent-1")?.teamMemberIds, undefined);
     const failure = await new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
       const post = request(`http://127.0.0.1:${port}/api/model-default`, {
         method: "POST", headers: { cookie, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" },

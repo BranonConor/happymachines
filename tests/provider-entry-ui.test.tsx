@@ -407,6 +407,7 @@ test("profile sign-out returns to login and the same click opens a native provid
             try {
               await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
               await page.getByRole("button", { name: "Open Overview", exact: true }).click();
+              await page.getByRole("tab", { name: "Profile", exact: true }).click();
               const profile = page.getByRole("region", { name: "Profile and account" });
               await profile.waitFor({ state: "visible" });
               await profile.getByText("Fixture User", { exact: true }).waitFor();
@@ -431,6 +432,7 @@ test("profile sign-out returns to login and the same click opens a native provid
               assert.equal(starts, 1);
               assert.equal(await page.getByRole("heading", { name: "Connect ChatGPT" }).count(), 0);
               await page.getByRole("button", { name: "Open Overview", exact: true }).click();
+              await page.getByRole("tab", { name: "Profile", exact: true }).click();
               await profile.getByRole("button", { name: "Disconnect Other GitHub" }).click();
               await page.getByRole("alert").getByText(/GitHub could not confirm token revocation/).waitFor();
               assert.equal(accounts[0].id, "account-a");

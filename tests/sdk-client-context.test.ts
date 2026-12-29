@@ -118,9 +118,9 @@ test("SDK operations retain the immutable client context selected for each profi
     assert.equal(sessionA.sessionId, "account-a-session");
     assert.equal(sessionB.sessionId, "account-b-session");
     await adapter.resume(sessionA.sessionId, workspace, permission, undefined, undefined, undefined, a);
+    await sessionA.send("Account A fixture");
     await adapter.probe(b);
     assert.deepEqual(await adapter.listModels(b), [{ id: "model-account-b", name: "account-b" }]);
-    assert.deepEqual(await adapter.draftMeetingPlan(a, "plan"), []);
     assert.equal((await adapter.reviewTaskDiff(b, "review")).outcome, "inconclusive");
     await adapter.deleteSession(sessionA.sessionId, a);
     const callsA = clients.get(a.id)!.calls;
@@ -230,7 +230,6 @@ test("GitHub Copilot account operations route models and sessions to the selecte
     await session.send("plan");
     assert.ok(events.includes("assistant.message"));
     assert.ok(events.includes("session.idle"));
-    await adapter.draftMeetingPlan(accountProfile, "plan");
     await adapter.reviewTaskDiff(other, "review");
     await adapter.deleteSession("existing-session", other);
     for (const [id, client] of clients) {

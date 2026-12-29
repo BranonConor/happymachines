@@ -20,6 +20,7 @@ import { openPrivateConnectionStore } from "./connection-ownership.js";
 import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction, CONNECTION_STORAGE_POLICY } from "./connection-actions.js";
 import { listWorktreeBranches, readWorktreeDiff, validateOwnedResearchWorktree } from "./repository.js";
+import { staticPathForRequest } from "./static-routes.js";
 import type { NewAgentProfile } from "./types.js";
 import { LIVE_OFFICE_ENVIRONMENT, validateEnvironmentAssetReferences, validateEnvironmentDefinition, type WorldEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
@@ -291,6 +292,21 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (url.pathname === "/api/state" && request.method === "GET") return json(response, 200, room.state);
+      if (url.pathname === "/api/company-experience" && request.method === "POST") {
+        const body = await payload(request);
+        if (body.mode !== "legacy" && body.mode !== "ceo" ||
+          body.ceoAgentId !== undefined && body.ceoAgentId !== null && typeof body.ceoAgentId !== "string") {
+          throw new Error("Choose the legacy or CEO company experience and a valid CEO agent.");
+        }
+        await room.setCompanyExperience(body.mode, body.ceoAgentId);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/company-provisioning" && request.method === "POST") {
+        const body = await payload(request);
+        if (typeof body.enabled !== "boolean") throw new Error("Choose whether CEO worker provisioning is on or off.");
+        await room.setCompanyProvisioningEnabled(body.enabled);
+        return json(response, 200, room.state);
+      }
       if (url.pathname === "/api/team-concurrency" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.value !== "number" || !Number.isInteger(body.value)) {
@@ -703,59 +719,6 @@ const server = createServer(async (request, response) => {
         await room.retryQueuedPrompt(body.agentId, body.requestId);
         return json(response, 200, room.state);
       }
-      if (url.pathname === "/api/meeting-create" && request.method === "POST") {
-        const body = await payload(request);
-        await room.createMeeting(body as Parameters<typeof room.createMeeting>[0]);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-advance" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string" || body.handoffText !== undefined && typeof body.handoffText !== "string" ||
-          typeof body.requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.requestId)) {
-          throw new Error("Choose a meeting and an optional approved excerpt.");
-        }
-        await room.advanceMeeting(body.meetingId, body.handoffText as string | undefined, body.requestId);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-cancel" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string") throw new Error("Choose a meeting to cancel.");
-        await room.cancelMeeting(body.meetingId);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-draft-plan" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string") throw new Error("Choose a completed team conversation.");
-        const tasks = await room.draftMeetingPlan(body.meetingId);
-        return json(response, 200, { tasks });
-      }
-      if (url.pathname === "/api/meeting-draft-save" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string" || typeof body.revision !== "number" ||
-          typeof body.summary !== "string" || !Array.isArray(body.owners)) {
-          throw new Error("Provide a handoff draft and revision.");
-        }
-        await room.saveMeetingDraft(body.meetingId, body.revision, body.summary,
-          body.owners as { agentId: string; task: string; dependsOn?: string[] }[]);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-finish" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string" || typeof body.summary !== "string" ||
-          !Array.isArray(body.owners)) throw new Error("Provide a meeting decision and owners.");
-        await room.finishMeeting(body.meetingId, body.summary,
-          body.owners as { agentId: string; task: string; dependsOn?: string[] }[]);
-        return json(response, 200, room.state);
-      }
-      if (url.pathname === "/api/meeting-start-followups" && request.method === "POST") {
-        const body = await payload(request);
-        if (typeof body.meetingId !== "string" ||
-          (body.onlyUnapproved !== undefined && typeof body.onlyUnapproved !== "boolean")) {
-          throw new Error("Choose a completed handoff and a valid start option.");
-        }
-        await room.startMeetingFollowUps(body.meetingId, body.onlyUnapproved === true ? "unapproved" : undefined);
-        return json(response, 200, room.state);
-      }
       if (url.pathname === "/api/meeting-followup-retry" && request.method === "POST") {
         const body = await payload(request);
         if (typeof body.meetingId !== "string" || typeof body.agentId !== "string" ||
@@ -911,6 +874,9 @@ const server = createServer(async (request, response) => {
           typeof body.artId !== "number" || typeof body.workingStyle !== "string" ||
           body.appearanceId !== undefined && typeof body.appearanceId !== "string" ||
           body.characterDefinitionId !== undefined && typeof body.characterDefinitionId !== "string" ||
+          body.homeDepartmentId !== undefined && body.homeDepartmentId !== null && typeof body.homeDepartmentId !== "string" ||
+          body.capabilities !== undefined && (!Array.isArray(body.capabilities) ||
+            !body.capabilities.every(item => typeof item === "string")) ||
           !Array.isArray(body.specialties) || !body.specialties.every(item => typeof item === "string") ||
           typeof body.title !== "string" || typeof body.rank !== "string" ||
           typeof body.instructions !== "string") throw new Error("Invalid persona profile.");
@@ -918,18 +884,22 @@ const server = createServer(async (request, response) => {
           name: body.name, artId: body.artId,
           ...(typeof body.appearanceId === "string" ? { appearanceId: body.appearanceId } : {}),
           ...(typeof body.characterDefinitionId === "string" ? { characterDefinitionId: body.characterDefinitionId } : {}),
+          ...(body.homeDepartmentId !== undefined ? { homeDepartmentId: body.homeDepartmentId } : {}),
+          ...(Array.isArray(body.capabilities) ? { capabilities: body.capabilities } : {}),
           instructions: body.instructions, workingStyle: body.workingStyle,
           specialties: body.specialties as string[], title: body.title, rank: body.rank
         });
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/persona-delegation-team" && request.method === "POST") {
-        const { personaId, memberIds } = await payload(request);
+        const { personaId, memberIds, expectedMembers } = await payload(request);
         if (typeof personaId !== "string" || memberIds !== null &&
-          (!Array.isArray(memberIds) || !memberIds.every(id => typeof id === "string"))) {
+          (!Array.isArray(memberIds) || !memberIds.every(id => typeof id === "string")) ||
+          expectedMembers !== undefined && expectedMembers !== null &&
+          (!Array.isArray(expectedMembers) || !expectedMembers.every(id => typeof id === "string"))) {
           throw new Error("Choose a manager and a list of teammates.");
         }
-        await room.setDelegationTeam(personaId, memberIds as string[] | null);
+        await room.setDelegationTeam(personaId, memberIds as string[] | null, expectedMembers as string[] | null | undefined);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/persona-guidance" && request.method === "GET") {
@@ -1095,9 +1065,7 @@ const server = createServer(async (request, response) => {
       return json(response, 404, { error: "Unknown API route." });
     }
     if (request.method !== "GET" || url.pathname.includes("..")) return json(response, 404, { error: "Not found." });
-    const appRoute = url.pathname.replace(/\/$/, "") || "/";
-    const staticPath = appRoute === "/" || appRoute === "/design" || appRoute === "/workbench"
-      ? "/index.html" : url.pathname;
+    const staticPath = staticPathForRequest(url.pathname);
     const file = resolve(staticDir, `.${staticPath}`);
     if (!file.startsWith(staticDir + "/")) return json(response, 404, { error: "Not found." });
     try {

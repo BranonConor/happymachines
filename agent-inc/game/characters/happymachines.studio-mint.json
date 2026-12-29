@@ -40,6 +40,7 @@
         "render": { "width": 0.95, "height": 1.32, "y": 0.67, "z": 0 },
         "idle": {
           "assetId": "teammate-mint-work-typing-review-01",
+          "front": { "row": 0, "column": 0 },
           "grid": { "frameWidth": 48, "frameHeight": 48, "columns": 4, "rows": 5 },
           "frames": {
             "left": { "row": 0, "column": 3 },

@@ -44,6 +44,7 @@ test("work details appear before the single visible reply for a completed turn",
   const [request, trace, response] = ["Please check the project.", "Work details", "I found a missing check."].map(label => html.indexOf(label));
   assert.ok(request >= 0 && request < trace && trace < response);
   assert.equal(html.match(/I found a missing check\./g)?.length, 1);
+  assert.match(html, /<canvas[^>]*class="message-headshot"/);
   assert.ok(response < html.indexOf("What would you do next?"));
   assert.match(html, /I would add a project check\.<\/p>(?:<\/div>)*$/);
   assert.doesNotMatch(html, /Make the requested changes|Awaiting your review/);

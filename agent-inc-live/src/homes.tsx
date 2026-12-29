@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import { drawAgent, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import type { CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import { ResidentSprite } from "./resident-sprite";
 import "./homes.css";
 
 type Resident = { slot: number; name: string; session: string; appearance: CharacterAppearanceRef; characterId: string };
@@ -28,36 +29,6 @@ function HomeFurniture({ slot }: { slot: number }) {
     return () => { disposed = true; };
   }, [slot]);
   return <span ref={props} />;
-}
-
-function ResidentSprite({ appearance, characterId }: { appearance: CharacterAppearanceRef; characterId: string }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    const canvas = ref.current;
-    const context = canvas?.getContext("2d");
-    if (!canvas || !context) return;
-    let disposed = false;
-    canvas.width = 32;
-    canvas.height = 40;
-    void Promise.all([import("../../agent-inc/game/character-content"), import("../../agent-inc/game/authored-character-art")])
-      .then(async ([{ characterDefinitionById }, { loadAuthoredCharacterArt }]) => {
-        const definition = characterDefinitionById(characterId);
-        if (!definition.spriteArt) {
-          if (!disposed) drawAgent(context, appearance, "idle", "right");
-          return;
-        }
-        const art = await loadAuthoredCharacterArt(definition.spriteArt);
-        try {
-          if (disposed) return;
-          const image = art.idle.right.image as HTMLCanvasElement;
-          canvas.width = image.width;
-          canvas.height = image.height;
-          context.drawImage(image, 0, 0);
-        } finally { art.dispose(); }
-      }).catch(error => console.warn("Could not load home resident art", error));
-    return () => { disposed = true; };
-  }, [appearance, characterId]);
-  return <canvas ref={ref} width={32} height={40} className="home-resident" />;
 }
 
 function sendPacket(layer: SVGSVGElement, from: Point, to: Point) {

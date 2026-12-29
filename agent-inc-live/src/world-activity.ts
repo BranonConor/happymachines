@@ -1,8 +1,7 @@
 import { DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, type WorkstationActivityKeywords, type WorkstationTaskActivity,
   type WorldWorkstationNotice } from "../../shared/world-activity.js";
 import type { AgentTaskEventType } from "../../shared/agent-task-events.js";
-import type { WorldActorActivitySnapshot, WorldActivityIntent, WorldRecoveryCue, WorldTaskActivitySnapshot,
-  WorldTeamDeskNotice } from "./world-activity-contract";
+import type { WorldActorActivitySnapshot, WorldActivityIntent, WorldRecoveryCue, WorldTaskActivitySnapshot } from "./world-activity-contract";
 
 export type { WorldActivityIntent } from "./world-activity-contract";
 type RecoveryCue = WorldRecoveryCue;
@@ -64,7 +63,7 @@ const TASK_EVENT_CUE: Record<AgentTaskEventType, TaskEventCue> = {
   "task.completed": "ignore",
   "task.cancelled": "ignore",
   "task.failed": "blocked",
-  "delegation.proposed": "delegating",
+  "delegation.proposed": "ignore",
   "delegation.dismissed": "thinking",
   "task.interrupted": "blocked",
   "task.overlap.detected": "blocked",
@@ -131,7 +130,7 @@ function noticeForTask(task: WorldTaskActivitySnapshot, keywords: WorkstationAct
   if (latestEvent) {
     const cue = TASK_EVENT_CUE[latestEvent.type];
     if (cue === "tool") return noticeForLabel(latestEvent.summary, keywords);
-    if (cue !== "ignore") return cue;
+    if (cue && cue !== "ignore") return cue;
   }
   // A running task between tool calls is waiting on the model. Historical
   // completed tools are useful in the transcript, but not as current scene state.
@@ -146,10 +145,6 @@ function latestTaskEvent(task: WorldTaskActivitySnapshot, type?: string): WorldT
   }, undefined);
 }
 
-const teamWorkstationNotice: Record<WorldTeamDeskNotice, WorldWorkstationNotice> = {
-  attention: "blocked", review: "review", result: "complete", working: "delegating", queued: "delegating",
-};
-
 /**
  * Deterministically projects the current provider-neutral actor snapshot into
  * the small set of scene intents. A reconnect can always rebuild this from
@@ -157,9 +152,6 @@ const teamWorkstationNotice: Record<WorldTeamDeskNotice, WorldWorkstationNotice>
  */
 export function projectWorldActivity(actor: WorldActorActivitySnapshot,
   now = Date.now(), task?: WorldTaskActivitySnapshot, keywords: WorkstationActivityKeywords = DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS): WorldActivityIntent {
-  // Work from a teammate can light the manager's desk while the manager is
-  // idle. This cue never changes the manager's presence or recovery state.
-  const teamNotice = actor.status === "idle" && actor.teamTone ? teamWorkstationNotice[actor.teamTone] : null;
   if (actor.status === "offline") return {
     presence: "away", workstationNotice: "blocked", recoveryCue: "disconnected",
   };
@@ -175,19 +167,18 @@ export function projectWorldActivity(actor: WorldActorActivitySnapshot,
         return { presence: "blocked", workstationNotice: "blocked", recoveryCue };
       }
       if (task.status === "completed") {
-        // Celebration is temporary. A teammate waiting on a person takes
-        // precedence while the manager is idle.
-        if (teamNotice === "blocked" || teamNotice === "review") {
-          return { presence: "waiting", workstationNotice: teamNotice, recoveryCue: null };
+        if (task.needsHumanAttention) {
+          return { presence: "waiting", workstationNotice: "review", recoveryCue: null };
         }
+        // Celebration is temporary; the task's own review remains visible.
         const expiresAt = endedAt === undefined ? undefined : endedAt + 6_000;
         if (endedAt !== undefined && expiresAt !== undefined && now >= endedAt && now < expiresAt) {
           return { presence: "waiting", workstationNotice: "complete", recoveryCue: null,
             characterCue: "celebrating", refreshAt: expiresAt };
         }
-        return { presence: "waiting", workstationNotice: task.needsHumanAttention ? "review" : teamNotice, recoveryCue: null };
+        return { presence: "waiting", workstationNotice: task.needsHumanAttention ? "review" : null, recoveryCue: null };
       }
-      return { presence: "waiting", workstationNotice: teamNotice, recoveryCue: null };
+      return { presence: "waiting", workstationNotice: null, recoveryCue: null };
     }
   }
   const latestEvent = task ? latestTaskEvent(task) : undefined;
@@ -219,7 +210,7 @@ export function projectWorldActivity(actor: WorldActorActivitySnapshot,
   if (taskNotice) return { presence: taskNotice === "blocked" ? "blocked" :
     actor.status === "thinking" || taskNotice === "thinking" ? "thinking" : "working",
     workstationNotice: taskNotice, recoveryCue: null };
-  if (actor.status === "idle") return { presence: "waiting", workstationNotice: teamNotice, recoveryCue: null };
+  if (actor.status === "idle") return { presence: "waiting", workstationNotice: null, recoveryCue: null };
   if (actor.status === "thinking") {
     const delegation = actor.activity === "Helpers at work";
     const recent = actor.recentTool;

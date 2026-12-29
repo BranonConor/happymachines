@@ -158,13 +158,6 @@ account. The interface uses ChatGPT plan consent; identity-only grants cannot ru
 this engine. Codex's command environment policy is explicitly configured to keep
 token-named variables such as `ACCESS_TOKEN` out of shell tool subprocesses.
 
-Team plan suggestions use a separate disposable Codex home and empty temporary
-workspace. The prompt contains only the bounded meeting context; the planner has
-no registered HappyMachines tools, starts in a read-only sandbox, and rejects
-permission requests. This path is used even if a participant already has a saved
-Codex conversation, so planning never resumes or adds messages to a worker's live
-thread and never needs that worker's repository access.
-
 ## Claude Code / Agent SDK
 
 The existing Claude Code implementation accepts a separate setup token and stores the
@@ -176,7 +169,7 @@ unsupported or out-of-scope requests are denied, and managed approval is not
 bypassed. Claude also receives HappyMachines' in-process repository research and access-request
 tools, plus web search when it is configured. Repository research is read-only
 and limited to a matching grant; access requests record a request for the user
-and never grant access themselves. Meeting turns cannot call these tools. When a
+and never grant access themselves. When a
 repository assignment changes, HappyMachines closes the idle SDK query and
 resumes its conversation with the newly derived sandbox settings and working
 directory. Codex and Claude still

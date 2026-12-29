@@ -79,7 +79,11 @@
 .activity-title-row h2 { flex: 1; }
 .chat-status { margin-left: auto; }
 .chat-options { position: relative; flex: none; }
-.activity-attention { position: absolute; top: -9px; right: -8px; box-sizing: border-box; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 3px; }
+.agent-unread-dot, .agent-unread-pulse { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
+.agent-unread-pulse { position: absolute; top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--background); }
+.agent-unread-pulse::after { content: ""; position: absolute; inset: -3px; border: 1px solid var(--primary); border-radius: 50%; animation: agent-unread-pulse 2.4s ease-out infinite; }
+@keyframes agent-unread-pulse { 0% { transform: scale(.65); opacity: .8; } 80%, 100% { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .agent-unread-pulse::after { animation: none; opacity: 0; } }
 .agents-empty { display: grid; justify-items: start; gap: 8px; }
 .agents-empty p { margin: 0; }
 .agents-empty button { margin-top: 6px; cursor: pointer; }
@@ -89,7 +93,6 @@
   position: relative;
 }
 .live-shell .add-agent-button { margin-right: 0; cursor: pointer; }
-.live-shell .add-agent-button:disabled { opacity: .5; cursor: not-allowed; }
 .live-shell .desk-add { position: absolute; z-index: 3; transform: translate(-50%, -50%); cursor: pointer; }
 .live-shell .keyboard-agent-actions { position: absolute; z-index: 2; pointer-events: none; }
 .live-shell .keyboard-agent-actions:focus-within { z-index: 3; }
@@ -154,7 +157,10 @@
 .access-details .ui-toggle-row { margin-top: 6px; }
 .permission-buttons button:disabled { opacity: .5; cursor: not-allowed; }
 .worker-avatar { width: 42px; height: 42px; overflow: hidden; }
-.worker-avatar img { width: 100%; height: 100%; }
+.worker-avatar img, .worker-avatar canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+.message-headshot { width: 24px; height: 24px; image-rendering: pixelated; }
+.former-headshot { width: 36px; height: 36px; image-rendering: pixelated; }
+.profile-headshot { width: 42px; height: 42px; image-rendering: pixelated; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .conversation-composer small { display: block; margin-top: 7px; }
 .conversation-composer .queued-prompts { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
@@ -224,6 +230,32 @@
 .assignment-transcript { margin-top: 6px; }
 .assignment-transcript .ui-disclosure-panel > div { margin-top: 8px; padding: 8px; overflow-wrap: anywhere; }
 .assignment-transcript .message-markdown { white-space: normal; }
+.world-behavior-details {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+.world-behavior-details [data-slot="collapsible-trigger"] {
+  width: 100%;
+  min-height: 36px;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  font-weight: 600;
+  text-align: left;
+}
+.world-behavior-details [data-slot="collapsible-trigger"]:hover { color: var(--foreground); }
+.world-behavior-details [data-slot="collapsible-trigger"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.world-behavior-details p { margin: 9px 0; color: var(--muted-foreground); font-size: .72rem; line-height: 1.45; }
+.world-behavior-details dl { display: grid; gap: 5px; margin: 0; }
+.world-behavior-details dl > div { display: grid; grid-template-columns: minmax(100px,.6fr) minmax(0,1fr); gap: 8px; }
+.world-behavior-details dt { color: var(--muted-foreground); font-size: .7rem; }
+.world-behavior-details dd { margin: 0; font-size: .71rem; overflow-wrap: anywhere; }
 .retention-choices { display: grid; gap: 9px; margin: 15px 0; padding: 12px; }
 .retention-choices label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .retention-choices input { flex: none; }
@@ -248,6 +280,16 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+.live-shell .conversation-recovery {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 0 var(--panel-inline) 6px;
+}
+.conversation-reconnect { display: grid; gap: 10px; max-width: min(320px, calc(100vw - 32px));
+  background: var(--popover); color: var(--popover-foreground); }
+.conversation-reconnect p { margin: 0; color: var(--muted-foreground); font-size: .8125rem; }
+.conversation-reconnect button { justify-self: start; }
 .live-shell .storage-error {
   position: fixed;
   z-index: 50;

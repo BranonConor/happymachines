@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { HAPPY_MACHINES_FACE, happyMachinesFacePose } from "../../shared/happy-machines-face";
 import type { SceneAgent as Agent, SceneRequestStatus as RequestStatus, WorldSceneState } from "./scene-state";
-import { deskPropsFor, isLoungeSeat } from "./live-layout";
+import { deskPropsFor, isLoungeSeat, routeThroughEnvironment, visualCommuteQueuePoints } from "./live-layout";
 import { sampleDaylight } from "./lighting";
 import { animationFrameAt, interpolatePosition } from "./animation";
 import { approvedSpriteAssetById, createPixelAsset, ENVIRONMENT_ASSET_REGISTRY, getPixelAssetDefinition, loadApprovedSpriteTexture, PIXEL_ASSET_REGISTRY, type PixelAssetId } from "./asset-registry";
@@ -19,6 +21,8 @@ import { authoredCharacterFrameAt, loadAuthoredCharacterArt } from "./authored-c
 import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
 import { workstationChairVisible } from "./workstation-composition";
+import { tiltedCameraPosition } from "./camera-tilt";
+import { advanceVisualCommutes, isVisualHomeTime, visualCommuteEffects, type VisualCommute } from "./visual-commute";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateEnvironmentWallProfile, workstationApproachPoint,
@@ -484,26 +488,56 @@ function createSignMascot(animation: NonNullable<NonNullable<WorldEnvironmentDef
   return { texture, animate };
 }
 
-async function monitorFaceTexture(): Promise<THREE.CanvasTexture> {
-  const source = await new THREE.TextureLoader().loadAsync("/brand/happymachines-icon-dark.svg");
+function createProviderFaceSign(): { texture: THREE.CanvasTexture; animate: (time: number, reducedMotion: boolean) => void } {
   const canvas = document.createElement("canvas");
-  canvas.width = 90;
-  canvas.height = 45;
+  canvas.width = 384;
+  canvas.height = 96;
   const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    source.dispose();
-    throw new Error("Canvas 2D is required for the HappyMachines monitor logo.");
-  }
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(source.image, 5, 27, 90, 45, 16, 8, 58, 29);
-  source.dispose();
+  if (!ctx) throw new Error("Canvas 2D is required for the animated environment sign.");
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
   texture.generateMipmaps = false;
-  texture.needsUpdate = true;
-  return texture;
+  const eye = new Path2D(HAPPY_MACHINES_FACE.eye);
+  const mouth = new Path2D(HAPPY_MACHINES_FACE.mouth);
+  const star = new Path2D(HAPPY_MACHINES_FACE.star);
+  let lastFrame = -1;
+  const animate = (time: number, reducedMotion: boolean) => {
+    const frame = reducedMotion ? 0 : Math.floor(time * 30);
+    if (frame === lastFrame) return;
+    lastFrame = frame;
+    const pose = happyMachinesFacePose(time, reducedMotion);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#25282a";
+    ctx.fillRect(2, 7, 380, 82);
+    ctx.fillStyle = "#68645c";
+    ctx.fillRect(5, 10, 374, 76);
+    ctx.fillStyle = "#333638";
+    ctx.fillRect(8, 13, 368, 70);
+    ctx.fillStyle = "#f8f3e5";
+    ctx.save();
+    ctx.translate(192, 48);
+    ctx.scale(.8, .8);
+    ctx.translate(-100, -100);
+    ctx.save();
+    ctx.translate(70.04135, 95.619);
+    ctx.scale(1, pose.eyeScale);
+    ctx.translate(-70.04135, -95.619);
+    ctx.fill(eye);
+    ctx.restore();
+    ctx.fill(mouth);
+    ctx.save();
+    ctx.translate(127.765, 95.65755);
+    ctx.rotate(pose.starRotation);
+    ctx.translate(-127.765, -95.65755);
+    ctx.fill(star);
+    ctx.restore();
+    ctx.restore();
+    texture.needsUpdate = true;
+  };
+  animate(0, false);
+  return { texture, animate };
 }
 
 function createSteamEmitter(parent: THREE.Object3D, map: THREE.Texture,
@@ -558,7 +592,7 @@ export type DeskArtReview = {
 
 function desk(scene: THREE.Object3D, x: number, z: number, index: number,
   track: <T extends THREE.Texture>(art: T) => T, variant: "game" | "live",
-  equipment: THREE.Object3D, workstation: WorkstationDefinition, review?: DeskArtReview) {
+  equipment: THREE.Object3D, workstation: WorkstationDefinition, review?: DeskArtReview, monitorDepth = 0) {
   const place = (object: WorkstationObjectDefinition) => ({
     x: x + object.offset[0], y: object.offset[1], z: z + object.offset[2],
     width: object.size[0], height: object.size[1],
@@ -592,7 +626,7 @@ function desk(scene: THREE.Object3D, x: number, z: number, index: number,
       deskPosition.width, deskPosition.height, deskObject.castsShadow);
   }
   const monitor = cutout(equipment, track(workstationArt(computerObject.assetId, index, variant, computerObject.variant)), computerPosition.x, computerPosition.y,
-    computerPosition.z, computerPosition.width, computerPosition.height, computerObject.castsShadow);
+    computerPosition.z + monitorDepth, computerPosition.width, computerPosition.height, computerObject.castsShadow);
   const chair = cutout(equipment, track(workstationArt(chairObject.assetId, index, variant, chairObject.variant)), chairPosition.x, chairPosition.y,
     chairPosition.z, chairPosition.width, chairPosition.height, chairObject.castsShadow);
   if (variant === "live") {
@@ -652,11 +686,38 @@ function createAgent(id: number, shadowTexture: THREE.Texture, frames: AgentArt,
     facing: "away" as Facing, shadow, idleBlend: 0 };
 }
 
+const spriteFeet = new WeakMap<THREE.Texture, { x: number; y: number }>();
+function spriteFoot(texture: THREE.Texture): { x: number; y: number } {
+  const cached = spriteFeet.get(texture);
+  if (cached) return cached;
+  const canvas = texture.image;
+  if (!(canvas instanceof HTMLCanvasElement)) throw new TypeError("Agent sprite frame must be a canvas.");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Canvas 2D is required to ground agent sprites.");
+  const { width, height } = canvas;
+  const pixels = context.getImageData(0, 0, width, height).data;
+  for (let y = height - 1; y >= 0; y--) {
+    let total = 0, count = 0;
+    for (let x = 0; x < width; x++) {
+      if (pixels[(y * width + x) * 4 + 3] >= 97) { total += x + 0.5; count++; }
+    }
+    if (count) {
+      const foot = { x: total / count / width - 0.5, y: 0.5 - (y + 1) / height };
+      spriteFeet.set(texture, foot);
+      return foot;
+    }
+  }
+  throw new Error("Agent sprite frame has no opaque pixels to ground.");
+}
+
 export type World = {
   capturePositions: () => void;
   setUpgrades: (ids: readonly string[]) => void;
   render: (elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme?: boolean) => void;
   focusAgent: (index: number | null) => void;
+  focusZone: (point: Point) => void;
+  fitCampus: () => void;
+  setCameraTilt: (amount: number) => void;
   setAgentPersona: (index: number, persona: CharacterAppearanceRef) => void;
   setAgentCharacterArt: (index: number, art: AuthoredCharacterArt | null) => void;
   setAgentCharacterDefinition: (index: number, characterId: string) => Promise<void>;
@@ -787,8 +848,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   // Studio furniture is approved, catalog-backed art. Retain procedural
   // fallbacks while textures load and fit each new silhouette to its existing placement.
   const studioOffice = isLive && environment.id === "happymachines.office";
+  const campusHomes = isLive && environment.id === "happymachines.campus";
+  const residentialOffice = studioOffice || campusHomes;
   const replaceOfficeSprite = (mesh: THREE.Mesh, assetId: string, fit: "width" | "height", onReady?: () => void) => {
-    if (!studioOffice) return;
+    if (!residentialOffice) return;
     const material = mesh.material as THREE.MeshStandardMaterial;
     const legacyMap = material.map?.image as HTMLCanvasElement | undefined;
     const old = (mesh.geometry as THREE.PlaneGeometry).parameters;
@@ -997,6 +1060,175 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     isLive ? environment.surfaces.floorEdge : gameScene.surfaces.floorEdge);
   const floorMap = track(floorSurfaceTexture(isLive ? environment.surfaces : gameScene.surfaces, floorRecipe));
   floorMap.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const apartment = new THREE.Group();
+  const apartmentRooms = new Map<number, { group: THREE.Group; home: Point; path: THREE.CatmullRomCurve3;
+    wire: THREE.Line; spark: THREE.Points; route?: { identity: string; first: THREE.CurvePath<THREE.Vector3>;
+      second: THREE.CurvePath<THREE.Vector3> } | null; routeIdentity?: string }>();
+  const commutePoint = (room: NonNullable<ReturnType<typeof apartmentRooms.get>>, progress: number) => {
+    if (room.route && progress <= 1 / 3) return room.route.first.getPoint(progress * 3);
+    if (room.route && progress <= 2 / 3) return room.route.second.getPoint(progress * 3 - 1);
+    return room.path.getPoint(progress);
+  };
+  const floorRoute = (from: Point, to: Point) => {
+    const waypoints = routeThroughEnvironment(from, to, environment);
+    if (!waypoints) return null;
+    const points = [from, ...waypoints, to];
+    const route = new THREE.CurvePath<THREE.Vector3>();
+    for (let index = 1; index < points.length; index++) {
+      const a = points[index - 1], b = points[index];
+      if (Math.hypot(a.x - b.x, a.z - b.z) > 1e-6) {
+        route.add(new THREE.LineCurve3(new THREE.Vector3(a.x, .14, a.z), new THREE.Vector3(b.x, .14, b.z)));
+      }
+    }
+    if (!route.curves.length) route.add(new THREE.LineCurve3(
+      new THREE.Vector3(from.x, .14, from.z), new THREE.Vector3(to.x, .14, to.z)));
+    return route;
+  };
+  const apartmentLights: THREE.PointLight[] = [];
+  let commuteProgress = new Map<number, VisualCommute>();
+  if (residentialOffice) {
+    const makeCommuteWire = (path: THREE.CatmullRomCurve3) => {
+      const wire = new THREE.Line(new THREE.BufferGeometry().setFromPoints(path.getPoints(48)),
+        new THREE.ShaderMaterial({
+          uniforms: { ink: { value: new THREE.Color(environment.lightingRig.workstationFill.color) }, offset: { value: 0 } },
+          vertexShader: `attribute float lineDistance; varying float distanceAlong;
+            void main() { distanceAlong = lineDistance; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: `uniform vec3 ink; uniform float offset; varying float distanceAlong;
+            void main() { if (mod(distanceAlong - offset, 0.25) > 0.12) discard; gl_FragColor = vec4(ink, 0.4); }`,
+          transparent: true, depthWrite: false,
+        }));
+      wire.computeLineDistances();
+      return wire;
+    };
+    const makeCommuteSpark = (path: THREE.CatmullRomCurve3) => {
+      const points = path.getPoints(128);
+      const geometry = new THREE.BufferGeometry().setFromPoints(points);
+      geometry.setAttribute("progress", new THREE.Float32BufferAttribute(points.map((_point, index) => index / 128), 1));
+      const material = new THREE.ShaderMaterial({
+        uniforms: { ink: { value: new THREE.Color(environment.lightingRig.workstationFill.color) },
+          head: { value: 0 }, direction: { value: 1 }, time: { value: 0 } },
+        vertexShader: `attribute float progress; uniform float time; varying float along;
+          void main() {
+            along = progress;
+            vec3 p = position;
+            float jag = sin(progress * 157.0 + time * 18.0) * sin(progress * 83.0 - time * 11.0);
+            p.x += jag * .13; p.z += jag * .13; p.y += .10;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+            gl_PointSize = 4.0;
+          }`,
+        fragmentShader: `uniform vec3 ink; uniform float head; uniform float direction; varying float along;
+          void main() {
+            float behind = (head - along) * direction;
+            if (behind < 0.0 || behind > .16) discard;
+            float fade = (1.0 - behind / .16) * (1.0 - smoothstep(.25, .5, length(gl_PointCoord - .5)));
+            gl_FragColor = vec4(mix(ink, vec3(1.0), .65), fade);
+          }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      });
+      const spark = new THREE.Points(geometry, material);
+      spark.visible = false;
+      return spark;
+    };
+    const transitNode = new THREE.Mesh(new THREE.SphereGeometry(.14, 12, 8),
+      new THREE.MeshStandardMaterial({ color: environment.lightingRig.workstationFill.color,
+        emissive: environment.lightingRig.workstationFill.color, emissiveIntensity: 1.5 }));
+    transitNode.position.set(-room.halfWidth + .15, .16, room.back + 1.9);
+    apartment.add(transitNode);
+    const homeColumns = campusHomes ? 4 : 2;
+    const homeSpacing = campusHomes ? { x: 2.2, z: 1.9 } : { x: 2.75, z: 2.15 };
+    const rowCount = Math.ceil((Math.max(-1, ...stationPlacements.map(placement => placement.slot)) + 1) / homeColumns);
+    for (let row = 0; row < rowCount; row += 2) {
+      const localLight = new THREE.PointLight(environment.lightingRig.workstationFill.color, 0, 6, 2);
+      localLight.position.set(-room.halfWidth - (campusHomes ? 4.8 : 2.9), 2.7,
+        room.back + 1.7 + row * homeSpacing.z);
+      apartmentLights.push(localLight);
+      apartment.add(localLight);
+    }
+    const queues = visualCommuteQueuePoints(environment, Math.max(-1, ...stationPlacements.map(placement => placement.slot)) + 1);
+    if (queues.length <= Math.max(-1, ...stationPlacements.map(placement => placement.slot))) {
+      console.warn("Not enough clear office commute queue positions; affected agents remain in the office.");
+    }
+    for (const { slot } of stationPlacements) {
+      if (!queues[slot]) continue;
+      const home = { x: -room.halfWidth - (campusHomes ? 1.5 : 1.8) - (slot % homeColumns) * homeSpacing.x,
+        z: room.back + 1.2 + Math.floor(slot / homeColumns) * homeSpacing.z };
+      const group = new THREE.Group();
+      group.position.set(home.x, 0, home.z);
+      group.scale.setScalar(campusHomes ? 1.1 : 1.3);
+      const roomBlocks: THREE.Mesh[] = [];
+      roomBlocks.push(block(group, 0, -.16, 0, 1.9, .18, 1.45, environment.surfaces.floorEdge));
+      const roomFloor = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 1.37),
+        new THREE.MeshStandardMaterial({ map: floorMap, roughness: .8 }));
+      roomFloor.rotation.x = -Math.PI / 2;
+      roomFloor.position.y = -.06;
+      roomFloor.receiveShadow = true;
+      group.add(roomFloor);
+      roomBlocks.push(block(group, 0, .48, -.69, 1.9, .96, .1, environment.surfaces.themes.light.wall));
+      roomBlocks.push(block(group, -.91, .3, 0, .08, .6, 1.45, environment.surfaces.floorEdge));
+      roomBlocks.push(block(group, .91, .3, 0, .08, .6, 1.45, environment.surfaces.floorEdge));
+      roomBlocks.push(block(group, slot % 2 ? -.38 : .38, .62, -.62, .46, .42, .05,
+        environment.lightingRig.workstationFill.color, environment.lightingRig.workstationFill.color, .8));
+      roomBlocks.push(block(group, slot % 2 ? -.38 : .38, .62, -.58, .035, .42, .035, environment.surfaces.floorEdge));
+      roomBlocks.push(block(group, slot % 2 ? -.38 : .38, .62, -.57, .46, .035, .035, environment.surfaces.floorEdge));
+      const batches = new Map<string, THREE.Mesh[]>();
+      for (const mesh of roomBlocks) {
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        const key = `${mat.color.getHex()}:${mat.emissive.getHex()}:${mat.emissiveIntensity}:${mesh.castShadow}`;
+        const batch = batches.get(key) ?? [];
+        batch.push(mesh);
+        batches.set(key, batch);
+      }
+      for (const batch of batches.values()) {
+        if (batch.length < 2) continue;
+        const geometries = batch.map(mesh => {
+          mesh.updateMatrix();
+          return mesh.geometry.clone().applyMatrix4(mesh.matrix);
+        });
+        const merged = mergeGeometries(geometries);
+        geometries.forEach(geometry => geometry.dispose());
+        if (!merged) throw new Error("Could not merge apartment geometry.");
+        const combined = new THREE.Mesh(merged, batch[0].material);
+        combined.castShadow = batch[0].castShadow;
+        combined.receiveShadow = true;
+        group.add(combined);
+        batch.forEach((mesh, index) => {
+          group.remove(mesh);
+          mesh.geometry.dispose();
+          if (index) (mesh.material as THREE.Material).dispose();
+        });
+      }
+      const desk = agentDeskPositions[slot] ?? { x: 0, z: 0 };
+      const path = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(desk.x, .14, desk.z),
+        new THREE.Vector3(queues[slot].x, .14, queues[slot].z),
+        new THREE.Vector3(-room.halfWidth + .15, .14, room.back + 1.9),
+        new THREE.Vector3(home.x, .14, home.z),
+      ]);
+      const wire = makeCommuteWire(path);
+      const spark = makeCommuteSpark(path);
+      apartment.add(group, wire, spark);
+      apartmentRooms.set(slot, { group, home, path, wire, spark });
+    }
+    void loadCatalogSprite("studio-lounge-sofa-review-01").then(({ texture }) => {
+      if (worldDisposed) { texture.dispose(); return; }
+      track(texture);
+      for (const [slot, { group }] of apartmentRooms) {
+        cutout(group, texture, slot % 2 ? .4 : -.4, .34, -.22, .9, .68, false, normalMapForSprite(texture));
+      }
+    }).catch((error: unknown) => console.warn("Could not load apartment furniture", error));
+    for (const [assetId, parity] of [["office-monstera-01", 0], ["studio-bookcase-review-01", 1]] as const) {
+      void loadCatalogSprite(assetId).then(({ texture }) => {
+        if (worldDisposed) { texture.dispose(); return; }
+        track(texture);
+        for (const [slot, { group }] of apartmentRooms) {
+          if (slot % 2 !== parity) continue;
+          cutout(group, texture, parity ? -.63 : .63, .34, -.4, .38, .68, false, normalMapForSprite(texture));
+        }
+      }).catch((error: unknown) => console.warn(`Could not load apartment furnishing ${assetId}`, error));
+    }
+    apartment.visible = false;
+    scene.add(apartment);
+  }
   if (isLive && divider) {
     floorMap.wrapS = floorMap.wrapT = THREE.RepeatWrapping;
     floorMap.repeat.set(room.halfWidth * 2 / (gameRoom.halfWidth * 2), (room.front - room.back) / (gameRoom.front - gameRoom.back));
@@ -1043,10 +1275,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   scene.add(floorShade);
   if (isLive) {
     const rugMap = track(wovenRugTexture(environment.surfaces.loungeRug));
-    for (const { position, size, surfaceY = DEFAULT_LOUNGE_RUG_SURFACE_Y } of environment.loungeRugs) {
+    for (const { position, size, palette, surfaceY = DEFAULT_LOUNGE_RUG_SURFACE_Y } of environment.loungeRugs) {
       const rug = new THREE.Mesh(
         new THREE.PlaneGeometry(size[0], size[1]),
-        new THREE.MeshStandardMaterial({ map: rugMap, roughness: 1 }),
+        new THREE.MeshStandardMaterial({ map: palette ? track(wovenRugTexture(palette)) : rugMap, roughness: 1 }),
       );
       rug.rotation.x = -Math.PI / 2;
       rug.position.set(position.x, surfaceY, position.z);
@@ -1141,7 +1373,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     scene.add(neonLight);
   }
   signMascot = environmentSign.animation?.kind === "happymachines-mascot"
-    ? createSignMascot(environmentSign.animation) : null;
+    ? studioOffice ? createProviderFaceSign() : createSignMascot(environmentSign.animation) : null;
+  if (signMascot) track(signMascot.texture);
   const titleMap = signMascot?.texture ?? (environmentSign.source === "catalog" ? null :
     track(createPixelAsset(environmentSign.assetId as PixelAssetId, environmentSign.variant ?? 0)));
   const titleMaterial = new THREE.MeshBasicMaterial({
@@ -1518,6 +1751,32 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     return { ...model, mugSteam, halo };
   };
   const agentMeshes = simulation.agents.map((agent) => makeAgentModel(agent.id));
+  const spriteFootPosition = new THREE.Vector3();
+  const sharedCharacterArt = new Map<string, { refs: number; promise: Promise<AuthoredCharacterArt> }>();
+  const acquireCharacterArt = async (id: string, definition: NonNullable<CharacterDefinition["spriteArt"]>) => {
+    let entry = sharedCharacterArt.get(id);
+    if (!entry) {
+      entry = { refs: 0, promise: loadAuthoredCharacterArt(definition) };
+      sharedCharacterArt.set(id, entry);
+    }
+    const shared = entry;
+    shared.refs++;
+    try {
+      const art = await shared.promise;
+      let released = false;
+      return { ...art, dispose() {
+        if (released) return;
+        released = true;
+        if (--shared.refs === 0) {
+          if (sharedCharacterArt.get(id) === shared) sharedCharacterArt.delete(id);
+          art.dispose();
+        }
+      } };
+    } catch (error) {
+      if (--shared.refs === 0 && sharedCharacterArt.get(id) === shared) sharedCharacterArt.delete(id);
+      throw error;
+    }
+  };
   const personas: CharacterAppearanceRef[] = agentMeshes.map((_, index) => index);
   const characterLoadTokens = new Map<number, number>();
   const setAgentPersona = (index: number, persona: CharacterAppearanceRef) => {
@@ -1551,6 +1810,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       art?.dispose();
       throw new RangeError(`No agent model exists at index ${index}.`);
     }
+    model.figure.visible = model.backing.visible = true;
     model.authoredArt?.dispose();
     model.authoredArt = art ?? undefined;
     if (art) {
@@ -1613,12 +1873,14 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       }
       return;
     }
+    model.figure.visible = model.backing.visible = false;
     let art: AuthoredCharacterArt;
     try {
-      art = await loadAuthoredCharacterArt(definition.spriteArt);
+      art = await acquireCharacterArt(characterId, definition.spriteArt);
     } catch (error) {
-      if (model.requestedCharacterDefinitionId === characterId) {
-        model.requestedCharacterDefinitionId = model.characterDefinitionId;
+      if (!worldDisposed && characterLoadTokens.get(index) === token) {
+        model.characterDefinition = definition;
+        model.characterDefinitionId = characterId;
       }
       throw error;
     }
@@ -1694,13 +1956,14 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const chairs: THREE.Mesh[] = [];
   const chairBySlot = new Map<number, THREE.Mesh>();
   const stationWorkstations = stationPlacements.map((placement) => workstationDefinitionFor(environment, placement.workstationId));
+  const monitorDepth = residentialOffice ? -.18 : 0;
   const monitors = stationPositions.map(({ x, z }, index) => {
     const station = stations[index];
     const equipment = deskEquipment[index];
     // Workstation children use placement-local coordinates; the station group
     // owns the authored position and quarter-turn.
     const workstation = stationWorkstations[index];
-    const furniture = desk(station, 0, 0, stationPlacements[index].slot, track, variant, equipment, workstation, deskArtReview);
+    const furniture = desk(station, 0, 0, stationPlacements[index].slot, track, variant, equipment, workstation, deskArtReview, monitorDepth);
     chairs.push(furniture.chair);
     chairBySlot.set(stationPlacements[index].slot, furniture.chair);
     if (deskArtReview?.slot !== stationPlacements[index].slot) {
@@ -1709,7 +1972,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     replaceOfficeSprite(furniture.chair, "studio-task-chair-review-01", "height");
     for (const object of workstation.objects) {
       const shadow = object.groundingShadow;
-      if (shadow) contact(equipment, shadow.offset[0], shadow.offset[1],
+      if (shadow) contact(equipment, shadow.offset[0], shadow.offset[1] + (object.id === "computer" ? monitorDepth : 0),
         shadow.size[0], shadow.size[1], shadow.y, shadow.opacity);
     }
     return furniture.monitor;
@@ -1727,67 +1990,20 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const computerDefinition = computerDefinitions[index];
     if (!screenDefinition) return null;
     const screenMaterial = new THREE.MeshStandardMaterial({
-      transparent: true, opacity: 0.9, alphaTest: 0.02, side: THREE.DoubleSide,
-      depthWrite: false, roughness: 0.9, emissive: 0xffffff,
-      emissiveIntensity: 0.36,
+      transparent: true, opacity: 1, alphaTest: 0.02, side: THREE.DoubleSide,
+      depthWrite: false, roughness: 0.9, color: 0x101518, emissive: 0x000000,
+      emissiveIntensity: 0,
     });
     const screen = new THREE.Mesh(
       new THREE.PlaneGeometry(...screenDefinition.size), screenMaterial,
     );
     screen.position.set(computerDefinition.offset[0] + screenDefinition.offset[0],
       computerDefinition.offset[1] + screenDefinition.offset[1],
-      computerDefinition.offset[2] + screenDefinition.offset[2]);
-    screen.visible = screenDefinition.idleContent === "off";
-    if (screenDefinition.idleContent === "off") {
-      screenMaterial.color.setHex(0x20272b);
-      screenMaterial.emissive.setHex(0x111619);
-    }
+      computerDefinition.offset[2] + screenDefinition.offset[2] + monitorDepth);
+    screen.visible = true;
     deskEquipment[index].add(screen);
     return screen;
   });
-  const idleScreenTextures: (THREE.Texture | null)[] = screenDefinitions.map(() => null);
-  const usesBrandMark = (screen: NonNullable<typeof screenDefinitions[number]>) =>
-    screen.idleContent === undefined || screen.idleContent === "brand-mark";
-  if (screenDefinitions.some((screen) => screen && usesBrandMark(screen))) void monitorFaceTexture().then((texture) => {
-    if (worldDisposed) {
-      texture.dispose();
-      return;
-    }
-    const idleTexture = track(texture);
-    monitorScreens.forEach((screen, index) => {
-      const definition = screenDefinitions[index];
-      if (!screen || !definition || !usesBrandMark(definition)) return;
-      idleScreenTextures[index] = idleTexture;
-      const screenMaterial = screen.material as THREE.MeshStandardMaterial;
-      screenMaterial.map = idleTexture;
-      screenMaterial.emissiveMap = idleTexture;
-      screenMaterial.needsUpdate = true;
-      screen.visible = true;
-    });
-  }).catch((error: unknown) => console.warn("Could not load the HappyMachines monitor face:", error));
-  const authoredIdleAssets = new Set(screenDefinitions.flatMap((screen) =>
-    screen && typeof screen.idleContent === "object" ? [screen.idleContent.source === "catalog"
-      ? `catalog:${screen.idleContent.assetId}` : screen.idleContent.assetId] : []));
-  for (const assetId of authoredIdleAssets) void loadCatalogSprite(assetId.replace(/^catalog:/, "")).then(({ texture }) => {
-    if (worldDisposed) {
-      texture.dispose();
-      return;
-    }
-    const idleTexture = track(texture);
-    monitorScreens.forEach((screen, index) => {
-      const idleContent = screenDefinitions[index]?.idleContent;
-      const screenAssetId = typeof idleContent === "object"
-        ? idleContent.source === "catalog" ? `catalog:${idleContent.assetId}` : idleContent.assetId
-        : undefined;
-      if (!screen || screenAssetId !== assetId) return;
-      idleScreenTextures[index] = idleTexture;
-      const screenMaterial = screen.material as THREE.MeshStandardMaterial;
-      screenMaterial.map = idleTexture;
-      screenMaterial.emissiveMap = idleTexture;
-      screenMaterial.needsUpdate = true;
-      screen.visible = true;
-    });
-  }).catch((error: unknown) => console.warn(`Could not load workstation idle screen ${assetId}:`, error));
   if (isLive) {
     stationPositions.forEach(({ x, z }, index) => {
       const workstation = stationWorkstations[index];
@@ -1817,7 +2033,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const anchor: readonly [number, number, number] = [
         computerDefinition.offset[0] + replacementSprite.anchorOffset[0],
         computerDefinition.offset[1] + replacementSprite.anchorOffset[1],
-        computerDefinition.offset[2] + replacementSprite.anchorOffset[2],
+        computerDefinition.offset[2] + replacementSprite.anchorOffset[2] + monitorDepth,
       ];
       const monitor = HD2DProp(deskEquipment[index], asset, texture, anchor, replacementSprite.height,
         { lighting: "scene", castShadow: true, receiveShadow: true });
@@ -1847,7 +2063,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         blending: THREE.AdditiveBlending, toneMapped: false,
       }),
     );
-    halo.position.set(x + presentation.offset[0], presentation.offset[1], z + presentation.offset[2]);
+    halo.position.set(x + presentation.offset[0], presentation.offset[1], z + presentation.offset[2] + monitorDepth);
     deskEquipment[index].add(halo);
     return halo;
   }) : [];
@@ -1856,6 +2072,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const glow = new THREE.PointLight(workstationActivityPalettes[index].activity.idle, 0,
       presentation.distance, presentation.decay);
     glow.position.set(...presentation.offset);
+    glow.position.z += monitorDepth;
     deskEquipment[index].add(glow);
     return glow;
   });
@@ -2255,6 +2472,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let pointerTravel = 0;
   let selectedAgent: number | null = null;
   let focusIndex: number | null = null;
+  let zoneFocus: Point | null = null;
   let focusCameraPanned = false;
   let focusBlend = 0;
   let focusedZoom = cameraInteraction.zoom.focused;
@@ -2373,7 +2591,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       -(event.clientY - rect.top) / rect.height * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
     const activeSlots = isLive
-      ? simulation.activeAgentSlots
+      ? [...new Set([...simulation.activeAgentSlots, ...commuteProgress.keys()])]
       : Array.from({ length: gameProgress?.capacity ?? 0 }, (_value, index) => index);
     const activeSlotsKey = activeSlots.join(",");
     if (pickableSlotsKey !== activeSlotsKey || pickableFigures.length !== activeSlots.length) {
@@ -2441,7 +2659,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const dy = event.clientY - previousY;
     pointerTravel += Math.hypot(dx, dy);
     if (interaction && pointerTravel <= 5) return;
-    if (focusIndex !== null) focusCameraPanned = true;
+    if (focusIndex !== null || zoneFocus) {
+      focusCameraPanned = true;
+      zoneFocus = null;
+    }
     interaction?.onAgentHover(null, event.clientX, event.clientY);
     interaction?.onSpriteHover?.(null, event.clientX, event.clientY, null);
     interaction?.onDeskHover?.(null, "chair", chairInteraction.affordance, event.clientX, event.clientY, null, null, null);
@@ -2485,6 +2706,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const current = focusIndex !== null ? focusedZoom : zoom;
     const next = THREE.MathUtils.clamp(current * (event.deltaY > 0 ? 0.9 : 1.1),
       cameraInteraction.zoom.minimum, cameraInteraction.zoom.maximum);
+    zoneFocus = null;
     if (focusIndex !== null) focusedZoom = next;
     else zoom = next;
   };
@@ -2514,7 +2736,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   resize();
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+  let reducedMotion = motionPreference.matches;
+  const updateMotionPreference = (event: MediaQueryListEvent) => { reducedMotion = event.matches; };
+  motionPreference.addEventListener("change", updateMotionPreference);
   let lastRenderTime = performance.now() / 1000;
   let lastPreviewOffset = 0;
   let lastRoomKey = "";
@@ -2542,6 +2767,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let appliedCameraZoom = Number.NaN;
   let appliedCameraX = Number.NaN;
   let appliedCameraZ = Number.NaN;
+  let cameraTilt = 0;
+  let appliedCameraTilt = Number.NaN;
   const projected = new THREE.Vector3();
   const projectPoint = (x: number, y: number, z: number) => {
     projected.set(x, y, z).project(camera);
@@ -2553,6 +2780,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     setAgentPersona,
     setAgentCharacterArt,
     setAgentCharacterDefinition,
+    setCameraTilt(amount) {
+      if (Number.isFinite(amount)) cameraTilt = THREE.MathUtils.clamp(amount, 0, 1);
+    },
     setUpgrades(ids: readonly string[]) {
       for (const [id, object] of upgrades) object.visible = ids.includes(id);
     },
@@ -2560,7 +2790,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       previousPositions = simulation.agents.map(({ x, z }) => ({ x, z }));
     },
     focusAgent(index) {
-      const next = index !== null && index >= 0 && isSlotActive(index) ? index : null;
+      const next = index !== null && index >= 0 && (isSlotActive(index) || commuteProgress.has(index)) ? index : null;
       if (next !== null && selectedAgent === null) {
         viewBeforeFocus = { panX, panZ, zoom };
       } else if (next === null && selectedAgent !== null) {
@@ -2569,9 +2799,39 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       }
       if (next !== null) returningView = null;
       if (next !== null && next !== selectedAgent) focusedZoom = cameraInteraction.zoom.focused;
+      zoneFocus = null;
       focusCameraPanned = false;
       selectedAgent = next;
       focusIndex = selectedAgent;
+    },
+    focusZone(point) {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) {
+        throw new RangeError("Campus focus requires finite world coordinates.");
+      }
+      if (!zoneFocus && selectedAgent === null && !viewBeforeFocus) {
+        viewBeforeFocus = { panX, panZ, zoom };
+      }
+      zoneFocus = {
+        x: THREE.MathUtils.clamp(point.x, -cameraInteraction.focus.panBounds[0], cameraInteraction.focus.panBounds[0]),
+        z: THREE.MathUtils.clamp(point.z, -cameraInteraction.focus.panBounds[1], cameraInteraction.focus.panBounds[1]),
+      };
+      focusIndex = null;
+      selectedAgent = null;
+      returningView = null;
+      focusedZoom = cameraInteraction.zoom.focused;
+      focusCameraPanned = false;
+    },
+    fitCampus() {
+      zoneFocus = null;
+      focusIndex = null;
+      selectedAgent = null;
+      viewBeforeFocus = null;
+      returningView = null;
+      focusCameraPanned = false;
+      panX = 0;
+      panZ = 0;
+      zoom = THREE.MathUtils.clamp(1, cameraInteraction.zoom.minimum, cameraInteraction.zoom.maximum);
+      focusedZoom = cameraInteraction.zoom.focused;
     },
     projectDesk(index) {
       const desk = stationPlacements.find(placement => placement.slot === index)?.position;
@@ -2580,13 +2840,41 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     },
     projectAgent(index) {
       const agent = simulation.agents[index];
-      return agent && isSlotActive(index) && agent.x < 50 ?
-        projectPoint(agent.x, 1.15, agent.z) : null;
+      const model = agentMeshes[index];
+      return agent && model?.group.visible && agent.x < 50 ?
+        projectPoint(model.group.position.x, 1.15, model.group.position.z) : null;
     },
     render(elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme = false) {
       const now = performance.now() / 1000;
       const frameDelta = Math.max(0, Math.min(0.05, now - lastRenderTime));
+      const commuteMovement = new Map<number, number>();
       lastRenderTime = now;
+      if (residentialOffice && simulation.mode === "live") {
+        const clock = sampleDaylight(simulation.time, environment.daylight, environment.daylightMotion, previewOffset).time;
+        const previousCommutes = commuteProgress;
+        commuteProgress = advanceVisualCommutes(previousCommutes, simulation.visualResidents ?? [], clock, frameDelta,
+          reducedMotion || simulation.commuteMotion === false);
+        const residents = new Map((simulation.visualResidents ?? []).map(resident => [resident.slot, resident]));
+        apartment.visible = (isVisualHomeTime(clock) && [...residents.values()].some(resident => resident.eligible)) ||
+          [...commuteProgress.values()].some(commute => commute.progress > 0);
+        apartmentLights.forEach(localLight => { localLight.intensity = apartment.visible ? 18 : 0; });
+        for (const [slot, room] of apartmentRooms) {
+          const current = commuteProgress.get(slot);
+          const progress = current?.progress ?? 0;
+          const { delta, wire, spark } = visualCommuteEffects(previousCommutes.get(slot), current,
+            reducedMotion || simulation.commuteMotion === false);
+          room.group.visible = residents.has(slot);
+          room.wire.visible = residents.has(slot) && wire;
+          (room.wire.material as THREE.ShaderMaterial).uniforms.offset.value =
+            reducedMotion || simulation.commuteMotion === false ? 0 : elapsed * .3;
+          commuteMovement.set(slot, delta);
+          room.spark.visible = residents.has(slot) && spark;
+          const sparkUniforms = (room.spark.material as THREE.ShaderMaterial).uniforms;
+          sparkUniforms.head.value = progress;
+          if (delta !== 0) sparkUniforms.direction.value = Math.sign(delta);
+          sparkUniforms.time.value = elapsed;
+        }
+      }
       const animationTime = elapsed;
       if (signMascot) signMascot.animate(animationTime, reducedMotion);
       for (const { figure, baseY, baseRotation, motion } of ambientCharacterMotions) {
@@ -2700,9 +2988,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
             }
             screenGlows[index].color.setHex(color);
           }
-          screenGlows[index].intensity = isSlotActive(slot) ?
-            isLive ? 0.25 + night * 0.5 + (active ? 0.12 : 0) :
-              0.12 + night * 1.45 + (active ? 0.3 : 0) : 0;
+          screenGlows[index].intensity = isSlotActive(slot) && active ? 0.6 + night * 0.65 : 0;
         });
         skyMaterial.uniforms.uDay.value = Math.min(1, light.sun / lightingResponse.shadowSunReference);
         skyMaterial.uniforms.uWarm.value = light.warmth;
@@ -2792,24 +3078,22 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         });
         monitors.forEach((monitor, i) => {
           const slot = stationPlacements[i].slot;
-          const powered = !isLive || isSlotActive(slot);
-          const active = simulation.agents[slot]?.state === "working";
+          const active = isSlotActive(slot) && simulation.agents[slot]?.state === "working";
           const monitorScreen = monitorScreens[i];
           if (monitorScreen) {
             const screenMaterial = monitorScreen.material as THREE.MeshStandardMaterial;
-            const screenTexture = active ? workingScreenFrames[i] : idleScreenTextures[i];
+            const screenTexture = active ? workingScreenFrames[i] : null;
             if (screenMaterial.map !== screenTexture) {
               screenMaterial.map = screenTexture;
               screenMaterial.emissiveMap = screenTexture;
               screenMaterial.needsUpdate = true;
             }
-            screenMaterial.color.setHex(screenTexture ? 0xffffff : 0x20272b);
-            screenMaterial.emissive.setHex(screenTexture ? 0xffffff : 0x111619);
-            monitorScreen.visible = powered || active;
-            screenMaterial.opacity = active ? 0.56 : 0.9;
-            screenMaterial.emissiveIntensity = active ? 0.24 : powered ? 0.36 : 0.2;
+            screenMaterial.color.setHex(active ? 0xffffff : 0x101518);
+            screenMaterial.emissive.setHex(active ? 0xffffff : 0x000000);
+            screenMaterial.opacity = 1;
+            screenMaterial.emissiveIntensity = active ? 1.25 : 0;
           }
-          if (isLive && monitorHalos[i]) monitorHalos[i].visible = powered;
+          if (isLive && monitorHalos[i]) monitorHalos[i].visible = active;
         });
         workflowKits.forEach((kit, i) => {
           kit.visible = isSlotActive(stationPlacements[i].slot) && workflowLevel() > 0;
@@ -2854,17 +3138,44 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       chairs.forEach(chair => { chair.visible = true; });
       agentMeshes.forEach((model, index) => {
         const agent: Agent = simulation.agents[index];
-        model.group.visible = model.shadow.visible = !!agent && (!isLive || isSlotActive(index));
+        const commute = commuteProgress.get(index);
+        model.group.visible = !!agent && (!isLive || isSlotActive(index) || !!commute);
+        model.shadow.visible = model.group.visible && model.figure.visible;
         if (!model.group.visible) {
           if (model.halo) model.halo.visible = false;
           if (model.mugSteam) model.mugSteam.visible = false;
           return;
         }
         const position = interpolatePosition(previousPositions[index], agent, alpha);
+        const room = apartmentRooms.get(index);
+        if (room && commute && commute.progress > 0) {
+          if (commute.progress < 1 && room.routeIdentity !== commute.identity) {
+            const queue = room.path.points[1], node = room.path.points[2];
+            const first = floorRoute(position, queue);
+            const second = floorRoute(queue, node);
+            room.routeIdentity = commute.identity;
+            room.route = first && second ? { identity: commute.identity, first, second } : null;
+            if (!room.route) console.warn(`No safe visual commute route for station ${index}; actor remains in the office.`);
+            room.path.points[0].set(position.x, .14, position.z);
+            room.wire.geometry.setFromPoints(Array.from({ length: 49 }, (_, i) => commutePoint(room, i / 48)));
+            room.wire.computeLineDistances();
+            room.spark.geometry.setFromPoints(Array.from({ length: 129 }, (_, i) => commutePoint(room, i / 128)));
+          }
+          if (room.route !== null) {
+            const point = commutePoint(room, commute.progress);
+            position.x = point.x;
+            position.z = point.z;
+          } else {
+            room.wire.visible = room.spark.visible = false;
+          }
+        } else if (room) {
+          room.route = undefined;
+          room.routeIdentity = undefined;
+        }
         const atDesk = isLive && agent.target.x === agentDeskPositions[index]?.x &&
           agent.target.z === agentDeskPositions[index]?.z;
-        const seated = isLive && agent.state === "idle" &&
-          (atDesk || (agent.meetingSeated || !defaultDeskSlots.has(index)) && isLoungeSeat(agent.target, environment));
+        const seated = isLive && !commute?.progress && agent.state === "idle" &&
+          (atDesk || !defaultDeskSlots.has(index) && isLoungeSeat(agent.target, environment));
         model.idleBlend = THREE.MathUtils.damp(model.idleBlend, agent.state === "idle" ? 1 : 0, 5, frameDelta);
         const activityMotion = isLive && agent.state === "working" && agent.activity !== "celebrating"
           ? (model.characterDefinition.activityMotion ?? DEFAULT_CHARACTER_ACTIVITY_MOTION)[agent.activity ?? "working"] : undefined;
@@ -2890,12 +3201,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const activityTilt = activityMotion
           ? (index % 2 ? -1 : 1) * activityMotion.tiltAmplitude * activityBlend : 0;
         model.group.rotation.z = reducedMotion ? 0 : idleSway + activitySway + activityTilt;
-        model.shadow.position.set(position.x, floorRecipe.contactY, position.z);
         model.shadow.scale.setScalar(index === selectedAgent && isLive ? 1.22 : 1);
         (model.shadow.material as THREE.MeshBasicMaterial).opacity =
           (index === selectedAgent && isLive ? 0.7 : 0.54) * (0.72 + daylightShadow * 0.28);
+        const commuting = !!commute && commute.progress > 0 && commute.progress < 1 && room?.route !== null;
         if (model.halo) {
-          model.halo.visible = index === selectedAgent && agent.x < 50;
+          model.halo.visible = model.figure.visible && (index === selectedAgent || commuting) && agent.x < 50;
           if (model.halo.visible) {
             model.halo.position.set(position.x, 0.105, position.z);
             model.halo.scale.setScalar(reducedMotion ? 1 : 1 + Math.sin(animationTime * 2.4) * 0.045);
@@ -2904,22 +3215,29 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           }
         }
         if (agent.state === "idle") {
-          model.facing = atDesk ? stationFacingBySlot.get(index) ?? "away" : index < defaultDeskCount ? index < 2 ? "right" : "left" :
-            (index - defaultDeskCount) % 2 === 0 ? "right" : "left";
+          model.facing = (Math.floor((reducedMotion ? 0 : animationTime) / 8) + index) % 2 ? "right" : "left";
         } else if (agent.state === "working") {
           model.facing = stationFacingBySlot.get(index) ?? "away";
         } else {
-          const dx = agent.target.x - agent.x;
-          const dz = agent.target.z - agent.z;
+          const waypoint = agent.route[0] ?? agent.target;
+          const dx = waypoint.x - agent.x;
+          const dz = waypoint.z - agent.z;
           if (dz < -Math.abs(dx) * 0.85 && Math.abs(dz) > 0.2) model.facing = "away";
           else if (Math.abs(dx) > 0.2) model.facing = dx < 0 ? "left" : "right";
           else if (dz > 0.2) model.facing = "left";
         }
         if (model.mugSteam) {
-          model.mugSteam.visible = isSlotActive(index) && agent.state === "idle" && !seated;
+          model.mugSteam.visible = model.figure.visible && isSlotActive(index) && agent.state === "idle" && !seated;
           model.mugSteam.position.x = model.facing === "left" ? -0.35 : 0.35;
         }
-        const motionState = agent.activity === "celebrating" ? "idle" :
+        if (commuting && room) {
+          const progress = commute!.progress;
+          const direction = commutePoint(room, Math.min(1, progress + .001))
+            .sub(commutePoint(room, Math.max(0, progress - .001)))
+            .multiplyScalar((commuteMovement.get(index) ?? 0) < 0 ? -1 : 1);
+          model.facing = direction.x < 0 ? "left" : "right";
+        }
+        const motionState = commuting ? "moving" : agent.activity === "celebrating" ? "idle" :
           agent.state === "working" ? agent.activity ?? "working" : agent.state === "idle" ? "idle" : "moving";
         const pose = characterPoseFor(motionState, seated, animationTime, index, reducedMotion, model.characterDefinition);
         const authored = model.authoredArt;
@@ -2932,7 +3250,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           art: model.characterDefinition.spriteArt, pose, facing: model.facing, motionState,
           celebrating: agent.activity === "celebrating",
         });
-        const frame = authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
+        const faceFront = agent.state === "idle" && !commuting && authored?.front &&
+          (Math.floor((reducedMotion ? 0 : animationTime) / 8) + index) % 3 === 0;
+        const frame = faceFront ? authored.front! : authored ? authoredCharacterFrameAt(authored, motionState, pose, model.facing,
           animationTime, index / Math.PI, reducedMotion, agent.activity === "celebrating" ? "celebrating" : undefined)
           : model.frames[pose][model.facing];
         if (frame !== (model.figure.material as THREE.MeshStandardMaterial).map) {
@@ -2948,8 +3268,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         speck.position.y = 2.2 + (reducedMotion ? 0 : Math.sin(animationTime * 1.2 + i * 2.1) * 0.15);
         speck.visible = busy || i % 3 === 0;
       });
-      if (focusIndex !== null && isSlotActive(focusIndex) && !focusCameraPanned) {
-        const agent = simulation.agents[focusIndex];
+      if (zoneFocus && !focusCameraPanned) {
+        const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
+        panX = THREE.MathUtils.lerp(panX, zoneFocus.x, easing);
+        panZ = THREE.MathUtils.lerp(panZ, zoneFocus.z, easing);
+        zoom = THREE.MathUtils.lerp(zoom, focusedZoom, easing);
+      } else if (focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) && !focusCameraPanned) {
+        const agent = agentMeshes[focusIndex].group.position;
         const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
         panX = THREE.MathUtils.lerp(panX, THREE.MathUtils.clamp(agent.x + cameraInteraction.focus.horizontalOffset,
           -cameraInteraction.focus.panBounds[0], cameraInteraction.focus.panBounds[0]), easing);
@@ -2970,26 +3295,44 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           returningView = null;
         }
       }
-      if (zoom !== appliedCameraZoom || panX !== appliedCameraX || panZ !== appliedCameraZ) {
+      if (zoom !== appliedCameraZoom || panX !== appliedCameraX || panZ !== appliedCameraZ || cameraTilt !== appliedCameraTilt) {
         const zoomChanged = zoom !== appliedCameraZoom;
         camera.zoom = zoom;
-        camera.position.set(cameraBase.x + panX, cameraBase.y, cameraBase.z + panZ);
+        const [x, y, z] = tiltedCameraPosition(cameraBase.toArray(), cameraTarget.toArray(), cameraTilt);
+        camera.position.set(x + panX, y, z + panZ);
         camera.lookAt(panX + cameraTarget.x, cameraTarget.y, panZ + cameraTarget.z);
         if (zoomChanged) camera.updateProjectionMatrix();
         sky.position.copy(camera.position);
         appliedCameraZoom = zoom;
         appliedCameraX = panX;
         appliedCameraZ = panZ;
+        appliedCameraTilt = cameraTilt;
       }
+      agentMeshes.forEach(model => {
+        if (!model.shadow.visible) return;
+        const frame = (model.figure.material as THREE.MeshStandardMaterial).map;
+        if (!frame) throw new Error("Visible agent sprite is missing its frame.");
+        const foot = spriteFoot(frame);
+        const { width, height } = model.figure.geometry.parameters;
+        const position = model.figure.localToWorld(spriteFootPosition.set(foot.x * width, foot.y * height, 0));
+        // Project the visible foot through the camera onto the floor so padding and bob cannot detach its contact shadow.
+        const distance = (floorRecipe.contactY - camera.position.y) / (position.y - camera.position.y);
+        model.shadow.position.set(
+          camera.position.x + (position.x - camera.position.x) * distance,
+          floorRecipe.contactY,
+          camera.position.z + (position.z - camera.position.z) * distance,
+        );
+      });
       const focusedAgent = focusIndex === null ? undefined : simulation.agents[focusIndex];
-      const focusActive = !!depthFocus && focusIndex !== null && isSlotActive(focusIndex) &&
+      const focusActive = !!depthFocus && focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) &&
         !focusCameraPanned && focusedAgent !== undefined && focusedAgent.x < 50;
       focusBlend = THREE.MathUtils.lerp(focusBlend, focusActive ? 1 : 0,
         reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 6));
       if (!contextLost) {
         if (depthFocus && focusedAgent && focusBlend > 0.005) {
           const placement = stationPlacements.find((item) => item.slot === focusIndex);
-          const focusPoint = new THREE.Vector3(focusedAgent.x, 0.9, focusedAgent.z);
+          const visualPosition = agentMeshes[focusIndex!].group.position;
+          const focusPoint = new THREE.Vector3(visualPosition.x, 0.9, visualPosition.z);
           if (placement) {
             focusPoint.x = (focusPoint.x + placement.position.x) / 2;
             focusPoint.z = (focusPoint.z + placement.position.z) / 2;
@@ -3000,6 +3343,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     },
     dispose() {
       observer.disconnect();
+      motionPreference.removeEventListener("change", updateMotionPreference);
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);
@@ -3030,6 +3374,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         if (object instanceof THREE.Points) {
           object.geometry.dispose();
           object.material.dispose();
+        }
+        if (object instanceof THREE.Line) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach(item => item.dispose());
         }
       });
       beamTexture.dispose();

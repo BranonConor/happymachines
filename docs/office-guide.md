@@ -164,13 +164,13 @@ Create the manager and teammates first. Give each agent its own project access;
 adding someone to a team does not grant repository access. Open the manager's
 conversation, choose **Agent settings & more options**, then set **Delegation
 team** to **Entire office** or **Selected teammates** and save. In the
-**Organization** view, use the team settings button beside a manager or
-teammate to choose who they may delegate to. An explicitly empty team remains
-visible and pauses new automatic assignments. Former teammates remain saved
-until removed; the chart prompts you to review them. A teammate can appear on
-more than one manager's team, so change each roster when moving a reporting
-line. **Entire office** permits delegation to eligible coworkers across the
-office; it does not create explicit reporting lines. Tell the manager
+**Organization** view, connect a sender's lower port to a recipient's upper
+port. Active outgoing connections limit that sender's recipients; with none,
+any otherwise eligible coworker may receive work. This also applies to older
+empty or archived-only teams and can wake queued work. Archived references
+remain saved and reconnect if restored. Incoming connections do not restrict a
+recipient, and connections are delegation eligibility, not reporting lines.
+A teammate can appear on more than one manager's team. Tell the manager
 the outcome you want in chat. It can assign follow-up work to eligible teammates
 on its own; busy teammates, missing access, and task dependencies stay visible
 as waiting reasons in **Team update**. Queued automatic repository work also
@@ -200,23 +200,29 @@ available to your computer account. Removing Edit access prevents new work from
 using that grant.
 [Full grant and cache semantics](technical-reference.md#install-and-run).
 
-## Meetings, careers, and the Store
+## Careers and the Store
 
-**Manage agents → Meetings** lets you select 2–4 active agents, set an agenda,
-and provide an excerpt or diff (required for reviews). Approve each turn
-with **Approve next turn**; the cap is 1–8 turns. Only material you explicitly
-enter for a turn is forwarded. Repository material requires effective read
-access for every participant and never confers tool permission. Meeting turns
-deny tool requests. **This is not a clean-room review:** agents keep private
-context from earlier work in their own sessions. Finish with a decision
-summary and owner tasks, or cancel the handoff. When you ask a manager to plan
-a request with coworkers, suggested participants follow that manager's saved
-team: **Entire office** uses available coworkers, while **Selected teammates**
-uses only that roster. An empty selected roster starts with no suggestions, but
-you can still choose coworkers manually. Review and change participants before
-creating the handoff.
+Each agent's **Resume** records role changes after saved delegation graph
+changes and completed work observed after the feature was enabled. It awards
+10 points for a completed work item with a finished response, plus 2 points
+when the agent held a delegation role. Each 100 points earns one level, up to
+99. Retries of the same work item are counted once; failed, stopped and
+internal recap turns do not count. Resume levels do not change permissions.
+Role badges reflect active, explicit outgoing links; cycles count as one
+layer, not an endlessly deep hierarchy.
 
-You can explicitly confirm an assignment outcome, a recorded manual review, or an
+New offices track creation order and label the first ten created agents
+**Founding Agent**, including agents later archived or removed. For existing
+offices, creation history may be incomplete, so no founding label is inferred
+and later agents are not assigned a historical order. Role and work history
+starts at migration; earlier events are not reconstructed.
+Changes to an agent's own role while it is archived are not reconstructed
+when it returns; other active agents' resulting role changes are recorded.
+Room schema 43 is not readable by older versions; the first migration retains
+the previous state in a versioned backup. If a save reports an uncertain
+outcome, restart before making further changes.
+
+You can explicitly confirm an assignment outcome, an eligible historical review, or an
 attributed merged GitHub PR to earn XP and credits; an assignment gets its
 outcome *or* PR reward, not both. Merged PRs need authenticated GitHub
 verification. An assignment prompt and response are eligibility checks, not

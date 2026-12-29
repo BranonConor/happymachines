@@ -3,7 +3,8 @@ import type { AgentPlanStep, AgentTask, AgentTaskEventType, AgentTraceStep, Meet
 import type { ModelProfile } from "../../server/providers";
 import { taskHasReviewableChanges, taskReviewHasLaterCodeChanges, taskVerificationSequence, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
 import { findOverlappingTasks } from "./task-conflicts";
-import { agentPortrait, type CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import type { CharacterAppearanceRef } from "../../agent-inc/game/character-canvas";
+import { ResidentSprite } from "./resident-sprite";
 import { SafeMarkdown } from "./markdown";
 import { AppButton, IconButton } from "./controls";
 import { clearStreamedMessage, getStreamedMessage, subscribeToStreamedMessage } from "./streamed-message-store";
@@ -16,12 +17,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { TaskHumanReview } from "./task-human-review";
 import { isShellTraceTool, normalizeTraceToolName } from "./trace-tools";
 import { TEAM_FOLLOWUP_PROMPT } from "../../shared/team-recap.js";
+import { visibleConversationMessages } from "./visible-conversation-messages";
 
 const REVIEWER_PROFILE_KEY = "happymachines:reviewer-profile:v1:";
-
-function visibleReplyKey(content: string): string {
-  return content.normalize("NFKC").replace(/[\u00a0\s]+/g, " ").trim();
-}
 
 function readReviewerProfilePreference(agentId: string): string | undefined {
   try {
@@ -44,6 +42,7 @@ type Props = {
   messages: readonly Message[];
   name: string;
   artId: CharacterAppearanceRef;
+  characterId?: string;
   trace?: readonly AgentTraceStep[];
   tasks?: readonly AgentTask[];
   relatedTasks?: readonly AgentTask[];
@@ -53,23 +52,21 @@ type Props = {
   reviewAssignments?: readonly { id: string; modelProfileId?: string }[];
   showThinking: boolean;
   setActionError: Dispatch<SetStateAction<string>>;
+  onMessageSeen?: (sessionId: string, messageId: string) => void;
+  chatVisible?: boolean;
   onRetryTask: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
   onReviewTask: (task: AgentTask, showChecklist?: boolean) => void;
   onRunAutomatedReview: (taskId: string, reviewerProfileId: string) => Promise<boolean>;
   onSaveTaskReview: (taskId: string, decision: "accepted" | "changes-requested", criteria: ("met" | "needs-work" | "not-checked")[], note: string, requestId: string) => Promise<boolean>;
   onStartTaskRevision: (taskId: string, requestId: string) => Promise<boolean>;
-  canPlanTeam?: boolean;
-  shouldSuggestTeam?: (request: string) => boolean;
-  plannedTeamTaskIds?: ReadonlySet<string>;
-  onPlanTeam?: (request: string, sourceTask?: AgentTask) => void;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
-  sessionId, messages, name, artId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
+  sessionId, messages, name, artId, characterId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
   onReviewTask, onRunAutomatedReview, onSaveTaskReview, onStartTaskRevision,
-  canPlanTeam = false, shouldSuggestTeam, plannedTeamTaskIds = new Set<string>(), onPlanTeam, onDismissDelegationProposal, onOpenTeammate,
+  onDismissDelegationProposal, onOpenTeammate, onMessageSeen, chatVisible,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -90,27 +87,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
     if (!messages[index].pending || messages[index].content.length >= streamed.message.content.length) return messages;
     return messages.map((message, messageIndex) => messageIndex === index ? streamed.message : message);
   }, [messages, streamed, streamSettled]);
-  const conversationMessages: Message[] = [];
-  const repliesByTask = new Map<string, Set<string>>();
-  let legacyReplies = new Set<string>();
-  for (const message of displayedMessages) {
-    if ((message.role === "system" && message.content.trim() === "Turn stopped by user.") ||
-      message.content.startsWith("Trusted-local autonomy enabled") ||
-      message.content.startsWith("Trusted-local autoapproval:")) continue;
-    if (message.role === "user") legacyReplies = new Set<string>();
-    if (message.role === "assistant" && !message.pending) {
-      const replyKey = visibleReplyKey(message.content);
-      if (!replyKey) continue;
-      let replies = legacyReplies;
-      if (message.taskId) {
-        replies = repliesByTask.get(message.taskId) ?? new Set<string>();
-        repliesByTask.set(message.taskId, replies);
-      }
-      if (replies.has(replyKey)) continue;
-      replies.add(replyKey);
-    }
-    conversationMessages.push(message);
-  }
+  const conversationMessages = visibleConversationMessages(displayedMessages);
   const latestUserMessageId = [...conversationMessages].reverse().find(message => message.role === "user")?.id;
   const liveTask = [...tasks].reverse().find(task => task.status === "running");
   const latestRequestTask = tasks.filter(task => task.userMessageId === latestUserMessageId)
@@ -176,7 +153,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
           className={`conversation-message ${message.role}${continuesSpeaker ? " message-continuation" : ""} gap-2`} key={message.id}>
           {!continuesSpeaker && <div className={`conversation-message-author${message.role === "user" ? " is-user" : ""}`}>
             {startsAssistantRun && <MessageAvatar className={`message-avatar rounded-none bg-transparent${message.pending ? " message-avatar-entering" : ""}`}>
-              <img src={agentPortrait(artId)} alt="" width="28" height="28" />
+              <ResidentSprite appearance={artId} characterId={characterId} front head className="message-headshot" />
             </MessageAvatar>}
             <span>{message.role === "user" ? "You" : message.role === "system" ? "Office" : name}{message.pending ? " · Streaming" : ""}</span>
           </div>}
@@ -194,18 +171,12 @@ export const ConversationTranscript = memo(function ConversationTranscript({
             <SafeMarkdown content={message.content} />
             </BubbleContent>
           </Bubble>
+          {onMessageSeen && message.role === "assistant" && !message.pending && message.content.trim() !== "" &&
+            <SeenMessage sessionId={sessionId} messageId={message.id} visible={!!chatVisible} onSeen={onMessageSeen} />}
           {copiedId === message.id && <span className="sr-only" role="status">Message copied</span>}
           </MessageContent>
         </ShadcnMessage>;
       })}
-      {canPlanTeam && onPlanTeam && run.role === "user" && run.messages.some(message => message.id === latestUserMessageId) && (() => {
-        const request = run.messages.find(message => message.id === latestUserMessageId)?.content;
-        return request?.trim() && !taskByUserMessage.has(latestUserMessageId!) && (!shouldSuggestTeam || shouldSuggestTeam(request)) ? <div className="conversation-team-plan-action">
-          <AppButton type="button" variant="outline" size="sm" onClick={() => onPlanTeam(request)}>
-            <ListChecksIcon aria-hidden="true" /> Plan this request with a team
-          </AppButton>
-        </div> : null;
-      })()}
       </MessageGroup>
       {run.task && <TaskProgress task={run.task} agentName={name} onRunAutomatedReview={onRunAutomatedReview}
         hasLiveActivity={run === traceAnchorRun && (!!visibleTrace || thinkingWithoutMessage)}
@@ -214,8 +185,6 @@ export const ConversationTranscript = memo(function ConversationTranscript({
         attemptCount={attemptsByWorkItem.get(run.task.workItemId ?? run.task.runGroupId ?? run.task.id) ?? 1}
         relatedTasks={relatedTasks} relatedMeetings={relatedMeetings} relatedTaskNames={relatedTaskNames}
         onOpenTeammate={onOpenTeammate}
-        canPlanTeam={canPlanTeam && !plannedTeamTaskIds.has(run.task.id) && (!shouldSuggestTeam || shouldSuggestTeam(run.task.goal))}
-        onPlanTeam={onPlanTeam}
         onDismissDelegationProposal={onDismissDelegationProposal}
         onRetry={onRetryTask} onReview={onReviewTask} onSaveReview={onSaveTaskReview} onStartRevision={onStartTaskRevision} />}
       {run === traceAnchorRun && visibleTrace && <LiveActivityTrace step={visibleTrace} />}
@@ -238,6 +207,42 @@ export const ConversationTranscript = memo(function ConversationTranscript({
   </>;
 });
 
+function SeenMessage({ sessionId, messageId, visible, onSeen }: {
+  sessionId: string; messageId: string; visible: boolean; onSeen: (sessionId: string, messageId: string) => void;
+}) {
+  const marker = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!visible || !marker.current) return;
+    let intersecting = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const mark = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      if (intersecting && document.visibilityState === "visible" && document.hasFocus()) {
+        timer = setTimeout(() => {
+          if (intersecting && document.visibilityState === "visible" && document.hasFocus()) onSeen(sessionId, messageId);
+        }, 350);
+      }
+    };
+    const observer = new IntersectionObserver(entries => {
+      intersecting = entries.some(entry => entry.isIntersecting);
+      mark();
+    });
+    observer.observe(marker.current);
+    window.addEventListener("focus", mark);
+    window.addEventListener("blur", mark);
+    document.addEventListener("visibilitychange", mark);
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer.disconnect();
+      window.removeEventListener("focus", mark);
+      window.removeEventListener("blur", mark);
+      document.removeEventListener("visibilitychange", mark);
+    };
+  }, [sessionId, messageId, visible, onSeen]);
+  return <span aria-hidden="true" style={{ display: "block", width: 1, height: 1 }} ref={marker} />;
+}
+
 function LiveActivityTrace({ step }: { step: AgentTraceStep }) {
   const summary = traceActionSummary(step);
   const title = summary ? traceActionTitle(step, summary) : traceStepTitle(step);
@@ -256,7 +261,7 @@ function LiveActivityTrace({ step }: { step: AgentTraceStep }) {
   </Trace>;
 }
 
-function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeetings, relatedTaskNames, reviewProfiles, defaultReviewerProfileId, hasLiveActivity, canPlanTeam, onPlanTeam, onDismissDelegationProposal, onOpenTeammate, onRetry, onReview, onRunAutomatedReview, onSaveReview, onStartRevision }: {
+function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeetings, relatedTaskNames, reviewProfiles, defaultReviewerProfileId, hasLiveActivity, onDismissDelegationProposal, onOpenTeammate, onRetry, onReview, onRunAutomatedReview, onSaveReview, onStartRevision }: {
   task: AgentTask;
   agentName: string;
   attemptCount: number;
@@ -266,8 +271,6 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
   reviewProfiles: readonly ModelProfile[];
   defaultReviewerProfileId: string;
   hasLiveActivity: boolean;
-  canPlanTeam: boolean;
-  onPlanTeam?: (request: string, sourceTask?: AgentTask) => void;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
   onRetry: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
@@ -452,7 +455,7 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
   const hasWorkDetails = !!(teamOwners.length || activityEvents.length || task.contextSources?.length ||
     task.omittedContextSources?.length || task.delegationProposals?.length || task.publishedPlan ||
     task.verifications?.length || task.diffSnapshot || overlappingTasks.length || task.error ||
-    canReviewResult || task.status === "completed" && canPlanTeam && onPlanTeam);
+    canReviewResult);
   const showStatus = task.status === "running" ? !hasLiveActivity : task.status !== "completed" || attemptCount > 1;
   const hasOutcome = diffFiles.length > 0 || !!latestHarnessCheck || !!latestAgentCheck ||
     teamOwners.length > 0 || pendingTeamDelegations.length > 0;
@@ -788,11 +791,6 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
       <TraceDescription title={event.paths?.join(", ")}>{event.paths?.slice(0, 3).join(", ") || "Additional files changed"}
         {(event.paths?.length ?? 0) > 3 ? ` +${event.paths!.length - 3} more` : ""}</TraceDescription>
     </TraceLine>)}
-    {task.status === "completed" && canPlanTeam && onPlanTeam && <div className="conversation-team-plan-action">
-      <AppButton type="button" variant="outline" size="sm" onClick={() => onPlanTeam(task.goal, task)}>
-        <ListChecksIcon aria-hidden="true" /> Continue with a team
-      </AppButton>
-    </div>}
     {overlappingTasks.map(overlap => <TraceLine key={`${overlap.taskId}:${overlap.files.join("|")}`} className="conversation-task-conflict"
       aria-label={overlap.scopeUnknown
         ? `Possible repository overlap with ${overlap.agentName ?? (overlap.status === "running" ? "another active task" : overlap.status === "partial" ? "a partial task" : "another task")}`

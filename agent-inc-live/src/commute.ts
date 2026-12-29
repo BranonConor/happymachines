@@ -34,13 +34,20 @@ export function nextShiftChange(now: number): number {
   return next.setHours(hour < 8 ? 8 : hour < 17 ? 17 : 32, 0, 0, 0);
 }
 
+export function homeEligible(scene: LiveWorldSceneState, { slot, actor }: WorkstationActorProjection): boolean {
+  const agent = scene.agents[slot];
+  return !!agent && !!actor && actor.status === "idle" && actor.activeTask?.status !== "running" &&
+    agent.activity !== "celebrating" && agent.taskId === undefined &&
+    scene.activeAgentSlots.includes(slot);
+}
+
 export function applyShift(scene: LiveWorldSceneState, workstations: WorkstationActorProjection[], now: number) {
   const homes: number[] = [];
   if (isOfficeHours(now)) return homes;
-  for (const { slot, actor, destination } of workstations) {
+  for (const workstation of workstations) {
+    const { slot, destination } = workstation;
     const agent = scene.agents[slot];
-    if (!agent || !actor || actor.status !== "idle" || actor.activeTask?.status === "running" ||
-        agent.activity === "celebrating" || agent.taskId !== undefined || !scene.activeAgentSlots.includes(slot)) continue;
+    if (!agent || !homeEligible(scene, workstation)) continue;
     homes.push(slot);
     // Keep the invisible model at the arrival point, ready even if scene time is paused.
     agent.route = [];

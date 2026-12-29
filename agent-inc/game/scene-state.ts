@@ -1,4 +1,5 @@
 import type { Point } from "./geometry";
+import type { VisualResident } from "./visual-commute";
 
 /** Renderable actor states shared by the game and the live agent office. */
 export type SceneAgentState = "idle" | "walking" | "working" | "returning";
@@ -10,9 +11,20 @@ export type SceneAgent = {
   state: SceneAgentState;
   /** Presentation-only work phase; it never controls task execution. */
   activity?: SceneAgentActivity;
+  /** Render-only behavior rule state; never persisted as harness task data. */
+  presentationBehavior?: {
+    activeRuleId?: string;
+    enteredAt?: number;
+    action?: "idle" | "work" | "wait" | "review" | "handoff" | "unavailable" | "celebrate";
+    overlay?: "approval" | "blocked" | "complete" | "error" | "handoff" | null;
+    priority?: number;
+    fallbackUsed?: boolean;
+    oneShotAtByRule: Readonly<Record<string, number>>;
+    oneShotUntilByRule: Readonly<Record<string, number>>;
+  };
+  /** Render-only campus handoff movement; never persisted as assignment or task state. */
+  presentationHandoff?: { id: string; partnerSlot: number; expiresAt: number };
   deskIdle?: boolean;
-  /** The active handoff speaker has a visual seat, not a harness reservation. */
-  meetingSeated?: boolean;
   x: number;
   z: number;
   target: Point;
@@ -55,6 +67,9 @@ export type GameWorldSceneState = WorldSceneBase & {
 export type LiveWorldSceneState = WorldSceneBase & {
   mode: "live";
   activeAgentSlots: number[];
+  /** Visual-only shift preview; it never changes the harness or work schedule. */
+  visualResidents?: VisualResident[];
+  commuteMotion?: boolean;
   workflowIndicators: boolean;
 };
 

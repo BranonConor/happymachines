@@ -32,6 +32,8 @@ export type AuthoredCharacterArtDefinition = {
     source?: string;
     grid: SpriteSheetGrid;
     frames: DirectionalSpriteCoordinates;
+    /** Optional standing frame facing the viewer, for non-office surfaces. */
+    front?: { row: number; column: number };
     /** Optional working/seated pose overrides from the same authored atlas. */
     poses?: Partial<Record<CharacterPose, DirectionalSpriteCoordinates>>;
     /** Optional subtle idle motion, authored per facing from the same sheet. */
@@ -57,6 +59,7 @@ export type AuthoredCharacterArtDefinition = {
 export type AuthoredCharacterArt = {
   render: AuthoredCharacterArtDefinition["render"];
   idle: Record<Facing, THREE.CanvasTexture>;
+  front?: THREE.CanvasTexture;
   poses: Partial<Record<CharacterPose, Record<Facing, THREE.CanvasTexture>>>;
   idleClips: Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>;
   poseClips: Partial<Record<CharacterPose, Partial<Record<Facing, AnimationClip<THREE.CanvasTexture>>>>>;
@@ -166,6 +169,11 @@ export function validateAuthoredCharacterArt(definition: AuthoredCharacterArtDef
     throw new RangeError("Standing-only character art cannot define authored action poses or animation clips.");
   }
   validateCoordinates(idle.grid, idle.frames);
+  if (idle.front && (!Number.isInteger(idle.front.row) || !Number.isInteger(idle.front.column) ||
+      idle.front.row < 0 || idle.front.row >= idle.grid.rows ||
+      idle.front.column < 0 || idle.front.column >= idle.grid.columns)) {
+    throw new RangeError("Authored front sprite coordinates are outside the declared frame grid.");
+  }
   if (idle.poses !== undefined) {
     if (!idle.poses || typeof idle.poses !== "object" || Array.isArray(idle.poses) ||
         Object.keys(idle.poses).some(pose => !characterPoses.includes(pose as CharacterPose))) {
@@ -361,6 +369,7 @@ export async function loadAuthoredCharacterArt(definition: AuthoredCharacterArtD
     return {
       render: definition.render,
       idle,
+      front: definition.idle.front && cell(idleSheet, definition.idle.front.row, definition.idle.front.column),
       poses,
       idleClips,
       poseClips,
