@@ -150,7 +150,7 @@ test("immersive organization stages and safely saves real delegation scopes", {
       await page.locator("#system-panel").waitFor({ state: "hidden" });
       const worldPanel = page.locator(".world-panel");
       assert.equal(await worldPanel.getAttribute("aria-hidden"), "true");
-      await page.waitForFunction(() => document.activeElement?.textContent === "Organization");
+      await page.waitForFunction(() => document.activeElement === document.querySelector(".org-space-heading h1"));
       assert.equal(await worldPanel.evaluate(element => (element as HTMLElement).inert), true);
       const cameraTilt = page.getByRole("slider", { name: "Camera tilt" });
       if (await cameraTilt.count()) {
@@ -651,6 +651,11 @@ test("immersive organization stages and safely saves real delegation scopes", {
       await page.waitForFunction(previous => new DOMMatrix(getComputedStyle(document.querySelector(".org-graph-world")!).transform).f < previous, beforeKeyboard.y);
       await page.keyboard.press("Escape");
       await page.getByRole("tab", { name: "People" }).waitFor();
+      await page.waitForFunction(() => {
+        const active = document.activeElement;
+        return active?.getAttribute("role") === "tab" && active.getAttribute("aria-label") === "People" &&
+          active.getAttribute("aria-selected") === "true";
+      });
       const rosterScroll = page.locator("#system-panel .activity-list-scroll");
       const rosterTabs = page.getByRole("tablist", { name: "Agent views" });
       assert.ok(await rosterScroll.evaluate(element => element.scrollHeight > element.clientHeight));

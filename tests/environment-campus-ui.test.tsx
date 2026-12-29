@@ -14,6 +14,19 @@ import { projectRoomToWorkstations } from "../agent-inc-live/src/world-projectio
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   : chromium.executablePath();
+const hardwareProfile = process.env.HM_CAMPUS_HARDWARE_PROFILE === "1";
+
+function colorLuminance(rgb: readonly number[]) {
+  return rgb.slice(0, 3).map(value => {
+    const channel = value / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  }).reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index]!, 0);
+}
+
+function contrastRatio(foreground: readonly number[], background: readonly number[]) {
+  const top = colorLuminance(foreground), bottom = colorLuminance(background);
+  return (Math.max(top, bottom) + .05) / (Math.min(top, bottom) + .05);
+}
 
 test("16-agent campus navigation and accepted handoff render at desktop and narrow widths", {
   skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
@@ -128,7 +141,8 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         events: [lifecycleEvent("worker-completed", "task.completed", "Completed", 6)] }],
     } },
   ];
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await chromium.launch({ executablePath: chrome, headless: !hardwareProfile,
+    args: hardwareProfile ? ["--enable-gpu"] : [] });
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
       const context = await browser.newContext({
@@ -181,6 +195,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         });
       });
       await page.goto("http://office.test/");
+      await page.evaluate(() => document.documentElement.setAttribute("data-office-theme", "dark"));
 
       const navigation = page.getByRole("navigation", { name: "Campus zones" });
       try {
@@ -199,8 +214,97 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
       assert.match(await zoneControls.nth(0).getAttribute("aria-label") ?? "", /4 active coworkers/);
       assert.match(await zoneControls.nth(1).getAttribute("aria-label") ?? "", /6 active coworkers/);
       assert.match(await zoneControls.nth(2).getAttribute("aria-label") ?? "", /6 active coworkers/);
+      await controls.first().focus();
+      for (let index = 0; index < 3; index++) {
+        await page.keyboard.press("Tab");
+        const zone = zoneControls.nth(index);
+        assert.equal(await zone.evaluate(element => document.activeElement === element), true,
+          `Tab reaches campus zone ${index + 1}`);
+        const focusStyle = await zone.evaluate(element => {
+          const style = getComputedStyle(element);
+          return { visible: element.matches(":focus-visible"), outline: style.outlineStyle, boxShadow: style.boxShadow };
+        });
+        assert.equal(focusStyle.visible, true, `campus zone ${index + 1} exposes keyboard focus`);
+        assert.ok(focusStyle.outline !== "none" || focusStyle.boxShadow !== "none",
+          `campus zone ${index + 1} has a visible focus treatment`);
+      }
+      await page.keyboard.press("Enter");
       await page.locator("canvas").first().waitFor({ state: "visible", timeout: 10_000 });
       await page.waitForTimeout(viewport.width === 1280 ? 1_200 : 400);
+      const campusContrast: Record<string, number> = {};
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate(value => document.documentElement.setAttribute("data-office-theme", value), theme);
+        await page.waitForTimeout(200);
+        const colors = await page.evaluate(() => {
+          const label = document.querySelector(".campus-zone small");
+          const button = label?.closest(".campus-zone");
+          if (!label || !button) throw new Error("Campus zone metadata is unavailable for contrast sampling.");
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          if (!context) throw new Error("Canvas color sampling is unavailable.");
+          const background = getComputedStyle(button).backgroundColor;
+          context.fillStyle = "#fff";
+          context.fillRect(0, 0, 1, 1);
+          context.fillStyle = getComputedStyle(label).color;
+          context.fillRect(0, 0, 1, 1);
+          const foregroundData = context.getImageData(0, 0, 1, 1).data;
+          const foreground = [foregroundData[0]!, foregroundData[1]!, foregroundData[2]!];
+          context.fillStyle = "#000";
+          context.fillRect(0, 0, 1, 1);
+          context.fillStyle = background;
+          context.fillRect(0, 0, 1, 1);
+          const blackData = context.getImageData(0, 0, 1, 1).data;
+          const backgroundOnBlack = [blackData[0]!, blackData[1]!, blackData[2]!];
+          context.fillStyle = "#fff";
+          context.fillRect(0, 0, 1, 1);
+          context.fillStyle = background;
+          context.fillRect(0, 0, 1, 1);
+          const whiteData = context.getImageData(0, 0, 1, 1).data;
+          const backgroundOnWhite = [whiteData[0]!, whiteData[1]!, whiteData[2]!];
+          return {
+            foreground,
+            backgrounds: [backgroundOnBlack, backgroundOnWhite],
+          };
+        });
+        campusContrast[theme] = Math.min(...colors.backgrounds.map(background =>
+          contrastRatio(colors.foreground, background)));
+      }
+      await page.evaluate(() => document.documentElement.setAttribute("data-office-theme", "dark"));
+      assert.ok(campusContrast.light >= 4.5 && campusContrast.dark >= 4.5,
+        `campus metadata contrast remains at least 4.5:1 over the translucent card's full backdrop range: ${JSON.stringify(campusContrast)}`);
+      t.diagnostic(`${viewport.width}x${viewport.height}: campus metadata contrast worst-case light=${campusContrast.light.toFixed(2)}:1 dark=${campusContrast.dark.toFixed(2)}:1`);
+      if (viewport.width === 390) {
+        const motion = await zoneControls.first().evaluate(element => ({
+          reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+          transitionProperty: getComputedStyle(element).transitionProperty,
+        }));
+        assert.equal(motion.reducedMotion, true);
+        assert.equal(motion.transitionProperty, "none", "reduced motion removes campus control transitions");
+      }
+      if (hardwareProfile && viewport.width === 1280) {
+        const renderer = await page.locator(".world-host canvas").first().evaluate(element => {
+          const canvas = element as HTMLCanvasElement;
+          const context = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+          const info = context?.getExtension("WEBGL_debug_renderer_info");
+          return info && context ? context.getParameter(info.UNMASKED_RENDERER_WEBGL) : "unavailable";
+        });
+        const browserCdp = await browser.newBrowserCDPSession();
+        const gpuInfo = await browserCdp.send("SystemInfo.getInfo");
+        await browserCdp.detach();
+        const gpu = gpuInfo.gpu as {
+          devices: Array<{ deviceString: string; driverVendor: string; driverVersion: string }>;
+          featureStatus: Record<string, string>;
+        };
+        t.diagnostic(`Chrome ${browser.version()}; renderer=${renderer}; device=${gpu.devices[0]?.deviceString}; ` +
+          `driver=${gpu.devices[0]?.driverVendor} ${gpu.devices[0]?.driverVersion}; ` +
+          `WebGL=${gpu.featureStatus.webgl}; GPU compositing=${gpu.featureStatus.gpu_compositing}`);
+        assert.doesNotMatch(renderer, /swiftshader|llvmpipe|software rasterizer/i,
+          "headful campus scene must use a hardware-backed WebGL renderer");
+        assert.match(renderer, /Apple M1|Apple.*Metal/i);
+        assert.equal(gpu.featureStatus.webgl, "enabled");
+        assert.equal(gpu.featureStatus.gpu_compositing, "enabled");
+      }
       await page.screenshot({ path: `/tmp/happymachines-handoff-${viewport.width}.png` });
       for (let index = 0; index < 3; index++) await zoneControls.nth(index).click();
       await controls.getByText("Campus overview").click();

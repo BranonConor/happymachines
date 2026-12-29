@@ -603,7 +603,8 @@ test("CEO provisioning settings disclose bounded opt-in and persist the choice a
     const response = page.waitForResponse(result => result.url().endsWith("/api/company-provisioning"));
     await provisioning.focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("option", { name: "On · bounded and no access inheritance" }).click();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
     const savedResponse = await response;
     assert.equal(savedResponse.status(), 200);
     assert.equal((await savedResponse.json() as Room).companyProvisioningEnabled, true);

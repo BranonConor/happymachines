@@ -631,6 +631,7 @@ function LiveOffice() {
   const [companyExperienceSaving, setCompanyExperienceSaving] = useState(false);
   const [companyProvisioningSaving, setCompanyProvisioningSaving] = useState(false);
   const orgModeRef = useRef(false);
+  const orgReturnFocus = useRef(false);
   const orgSaveLock = useRef(false);
   orgModeRef.current = orgMode;
   useEffect(() => {
@@ -4197,6 +4198,14 @@ function LiveOffice() {
           document.querySelector<HTMLElement>(".org-space-heading h1")?.focus({ preventScroll: true });
         }
       });
+      if (open && orgReturnFocus.current) {
+        orgReturnFocus.current = false;
+        requestAnimationFrame(() => {
+          const peopleTab = document.querySelector<HTMLElement>(
+            '.panel-tabber[aria-label="Agent views"] [role="tab"][aria-label="People"]');
+          (peopleTab ?? activityToggle.current)?.focus({ preventScroll: true });
+        });
+      }
     }} onOpenChange={(open, details) => {
       if (open) setPanelOpen(true);
       else if (details.reason === "escape-key" && tab === "store" && !selectedRef.current) backToOverview();
@@ -5286,6 +5295,7 @@ function LiveOffice() {
             if (value !== "organization" && value !== "people") return;
             if (value === "organization") {
               setSceneDeskPopover(null); setSceneInspectPopover(null);
+              orgReturnFocus.current = true;
               setLeftMenuOpen(false); setPanelOpen(false); setOrgMode(true);
               return;
             }
