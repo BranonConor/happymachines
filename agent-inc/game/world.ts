@@ -21,7 +21,7 @@ import { authoredCharacterFrameAt, loadAuthoredCharacterArt } from "./authored-c
 import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
 import { workstationChairVisible } from "./workstation-composition";
-import { tiltedCameraPosition } from "./camera-tilt";
+import { spatialOverviewFieldOfView, tiltedCameraPosition } from "./camera-tilt";
 import { advanceVisualCommutes, isVisualHomeTime, visualCommuteEffects, type VisualCommute } from "./visual-commute";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
@@ -779,7 +779,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     throw new Error(`Live environment ${environment.name} needs a workstation activity source.`);
   }
   const room = isLive ? environment.room : gameRoom;
-  const wallProfile = isLive ? { ...environment.wall, surfaces: environment.surfaces } : gameWallProfile;
+  const spatialLayout = isLive ? environment.spatialLayout : undefined;
+  const wallProfile = isLive ? { ...environment.wall, surfaces: environment.surfaces,
+    ...(spatialLayout ? { sections: [], windowCenters: [], structuralSeams: [], structuralBlocks: [],
+      sconceCenters: [], bookcases: [], posters: [], trim: [] } : {}) } : gameWallProfile;
   const windowXs = wallProfile.windowCenters;
   const wallWindow = wallProfile.window;
   const wallSeam = wallProfile.seam;
@@ -1236,7 +1239,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(room.halfWidth * 2 - floorRecipe.planeInset, room.front - room.back - floorRecipe.planeInset),
     new THREE.MeshPhysicalMaterial({
-      map: floorMap, roughness: 0.62, metalness: 0.015,
+      map: spatialLayout ? null : floorMap, color: spatialLayout?.groundColor ?? 0xffffff,
+      roughness: 0.62, metalness: 0.015,
       clearcoat: 0.24, clearcoatRoughness: 0.34,
     }),
   );
@@ -1244,6 +1248,49 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   floor.position.y = floorRecipe.planeY;
   floor.receiveShadow = true;
   scene.add(floor);
+  if (spatialLayout) {
+    for (const surface of spatialLayout.surfaces) {
+      const { minX, maxX, minZ, maxZ } = surface.bounds;
+      const slab = block(scene, (minX + maxX) / 2, floorRecipe.planeY - 0.025, (minZ + maxZ) / 2,
+        maxX - minX, 0.06, maxZ - minZ, surface.color);
+      slab.receiveShadow = true;
+      if (surface.material === "wood") slab.material.map = floorMap;
+    }
+    for (const wall of spatialLayout.walls) {
+      const { minX, maxX, minZ, maxZ } = wall.bounds;
+      const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
+      const width = maxX - minX, depth = maxZ - minZ, ground = floorRecipe.planeY;
+      block(scene, x, ground + wall.height + 0.045, z, width + 0.06, 0.09, depth + 0.06, environment.surfaces.trim);
+      if (!wall.window) {
+        block(scene, x, ground + wall.height / 2, z, width, wall.height, depth, wall.color);
+        continue;
+      }
+      const opening = wall.window;
+      const side = (width - opening.width) / 2;
+      const header = wall.height - opening.sill - opening.height;
+      for (const direction of [-1, 1]) {
+        block(scene, x + direction * (opening.width + side) / 2, ground + wall.height / 2, z,
+          side, wall.height, depth, wall.color);
+      }
+      block(scene, x, ground + opening.sill / 2, z, opening.width, opening.sill, depth, wall.color);
+      block(scene, x, ground + opening.sill + opening.height + header / 2, z,
+        opening.width, header, depth, wall.color);
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(opening.width, opening.height),
+        new THREE.MeshStandardMaterial({ color: wallWindow.exterior.glassColor, transparent: true, opacity: 0.28,
+          roughness: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+      glass.position.set(x, ground + opening.sill + opening.height / 2, z);
+      scene.add(glass);
+      for (const direction of [-1, 1]) {
+        block(scene, x + direction * opening.width / 2, ground + opening.sill + opening.height / 2, z,
+          0.08, opening.height, depth + 0.04, environment.surfaces.trim);
+      }
+      for (const y of [opening.sill, opening.sill + opening.height]) {
+        block(scene, x, ground + y, z, opening.width, 0.08, depth + 0.04, environment.surfaces.trim);
+      }
+      block(scene, x, ground + opening.sill + opening.height / 2, z,
+        0.08, opening.height, depth + 0.04, environment.surfaces.trim);
+    }
+  }
   const floorShade = new THREE.Mesh(
     new THREE.PlaneGeometry(room.halfWidth * 2 - floorRecipe.planeInset, room.front - room.back - floorRecipe.planeInset),
     new THREE.ShaderMaterial({
@@ -1312,11 +1359,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     wallBlock((wallStart + room.halfWidth) / 2, section.centerY,
       room.halfWidth - wallStart, section.height, section.depth);
   }
-  const wallCap = block(scene, 0, wallProfile.cap.centerY,
-    room.back + wallProfile.cap.zOffset, room.halfWidth * 2,
-    wallProfile.cap.height, wallProfile.cap.depth,
-    wallProfile.surfaces.wallCap);
-  if (isLive) liveWallMeshes.push(wallCap);
+  if (!spatialLayout) {
+    const wallCap = block(scene, 0, wallProfile.cap.centerY,
+      room.back + wallProfile.cap.zOffset, room.halfWidth * 2,
+      wallProfile.cap.height, wallProfile.cap.depth,
+      wallProfile.surfaces.wallCap);
+    if (isLive) liveWallMeshes.push(wallCap);
+  }
   for (const x of wallProfile.structuralSeams) {
     block(scene, x, wallSeam.centerY, room.back + wallSeam.zOffset,
       ...wallSeam.size, wallSeam.color);
@@ -1330,11 +1379,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         ...part.size, part.color ?? detail.color, part.emissive ?? 0, part.intensity ?? 0);
     }
   }
-  let lampHaloMap: THREE.Texture | null = null;
+  let lampHaloMap: THREE.Texture | null = isLive && spatialLayout ? track(screenHaloTexture()) : null;
   let neonHalo: THREE.Mesh | null = null;
   let neonLight: THREE.PointLight | null = null;
   let signMascot: ReturnType<typeof createSignMascot> | null = null;
-  const environmentSign = environment.sign;
+  const environmentSign = spatialLayout ? undefined : environment.sign;
   if (environmentSign && (isLive || gameScene.titleSign)) {
   lampHaloMap = isLive ? track(screenHaloTexture()) : null;
   if (isLive) {
@@ -2718,6 +2767,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   if (interaction) canvas.addEventListener("pointerleave", onLeave);
   canvas.addEventListener("wheel", onWheel, { passive: false });
 
+  let spatialOverviewFov = 0;
+  let spatialFocusFov = 0;
+  let spatialFocusBlend = 0;
   const resize = () => {
     const width = Math.max(1, host.clientWidth);
     const height = Math.max(1, host.clientHeight);
@@ -2728,9 +2780,16 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       THREE.MathUtils.lerp(7.3, room.halfWidth + 2.6, THREE.MathUtils.smoothstep(width, 390, 900)) : 4.7;
     const cameraDistance = cameraBase.distanceTo(new THREE.Vector3(0, 0.4, 0));
     camera.aspect = aspect;
-    camera.fov = THREE.MathUtils.radToDeg(
+    const standardFov = THREE.MathUtils.radToDeg(
       2 * Math.atan(Math.max(Math.tan(THREE.MathUtils.degToRad(28 / 2)), minimumHalfWidth / (cameraDistance * aspect))),
     );
+    if (spatialLayout) {
+      spatialOverviewFov = spatialOverviewFieldOfView(environment.camera.position, environment.camera.target,
+        { ...room, height: Math.max(0, ...spatialLayout.walls.map(wall => wall.height + 0.09)) },
+        aspect, environment.camera.fieldOfView);
+      spatialFocusFov = Math.min(spatialOverviewFov, standardFov);
+      camera.fov = THREE.MathUtils.lerp(spatialOverviewFov, spatialFocusFov, spatialFocusBlend);
+    } else camera.fov = standardFov;
     camera.updateProjectionMatrix();
   };
   const observer = new ResizeObserver(resize);
@@ -3293,6 +3352,16 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           panZ = returningView.panZ;
           zoom = returningView.zoom;
           returningView = null;
+        }
+      }
+      if (spatialLayout) {
+        const target = zoneFocus || focusIndex !== null ? 1 : 0;
+        const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
+        spatialFocusBlend = THREE.MathUtils.lerp(spatialFocusBlend, target, easing);
+        const fieldOfView = THREE.MathUtils.lerp(spatialOverviewFov, spatialFocusFov, spatialFocusBlend);
+        if (fieldOfView !== camera.fov) {
+          camera.fov = fieldOfView;
+          camera.updateProjectionMatrix();
         }
       }
       if (zoom !== appliedCameraZoom || panX !== appliedCameraX || panZ !== appliedCameraZ || cameraTilt !== appliedCameraTilt) {

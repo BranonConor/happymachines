@@ -1,7 +1,38 @@
 # Living Campus checkpoint
 
-Status: **baseline only, 2026-12-29**. CAMP-1 and CAMP-2 are not implemented
-or visually approved. This is not a golden-room review request.
+Status: **unapproved spatial draft, 2026-12-29**. CAMP-1 is not visually
+accepted and CAMP-2 is not an exceptional golden room. This is not a
+golden-room approval request.
+
+## Current iteration
+
+The shared renderer now supports bounded ground surfaces, cutaway wall segments,
+centered windows and a fit-to-bounds overview. Wall footprints participate in
+presentation routing; spatial-campus connector endpoints must also be clear and
+connected to a workstation in their own zone. Existing packs do not opt in.
+The experimental three-pavilion layout is **only a synthetic test fixture**,
+not the selectable or persisted campus. It keeps all 16 desk slots, uses the
+neutral handoff anchor and reuses existing scene-eligible artwork. No new art
+has been generated, approved or promoted.
+
+Renderer captures are under the session's `files/campus-review-5/` (16
+synthetic agents at 1280x800 and 390x740, zone views, chat, and lighting) and
+`files/campus-stage/` (empty and single-worker views plus
+`individual-walk-work.webm`). The roughly 18-second video scripts a synthetic actor
+along a computed presentation route into a working pose; it is not evidence of
+provider or scheduler activity. At 390px the overview fits without cutting off
+the campus, but is small; focus enlarges a pavilion and intentionally crops
+its surroundings. The screenshots show a rudimentary, mostly symmetric
+composition, a potted-plant stand-in rather than a tree, bare room furnishings,
+and insufficiently resolved evening lighting. The engineering slice is not yet
+the requested distinctive, polished room. Fixed neutral-light detail, thorough
+picking and camera-tilt review, and visual design iteration remain open.
+
+In the latest headless 16-agent fixture the desktop startup included a 381ms
+long task; RAF p95 was 16.8ms desktop and narrow. Another run reached
+1928ms during startup. These variable synthetic measurements do not establish
+supported-device performance or a fix; prior synthetic hardware showed 755ms
+and 85ms RAF p95, and the reported drawer freeze remains unconfirmed fixed.
 
 ## CAMP-0: observed baseline
 
@@ -61,16 +92,10 @@ No new assets were generated, approved, or promoted; Pixel Lab usage is zero.
 
 ## Next implementation and gates
 
-1. Add a reusable, content-driven composition of independently bounded
-   cutaway shells, outdoor ground and connectors, with explicit collision and
-   walkability semantics. Preserve existing single-room packs and avoid a
-   campus-ID-specific renderer branch. Validate routes at openings, workstation
-   approaches and both ends of each connector, not just semantic connectivity.
-2. Author a draft three-pavilion layout with a meaningful courtyard and
-   production-renderer fixtures for empty and 16-agent views. Review desktop,
-   narrow and panel-open compositions, including target picking and cutaways.
-   Record fixed overview, department and actor camera positions.
-3. Only after a readable CAMP-1 composition, develop the courtyard-facing
+1. Iterate the bounded pavilion and courtyard draft into a genuinely distinctive
+   composition, retaining connector and workstation walkability. Review
+   desktop, narrow and panel-open compositions, picking and cutaways.
+2. After a readable CAMP-1 composition, develop the courtyard-facing
    engineering slice with existing approved art. Capture overview, room and
    actor shots in afternoon plus morning, evening and neutral detail. The owner
    must explicitly approve the actual golden-room renderer evidence before

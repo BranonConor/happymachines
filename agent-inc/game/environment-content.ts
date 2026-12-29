@@ -317,6 +317,13 @@ export function geometryPlacementBounds(placement: EnvironmentGeometryPlacement)
 }
 
 export type EnvironmentFloorBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
+/** Optional outdoor ground and independent, walkable architectural surfaces. */
+export type EnvironmentSpatialLayout = {
+  groundColor: number;
+  surfaces: readonly { id: string; bounds: EnvironmentFloorBounds; color: number; material?: "wood" }[];
+  walls: readonly { id: string; bounds: EnvironmentFloorBounds; height: number; color: number;
+    window?: { width: number; height: number; sill: number } }[];
+};
 export type EnvironmentCampusAffordanceKind =
   | "workstation" | "research-desk" | "design-table" | "review-station"
   | "meeting-table" | "handoff-point" | "lounge" | "arrival" | "standing";
@@ -389,6 +396,7 @@ export function environmentFloorObstacleBounds(environment: WorldEnvironmentDefi
         minZ: obstacle.position.z - depth / 2, maxZ: obstacle.position.z + depth / 2 };
     }),
     ...environment.geometryPlacements.map(geometryPlacementBounds),
+    ...(environment.spatialLayout?.walls.map(wall => wall.bounds) ?? []),
     ...environment.spritePlacements.flatMap(({ position, contact }) => contact ? [{
       minX: position[0] - contact.size[0] / 2, maxX: position[0] + contact.size[0] / 2,
       minZ: position[2] - contact.size[1] / 2, maxZ: position[2] + contact.size[1] / 2,
@@ -527,6 +535,8 @@ export type WorldEnvironmentDefinition = {
   lounge?: { seatGroups: readonly { id: string; seats: readonly EnvironmentPoint[] }[]; sofas: readonly LoungeSofaDefinition[] };
   /** Optional semantic campus map; it only describes existing room geometry and workstations. */
   campus?: EnvironmentCampus;
+  /** Replaces the legacy full-width live wall with bounded surfaces and wall segments. */
+  spatialLayout?: EnvironmentSpatialLayout;
   /** Shared namespaced layout for reusable lounge furniture and seating zones. */
   loungeRecipeId?: string;
   upgrades?: EnvironmentDecorativeUpgrades;
@@ -2204,6 +2214,41 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
         `Environment ${environment.id} ${label} blocks the approach point for workstation ${blockedApproach.id}.`);
     }
   };
+  if (environment.spatialLayout !== undefined) {
+    const layout = environment.spatialLayout;
+    const validColor = (color: number) => Number.isInteger(color) && color >= 0 && color <= 0xffffff;
+    const validBounds = (bounds: EnvironmentFloorBounds) => !!bounds &&
+      [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].every(finite) &&
+      bounds.minX < bounds.maxX && bounds.minZ < bounds.maxZ &&
+      bounds.minX >= -room.halfWidth && bounds.maxX <= room.halfWidth &&
+      bounds.minZ >= room.back && bounds.maxZ <= room.front;
+    if (!layout || !validColor(layout.groundColor) || !Array.isArray(layout.surfaces) ||
+        layout.surfaces.length > 32 || !Array.isArray(layout.walls) || layout.walls.length > 64) {
+      invalidEnvironmentContent("spatialLayout", `Environment ${environment.id} has an invalid spatial layout.`);
+    }
+    const ids = new Set<string>();
+    for (const [kind, items] of [["surfaces", layout.surfaces], ["walls", layout.walls]] as const) {
+      for (const [index, item] of items.entries()) {
+        const path = `spatialLayout.${kind}[${index}]`;
+        if (!item || !/^[a-z][a-z0-9-]*$/.test(item.id) || ids.has(item.id) ||
+            !validBounds(item.bounds) || !validColor(item.color) ||
+            (kind === "surfaces" && "material" in item && item.material !== undefined && item.material !== "wood") ||
+            (kind === "walls" && (!("height" in item) || !finite(item.height) || item.height <= 0 || item.height > 4))) {
+          invalidEnvironmentContent(path, `Environment ${environment.id} has an invalid spatial layout item.`);
+        }
+        if ("window" in item && item.window !== undefined) {
+          const window = item.window;
+          if (kind !== "walls" || !window || !("height" in item) || ![window.width, window.height, window.sill].every(finite) ||
+              window.width <= 0 || window.width >= item.bounds.maxX - item.bounds.minX ||
+              window.height <= 0 || window.sill <= 0 || window.sill + window.height >= item.height) {
+            invalidEnvironmentContent(`${path}.window`, `Environment ${environment.id} has an invalid wall window.`);
+          }
+        }
+        ids.add(item.id);
+        if (kind === "walls") validateFixtureDeskClearance(`wall ${item.id}`, path, item.bounds);
+      }
+    }
+  }
   const invalidDeskPlacement = desks.find(desk => !pointIsInsideRoom(desk.position) ||
     !([undefined, 0, 90, 180, 270] as const).includes(desk.rotationDegrees) ||
     !pointIsInsideRoom(workstationApproachPoint(desk)));

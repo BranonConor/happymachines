@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { chromium, type Browser, type BrowserContext } from "playwright-core";
+import { build } from "vite";
+
+const chrome = process.platform === "darwin"
+  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  : chromium.executablePath();
+const evidence = process.env.HM_CAMPUS_STAGE_DIRECTORY;
+
+async function installRoutes(context: BrowserContext, output: string) {
+  await context.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== "http://campus.test" || route.request().method() !== "GET") return route.abort("blockedbyclient");
+    const file = resolve(output, url.pathname.slice(1));
+    if (!file.startsWith(`${resolve(output)}/`)) return route.abort();
+    return route.fulfill({
+      contentType: ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+        ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png" } as Record<string, string>)[extname(file)] ??
+        "application/octet-stream",
+      body: await readFile(file),
+    });
+  });
+}
+
+test("isolated production renderer captures a synthetic actor and fixed lighting views", {
+  skip: !evidence ? "Set HM_CAMPUS_STAGE_DIRECTORY to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required",
+  timeout: 180_000,
+}, async () => {
+  assert.ok(evidence);
+  const output = await mkdtemp(join(tmpdir(), "happymachines-campus-stage-"));
+  let browser: Browser | undefined;
+  try {
+    await build({
+      configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
+    });
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await installRoutes(context, output);
+    for (const [view, hour, empty] of [
+      ["overview", 16, true], ["overview", 8, false], ["overview", 16, false], ["overview", 20, false],
+      ["engineering", 8, false], ["engineering", 16, false], ["engineering", 20, false],
+      ["individual", 16, false], ["individual", 8, false], ["individual", 20, false],
+    ] as const) {
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?view=${view}&hour=${hour}&motion=still&empty=${empty ? 1 : 0}`);
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      await page.waitForTimeout(1200);
+      await page.screenshot({ path: join(evidence, `${view}-${hour}${empty ? "-empty" : ""}.png`) });
+    }
+    assert.equal(errors.length, 0, errors.join("\n"));
+    await context.close();
+    if (process.env.HM_CAMPUS_STAGE_VIDEO === "1") {
+      const videoContext = await browser.newContext({
+        viewport: { width: 1280, height: 800 }, recordVideo: { dir: evidence, size: { width: 1280, height: 800 } },
+      });
+      await installRoutes(videoContext, output);
+      const movingPage = await videoContext.newPage();
+      movingPage.on("pageerror", error => errors.push(error.message));
+      const video = movingPage.video();
+      assert.ok(video);
+      await movingPage.goto("http://campus.test/tests/fixtures/living-campus-stage.html?view=individual&hour=16");
+      await movingPage.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      await movingPage.waitForTimeout(16_000);
+      await videoContext.close();
+      await video.saveAs(join(evidence, "individual-walk-work.webm"));
+      assert.equal(errors.length, 0, errors.join("\n"));
+    }
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});

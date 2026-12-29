@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content.js";
 import { environmentNavigationIssues, routeThroughEnvironment, visualCommuteQueuePoints } from "../agent-inc/game/live-layout.js";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
+import { livingCampusDraft } from "./fixtures/living-campus-draft.js";
 
 async function loadCampus() {
   const content = await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8");
@@ -66,6 +67,7 @@ test("campus schema rejects overlapping workstation ownership and unknown depart
   Object.assign(duplicateDesk.campus!.zones[1], {
     workstationIds: [...duplicateDesk.campus!.zones[1]!.workstationIds, "office-desk-01"],
   });
+
   assert.throws(() => validateEnvironmentDefinition(duplicateDesk), /invalid or duplicate campus zone/i);
 
   const unknownDepartment = structuredClone(source);
@@ -80,4 +82,36 @@ test("campus schema rejects overlapping workstation ownership and unknown depart
   const invalidRug = structuredClone(source);
   Object.assign(invalidRug.loungeRugs[0]!, { palette: { field: 0xffffff } });
   assert.throws(() => validateEnvironmentDefinition(invalidRug), /lounge rug/i);
+});
+
+test("spatial campus connector endpoints cannot be inside furniture", () => {
+  const campus = livingCampusDraft();
+  const connector = campus.campus!.connectors[0]!;
+  Object.assign(connector.from, campus.desks.find(desk => desk.id === "office-desk-01")!.position);
+  assert.ok(environmentNavigationIssues(campus).some(issue =>
+    issue.path === "campus.connectors[0]" && issue.message.includes("no safe route")));
+});
+
+test("isolated three-pavilion draft has bounded walkable architecture", () => {
+  const draft = livingCampusDraft();
+  validateEnvironmentDefinition(draft);
+  assert.deepEqual(environmentNavigationIssues(draft), []);
+  assert.equal(draft.spatialLayout?.surfaces.length, 6);
+  assert.equal(draft.spatialLayout?.walls.length, 8);
+  const invalid = structuredClone(draft);
+  Object.assign(invalid.spatialLayout!.walls[0]!.bounds, { minX: -50 });
+  assert.throws(() => validateEnvironmentDefinition(invalid), /invalid spatial layout item/i);
+  const overlap = structuredClone(draft);
+  Object.assign(overlap.spatialLayout!.walls[4]!.bounds, {
+    minX: -8.5, maxX: -7.5, minZ: -7.5, maxZ: -7,
+  });
+  assert.throws(() => validateEnvironmentDefinition(overlap), /overlaps workstation/i);
+  const invalidWindow = structuredClone(draft);
+  Object.assign(invalidWindow.spatialLayout!.walls[0]!.window!, { width: 100 });
+  assert.throws(() => validateEnvironmentDefinition(invalidWindow), /invalid wall window/i);
+  const blockedConnector = structuredClone(draft);
+  Object.assign(blockedConnector.spatialLayout!.walls[0]!.bounds, {
+    minX: -3, maxX: -2.1, minZ: -3.8, maxZ: -3,
+  });
+  assert.ok(environmentNavigationIssues(blockedConnector).some(issue => issue.path === "campus.connectors[0]"));
 });

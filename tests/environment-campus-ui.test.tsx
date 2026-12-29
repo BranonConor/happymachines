@@ -11,6 +11,7 @@ import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-ke
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { projectRoomToWorkstations } from "../agent-inc-live/src/world-projection";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
+import { livingCampusDraft } from "./fixtures/living-campus-draft";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -35,7 +36,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
 }, async t => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-campus-ui-"));
   await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
-  const campus = loadEnvironmentPacks([{
+  const campus = process.env.HM_LIVING_CAMPUS_DRAFT === "1" ? livingCampusDraft() : loadEnvironmentPacks([{
     fileName: "happymachines.campus.json",
     content: await readFile(join(process.cwd(), "agent-inc/game/environments/happymachines.campus.json"), "utf8"),
   }])[0]!;
@@ -329,6 +330,23 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
       }
       await controls.getByText("Campus overview").click();
       await page.screenshot({ path: join(screenshotDirectory, `happymachines-campus-${viewport.width}.png`) });
+      if (process.env.HM_LIVING_CAMPUS_DRAFT === "1" && viewport.width === 1280) {
+        for (const [label, steps] of [["morning", 16], ["afternoon", 32], ["evening", 40]] as const) {
+          await page.getByRole("button", { name: /Office time settings/ }).click();
+          const slider = page.getByRole("slider", { name: "Time of day" });
+          await slider.focus();
+          await slider.press("Home");
+          for (let step = 0; step < steps; step++) await slider.press("ArrowRight");
+          assert.equal(await slider.getAttribute("aria-valuenow"), String(steps * 30));
+          await page.keyboard.press("Escape");
+          await controls.getByText("Campus overview").click();
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: join(screenshotDirectory, `campus-${label}-overview.png`) });
+          await zoneControls.nth(2).click();
+          await page.waitForTimeout(800);
+          await page.screenshot({ path: join(screenshotDirectory, `campus-${label}-engineering.png`) });
+        }
+      }
       const frameIntervals = await page.evaluate<number[]>(`new Promise(resolveSamples => {
         const samples = [];
         let previous = 0;
@@ -366,7 +384,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         assert.equal(clipping.topRight, clipping.shellRight, "chat split follows the shell's right corner");
         await page.screenshot({ path: join(screenshotDirectory, `happymachines-chat-${theme}-${viewport.width}.png`) });
       }
-      if (viewport.width === 1280) {
+      if (viewport.width === 1280 && process.env.HM_LIVING_CAMPUS_DRAFT !== "1") {
         for (const stage of lifecycleStates) {
           pageFixture = structuredClone(stage.room);
           const projection = projectRoomToWorkstations(stage.room, campus);

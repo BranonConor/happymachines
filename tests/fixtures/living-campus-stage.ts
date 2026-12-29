@@ -1,0 +1,71 @@
+import { createLiveWorldScene } from "../../agent-inc-live/src/live-world-simulation";
+import { workstationApproachPoint } from "../../agent-inc/game/environment-content";
+import { routeThroughEnvironment } from "../../agent-inc/game/live-layout";
+import { createWorld } from "../../agent-inc/game/world";
+import { livingCampusDraft } from "./living-campus-draft";
+
+const parameters = new URLSearchParams(location.search);
+const clock = Number(parameters.get("hour") ?? "16") / 24;
+const environment = livingCampusDraft();
+const scene = createLiveWorldScene(environment, clock);
+const slot = 5;
+const agent = scene.agents[slot]!;
+const workstation = environment.desks.find(desk => desk.slot === slot)!;
+const destination = workstationApproachPoint(workstation);
+const start = { x: -1.5, z: 0 };
+const route = routeThroughEnvironment(start, destination, environment);
+if (!route) throw new Error("The synthetic actor has no route to the engineering workstation.");
+const points = [start, ...route, destination];
+const lengths = points.slice(1).map((point, index) => Math.hypot(point.x - points[index]!.x, point.z - points[index]!.z));
+const totalLength = lengths.reduce((sum, length) => sum + length, 0);
+const stationary = parameters.get("motion") === "still";
+const empty = parameters.get("empty") === "1";
+Object.assign(agent, { ...start, state: stationary ? "working" : "walking", activity: "working", target: destination });
+if (stationary) Object.assign(agent, destination);
+scene.activeAgentSlots = empty ? [] : [slot];
+const host = document.getElementById("stage");
+if (!host) throw new Error("Synthetic stage is missing.");
+const world = createWorld(host, scene, environment, {
+  onAgentHover() {},
+  onAgentSelect() {},
+  noticeActivityForStation: () => null,
+});
+async function startStage() {
+  if (!empty) await world.setAgentCharacterDefinition(slot, "happymachines.studio-copper");
+  if (parameters.get("view") === "individual") {
+    world.focusAgent(slot);
+    const canvas = host!.querySelector("canvas");
+    if (!canvas) throw new Error("Synthetic stage canvas is missing.");
+    for (let index = 0; index < 12; index++) {
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, cancelable: true }));
+    }
+  } else if (parameters.get("view") === "engineering") world.focusZone({ x: 0, z: 6 });
+  else world.fitCampus();
+  document.documentElement.dataset.ready = "true";
+  const started = performance.now();
+  function tick(now: number) {
+    const elapsed = (now - started) / 1000;
+    world.capturePositions();
+    if (!stationary) {
+      let remaining = Math.min(1, elapsed / 8) * totalLength;
+      for (let index = 0; index < lengths.length; index++) {
+        const length = lengths[index]!;
+        if (remaining <= length || index === lengths.length - 1) {
+          const ratio = length ? Math.min(1, remaining / length) : 1;
+          const from = points[index]!, to = points[index + 1]!;
+          agent.x = from.x + (to.x - from.x) * ratio;
+          agent.z = from.z + (to.z - from.z) * ratio;
+          agent.target = to;
+          break;
+        }
+        remaining -= length;
+      }
+      if (elapsed >= 8) agent.state = "working";
+    }
+    world.render(elapsed, 0, 1, true);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+  window.addEventListener("pagehide", () => world.dispose(), { once: true });
+}
+void startStage();

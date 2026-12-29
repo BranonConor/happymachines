@@ -381,7 +381,17 @@ export function environmentNavigationIssues(environment: WorldEnvironmentDefinit
   if (campus) {
     const connected = new Map(campus.zones.map(zone => [zone.id, new Set<string>()]));
     campus.connectors.forEach((connector, index) => {
-      if (routeThroughEnvironment(connector.from, connector.to, environment) === null) {
+      const endpoints = [
+        { point: connector.from, zoneId: connector.fromZoneId },
+        { point: connector.to, zoneId: connector.toZoneId },
+      ];
+      const invalidEndpoint = environment.spatialLayout && endpoints.find(({ point, zoneId }) => {
+        const zone = campus.zones.find(candidate => candidate.id === zoneId);
+        const desk = environment.desks.find(candidate => candidate.id === zone?.workstationIds[0]);
+        return !zone || !presentationPointIsClear(point, environment, []) ||
+          !desk || routeThroughEnvironment(point, workstationApproachPoint(desk), environment) === null;
+      });
+      if (invalidEndpoint || routeThroughEnvironment(connector.from, connector.to, environment) === null) {
         issues.push({
           path: `campus.connectors[${index}]`,
           message: `Environment ${environment.id} campus connector "${connector.id}" has no safe route.`,
