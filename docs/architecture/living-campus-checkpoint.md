@@ -122,12 +122,16 @@ ineligible catalog assets in room packs. One local pxl candidate,
 `campus-courtyard-tree-review-01`, was staged through that path.
 Its exact provenance is in `prompts.md`. It has binary alpha, zero off-palette
 pixels and a provisional [63.5,151] trunk contact, but **fails pxl lint**
-(two orphan pixels and pillow shading); its sparse canopy and scene scale
-are not yet acceptable. Isolated showcase captures are in the session's
-`files/campus-tree-review/`. They are not room-render evidence or an approval
-request. No candidate promotion, room placement, paid service or deployment
-occurred. Correct the lint and visual quality before seeking explicit user art
-approval; the separate golden-room approval gate remains unchanged.
+(two orphan pixels and two jagged corners after one bounded revision). The
+previous pillow-shading finding is absent, but scene scale and ground contact
+are unverified. The native/nearest-neighbor sheet also shows large dark canopy
+patches that read as spots rather than convincing foliage; this revision is
+not ready for art approval. Revised review captures are in the session's
+`files/campus-tree-review-revision/`. They are not room-render evidence or an
+approval request. No candidate promotion, room placement, paid service or
+deployment occurred. Resolve lint and remaining visual QA before seeking
+explicit user art approval; the separate golden-room approval gate remains
+unchanged.
 
 The manifest has no approved plant in its plants category or approved lighting
 sprite; the active `office-monstera-01` and `modern-sleek-monitor-01` are

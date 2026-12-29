@@ -13,17 +13,21 @@ Authored 2026-12-29 using local pxl commit
 `node .local/tools/pxl/bin/pxl.js build art-src/campus-courtyard-tree.px.js --out .local/art-staging/campus-courtyard-tree --only campus-courtyard-tree`,
 then expand the indexed PNG losslessly with `scripts/pxl-png-to-rgba.mjs`.
 The 126x158 source becomes 128x160 after outline. RGBA SHA-256:
-`dc45d2b71fd4384d9f412c208b030da541f3433d4b31e5fbbdd02b3617c691ee`.
+`b3303339fc30430db5006a9eca8ef065dd04d8133d1b039d27147f2bde72e8ce`
+(revised 2026-12-29; prior candidate
+`dc45d2b71fd4384d9f412c208b030da541f3433d4b31e5fbbdd02b3617c691ee`
+is preserved in Git history).
 Palette sampled from approved `studio-oak-desk-review-02`,
 `studio-file-cabinet-review-01`, and
 `teammate-mint-cardigan-8dir-review-01`: `#1e1b1c`, `#2d2e38`,
 `#426a7e`, `#568b8d`, `#5b462f`, `#917051`, `#a77649`. Binary alpha;
-zero off-palette opaque pixels; visible bounds [20,15,113,151]; provisional
+zero off-palette opaque pixels; visible bounds [22,15,113,151]; provisional
 trunk contact [63.5,151]. No paid service or Pixel Lab was used.
 
-**QA blocked:** pxl lint reports two orphan pixels at [45,32] and [67,94],
-and pillow shading (correlation 0.68). The canopy is visually flat and its
-scene scale and anchor remain unverified. Only the isolated sprite showcase
+**QA blocked:** the single revision removes the original pillow finding, but
+pxl lint reports two orphan pixels at [76,16] and [47,23] and two jagged
+corners at [56,87] and [64,99]. Its scene scale and anchor remain unverified.
+Only the isolated sprite showcase
 has been used for review; no room placement is authorized. Do not approve or
 promote this candidate until those findings and the remaining art QA are
 resolved and the user explicitly approves it.
