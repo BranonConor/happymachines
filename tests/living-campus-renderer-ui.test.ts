@@ -66,8 +66,8 @@ test("isolated production renderer captures a synthetic actor and fixed lighting
     });
     await installRoutes(context, output);
     for (const [view, hour, empty] of [
-      ["overview", 16, true], ["overview", 8, false], ["overview", 16, false], ["overview", 20, false],
-      ["engineering", 8, false], ["engineering", 16, false], ["engineering", 20, false],
+      ["overview", 16, true], ["overview", 8, false], ["overview", 16, false], ["overview", 18, false], ["overview", 20, false],
+      ["engineering", 8, false], ["engineering", 16, false], ["engineering", 18, false], ["engineering", 20, false],
       ["individual", 16, false], ["individual", 8, false], ["individual", 20, false],
     ] as const) {
       await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?view=${view}&hour=${hour}&motion=still&empty=${empty ? 1 : 0}`);

@@ -47,6 +47,16 @@ export function livingCampusDraft(): WorldEnvironmentDefinition {
         { offset: [1.35, 0.4, 0], size: [0.32, 0.08, 2.7], color: 0xd7cab0 },
         { offset: [0, 0.4, -1.18], size: [2.5, 0.08, 0.32], color: 0xd7cab0 },
         { offset: [0, 0.4, 1.18], size: [2.5, 0.08, 0.32], color: 0xd7cab0 },
+        { offset: [-1.05, 1.32, -1.1], size: [0.14, 1.84, 0.14], color: 0x76553b },
+        { offset: [1.05, 1.32, -1.1], size: [0.14, 1.84, 0.14], color: 0x76553b },
+        { offset: [-1.05, 1.32, 1.1], size: [0.14, 1.84, 0.14], color: 0x76553b },
+        { offset: [1.05, 1.32, 1.1], size: [0.14, 1.84, 0.14], color: 0x76553b },
+        { offset: [0, 2.2, -1.1], size: [2.25, 0.14, 0.18], color: 0x94704d },
+        { offset: [0, 2.2, 1.1], size: [2.25, 0.14, 0.18], color: 0x94704d },
+        { offset: [-0.75, 2.26, 0], size: [0.12, 0.1, 2.3], color: 0xa57e58 },
+        { offset: [0, 2.26, 0], size: [0.12, 0.1, 2.3], color: 0xa57e58 },
+        { offset: [0.75, 2.26, 0], size: [0.12, 0.1, 2.3], color: 0xa57e58 },
+        { offset: [0.83, 1.96, -1.08], size: [0.16, 0.2, 0.16], color: 0xe9c995 },
       ],
     }, {
       id: "engineering-shared-table", position: [5.4, 0, 6.3],
@@ -56,6 +66,8 @@ export function livingCampusDraft(): WorldEnvironmentDefinition {
         { offset: [0.5, 0.4, -0.35], size: [0.12, 0.8, 0.12], color: 0x39413f },
         { offset: [-0.5, 0.4, 0.35], size: [0.12, 0.8, 0.12], color: 0x39413f },
         { offset: [0.5, 0.4, 0.35], size: [0.12, 0.8, 0.12], color: 0x39413f },
+        { offset: [-0.28, 0.91, -0.15], size: [0.52, 0.07, 0.34], color: 0x4c716b },
+        { offset: [-0.2, 0.98, -0.1], size: [0.42, 0.07, 0.28], color: 0xd2c1a0 },
       ],
     }, {
       id: "engineering-wall-shelf", position: [-6.4, 0, 3.24],
@@ -67,7 +79,7 @@ export function livingCampusDraft(): WorldEnvironmentDefinition {
         { offset: [0.24, 1.55, 0], size: [0.12, 0.32, 0.18], color: 0xc9bda5 },
       ],
     }, ...[-6].map((x, index) => ({
-      id: `courtyard-bench-${index + 1}`, position: [x, 0, 0.2] as [number, number, number],
+      id: `courtyard-bench-${index + 1}`, position: [x, 0, -1.4] as [number, number, number],
       pieces: [
         { offset: [0, 0.48, 0] as [number, number, number], size: [1.8, 0.12, 0.55] as [number, number, number], color: 0x94704d },
         { offset: [-0.65, 0.24, 0] as [number, number, number], size: [0.12, 0.48, 0.42] as [number, number, number], color: 0x39413f },
@@ -91,9 +103,11 @@ export function livingCampusDraft(): WorldEnvironmentDefinition {
     localLights: [{ id: "engineering-light", position: [5.4, 1.8, 7.5], color: 0xffc478,
       intensity: 2.1, distance: 5, decay: 2, nightBoost: 3 },
     { id: "engineering-work-light", position: [-2.4, 2, 5.7], color: 0xffd09a,
-      intensity: 2, distance: 5, decay: 2, nightBoost: 3 },
+      intensity: 2.4, distance: 4, decay: 2, nightBoost: 4.5 },
     { id: "engineering-review-light", position: [0.5, 2, 6.4], color: 0xffca88,
-      intensity: 1.7, distance: 4, decay: 2, nightBoost: 3 }],
+      intensity: 2, distance: 3.5, decay: 2, nightBoost: 4 },
+    { id: "courtyard-lantern-light", position: [-0.67, 1.96, -1.08], color: 0xffc782,
+      intensity: 1.3, distance: 3.5, decay: 2, nightBoost: 3 }],
     daylight: source.daylight.map(frame => frame.time >= 0.79 || frame.time === 0
       ? { ...frame, ambient: Math.max(frame.ambient, 0.85), skyColor: 0x8193a6, bounceColor: 0xb5c0c3 }
       : frame.time === 0.67

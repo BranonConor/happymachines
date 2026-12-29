@@ -6,6 +6,34 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Courtyard arbor and lighting pass
+
+The synthetic draft now places an open timber arbor around the existing
+courtyard planter, moves the bench into view, adds a neutral pair of books to
+the engineering shared table and adjusts local work and courtyard lighting.
+The arbor is geometry, not a board or new sprite; the proposed legacy
+monstera is unchanged. No staged tree was placed or promoted. The renderer
+test now captures 18:00 in addition to morning and evening.
+
+The bounded review and one confirmation are in `files/campus-stage-12/` and
+`files/campus-stage-12-confirm/`; the latter includes `overview-16.png` and
+`engineering-8.png`, `engineering-18.png`, and `engineering-20.png`.
+Sixteen-agent desktop and narrow captures are in
+`files/campus-review-12-confirm/`. The open arbor and bench are legible in
+desktop overview and produce a clearer shared courtyard focal point. It still
+frames a small potted plant rather than a landscape-scale landmark; six
+similar desks dominate the engineering room, the table detail is small, and
+evening's strongest pool remains the lounge lamp. The narrow overview fits but
+is too small to judge fine detail. **This remains an unapproved draft, not an
+exceptional golden room or a request to promote the failed-QA tree.**
+
+Focused routing and renderer tests and the synthetic 16-agent navigation,
+contrast and keyboard checks passed. Metadata contrast measured 5.00:1 light
+and 6.11:1 dark. In that headless 16-agent confirmation, startup long tasks
+reached 494ms desktop and 450ms narrow; RAF p95 was 33.3ms and 16.8ms.
+These observations do not establish supported-device performance or resolve
+the unconfirmed drawer freeze. Existing previews were not changed.
+
 ### Startup investigation
 
 #### Normal-map follow-up
