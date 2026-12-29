@@ -6,6 +6,43 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Wider courtyard structure and occupied-room review
+
+The synthetic draft widens and raises the existing timber arbor and stone
+planter surround, retaining the same proposed legacy plant and moving the
+existing lantern to the widened frame. It adds no asset or live-room
+eligibility. A trial of reversed engineering desks was discarded: the
+16-agent render showed three coworkers hidden behind monitors. The staggered
+layout was restored before confirmation. The renderer test now also captures
+narrow overview and engineering views.
+
+The final production-renderer captures are in `files/campus-stage-13-confirm/`
+and the 16-agent UI captures in `files/campus-review-13-confirm/`. Compare
+`overview-16.png`, `engineering-16.png`, `engineering-20.png`, the two
+`*-16-390.png` images, and `happymachines-campus-zone-2-1280.png`. The larger
+arbor reads more clearly at overview, but surrounds a small potted plant in
+an oversized empty bed; it is not the landscape-scale vegetation in the
+brief. The room still has six similar desks and evening remains dominated by
+the lounge lamp. Narrow overview remains very small and narrow room focus
+crops the sides. This is **not a CAMP-2 golden-room approval request**.
+
+The remaining art gap is a reviewable landscape-scale plant silhouette and
+more distinctive, actor-compatible workstation/task-light art. Existing
+desk-01 did not establish a worthwhile replacement; the one staged tree
+failed QA and stays ineligible. A further candidate batch or a different
+approved asset direction requires owner direction and separate asset
+approval; no candidate is approved by encouragement to continue. Golden-room
+visual approval is a separate later decision.
+
+Focused routing and renderer tests, 16-agent navigation/contrast/keyboard
+checks, typecheck, world validation and build passed. The final synthetic UI
+run was concurrent with other heavy checks, so its timing is not a controlled
+performance comparison: startup long tasks reached 11,781ms desktop and
+3,250ms narrow, with RAF p95 150.0ms and 16.7ms respectively. An earlier
+same-pass run reached 791ms/742ms and 33.4ms/16.7ms. These widely variable
+observations neither establish supported-device performance nor resolve the
+unconfirmed drawer freeze. Existing previews were not changed.
+
 ### Courtyard arbor and lighting pass
 
 The synthetic draft now places an open timber arbor around the existing

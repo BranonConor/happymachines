@@ -81,6 +81,12 @@ test("isolated production renderer captures a synthetic actor and fixed lighting
     await page.screenshot({ path: join(evidence, "individual-neutral.png") });
     await clickSyntheticWorker(page);
     await page.setViewportSize({ width: 390, height: 740 });
+    for (const view of ["overview", "engineering"] as const) {
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?view=${view}&hour=16&motion=still`);
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      await page.waitForTimeout(1200);
+      await page.screenshot({ path: join(evidence, `${view}-16-390.png`) });
+    }
     await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?view=individual&hour=16&motion=still&tilt=1");
     await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
     await page.waitForTimeout(1200);

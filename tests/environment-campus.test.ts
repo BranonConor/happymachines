@@ -105,6 +105,7 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   assert.ok(courtyardWallSegments.every(wall => wall.bounds.maxX <= -4.8 || wall.bounds.minX >= 1.6));
   const arbor = draft.geometryPlacements.find(item => item.id === "courtyard-landmark-plinth");
   assert.ok(arbor?.pieces.some(piece => piece.offset[1] > 2 && piece.size[2] > 2));
+  assert.ok(arbor?.pieces.some(piece => piece.offset[1] > 2 && piece.size[0] >= 3.8));
   assert.ok(draft.localLights.some(light => light.id === "courtyard-lantern-light" && (light.nightBoost ?? 0) > 0));
   assert.ok(draft.spritePlacements.every(item => item.assetId !== "campus-courtyard-tree-review-01"));
   const invalid = structuredClone(draft);
