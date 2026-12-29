@@ -730,6 +730,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  border-radius: inherit;
 }
 .live-shell .agent-panel-split [data-slot="resizable-panel"] > :is(.agent-canvas, .conversation-panel) {
   display: flex;

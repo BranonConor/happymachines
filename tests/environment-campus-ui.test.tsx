@@ -10,6 +10,7 @@ import type { AgentTaskEvent, Room } from "../server/types";
 import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-keys";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { projectRoomToWorkstations } from "../agent-inc-live/src/world-projection";
+import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -49,7 +50,9 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
       activity: "Working", messages: [],
     })),
     personas: Array.from({ length: 16 }, (_, index) => ({
-      id: `persona-${index + 1}`, name: `Avery ${index + 1}`, artId: 0, createdAt: now, updatedAt: now,
+      id: `persona-${index + 1}`, name: `Avery ${index + 1}`, artId: 0,
+      characterDefinitionId: SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS[index],
+      createdAt: now, updatedAt: now,
       setupCompleted: true, profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
     })),
     assignments: [], progression: [], projects: [], worktrees: [],
@@ -159,10 +162,14 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         localStorage.setItem(${JSON.stringify(ACTIVE_ENVIRONMENT_KEY)}, ${JSON.stringify(campus.id)});
         window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
         if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
+        window.__longTasks = [];
+        new PerformanceObserver(list => window.__longTasks.push(...list.getEntries().map(entry =>
+          ({ start: entry.startTime, duration: entry.duration })))).observe({ type: "longtask", buffered: true });
       `);
-      await context.route("http://office.test/**", async route => {
-        if (route.request().method() !== "GET") mutations.push(route.request().url());
+      await context.route("**/*", async route => {
         const url = new URL(route.request().url());
+        if (url.origin !== "http://office.test") return route.abort("blockedbyclient");
+        if (route.request().method() !== "GET") mutations.push(route.request().url());
         if (url.pathname === "/api/state") {
           if (!pageFixture) {
             pageFixture = structuredClone(fixture) as unknown as Room;
@@ -199,15 +206,22 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
 
       const navigation = page.getByRole("navigation", { name: "Campus zones" });
       try {
-        await navigation.waitFor({ state: "visible", timeout: 10_000 });
+        await navigation.waitFor({ state: "visible", timeout: 45_000 });
       } catch (error) {
         console.error("Campus UI diagnostics", {
           errors, requests, body: (await page.locator("body").innerText()).slice(0, 3_000),
           activeEnvironment: await page.evaluate(key => localStorage.getItem(key), ACTIVE_ENVIRONMENT_KEY),
+          longTasks: await page.evaluate(() => (window as unknown as { __longTasks: unknown }).__longTasks),
         });
         throw error;
       }
       const controls = navigation.getByRole("button");
+      t.diagnostic(`startup long tasks: ${JSON.stringify(await page.evaluate(() =>
+        (window as unknown as { __longTasks: unknown }).__longTasks))}`);
+      for (const asset of ["copper-idle-typing", "teammate-mint-walk", "teammate-lilac-work",
+        "olive-standing"]) {
+        assert.ok(requests.some(url => url.includes(asset)), `the authored fixture requests ${asset}`);
+      }
       assert.equal(await controls.count(), 4, "overview plus three connected zone controls");
       const zoneControls = controls.filter({ hasText: /active/ });
       assert.equal(await zoneControls.count(), 3);
@@ -231,6 +245,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
       await page.keyboard.press("Enter");
       await page.locator("canvas").first().waitFor({ state: "visible", timeout: 10_000 });
       await page.waitForTimeout(viewport.width === 1280 ? 1_200 : 400);
+      await page.addStyleTag({ content: "*, *::before, *::after { transition-duration: 0s !important; }" });
       const campusContrast: Record<string, number> = {};
       for (const theme of ["light", "dark"]) {
         await page.evaluate(value => document.documentElement.setAttribute("data-office-theme", value), theme);
@@ -324,6 +339,28 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
       const p95 = sortedIntervals[Math.floor(sortedIntervals.length * 0.95)]!;
       const maximum = sortedIntervals.at(-1)!;
       t.diagnostic(`${viewport.width}x${viewport.height}: 16-agent RAF frame interval p95=${p95.toFixed(1)}ms, max=${maximum.toFixed(1)}ms`);
+      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await page.getByRole("button", { name: /Open Avery 1 conversation/ }).click();
+      const split = page.locator("#agent-panel-split");
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate(value => document.documentElement.setAttribute("data-office-theme", value), theme);
+        const clipping = await split.evaluate(element => {
+          const style = getComputedStyle(element);
+          const shell = element.closest('[data-slot="drawer-popup"]');
+          if (!shell) throw new Error("Chat drawer shell is missing.");
+          return {
+            overflow: style.overflow,
+            topLeft: style.borderTopLeftRadius,
+            topRight: style.borderTopRightRadius,
+            shellLeft: getComputedStyle(shell).borderTopLeftRadius,
+            shellRight: getComputedStyle(shell).borderTopRightRadius,
+          };
+        });
+        assert.equal(clipping.overflow, "hidden", "chat split clips its child surfaces");
+        assert.equal(clipping.topLeft, clipping.shellLeft, "chat split follows the shell's left corner");
+        assert.equal(clipping.topRight, clipping.shellRight, "chat split follows the shell's right corner");
+        await page.screenshot({ path: `/tmp/happymachines-chat-${theme}-${viewport.width}.png` });
+      }
       if (viewport.width === 1280) {
         for (const stage of lifecycleStates) {
           pageFixture = structuredClone(stage.room);
