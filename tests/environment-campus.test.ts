@@ -22,11 +22,19 @@ test("campus draft maps all workstations to three connected functional zones", a
   assert.equal(handoff[0]!.id, "executive-handoff-anchor");
   assert.equal(handoff[0]!.capacity, 2);
   assert.ok(handoff[0]!.supportedActions.includes("handoff"));
-  assert.deepEqual(campus.spritePlacements, [], "the handoff anchor is semantic and adds no board art");
+  assert.deepEqual(campus.spritePlacements.map(item => item.id),
+    ["campus-research-reference-cabinet", "campus-engineering-review-cabinet", "campus-engineering-review-monitor"]);
   assert.deepEqual(campus.geometryPlacements.map(item => item.id),
     ["campus-research-corridor-wall", "campus-engineering-corridor-wall"]);
   assert.equal(new Set(campus.loungeRugs.map(rug => JSON.stringify(rug.palette))).size, 3,
     "the three studios have distinct authored surfaces");
+  const composition = (zoneId: string) => {
+    const zone = zones.find(item => item.id === zoneId)!;
+    const desks = campus.desks.filter(desk => zone.workstationIds.includes(desk.id));
+    return [new Set(desks.map(desk => desk.position.x)).size, new Set(desks.map(desk => desk.position.z)).size];
+  };
+  assert.deepEqual(composition("research-design-studio"), [2, 3]);
+  assert.deepEqual(composition("engineering-studio"), [3, 2]);
   assert.deepEqual(environmentNavigationIssues(campus), []);
   const queues = visualCommuteQueuePoints(campus, campus.desks.length);
   assert.equal(queues.length, campus.desks.length);

@@ -1199,8 +1199,8 @@
       "slot": 5,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 4.7,
-        "z": -0.35
+        "x": 4.55,
+        "z": 0
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1247,8 +1247,8 @@
       "slot": 7,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 6.8,
-        "z": -0.35
+        "x": 6.35,
+        "z": 0
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1295,8 +1295,8 @@
       "slot": 9,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 4.7,
-        "z": 1.65
+        "x": 8.15,
+        "z": 0
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1343,8 +1343,8 @@
       "slot": 11,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 6.8,
-        "z": 1.65
+        "x": 4.55,
+        "z": 2.3
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1391,8 +1391,8 @@
       "slot": 13,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 4.7,
-        "z": 3.65
+        "x": 6.35,
+        "z": 2.3
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1439,8 +1439,8 @@
       "slot": 15,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 6.8,
-        "z": 3.65
+        "x": 8.15,
+        "z": 2.3
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1528,7 +1528,34 @@
       "flipX": true
     }
   ],
-  "spritePlacements": [],
+  "spritePlacements": [
+    {
+      "id": "campus-research-reference-cabinet",
+      "assetId": "studio-file-cabinet-review-01",
+      "source": "catalog",
+      "position": [-7.8, 0.53, -3.35],
+      "size": [0.85, 1.05],
+      "castsShadow": true,
+      "contact": { "size": [0.62, 0.42], "y": 0.065, "opacity": 0.45 }
+    },
+    {
+      "id": "campus-engineering-review-cabinet",
+      "assetId": "studio-file-cabinet-review-01",
+      "source": "catalog",
+      "position": [7.5, 0.53, -3.35],
+      "size": [0.85, 1.05],
+      "castsShadow": true,
+      "contact": { "size": [0.62, 0.42], "y": 0.065, "opacity": 0.45 }
+    },
+    {
+      "id": "campus-engineering-review-monitor",
+      "assetId": "modern-sleek-monitor-01",
+      "source": "catalog",
+      "position": [7.5, 1.28, -3.35],
+      "size": [0.8, 0.8],
+      "castsShadow": false
+    }
+  ],
   "geometryPlacements": [
     {
       "id": "campus-research-corridor-wall",

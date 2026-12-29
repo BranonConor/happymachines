@@ -223,7 +223,7 @@ test("cross-zone accepted handoff routes to the neutral semantic anchor without 
   assert.ok(endpoint.routes[0].length > 0);
   assert.ok(endpoint.routes[1].length > 0);
   assert.equal(endpoint.affordance.id, "executive-handoff-anchor");
-  assert.deepEqual(environment.spritePlacements, []);
+  assert.ok(environment.spritePlacements.every(placement => placement.assetId !== "team-handoff-board"));
 
   const scene = createLiveWorldScene(environment);
   reconcileLiveWorldScene(scene, placements, [], environment, now, {

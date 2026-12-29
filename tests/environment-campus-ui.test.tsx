@@ -321,7 +321,11 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         assert.equal(gpu.featureStatus.gpu_compositing, "enabled");
       }
       await page.screenshot({ path: `/tmp/happymachines-handoff-${viewport.width}.png` });
-      for (let index = 0; index < 3; index++) await zoneControls.nth(index).click();
+      for (let index = 0; index < 3; index++) {
+        await zoneControls.nth(index).click();
+        await page.waitForTimeout(viewport.width === 1280 ? 800 : 100);
+        await page.screenshot({ path: `/tmp/happymachines-campus-zone-${index}-${viewport.width}.png` });
+      }
       await controls.getByText("Campus overview").click();
       await page.screenshot({ path: `/tmp/happymachines-campus-${viewport.width}.png` });
       const frameIntervals = await page.evaluate<number[]>(`new Promise(resolveSamples => {
