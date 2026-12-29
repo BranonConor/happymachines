@@ -125,7 +125,10 @@ test("visual time preview changes the real scene without changing actor work", {
       createdAt: now, updatedAt: now, setupCompleted: true,
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] })),
     assignments: [], progression: [], projects: [], meetings: [], worktrees: [] };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const hardware = process.env.HM_APARTMENT_HARDWARE === "1";
+  if (hardware) assert.ok(existsSync("dist/assets"), "build the production styles before hardware profiling");
+  const browser = await chromium.launch({ executablePath: chrome, headless: !hardware,
+    args: hardware ? ["--enable-gpu"] : [] });
   try {
     for (const { width, colorScheme } of [
       { width: 1280, colorScheme: "light" as const }, { width: 390, colorScheme: "dark" as const },
@@ -206,7 +209,7 @@ test("visual time preview changes the real scene without changing actor work", {
       "agent-inc-live/overview.css", "agent-inc-live/controls.css", "agent-inc-live/design-system.css",
       "agent-inc-live/src/organization.css"].map(file => readFileSync(file, "utf8")).join("\n") });
     await page.addStyleTag({ content: ".time-slider [data-base-ui-slider-control]{display:flex;width:100%;height:32px}.time-slider [data-slot=slider-track]{flex:1;height:4px}.time-popover [data-slot=switch]{display:inline-flex;width:32px;height:18.4px}" });
-    if (process.env.HM_APARTMENT_SCREENSHOTS && existsSync("dist/assets")) {
+    if ((process.env.HM_APARTMENT_SCREENSHOTS || hardware) && existsSync("dist/assets")) {
       const stylesheet = readdirSync("dist/assets").find(file => /^index-.*\.css$/.test(file));
       if (stylesheet) await page.addStyleTag({ content: readFileSync(`dist/assets/${stylesheet}`, "utf8") });
     }
@@ -228,6 +231,7 @@ test("visual time preview changes the real scene without changing actor work", {
       return extension ? gl?.getParameter(extension.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER);
     });
     assert.ok(renderer, "a real WebGL renderer is available");
+    if (hardware) assert.doesNotMatch(renderer, /swiftshader|llvmpipe|software rasterizer/i);
     await page.waitForFunction(() => window.syntheticScreens?.()[3]?.emissive === 1.25);
     const screens = await page.evaluate(() => window.syntheticScreens());
     assert.ok(screens.slice(0, 3).every(screen => !screen.mapped && !screen.emissive && !screen.glow && !screen.halo),
