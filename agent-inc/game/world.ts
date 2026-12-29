@@ -848,8 +848,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   // Studio furniture is approved, catalog-backed art. Retain procedural
   // fallbacks while textures load and fit each new silhouette to its existing placement.
   const studioOffice = isLive && environment.id === "happymachines.office";
+  const campusHomes = isLive && environment.id === "happymachines.campus";
+  const residentialOffice = studioOffice || campusHomes;
   const replaceOfficeSprite = (mesh: THREE.Mesh, assetId: string, fit: "width" | "height", onReady?: () => void) => {
-    if (!studioOffice) return;
+    if (!residentialOffice) return;
     const material = mesh.material as THREE.MeshStandardMaterial;
     const legacyMap = material.map?.image as HTMLCanvasElement | undefined;
     const old = (mesh.geometry as THREE.PlaneGeometry).parameters;
@@ -1084,7 +1086,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   };
   const apartmentLights: THREE.PointLight[] = [];
   let commuteProgress = new Map<number, VisualCommute>();
-  if (studioOffice) {
+  if (residentialOffice) {
     const makeCommuteWire = (path: THREE.CatmullRomCurve3) => {
       const wire = new THREE.Line(new THREE.BufferGeometry().setFromPoints(path.getPoints(48)),
         new THREE.ShaderMaterial({
@@ -1132,10 +1134,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         emissive: environment.lightingRig.workstationFill.color, emissiveIntensity: 1.5 }));
     transitNode.position.set(-room.halfWidth + .15, .16, room.back + 1.9);
     apartment.add(transitNode);
-    const rowCount = Math.ceil((Math.max(-1, ...stationPlacements.map(placement => placement.slot)) + 1) / 2);
+    const homeColumns = campusHomes ? 4 : 2;
+    const homeSpacing = campusHomes ? { x: 2.2, z: 1.9 } : { x: 2.75, z: 2.15 };
+    const rowCount = Math.ceil((Math.max(-1, ...stationPlacements.map(placement => placement.slot)) + 1) / homeColumns);
     for (let row = 0; row < rowCount; row += 2) {
       const localLight = new THREE.PointLight(environment.lightingRig.workstationFill.color, 0, 6, 2);
-      localLight.position.set(-room.halfWidth - 2.9, 2.7, room.back + 1.7 + row * 2.15);
+      localLight.position.set(-room.halfWidth - (campusHomes ? 4.8 : 2.9), 2.7,
+        room.back + 1.7 + row * homeSpacing.z);
       apartmentLights.push(localLight);
       apartment.add(localLight);
     }
@@ -1145,10 +1150,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     }
     for (const { slot } of stationPlacements) {
       if (!queues[slot]) continue;
-      const home = { x: -room.halfWidth - 1.8 - (slot % 2) * 2.75, z: room.back + 1.2 + Math.floor(slot / 2) * 2.15 };
+      const home = { x: -room.halfWidth - (campusHomes ? 1.5 : 1.8) - (slot % homeColumns) * homeSpacing.x,
+        z: room.back + 1.2 + Math.floor(slot / homeColumns) * homeSpacing.z };
       const group = new THREE.Group();
       group.position.set(home.x, 0, home.z);
-      group.scale.setScalar(1.3);
+      group.scale.setScalar(campusHomes ? 1.1 : 1.3);
       const roomBlocks: THREE.Mesh[] = [];
       roomBlocks.push(block(group, 0, -.16, 0, 1.9, .18, 1.45, environment.surfaces.floorEdge));
       const roomFloor = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 1.37),
@@ -1269,10 +1275,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   scene.add(floorShade);
   if (isLive) {
     const rugMap = track(wovenRugTexture(environment.surfaces.loungeRug));
-    for (const { position, size, surfaceY = DEFAULT_LOUNGE_RUG_SURFACE_Y } of environment.loungeRugs) {
+    for (const { position, size, palette, surfaceY = DEFAULT_LOUNGE_RUG_SURFACE_Y } of environment.loungeRugs) {
       const rug = new THREE.Mesh(
         new THREE.PlaneGeometry(size[0], size[1]),
-        new THREE.MeshStandardMaterial({ map: rugMap, roughness: 1 }),
+        new THREE.MeshStandardMaterial({ map: palette ? track(wovenRugTexture(palette)) : rugMap, roughness: 1 }),
       );
       rug.rotation.x = -Math.PI / 2;
       rug.position.set(position.x, surfaceY, position.z);
@@ -1950,7 +1956,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const chairs: THREE.Mesh[] = [];
   const chairBySlot = new Map<number, THREE.Mesh>();
   const stationWorkstations = stationPlacements.map((placement) => workstationDefinitionFor(environment, placement.workstationId));
-  const monitorDepth = studioOffice ? -.18 : 0;
+  const monitorDepth = residentialOffice ? -.18 : 0;
   const monitors = stationPositions.map(({ x, z }, index) => {
     const station = stations[index];
     const equipment = deskEquipment[index];
@@ -2843,7 +2849,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const frameDelta = Math.max(0, Math.min(0.05, now - lastRenderTime));
       const commuteMovement = new Map<number, number>();
       lastRenderTime = now;
-      if (studioOffice && simulation.mode === "live") {
+      if (residentialOffice && simulation.mode === "live") {
         const clock = sampleDaylight(simulation.time, environment.daylight, environment.daylightMotion, previewOffset).time;
         const previousCommutes = commuteProgress;
         commuteProgress = advanceVisualCommutes(previousCommutes, simulation.visualResidents ?? [], clock, frameDelta,

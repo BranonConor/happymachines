@@ -1579,7 +1579,8 @@ export type FloorLampStructureDefinition = {
   light: { y: number; zOffset: number; color: number; distance: number; decay: number };
 };
 /** Stable authored position and footprint for an environment rug. */
-export type RugPlacementDefinition = { id: string; position: EnvironmentPoint; size: readonly [number, number]; surfaceY?: number };
+export type RugPlacementDefinition = { id: string; position: EnvironmentPoint; size: readonly [number, number]; surfaceY?: number;
+  palette?: EnvironmentLoungeRugPalette };
 /** Previous shared rug height, retained when loading older room packs. */
 export const DEFAULT_LOUNGE_RUG_SURFACE_Y = 0.053;
 /** Lounge furniture is authored as placed sprite layers and a ground shadow. */
@@ -2616,6 +2617,8 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
   if (environment.loungeRugs.some((rug) => !Array.isArray(rug.size) || rug.size.length !== 2 ||
       rug.size.some((dimension) => !finite(dimension) || dimension <= 0) ||
       (rug.surfaceY !== undefined && !finite(rug.surfaceY)) ||
+      (rug.palette !== undefined && (!rug.palette || !["base", "border", "field", "weaveLight", "weaveDark"]
+        .every(key => isColor(rug.palette![key as keyof EnvironmentLoungeRugPalette])))) ||
       Math.abs(rug.position.x) + rug.size[0] / 2 > room.halfWidth ||
       rug.position.z + rug.size[1] / 2 > room.front || rug.position.z - rug.size[1] / 2 < room.back)) {
     invalidEnvironmentContent("loungeRugs[]", `Environment ${environment.id} has a lounge rug outside its room bounds or with invalid dimensions.`);

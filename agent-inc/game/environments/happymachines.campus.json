@@ -656,15 +656,15 @@
           0.014
         ],
         "bounds": [
-          7.8,
-          4.8
+          20,
+          7.5
         ]
       },
       "focus": {
         "horizontalOffset": 1.15,
         "panBounds": [
-          7.8,
-          4.8
+          20,
+          7.5
         ]
       }
     },
@@ -1529,6 +1529,24 @@
     }
   ],
   "spritePlacements": [],
+  "geometryPlacements": [
+    {
+      "id": "campus-research-corridor-wall",
+      "position": [-3.45, 0, -4.45],
+      "pieces": [
+        { "offset": [0, 0.43, 0], "size": [0.22, 0.86, 3.7], "color": 8875635 },
+        { "offset": [0, 0.89, 0], "size": [0.3, 0.12, 3.7], "color": 14265992 }
+      ]
+    },
+    {
+      "id": "campus-engineering-corridor-wall",
+      "position": [3.45, 0, -4.45],
+      "pieces": [
+        { "offset": [0, 0.43, 0], "size": [0.22, 0.86, 3.7], "color": 8875635 },
+        { "offset": [0, 0.89, 0], "size": [0.3, 0.12, 3.7], "color": 14265992 }
+      ]
+    }
+  ],
   "floorLamps": [
     {
       "id": "office-floor-lamp-left",
@@ -1557,6 +1575,7 @@
         4.65,
         7.3
       ],
+      "palette": { "base": 6379880, "border": 14795676, "field": 9018769, "weaveLight": 11321509, "weaveDark": 7375494 },
       "surfaceY": 0.053
     },
     {
@@ -1569,6 +1588,14 @@
         4.65,
         7.3
       ],
+      "palette": { "base": 5201258, "border": 13153690, "field": 6913930, "weaveLight": 9610924, "weaveDark": 5467769 },
+      "surfaceY": 0.053
+    },
+    {
+      "id": "campus-executive-rug",
+      "position": { "x": 0, "z": 1.6 },
+      "size": [5.8, 6.4],
+      "palette": { "base": 6772047, "border": 14730661, "field": 10584688, "weaveLight": 12558987, "weaveDark": 8678241 },
       "surfaceY": 0.053
     }
   ],

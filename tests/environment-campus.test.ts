@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { validateEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
-import { environmentNavigationIssues } from "../agent-inc/game/live-layout.js";
+import { validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content.js";
+import { environmentNavigationIssues, routeThroughEnvironment, visualCommuteQueuePoints } from "../agent-inc/game/live-layout.js";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 
 async function loadCampus() {
@@ -23,7 +23,18 @@ test("campus draft maps all workstations to three connected functional zones", a
   assert.equal(handoff[0]!.capacity, 2);
   assert.ok(handoff[0]!.supportedActions.includes("handoff"));
   assert.deepEqual(campus.spritePlacements, [], "the handoff anchor is semantic and adds no board art");
+  assert.deepEqual(campus.geometryPlacements.map(item => item.id),
+    ["campus-research-corridor-wall", "campus-engineering-corridor-wall"]);
+  assert.equal(new Set(campus.loungeRugs.map(rug => JSON.stringify(rug.palette))).size, 3,
+    "the three studios have distinct authored surfaces");
   assert.deepEqual(environmentNavigationIssues(campus), []);
+  const queues = visualCommuteQueuePoints(campus, campus.desks.length);
+  assert.equal(queues.length, campus.desks.length);
+  const transit = { x: -campus.room.halfWidth + .15, z: campus.room.back + 1.9 };
+  for (const desk of campus.desks) {
+    assert.ok(routeThroughEnvironment(workstationApproachPoint(desk), queues[desk.slot]!, campus), desk.id);
+    assert.ok(routeThroughEnvironment(queues[desk.slot]!, transit, campus), `transit from ${desk.id}`);
+  }
 });
 
 test("no authored environment pack restores the removed handoff board or manager-update scene feature", async () => {
@@ -57,4 +68,8 @@ test("campus schema rejects overlapping workstation ownership and unknown depart
   const handoff = singlePersonHandoff.campus!.zones[0]!.affordances.find(item => item.kind === "handoff-point")!;
   Object.assign(handoff, { capacity: 1 });
   assert.throws(() => validateEnvironmentDefinition(singlePersonHandoff), /invalid or duplicate campus affordance/i);
+
+  const invalidRug = structuredClone(source);
+  Object.assign(invalidRug.loungeRugs[0]!, { palette: { field: 0xffffff } });
+  assert.throws(() => validateEnvironmentDefinition(invalidRug), /lounge rug/i);
 });

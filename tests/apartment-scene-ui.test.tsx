@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
+import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-keys";
+import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 
 declare global {
   interface Window {
@@ -23,7 +25,8 @@ declare global {
     syntheticGrounding: (index: number) => { distance: number; spritePixels: number; shadowPixels: number };
     syntheticFrameOverride?: { facing: "left" | "right" | "away" | "front"; frame: number | null };
     syntheticRenderer: { info: { render: { calls: number; triangles: number } } };
-    syntheticRooms: Map<number, { wire: { visible: boolean }; spark: { visible: boolean }; group: { visible: boolean; children: {
+    syntheticRooms: Map<number, { wire: { visible: boolean }; spark: { visible: boolean }; group: { visible: boolean;
+      position: { x: number; z: number }; children: {
       geometry?: { type: string; index: { count: number } | null }; castShadow: boolean; receiveShadow: boolean;
     }[] } }>;
   }
@@ -32,13 +35,23 @@ declare global {
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
-test("visual time preview changes the real scene without changing actor work", {
+for (const campusMode of [false, true]) test(
+  `visual time preview changes the ${campusMode ? "campus" : "office"} scene without changing actor work`, {
   skip: !existsSync(chrome) && "A local Chromium installation is required",
 }, async t => {
   const bundle = await build({ entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
     platform: "browser", format: "iife", loader: { ".css": "empty" },
     define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent",
     plugins: [{ name: "observe-agent-visibility", setup(plugin) {
+      if (campusMode) {
+        plugin.onLoad({ filter: /agent-inc\/game\/environment-catalog\.ts$/ }, args => {
+          const source = readFileSync(args.path, "utf8");
+          const glob = /import\.meta\.glob<string>\([^;]+\);/g;
+          assert.equal([...source.matchAll(glob)].length, 2);
+          return { contents: source.replace(glob, "{};"), loader: "ts",
+            resolveDir: args.path.slice(0, args.path.lastIndexOf("/")) };
+        });
+      }
       plugin.onLoad({ filter: /agent-inc\/game\/world\.ts$/ }, args => {
         const source = readFileSync(process.env.HM_SCENE_WORLD_SOURCE ?? args.path, "utf8");
         const marker = "const agentMeshes = simulation.agents.map((agent) => makeAgentModel(agent.id));";
@@ -127,6 +140,10 @@ test("visual time preview changes the real scene without changing actor work", {
       createdAt: now, updatedAt: now, setupCompleted: true,
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] })),
     assignments: [], progression: [], projects: [], meetings: [], worktrees: [] };
+  const campus = campusMode ? loadEnvironmentPacks([{
+    fileName: "happymachines.campus.json",
+    content: readFileSync("agent-inc/game/environments/happymachines.campus.json", "utf8"),
+  }])[0] : undefined;
   const hardware = process.env.HM_APARTMENT_HARDWARE === "1";
   if (hardware) assert.ok(existsSync("dist/assets"), "build the production styles before hardware profiling");
   const browser = await chromium.launch({ executablePath: chrome, headless: !hardware,
@@ -146,6 +163,8 @@ test("visual time preview changes the real scene without changing actor work", {
         message.type() === "warning" && /No safe visual commute route/.test(message.text())) errors.push(message.text());
     });
     await page.addInitScript({ content: `if (!crypto.randomUUID) crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
+      ${campusMode
+        ? `localStorage.setItem(${JSON.stringify(ACTIVE_ENVIRONMENT_KEY)}, "happymachines.campus");` : ""}
       window.syntheticSparkTrace = { enabled: false, draws: [], changedPixels: null, samples: 0 };
       window.syntheticProgramLinks = 0;
       const linkProgram = WebGL2RenderingContext.prototype.linkProgram;
@@ -190,6 +209,8 @@ test("visual time preview changes the real scene without changing actor work", {
         body: '<link rel="icon" href="data:,"><div id="root"></div><script src="/office.js"></script>' });
       if (url.pathname === "/office.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
       if (url.pathname === "/api/state") return route.fulfill({ json: fixture });
+      if (campus && url.pathname === "/api/environment-packs" && url.searchParams.get("id") === campus.id)
+        return route.fulfill({ json: { environment: campus } });
       if (url.pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
       if (width === 1280 && url.pathname.includes("teammate-mint-work-typing-review-01.png")) {
         return mintGate.then(() => route.fulfill({ path: `public${url.pathname}` }));
@@ -217,6 +238,7 @@ test("visual time preview changes the real scene without changing actor work", {
     }
     const canvas = page.locator(".world-canvas");
     await canvas.waitFor();
+    if (campus) await page.getByText("HappyMachines Campus", { exact: true }).waitFor();
     if (width === 1280) {
       await page.waitForFunction(() => window.syntheticAgentMeshes?.[0]?.requestedCharacterDefinitionId === "happymachines.studio-mint");
       assert.equal(await page.evaluate(() => window.syntheticAgentMeshes[0].figure.visible), false, "old sprite is hidden while official art loads");
@@ -241,21 +263,23 @@ test("visual time preview changes the real scene without changing actor work", {
     assert.ok(screens[3].mapped && screens[3].emissive > 1 && screens[3].glow > 0 && screens[3].halo,
       `working screen emits light: ${JSON.stringify(screens[3])}`);
     assert.ok(await page.evaluate(() => !!window.syntheticSign), "the office sign is present");
-    const signFrames = await page.evaluate(() => {
-      const sign = window.syntheticSign!;
-      sign.animate(0, true);
-      const still = sign.texture.image.toDataURL();
-      const version = sign.texture.version;
-      sign.animate(1, true);
-      const reducedVersion = sign.texture.version;
-      sign.animate(6.8 * .3, false);
-      const animated = sign.texture.image.toDataURL();
-      sign.animate(2, true);
-      return { still, version, reducedVersion, animated, returned: sign.texture.image.toDataURL() };
-    });
-    assert.equal(signFrames.version, signFrames.reducedVersion, "reduced motion does not redraw the static sign");
-    assert.notEqual(signFrames.still, signFrames.animated, "the star visibly animates");
-    assert.equal(signFrames.still, signFrames.returned, "reduced motion restores the exact still pose");
+    if (!campus) {
+      const signFrames = await page.evaluate(() => {
+        const sign = window.syntheticSign!;
+        sign.animate(0, true);
+        const still = sign.texture.image.toDataURL();
+        const version = sign.texture.version;
+        sign.animate(1, true);
+        const reducedVersion = sign.texture.version;
+        sign.animate(6.8 * .3, false);
+        const animated = sign.texture.image.toDataURL();
+        sign.animate(2, true);
+        return { still, version, reducedVersion, animated, returned: sign.texture.image.toDataURL() };
+      });
+      assert.equal(signFrames.version, signFrames.reducedVersion, "reduced motion does not redraw the static sign");
+      assert.notEqual(signFrames.still, signFrames.animated, "the star visibly animates");
+      assert.equal(signFrames.still, signFrames.returned, "reduced motion restores the exact still pose");
+    }
     const position = (index: number) => page.getByRole("button", { name: `Chat with Agent ${index} at desk ${index + 1}` })
       .evaluate(element => ({ x: parseFloat((element.parentElement as HTMLElement).style.left),
         y: parseFloat((element.parentElement as HTMLElement).style.top) }));
@@ -488,6 +512,12 @@ test("visual time preview changes the real scene without changing actor work", {
       ], "room boxes retain triangles and shadow behavior when batched");
     }
     assert.equal(await page.evaluate(() => [...window.syntheticRooms.values()].filter(room => room.group.visible).length), 16);
+    if (campus) {
+      const positions = await page.evaluate(() => [...window.syntheticRooms.values()]
+        .map(room => ({ x: room.group.position.x, z: room.group.position.z })));
+      assert.equal(new Set(positions.map(point => point.x)).size, 4);
+      assert.equal(new Set(positions.map(point => point.z)).size, 4);
+    }
     if (width === 1280 && process.env.HM_SCENE_PROFILE) {
       const session = await page.context().newCDPSession(page);
       await session.send("Profiler.enable");
