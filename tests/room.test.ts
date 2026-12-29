@@ -8856,6 +8856,26 @@ test("profile edits reserve authored identities, allow self-selection, and relea
   await room.close();
 });
 
+test("legacy profile edits that omit character style preserve the saved authored identity", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, store, "/dedicated", undefined, undefined, undefined,
+    undefined, undefined, undefined, () => 0);
+  const agent = await createReady(room, 0);
+  const persona = room.state.personas!.find(item => item.id === agent.id)!;
+  const identity = persona.characterDefinitionId;
+  assert.ok(identity && identity !== DEFAULT_CHARACTER_DEFINITION_ID);
+  await room.editPersona(persona.id, {
+    name: persona.name, artId: persona.artId, appearanceId: persona.appearanceId,
+    instructions: "Updated guidance", workingStyle: "", specialties: [], title: "", rank: "",
+  });
+  assert.equal(persona.characterDefinitionId, identity);
+  await room.close();
+  const restarted = await openReturningRoom(adapter, store, "/dedicated");
+  assert.equal(restarted.state.personas!.find(item => item.id === agent.id)!.characterDefinitionId, identity);
+  await restarted.close();
+});
+
 test("legacy Copper aliases cannot claim a reserved identity or change state on rejection", async () => {
   const room = await openReturningRoom(new MockAdapter(), new MemoryStore(), "/dedicated", undefined, undefined, undefined,
     undefined, undefined, undefined, () => 0);
@@ -8871,11 +8891,11 @@ test("legacy Copper aliases cannot claim a reserved identity or change state on 
     specialties: persona.profile.specialties, title: persona.profile.title, rank: persona.profile.rank,
   };
   await assert.rejects(room.editPersona(second.id, { ...input, characterDefinitionId: DEFAULT_CHARACTER_DEFINITION_ID }), /already reserved/);
-  await assert.rejects(room.editPersona(second.id, input), /already reserved/);
   assert.deepEqual(persona, before);
   assert.deepEqual(room.state.agents.find(item => item.id === second.id), agentBefore);
   await setCharacterDefinition(room, second.id, DEFAULT_CHARACTER_DEFINITION_ID, "happymachines.coworker.lilac");
   const procedural = structuredClone(persona);
+  await assert.rejects(room.editPersona(second.id, input), /already reserved/);
   await assert.rejects(setCharacterDefinition(room, second.id, DEFAULT_CHARACTER_DEFINITION_ID,
     "happymachines.coworker.copper"), /already reserved/);
   assert.deepEqual(persona, procedural);

@@ -27,7 +27,7 @@ import { newResumeLedger, recordRoleChanges, resumeRoles, validateResumeLedger }
 import type { OrganizationRole } from "../shared/organization-roles.js";
 import { verifyMergedPullRequest, type MergedPullRequest } from "./merged-pr.js";
 import { MAX_GUIDANCE_LENGTH, MAX_MEMORIES, personaGuidance } from "./persona-guidance.js";
-import { characterAppearanceFor, characterAppearanceIndexById, hasCharacterDefinition, DEFAULT_CHARACTER_DEFINITION_ID,
+import { characterAppearanceFor, characterAppearanceIndexById, hasCharacterDefinition,
   hasCharacterAppearance } from "../agent-inc/game/character-content.js";
 import { chooseAvailableAgentCharacterDefinitionId, effectiveAgentCharacterDefinitionId,
   isSelectableAgentCharacterDefinition } from "../shared/agent-character-roster.js";
@@ -7867,11 +7867,11 @@ export class RoomController {
     const name = input.name.trim();
     let artId = input.artId;
     let appearanceId: string;
-    const characterDefinitionId = input.characterDefinitionId ?? DEFAULT_CHARACTER_DEFINITION_ID;
+    const characterDefinitionId = input.characterDefinitionId ?? persona.characterDefinitionId;
     try {
       if (input.appearanceId !== undefined) artId = characterAppearanceIndexById(input.appearanceId);
       appearanceId = characterAppearanceFor(artId).id;
-      if (!hasCharacterDefinition(characterDefinitionId)) throw new RangeError("Unknown character definition.");
+      if (characterDefinitionId !== undefined && !hasCharacterDefinition(characterDefinitionId)) throw new RangeError("Unknown character definition.");
     } catch {
       throw new Error("Invalid persona profile.");
     }
