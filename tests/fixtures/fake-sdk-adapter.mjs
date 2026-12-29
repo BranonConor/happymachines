@@ -1,4 +1,5 @@
-import { mkdir } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 class FixtureSession {
@@ -7,6 +8,7 @@ class FixtureSession {
     this.proposeTeamWork = proposeTeamWork;
     this.listeners = new Set();
     this.timers = new Set();
+    this.workingDirectory = undefined;
   }
 
   onEvent(listener) {
@@ -27,6 +29,89 @@ class FixtureSession {
   }
 
   async send(prompt, taskId) {
+    const delivery = prompt.match(/^fixture-ceo:delivery:([a-z0-9-]+)/i);
+    if (delivery && this.proposeTeamWork) {
+      const [, runId] = delivery;
+      await this.proposeTeamWork({
+        rationale: `Synthetic isolated ${runId} research, implementation and quality delivery`,
+        tasks: [
+          {
+            brief: "Read the fixture repository and report its setup baseline.",
+            repositoryAccess: "read",
+            successCriteria: ["Report the fixture repository baseline without edits."],
+          },
+          {
+            brief: "Add the synthetic implementation note after research.",
+            repositoryAccess: "edit",
+            dependsOn: [1],
+            successCriteria: ["The implementation note is committed on the isolated branch."],
+          },
+          {
+            brief: "Add the synthetic quality note after implementation.",
+            repositoryAccess: "edit",
+            dependsOn: [2],
+            successCriteria: ["The quality note is committed after implementation."],
+          },
+        ],
+      });
+      this.later(() => this.emit({
+        type: "assistant.message",
+        ...(taskId ? { taskId } : {}),
+        data: { content: `Synthetic ${runId} research, implementation and quality work was delegated.` },
+      }), 20);
+      this.later(() => this.emit({
+        type: "session.idle",
+        ...(taskId ? { taskId } : {}),
+        data: {},
+      }), 30);
+      return;
+    }
+
+    const stage = prompt.startsWith("- Read the fixture repository and report its setup baseline.")
+      ? {
+          name: "research",
+          message: "Fixture baseline: README.md identifies the isolated production-server review fixture.",
+        }
+      : prompt.startsWith("- Add the synthetic implementation note after research.")
+        ? {
+            name: "engineering",
+            message: "Committed the synthetic implementation note.",
+            file: "synthetic-implementation.md",
+            content: "Synthetic implementation evidence from the isolated production-server fixture.\n",
+          }
+        : prompt.startsWith("- Add the synthetic quality note after implementation.")
+          ? {
+              name: "quality",
+              message: "Committed the synthetic quality note.",
+              file: "synthetic-quality.md",
+              content: "Synthetic quality evidence after the implementation dependency completed.\n",
+            }
+          : undefined;
+    if (stage) {
+      if (stage.file) {
+        if (!this.workingDirectory) throw new Error(`Synthetic ${stage.name} task has no assigned worktree.`);
+        const path = join(this.workingDirectory, "docs", stage.file);
+        await mkdir(join(this.workingDirectory, "docs"), { recursive: true });
+        await writeFile(path, stage.content);
+        execFileSync("git", ["-C", this.workingDirectory, "add", path]);
+        execFileSync("git", ["-C", this.workingDirectory, "-c", "user.name=Fixture",
+          "-c", "user.email=fixture@example.test", "commit", "-qm", `Add synthetic ${stage.name} note`]);
+      }
+      const stageLog = process.env.HAPPYMACHINES_FIXTURE_STAGE_LOG;
+      if (stageLog) await appendFile(stageLog, `${stage.name}\n`, "utf8");
+      this.later(() => this.emit({
+        type: "assistant.message",
+        ...(taskId ? { taskId } : {}),
+        data: { content: stage.message },
+      }), 20);
+      this.later(() => this.emit({
+        type: "session.idle",
+        ...(taskId ? { taskId } : {}),
+        data: {},
+      }), 30);
+      return;
+    }
+
     const companyGoal = prompt.match(/^fixture-ceo:(alpha|beta):([a-z0-9-]+)/i);
     if (companyGoal && this.proposeTeamWork) {
       const [, root, runId] = companyGoal;
@@ -68,7 +153,7 @@ class FixtureSession {
     }), 950);
   }
 
-  async setWorkingDirectory() {}
+  async setWorkingDirectory(directory) { this.workingDirectory = directory; }
   async abort() { this.clearTimers(); }
   async disconnect() { this.clearTimers(); this.listeners.clear(); }
 

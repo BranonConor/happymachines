@@ -14,8 +14,7 @@ import { COPILOT_PROFILE } from "../server/providers.js";
 import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "../server/github-repositories.js";
 import { RoomController } from "../server/room.js";
 import { FileStore } from "../server/storage.js";
-import type { Adapter, Agent, AgentRuntimeEvent, LiveSession, Room } from "../server/types.js";
-import { TEAM_FOLLOWUP_PROMPT, TEAM_RECAP_PROMPT } from "../shared/team-recap.js";
+import type { Adapter, Agent, LiveSession, Room } from "../server/types.js";
 
 type JsonResult = { status: number; value: unknown; raw: string };
 type SseRecord = { event: string; data: unknown };
@@ -34,57 +33,6 @@ class SeedAdapter implements Adapter {
   async deleteSession(): Promise<void> {}
   async stop(): Promise<void> {}
 }
-
-class ReviewSeedSession implements LiveSession {
-  private readonly listeners = new Set<(event: AgentRuntimeEvent) => void>();
-  constructor(readonly sessionId: string) {}
-  async send(prompt: string, taskId?: string): Promise<void> {
-    if (!prompt.includes(TEAM_RECAP_PROMPT) && !prompt.includes(TEAM_FOLLOWUP_PROMPT)) return;
-    queueMicrotask(() => {
-      this.emit(fixtureEvent("assistant.message", { content: "Synthetic fixture recap complete." }, taskId));
-      this.emit(fixtureEvent("session.idle", {}, taskId));
-    });
-  }
-  async abort(): Promise<void> {}
-  async setWorkingDirectory(): Promise<void> {}
-  async getUsage(): Promise<{ tokens: number; calls: number; filesChanged: number; startedAt: string }> {
-    return { tokens: 0, calls: 0, filesChanged: 0, startedAt: new Date().toISOString() };
-  }
-  onEvent(handler: (event: AgentRuntimeEvent) => void): () => void {
-    this.listeners.add(handler);
-    return () => this.listeners.delete(handler);
-  }
-  emit(event: AgentRuntimeEvent): void {
-    for (const listener of this.listeners) listener(event);
-  }
-  async disconnect(): Promise<void> { this.listeners.clear(); }
-}
-
-class ReviewSeedAdapter implements Adapter {
-  readonly sessions = new Map<string, ReviewSeedSession>();
-  async probe(): Promise<void> {}
-  async prepareWorkspace(root: string, agentId: string): Promise<string> {
-    const workspace = join(root, "agents", agentId);
-    await mkdir(workspace, { recursive: true });
-    return workspace;
-  }
-  async create(...args: Parameters<Adapter["create"]>): Promise<LiveSession> {
-    const sessionId = args[2] ?? `review-seed-${this.sessions.size + 1}`;
-    const session = new ReviewSeedSession(sessionId);
-    this.sessions.set(sessionId, session);
-    return session;
-  }
-  async resume(id: string): Promise<LiveSession> {
-    const session = this.sessions.get(id) ?? new ReviewSeedSession(id);
-    this.sessions.set(id, session);
-    return session;
-  }
-  async deleteSession(id: string): Promise<void> { this.sessions.delete(id); }
-  async stop(): Promise<void> {}
-}
-
-const fixtureEvent = (type: string, data: Record<string, unknown> = {}, taskId?: string): AgentRuntimeEvent =>
-  ({ type, data, ...(taskId ? { taskId } : {}) }) as AgentRuntimeEvent;
 
 class EventStreamTap {
   readonly records: SseRecord[] = [];
@@ -540,7 +488,7 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
   }
 });
 
-test("production browser review and fake publication use isolated production HTTP handlers", {
+test("production browser CEO research delivery, review and fake publication use isolated HTTP handlers", {
   timeout: 240_000,
 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "production-company-review-")));
@@ -555,7 +503,6 @@ test("production browser review and fake publication use isolated production HTT
     GIT_CONFIG_GLOBAL: join(root, "gitconfig"),
   };
   const repoFullName = "Synthetic/production-e2e";
-  const adapter = new ReviewSeedAdapter();
   let room: RoomController | undefined;
   let serverProcess: ChildProcess | undefined;
   let browser: import("playwright-core").Browser | undefined;
@@ -563,6 +510,7 @@ test("production browser review and fake publication use isolated production HTT
   const browserRequests: string[] = [];
   const fakeCommandLog = join(root, ".local", "fake-publish.log");
   const fakeGhState = join(root, ".local", "fake-gh-created");
+  const fakeStageLog = join(root, ".local", "fake-company-stages.log");
   const runGit = (directory: string, ...args: string[]) =>
     execFileSync("git", ["-C", directory, ...args], { encoding: "utf8" }).trim();
   const commit = (directory: string, message: string) => runGit(directory, "-c", "user.name=Fixture",
@@ -596,7 +544,7 @@ test("production browser review and fake publication use isolated production HTT
       },
       async verify() {},
     };
-    room = await RoomController.open(adapter, new FileStore(statePath), workspace, worktreeRoot, repositorySource,
+    room = await RoomController.open(new SeedAdapter(), new FileStore(statePath), workspace, worktreeRoot, repositorySource,
       undefined, undefined, undefined, undefined, undefined, true);
     await room.completeProviderEntryProfile(COPILOT_PROFILE);
     const waitFor = async (predicate: () => boolean, description: string, timeoutMs = 12_000) => {
@@ -604,82 +552,9 @@ test("production browser review and fake publication use isolated production HTT
       while (Date.now() < deadline && !predicate()) await new Promise(resolve => setTimeout(resolve, 20));
       assert.ok(predicate(), `Timed out waiting for ${description}.`);
     };
-    const createReadyAgent = async (deskIndex: number, name: string): Promise<Agent> => {
-      const agent = await room!.create(deskIndex, {
-        name, workingStyle: "Synthetic fixture teammate", instructions: "Use only the isolated fixture.",
-      });
-      await waitFor(() => room!.state.agents.some(item => item.id === agent.id &&
-        item.sessionConnection === "ready"), `${name} to become ready`);
-      return agent;
-    };
     const [verifiedRepository] = await room.lookupProject(repoFullName);
     assert.ok(verifiedRepository);
     await room.addProject(verifiedRepository, true, true);
-    const manager = await createReadyAgent(0, "Synthetic Review Manager");
-    const engineer = await createReadyAgent(1, "Synthetic Review Engineer");
-    const quality = await createReadyAgent(2, "Synthetic Review Quality");
-    for (const agent of [manager, engineer, quality]) await room.setPersonaProject(agent.id, repoFullName, "write");
-    await room.setTeamConcurrency(1);
-    await room.setDelegationTeam(manager.id, [engineer.id, quality.id]);
-    await room.setCompanyExperience("ceo", manager.id);
-    const goal = `Coordinate an isolated production review in ${repoFullName}.`;
-    await room.send(manager.id, goal);
-    const sourceTask = room.state.tasks?.find(task => task.agentId === manager.id && task.status === "running");
-    assert.ok(sourceTask);
-    const managerSession = adapter.sessions.get(manager.sessionId);
-    const engineerSession = adapter.sessions.get(engineer.sessionId);
-    const qualitySession = adapter.sessions.get(quality.sessionId);
-    assert.ok(managerSession && engineerSession && qualitySession);
-    await room.proposeTeamWork(manager.id, {
-      rationale: "Complete a dependent synthetic implementation and quality pass for production-route verification.",
-      tasks: [
-        { brief: "Add the synthetic implementation note.", suggestedAgentId: engineer.id, repositoryAccess: "edit",
-          successCriteria: ["The implementation note is committed on the isolated branch."] },
-        { brief: "Add the synthetic quality note after implementation.", suggestedAgentId: quality.id, repositoryAccess: "edit",
-          dependsOn: [1], successCriteria: ["The quality note is committed after implementation."] },
-      ],
-    });
-    managerSession.emit(fixtureEvent("session.idle", {}, sourceTask.id));
-    await waitFor(() => !!room!.state.meetings?.some(meeting => meeting.sourceTaskId === sourceTask.id),
-      "the delegated handoff");
-    await waitFor(() => !!room!.state.meetings?.find(item => item.sourceTaskId === sourceTask.id)?.owners[0]?.taskId,
-      "the implementation owner task");
-    const meeting = room.state.meetings!.find(item => item.sourceTaskId === sourceTask.id)!;
-    const waitForOwner = async (agentId: string, label: string) => {
-      await waitFor(() => {
-        const owner = room!.state.meetings?.find(item => item.id === meeting.id)?.owners.find(item => item.agentId === agentId);
-        const task = owner?.taskId ? room!.state.tasks?.find(item => item.id === owner.taskId) : undefined;
-        return !!task?.branch;
-      }, `${label} edit worktree`);
-      const owner = room!.state.meetings!.find(item => item.id === meeting.id)!.owners.find(item => item.agentId === agentId)!;
-      const task = room!.state.tasks!.find(item => item.id === owner.taskId)!;
-      const ownerGrant = await room!.taskReviewGrant(task.id, task.branch);
-      if (!ownerGrant?.worktree) throw new Error(`${label} did not retain an Edit worktree.`);
-      return { owner, task, worktree: ownerGrant.worktree };
-    };
-    const implementation = await waitForOwner(engineer.id, "implementation");
-    await mkdir(join(implementation.worktree.path, "docs"), { recursive: true });
-    await writeFile(join(implementation.worktree.path, "docs", "synthetic-implementation.md"),
-      "Synthetic implementation evidence from the isolated production-handler fixture.\n");
-    runGit(implementation.worktree.path, "add", "docs/synthetic-implementation.md");
-    commit(implementation.worktree.path, "Add synthetic implementation note");
-    engineerSession.emit(fixtureEvent("assistant.message", { content: "Committed the synthetic implementation note." }, implementation.task.id));
-    engineerSession.emit(fixtureEvent("session.idle", {}, implementation.task.id));
-    const qualityWork = await waitForOwner(quality.id, "quality");
-    await mkdir(join(qualityWork.worktree.path, "docs"), { recursive: true });
-    await writeFile(join(qualityWork.worktree.path, "docs", "synthetic-quality.md"),
-      "Synthetic quality evidence after the implementation dependency completed.\n");
-    runGit(qualityWork.worktree.path, "add", "docs/synthetic-quality.md");
-    commit(qualityWork.worktree.path, "Add synthetic quality note");
-    qualitySession.emit(fixtureEvent("assistant.message", { content: "Committed the synthetic quality note." }, qualityWork.task.id));
-    qualitySession.emit(fixtureEvent("session.idle", {}, qualityWork.task.id));
-    managerSession.emit(fixtureEvent("assistant.message", { content: "The isolated task is ready for human review." }, sourceTask.id));
-    await waitFor(() => room!.state.meetings?.find(item => item.id === meeting.id)?.status === "completed" &&
-      !!room!.state.meetings?.find(item => item.id === meeting.id)?.integrationWorktree,
-    "the completed handoff and combined review branch");
-    const ownerTasks = [implementation.task, qualityWork.task];
-    assert.ok(ownerTasks.every(task => task.status === "completed"), "both dependent work items complete before review");
-    assert.equal(room.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree?.branchCommits.length, 2);
     await room.close();
     room = undefined;
 
@@ -690,6 +565,17 @@ test("production browser review and fake publication use isolated production HTT
 if [ "$1" = "-C" ] && [ "$3" = "push" ]; then
   printf 'git push intercepted\\n' >> "$HAPPYMACHINES_FIXTURE_EXEC_LOG"
   exit 0
+fi
+clone=
+destination=
+for arg do
+  if [ "$arg" = "clone" ]; then clone=yes; fi
+  if [ -n "$clone" ]; then destination="$arg"; fi
+done
+if [ -n "$clone" ]; then
+  printf 'git clone intercepted\\n' >> "$HAPPYMACHINES_FIXTURE_EXEC_LOG"
+  "${realGit}" clone --local "$HAPPYMACHINES_FIXTURE_REPO_PATH" "$destination" || exit $?
+  exec "${realGit}" -C "$destination" remote set-url origin "$HAPPYMACHINES_FIXTURE_REPO_URL"
 fi
 exec "${realGit}" "$@"
 `, { mode: 0o755 });
@@ -737,7 +623,9 @@ esac
     ], {
       cwd: root,
       env: { ...tempEnvironment, PATH: `${bin}:${tempEnvironment.PATH}`,
-        HAPPYMACHINES_FIXTURE_EXEC_LOG: fakeCommandLog, HAPPYMACHINES_FIXTURE_GH_STATE: fakeGhState },
+        HAPPYMACHINES_FIXTURE_EXEC_LOG: fakeCommandLog, HAPPYMACHINES_FIXTURE_GH_STATE: fakeGhState,
+        HAPPYMACHINES_FIXTURE_STAGE_LOG: fakeStageLog, HAPPYMACHINES_FIXTURE_GITHUB_REPO: repoFullName,
+        HAPPYMACHINES_FIXTURE_REPO_PATH: workspace, HAPPYMACHINES_FIXTURE_REPO_URL: canonicalGitHubUrl(repoFullName) },
       stdio: ["ignore", "pipe", "pipe"],
     });
     serverProcess.stdout!.on("data", chunk => { serverOutput += String(chunk); });
@@ -755,6 +643,52 @@ esac
       });
     });
 
+    const cookie = await new Promise<string>((resolve, reject) => {
+      get(`http://127.0.0.1:${port}/`, response => {
+        response.resume();
+        const header = response.headers["set-cookie"]?.[0];
+        header ? resolve(header.split(";")[0]!) : reject(new Error("Missing isolated production-server session cookie."));
+      }).on("error", reject);
+    });
+    const createReadyAgent = async (deskIndex: number, name: string, access: "read" | "edit"): Promise<Agent> => {
+      const created = await requestJson(port, "/api/create", "POST", cookie, {
+        deskIndex,
+        profile: { name, workingStyle: "Synthetic fixture teammate", instructions: "Use only the isolated fixture.",
+          project: { fullName: repoFullName, access } },
+      });
+      assert.equal(created.status, 200, created.raw);
+      let state = stateFrom(created.value);
+      const createdAgent = state.agents.find(agent => agent.deskIndex === deskIndex);
+      assert.ok(createdAgent, `${name} was created through the production HTTP route.`);
+      const readyDeadline = Date.now() + 10_000;
+      while (Date.now() < readyDeadline &&
+        !state.agents.some(agent => agent.id === createdAgent.id && agent.sessionConnection === "ready")) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        state = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+      }
+      assert.ok(state.agents.some(agent => agent.id === createdAgent.id && agent.sessionConnection === "ready"),
+        `${name} synthetic session did not become ready: ${JSON.stringify(state.agents.find(agent => agent.id === createdAgent.id))}\n${serverOutput}`);
+      return state.agents.find(agent => agent.id === createdAgent.id)!;
+    };
+    const manager = await createReadyAgent(0, "Synthetic Review Manager", "edit");
+    const engineer = await createReadyAgent(1, "Synthetic Review Engineer", "edit");
+    const quality = await createReadyAgent(2, "Synthetic Review Quality", "edit");
+    const researcher = await createReadyAgent(3, "Synthetic Review Research", "read");
+    const post = async (path: string, body: object) => {
+      const result = await requestJson(port, path, "POST", cookie, body);
+      assert.equal(result.status, 200, result.raw);
+      return stateFrom(result.value);
+    };
+    for (const agent of [manager, engineer, quality]) {
+      await post("/api/persona-project", { personaId: agent.id, fullName: repoFullName, choice: "write" });
+    }
+    await post("/api/persona-project", { personaId: researcher.id, fullName: repoFullName, choice: "read" });
+    await post("/api/team-concurrency", { value: 1 });
+    await post("/api/persona-delegation-team", {
+      personaId: manager.id, memberIds: [engineer.id, quality.id, researcher.id],
+    });
+    await post("/api/company-experience", { mode: "ceo", ceoAgentId: manager.id });
+    const goal = `fixture-ceo:delivery:prod-e2e for an isolated production review in ${repoFullName}.`;
     const chrome = process.platform === "darwin"
       ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
     browser = await chromium.launch({ executablePath: chrome, headless: true });
@@ -771,7 +705,75 @@ esac
       await manageAgents.click();
       await page.getByRole("button", { name: `Open ${manager.name} conversation` }).click();
     }
+    await page.getByRole("textbox", { name: "Message" }).fill(goal);
+    await page.getByRole("button", { name: "Send message" }).click();
+    const stageDeadline = Date.now() + 30_000;
+    let deliveryState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+    let sourceTask = deliveryState.tasks?.find(task => task.agentId === manager.id && task.goal === goal);
+    const deliveryComplete = () => {
+      const currentTask = deliveryState.tasks?.find(task => task.agentId === manager.id && task.goal === goal);
+      const currentMeeting = currentTask && deliveryState.meetings?.find(item => item.sourceTaskId === currentTask.id);
+      const ownerTasks = currentMeeting?.owners.map(owner =>
+        owner.taskId ? deliveryState.tasks?.find(task => task.id === owner.taskId) : undefined);
+      return currentMeeting?.status === "completed" &&
+        ownerTasks?.length === 3 && ownerTasks.every(task => task?.status === "completed");
+    };
+    while (Date.now() < stageDeadline && !deliveryComplete()) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      deliveryState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+      const currentSourceTask = deliveryState.tasks?.find(task => task.agentId === manager.id && task.goal === goal);
+      sourceTask = currentSourceTask;
+    }
+    assert.ok(deliveryComplete(), `Production-server research → engineering → quality did not finish: ${JSON.stringify({
+      tasks: deliveryState.tasks?.map(task => ({ id: task.id, agentId: task.agentId, goal: task.goal,
+        status: task.status, access: task.repositoryAccess, repository: task.repository, branch: task.branch, error: task.error })),
+      meetings: deliveryState.meetings?.map(item => ({ id: item.id, sourceTaskId: item.sourceTaskId, status: item.status,
+        integrationWorktree: item.integrationWorktree && {
+          branch: item.integrationWorktree.branch, branchCommits: item.integrationWorktree.branchCommits,
+        },
+        owners: item.owners.map(owner => ({ agentId: owner.agentId, status: owner.status, dependsOn: owner.dependsOn,
+          taskId: owner.taskId, waitingReason: owner.waitingReason })) })),
+      agents: deliveryState.agents.map(agent => ({ id: agent.id, name: agent.name, phase: agent.phase,
+        connection: agent.sessionConnection, access: agent.repository?.scope })),
+      project: deliveryState.projects?.map(item => ({ repository: item.repository.fullName,
+        sharedRead: item.sharedRead, sharedWrite: item.sharedWrite })),
+      managerPolicy: deliveryState.personas?.find(persona => persona.id === manager.id)?.repositoryPolicies,
+      serverOutput,
+    })}`);
+    assert.ok(sourceTask);
+    const meeting = deliveryState.meetings?.find(item => item.sourceTaskId === sourceTask.id);
+    assert.ok(meeting);
+    const ownerTask = (agentId: string) => {
+      const id = meeting!.owners.find(owner => owner.agentId === agentId)?.taskId;
+      return deliveryState.tasks!.find(task => task.id === id)!;
+    };
+    const researchTask = ownerTask(researcher.id);
+    const implementationTask = ownerTask(engineer.id);
+    const qualityTask = ownerTask(quality.id);
+    assert.equal(researchTask.status, "completed");
+    assert.equal(researchTask.repositoryAccess, "read");
+    assert.equal(researchTask.branch, undefined, "read-only research has no edit branch");
+    assert.equal(implementationTask.repositoryAccess, "edit");
+    assert.equal(qualityTask.repositoryAccess, "edit");
+    assert.deepEqual(meeting.owners.find(owner => owner.agentId === engineer.id)?.dependsOn, [researcher.id]);
+    assert.deepEqual(meeting.owners.find(owner => owner.agentId === quality.id)?.dependsOn, [engineer.id]);
+    const researchAssignment = deliveryState.assignments!.find(assignment => assignment.id === researchTask.assignmentId)!;
+    assert.ok(researchAssignment.messages.some(message =>
+      message.content.includes("Fixture baseline: README.md identifies the isolated production-server review fixture.")));
+    assert.deepEqual((await readFile(fakeStageLog, "utf8")).trim().split("\n"), ["research", "engineering", "quality"],
+      "the real production scheduler dispatched each dependent stage in order");
+    const ownerTasks = [implementationTask, qualityTask];
+    assert.equal(meeting.owners.length, 3);
 
+    await page.getByText("Synthetic prod-e2e research, implementation and quality work was delegated.")
+      .waitFor({ state: "visible", timeout: 10_000 });
+    const createIntegration = await page.evaluate(async meetingId => {
+      const response = await fetch("/api/meeting-integration-create", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId }),
+      });
+      return { status: response.status, text: await response.text() };
+    }, meeting.id);
+    assert.equal(createIntegration.status, 200, createIntegration.text);
     const beforeReviewPublish = await page.evaluate(async meetingId => {
       const response = await fetch("/api/meeting-integration-publish", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId }),
@@ -841,10 +843,12 @@ esac
       "the reviewed delivery contains both dependent worktree changes");
     assert.ok(browserRequests.includes("/api/task-review"));
     assert.ok(browserRequests.includes("/api/task-diff"));
+    assert.ok(browserRequests.includes("/api/meeting-integration-create"));
     assert.ok(browserRequests.includes("/api/meeting-integration-preview"));
     assert.ok(browserRequests.includes("/api/meeting-integration-publish"));
     assert.ok(!browserRequests.some(path => path.startsWith("pageerror:")), browserRequests.join("\n"));
     const intercepted = await readFile(fakeCommandLog, "utf8");
+    assert.match(intercepted, /git clone intercepted/);
     assert.match(intercepted, /git push intercepted/);
     assert.match(intercepted, /gh pr list intercepted/);
     assert.match(intercepted, /gh pr create intercepted/);
