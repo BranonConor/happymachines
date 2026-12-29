@@ -20,7 +20,7 @@
             "supportedActions": ["work", "talk", "review"]
           },
           {
-            "id": "executive-handoff-point",
+            "id": "executive-handoff-anchor",
             "kind": "handoff-point",
             "workstationIds": ["office-desk-01", "office-desk-02"],
             "approach": { "x": 0, "z": 2.2 },
@@ -1528,20 +1528,7 @@
       "flipX": true
     }
   ],
-  "spritePlacements": [
-    {
-      "id": "campus-handoff-board",
-      "assetId": "team-handoff-board",
-      "source": "catalog",
-      "position": [0, 0.028, 3.05],
-      "size": [0.58, 0.72],
-      "contact": {
-        "size": [0.48, 0.28],
-        "y": 0.065,
-        "opacity": 0.44
-      }
-    }
-  ],
+  "spritePlacements": [],
   "floorLamps": [
     {
       "id": "office-floor-lamp-left",

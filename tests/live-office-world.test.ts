@@ -88,7 +88,7 @@ test("office lounge uses the two approved sofa seats per side and returns overfl
   }
 });
 
-function acceptedHandoffRoom(occurredAt: number): WorldProjectionRoom {
+function acceptedHandoffRoom(occurredAt: number, deskIndexes: [number, number] = [0, 1]): WorldProjectionRoom {
   const meeting: Meeting = {
     id: "accepted-meeting", kind: "meeting", status: "completed", sourceTaskId: "manager-task",
     sourceAgentId: "manager", agenda: "Coordinate the release", participantIds: ["manager", "worker"],
@@ -117,9 +117,9 @@ function acceptedHandoffRoom(occurredAt: number): WorldProjectionRoom {
     tasks,
     agents: [
       { id: "manager", sessionId: "manager-session", assignmentId: "manager-assignment", phase: "idle",
-        activity: "Ready", archived: false, deskIndex: 0, createdAt: occurredAt - 2, updatedAt: occurredAt },
+        activity: "Ready", archived: false, deskIndex: deskIndexes[0], createdAt: occurredAt - 2, updatedAt: occurredAt },
       { id: "worker", sessionId: "worker-session", assignmentId: "worker-assignment", phase: "idle",
-        activity: "Ready", archived: false, deskIndex: 1, createdAt: occurredAt - 1, updatedAt: occurredAt },
+        activity: "Ready", archived: false, deskIndex: deskIndexes[1], createdAt: occurredAt - 1, updatedAt: occurredAt },
     ],
   };
 }
@@ -176,6 +176,37 @@ test("accepted handoff uses the authored campus endpoint and returns without cha
   assert.deepEqual(scene.agents[1]!.target, placements[1]!.destination, "the cue returns the worker to its assigned station");
   assert.equal(scene.agents[0]!.presentationHandoff, undefined);
   assert.deepEqual(snapshot, saved, "presentation never mutates the durable meeting, tasks, or assignments");
+});
+
+test("cross-zone accepted handoff routes to the neutral semantic anchor without board art", async () => {
+  const environment = await loadCampusEnvironment();
+  const now = 20_000;
+  const snapshot = acceptedHandoffRoom(now, [0, 5]);
+  const placements = projectRoomToWorkstations(snapshot, environment);
+  const sourceDesk = environment.desks.find(desk => desk.slot === 0)!;
+  const recipientDesk = environment.desks.find(desk => desk.slot === 5)!;
+  const zones = environment.campus!.zones;
+  assert.notEqual(
+    zones.find(zone => zone.workstationIds.includes(sourceDesk.id))!.id,
+    zones.find(zone => zone.workstationIds.includes(recipientDesk.id))!.id,
+    "the source and recipient start in distinct campus zones",
+  );
+  const endpoint = campusHandoffDestination(
+    [placements[0]!.destination, placements[5]!.destination], new Set(), environment);
+  assert.ok(endpoint);
+  assert.ok(endpoint.routes[0].length > 0);
+  assert.ok(endpoint.routes[1].length > 0);
+  assert.equal(endpoint.affordance.id, "executive-handoff-anchor");
+  assert.deepEqual(environment.spritePlacements, []);
+
+  const scene = createLiveWorldScene(environment);
+  reconcileLiveWorldScene(scene, placements, [], environment, now, {
+    reducedMotion: false, sceneVisible: true,
+  });
+  assert.deepEqual(scene.agents[0]!.target, endpoint.points[0]);
+  assert.deepEqual(scene.agents[5]!.target, endpoint.points[1]);
+  assert.equal(scene.agents[0]!.presentationHandoff?.partnerSlot, 5);
+  assert.equal(scene.agents[5]!.presentationHandoff?.partnerSlot, 0);
 });
 
 test("proposed, unapproved, stale, reduced-motion, hidden, and occupied handoffs stay at workstations", async () => {

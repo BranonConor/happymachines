@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { validateEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
 import { environmentNavigationIssues } from "../agent-inc/game/live-layout.js";
@@ -19,10 +19,26 @@ test("campus draft maps all workstations to three connected functional zones", a
   assert.ok(zones.every(zone => zone.affordances.length && zone.departmentIds.length));
   const handoff = zones.flatMap(zone => zone.affordances).filter(item => item.kind === "handoff-point");
   assert.equal(handoff.length, 1);
+  assert.equal(handoff[0]!.id, "executive-handoff-anchor");
   assert.equal(handoff[0]!.capacity, 2);
   assert.ok(handoff[0]!.supportedActions.includes("handoff"));
-  assert.ok(campus.spritePlacements.some(placement => placement.assetId === "team-handoff-board"));
+  assert.deepEqual(campus.spritePlacements, [], "the handoff anchor is semantic and adds no board art");
   assert.deepEqual(environmentNavigationIssues(campus), []);
+});
+
+test("no authored environment pack restores the removed handoff board or manager-update scene feature", async () => {
+  const directory = new URL("../agent-inc/game/environments/", import.meta.url);
+  const packNames = (await readdir(directory)).filter(name => name.endsWith(".json"));
+  const packs = loadEnvironmentPacks(await Promise.all(packNames.map(async fileName => ({
+    fileName,
+    content: await readFile(new URL(fileName, directory), "utf8"),
+  }))));
+  assert.ok(packs.length > 0);
+  for (const pack of packs) {
+    const serialized = JSON.stringify(pack).toLowerCase();
+    assert.ok(!serialized.includes("team-handoff-board"), `${pack.id} must not restore the removed board`);
+    assert.ok(!serialized.includes("manager-update"), `${pack.id} must not restore a manager-update scene feature`);
+  }
 });
 
 test("campus schema rejects overlapping workstation ownership and unknown departments", async () => {
