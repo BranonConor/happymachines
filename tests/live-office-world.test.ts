@@ -55,6 +55,32 @@ test("office workstation routes reach their visual commute queue slots", () => {
   }
 });
 
+test("orthogonal navigation deterministically finds a shortest clear route around a reservation", () => {
+  const environment = {
+    ...LIVE_OFFICE_ENVIRONMENT, divider: undefined, desks: [], plants: [], coffee: undefined,
+    floorLamps: [], lounge: undefined, navigationObstacles: [], geometryPlacements: [],
+    spritePlacements: [], characterPlacements: [],
+  };
+  const start = { x: -4, z: 0 }, end = { x: 4, z: 0 };
+  const reservation = { point: { x: 0, z: 0 }, radius: 1 };
+  const route = routeThroughEnvironment(start, end, environment, [reservation]);
+  assert.ok(route);
+  assert.deepEqual(routeThroughEnvironment(start, end, environment, [reservation]), route);
+  const points = [start, ...route, end];
+  const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
+  const inset = environment.navigation?.waypointInset ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.waypointInset;
+  const edge = reservation.radius + clearance;
+  let length = 0;
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1]!, b = points[index]!;
+    assert.ok(a.x === b.x || a.z === b.z);
+    if (a.x === b.x && Math.abs(a.x) < edge) assert.ok(Math.max(a.z, b.z) <= -edge || Math.min(a.z, b.z) >= edge);
+    if (a.z === b.z && Math.abs(a.z) < edge) assert.ok(Math.max(a.x, b.x) <= -edge || Math.min(a.x, b.x) >= edge);
+    length += Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
+  }
+  assert.ok(Math.abs(length - (8 + 2 * (edge + inset))) < 1e-8, `unexpected route length ${length}`);
+});
+
 test("office lounge uses the two approved sofa seats per side and returns overflow to desks", () => {
   const environment = LIVE_OFFICE_ENVIRONMENT;
   assert.deepEqual(environment.lounge?.seatGroups.map(group => group.seats.length), [2, 2]);

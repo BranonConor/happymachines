@@ -67,6 +67,8 @@ type WalkableRect = EnvironmentFloorBounds;
 export type NavigationReservation = { point: Point; radius: number };
 
 function segmentEntersRect(from: Point, to: Point, rect: WalkableRect): boolean {
+  if (Math.max(from.x, to.x) <= rect.minX || Math.min(from.x, to.x) >= rect.maxX ||
+      Math.max(from.z, to.z) <= rect.minZ || Math.min(from.z, to.z) >= rect.maxZ) return false;
   let enter = 0;
   let leave = 1;
   const axes = [
@@ -139,10 +141,15 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
   const visited = points.map(() => false);
   distances[0] = 0;
 
+  // Manhattan distance is a consistent lower bound for these orthogonal edges.
   for (let step = 0; step < points.length; step++) {
     let current = -1;
     for (let index = 0; index < points.length; index++) {
-      if (!visited[index] && (current < 0 || distances[index] < distances[current])) current = index;
+      if (visited[index]) continue;
+      const estimate = distances[index] + Math.abs(points[index].x - to.x) + Math.abs(points[index].z - to.z);
+      const currentEstimate = current < 0 ? Number.POSITIVE_INFINITY :
+        distances[current] + Math.abs(points[current].x - to.x) + Math.abs(points[current].z - to.z);
+      if (current < 0 || estimate < currentEstimate) current = index;
     }
     if (current < 0 || !Number.isFinite(distances[current])) break;
     if (current === 1) break;
