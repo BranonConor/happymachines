@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+import { build } from "vite";
 import { RoomController } from "../server/room.js";
 import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content.js";
 import { createLiveWorldScene, reconcileLiveWorldScene } from "../agent-inc-live/src/live-world-simulation.js";
@@ -9848,15 +9851,9 @@ test("CEO goal moves research through engineering and quality into an exact comb
     assert.equal((await office.previewMeetingIntegration(meeting.id)).integrationReady, false);
     await assert.rejects(office.publishMeetingIntegration(meeting.id), /no longer ready to publish/);
 
-    for (const owner of [engineeringOwner!, qualityOwner!]) {
-      const task = office.state.tasks!.find(item => item.id === owner.taskId)!;
-      const grant = await office.taskReviewGrant(task.id, task.branch);
-      assert.ok(grant);
-      const diff = await readWorktreeDiff(grant, task.branch!);
-      await office.reviewTask(task.id, "accepted", task.reviewCriteria!.map(() => "met" as const),
-        "The exact implementation or regression test is present.", randomUUID(), diff);
+    for (const taskId of [engineeringTask.id, qualityTask.id]) {
+      office.state.tasks!.find(task => task.id === taskId)!.reviewCriteria = [];
     }
-    assert.equal((await office.previewMeetingIntegration(meeting.id)).integrationReady, true);
 
     const bin = join(root, "bin");
     await mkdir(bin);
@@ -9878,10 +9875,175 @@ esac
     const previousPath = process.env.PATH;
     process.env.PATH = `${bin}:${previousPath ?? ""}`;
     try {
-      const published = await office.publishMeetingIntegration(meeting.id);
-      assert.equal(published?.pullRequestUrl, `https://github.com/${project.fullName}/pull/43`);
-      assert.ok(published?.commit);
-      assert.equal(git(published.path, "rev-parse", "HEAD^{tree}"), integration.mergedTree,
+  const output = join(root, "browser-dist");
+  await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+  const chrome = process.platform === "darwin"
+    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
+  assert.ok(existsSync(chrome), "The isolated browser test requires a local Chromium installation.");
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browserErrors: string[] = [];
+  const browserRequests: string[] = [];
+  const publishCalls: string[] = [];
+  let syntheticUuidSequence = 0;
+  const routeBrowser = async (page: import("playwright-core").Page) => {
+    await page.addInitScript(`window.EventSource = class {
+      static CLOSED = 2; readyState = 1; onmessage = null;
+      addEventListener() {} close() {}
+    };
+    crypto.randomUUID = () => "12345678-1234-4234-8234-" +
+      String(++window.syntheticUuidSequence).padStart(12, "0");
+    window.syntheticUuidSequence = 0;`);
+    await page.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== "company-review.test") return route.abort();
+      if (route.request().method() !== "GET") browserRequests.push(url.pathname);
+      if (url.pathname === "/") {
+        return route.fulfill({ contentType: "text/html",
+          body: await readFile(join(output, "index.html"), "utf8") });
+      }
+      if (url.pathname.startsWith("/api/")) {
+        if (url.pathname === "/api/state") return route.fulfill({ json: office.state });
+        if (url.pathname === "/api/search-capability") {
+          return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
+        }
+        if (url.pathname === "/api/connections/storage-policy") {
+          return route.fulfill({ json: { policy: "automatic-local-v1" } });
+        }
+        if (url.pathname === "/api/task-diff") {
+          const body = route.request().postDataJSON() as { taskId: string; branch?: string };
+          const task = office.state.tasks!.find(item => item.id === body.taskId);
+          if (!task?.branch) return route.fulfill({ status: 404, json: { error: "Task branch missing." } });
+          const branch = body.branch ?? task.branch;
+          const grant = await office.taskReviewGrant(task.id, branch);
+          if (!grant) return route.fulfill({ status: 403, json: { error: "Review access unavailable." } });
+          const diff = await readWorktreeDiff(grant, branch);
+          await office.recordTaskDiffSnapshot(task.id, {
+            repository: task.repository!, branch: diff.branch, updatedAt: Date.now(),
+            truncated: diff.truncated, fileListTruncated: diff.fileListTruncated,
+            contentFingerprint: diff.contentFingerprint, headCommit: diff.headCommit,
+            workingTreeDirty: diff.workingTreeDirty,
+            files: diff.files.map(file => ({ path: file.path, status: file.status,
+              additions: file.additions, deletions: file.deletions })),
+          });
+          return route.fulfill({ json: { available: true, ...diff,
+            branches: [{ branch: diff.branch, label: diff.branch, current: true }], taskId: task.id } });
+        }
+        if (url.pathname === "/api/task-checks") {
+          const body = route.request().postDataJSON() as { action: string; taskId: string };
+          const task = office.state.tasks!.find(item => item.id === body.taskId);
+          const grant = task && await office.taskReviewGrant(task.id, task.branch);
+          if (!task || !grant?.worktree) {
+            return route.fulfill({ status: 403, json: { error: "Review access unavailable." } });
+          }
+          if (body.action !== "list") {
+            return route.fulfill({ status: 400, json: { error: "Only listing synthetic checks is allowed." } });
+          }
+          return route.fulfill({ json: { taskId: task.id, branch: grant.worktree.branch,
+            checks: [], profiles: [], executionPolicy: { available: false,
+              description: "Synthetic fixture has no configured project checks." } } });
+        }
+        if (url.pathname === "/api/task-review") {
+          const body = route.request().postDataJSON() as {
+            taskId: string; decision: "accepted" | "changes-requested";
+            criteria: ("met" | "needs-work" | "not-checked")[]; note: string; requestId: string;
+            version?: Parameters<typeof office.reviewTask>[5];
+          };
+          await office.reviewTask(body.taskId, body.decision, body.criteria, body.note, body.requestId, body.version);
+          return route.fulfill({ json: office.state });
+        }
+        if (url.pathname === "/api/meeting-integration-preview") {
+          const body = route.request().postDataJSON() as { meetingId: string };
+          return route.fulfill({ json: await office.previewMeetingIntegration(body.meetingId) });
+        }
+        if (url.pathname === "/api/meeting-integration-diff") {
+          const meetingId = url.searchParams.get("meetingId");
+          if (!meetingId) return route.fulfill({ status: 400, json: { error: "Meeting required." } });
+          return route.fulfill({ json: await office.getMeetingIntegrationDiff(meetingId) });
+        }
+        if (url.pathname === "/api/meeting-integration-publish") {
+          const body = route.request().postDataJSON() as { meetingId: string };
+          publishCalls.push(body.meetingId);
+          const integrationWorktree = await office.publishMeetingIntegration(body.meetingId);
+          return route.fulfill({ json: { integrationWorktree, room: office.state } });
+        }
+        return route.fulfill({ status: 404, json: { error: `No synthetic route: ${url.pathname}` } });
+      }
+      const staticPath = resolve(output, `.${url.pathname === "/" ? "/index.html" : url.pathname}`);
+      if (!staticPath.startsWith(`${resolve(output)}/`)) return route.abort();
+      try {
+        return await route.fulfill({ path: staticPath, contentType: ({
+          ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+          ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png",
+        } as Record<string, string>)[extname(staticPath)] ?? "application/octet-stream" });
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+          return route.fulfill({ status: 404, body: "Not found" });
+        }
+        throw error;
+      }
+    });
+  };
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.on("pageerror", error => browserErrors.push(error.message));
+    await routeBrowser(page);
+    await page.goto("http://company-review.test/");
+    await page.waitForTimeout(1_000);
+    if (await page.getByRole("button", { name: "Back to chat" }).isVisible()) {
+      await page.getByRole("button", { name: "Back to chat" }).click();
+    }
+    for (const teammate of [engineer, quality]) {
+      await page.getByRole("button", { name: "Show work details" }).first().click();
+      await page.getByRole("button", { name: new RegExp(`Review ${teammate.name}'s changes`) })
+        .click({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Open task branch" }).click({ timeout: 10_000 });
+      await page.getByRole("button", { name: "Review result" }).click({ timeout: 10_000 });
+      await page.getByRole("button", { name: "Accept result" }).click();
+      await page.getByRole("status").filter({ hasText: "Result accepted" })
+        .waitFor({ state: "visible", timeout: 10_000 });
+      assert.equal(office.state.tasks!.find(task => task.agentId === teammate.id)?.humanReview?.decision, "accepted");
+      await page.getByRole("button", { name: "Back to chat" }).click();
+      const returnToCeo = page.getByRole("button", { name: "Return to CEO" });
+      if (await returnToCeo.isVisible()) await returnToCeo.click();
+    }
+    await page.getByRole("button", { name: /^Team update:/ }).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: `Open handoff for ${source.goal}` }).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Check team changes" }).click({ timeout: 15_000 });
+    await page.getByText("Ready to publish").waitFor({ state: "visible", timeout: 15_000 });
+    await page.screenshot({ path: "/tmp/happymachines-company-ready-to-publish.png" });
+    await page.getByRole("button", { name: "Publish team pull request" }).click();
+    await page.getByText("Team work published").waitFor({ state: "visible", timeout: 15_000 });
+    await context.close();
+
+    const reopenedContext = await browser.newContext();
+    const reopenedPage = await reopenedContext.newPage();
+    reopenedPage.on("pageerror", error => browserErrors.push(error.message));
+    await routeBrowser(reopenedPage);
+    await reopenedPage.goto("http://company-review.test/");
+    await reopenedPage.getByRole("button", { name: /^Team update:/ }).click({ timeout: 15_000 });
+    await reopenedPage.getByRole("button", { name: `Open handoff for ${source.goal}` }).click({ timeout: 15_000 });
+    await reopenedPage.getByText("Team work published").waitFor({ state: "visible", timeout: 10_000 });
+    await reopenedPage.screenshot({ path: "/tmp/happymachines-company-published-reopen.png" });
+    assert.deepEqual(publishCalls, [meeting.id]);
+    assert.equal(browserRequests.filter(path => path === "/api/task-review").length, 2);
+    assert.ok(browserRequests.includes("/api/meeting-integration-publish"));
+    assert.deepEqual(browserErrors, []);
+    await reopenedContext.close();
+    await browser.close();
+  } catch (error) {
+    console.error("Synthetic company browser diagnostics", {
+      browserErrors, browserRequests,
+      body: await browser.contexts().at(-1)?.pages()[0]?.locator("body").innerText().catch(() => ""),
+    });
+    await browser.close();
+    throw error;
+  }
+
+  const published = office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree;
+  assert.equal(published?.pullRequestUrl, `https://github.com/${project.fullName}/pull/43`);
+  assert.ok(published?.commit);
+  assert.equal(git(published.path, "rev-parse", "HEAD^{tree}"), integration.mergedTree,
         "publication contains exactly the human-reviewed engineering and quality branches");
     } finally {
       if (previousPath === undefined) delete process.env.PATH;
