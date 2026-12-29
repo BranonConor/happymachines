@@ -110,7 +110,9 @@ test("production office remains interactive across drawers and a 16-agent night 
     const session = await context.newCDPSession(page);
     await session.send("Profiler.enable");
     await session.send("Profiler.setSamplingInterval", { interval: 1000 });
+    const clockBefore = await page.evaluate(() => performance.now());
     await session.send("Profiler.start");
+    const clockAfter = await page.evaluate(() => performance.now());
     await page.evaluate(() => { (window as unknown as { __longTasks: unknown[] }).__longTasks = []; });
     await page.evaluate(() => { (window as unknown as { __frameIntervals: number[] }).__frameIntervals = []; });
     now.setHours(17, 0, 0, 0);
@@ -146,12 +148,45 @@ test("production office remains interactive across drawers and a 16-agent night 
     } finally {
       const { profile } = await session.send("Profiler.stop");
       await session.detach();
+      const tasks = await page.evaluate(() =>
+        (window as unknown as { __longTasks: { start: number; duration: number }[] }).__longTasks);
+      const largest = [...tasks].sort((a, b) => b.duration - a.duration).slice(0, 5);
+      const nodes = new Map(profile.nodes.map(node => [node.id, node]));
+      const parents = new Map<number, number>();
+      for (const node of profile.nodes) for (const child of node.children ?? []) parents.set(child, node.id);
+      const samples = largest.map(() => new Map<string, number>());
+      let elapsed = (clockBefore + clockAfter) / 2;
+      profile.samples?.forEach((id, index) => {
+        const delta = (profile.timeDeltas?.[index] ?? 0) / 1000;
+        elapsed += delta;
+        const taskIndex = largest.findIndex(task => elapsed >= task.start && elapsed < task.start + task.duration);
+        if (taskIndex < 0) return;
+        const frames: string[] = [];
+        let current: number | undefined = id;
+        while (current !== undefined && frames.length < 6) {
+          const node = nodes.get(current);
+          if (!node) break;
+          const frame = node.callFrame;
+          frames.push(`${frame.functionName || "(anonymous)"} ${frame.url}:${frame.lineNumber + 1}:${frame.columnNumber}`);
+          current = parents.get(current);
+        }
+        const key = frames.join(" <- ");
+        samples[taskIndex]!.set(key, (samples[taskIndex]!.get(key) ?? 0) + delta);
+      });
+      t.diagnostic(`Approximate CPU/long-task correlation; profiler start bracket ${clockBefore.toFixed(1)}–${clockAfter.toFixed(1)} ms: ` +
+        JSON.stringify(largest.map((task, index) => ({ ...task, stacks: [...samples[index]!]
+          .sort((a, b) => b[1] - a[1]).slice(0, 4) }))));
       if (process.env.HM_OFFICE_PROFILE) {
         await writeFile(process.env.HM_OFFICE_PROFILE, JSON.stringify(profile));
         const indexUrl = profile.nodes.find(node => /\/assets\/index-.*\.js$/.test(node.callFrame.url))?.callFrame.url;
         if (indexUrl) {
           const indexMap = new URL(indexUrl).pathname.split("/").at(-1)! + ".map";
           await copyFile(join(output, "assets", indexMap), `${process.env.HM_OFFICE_PROFILE}.map`);
+        }
+        const worldUrl = profile.nodes.find(node => /\/assets\/world-.*\.js$/.test(node.callFrame.url))?.callFrame.url;
+        if (worldUrl) {
+          const worldMap = new URL(worldUrl).pathname.split("/").at(-1)! + ".map";
+          await copyFile(join(output, "assets", worldMap), `${process.env.HM_OFFICE_PROFILE}.world.map`);
         }
       }
     }
