@@ -96,8 +96,13 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   const draft = livingCampusDraft();
   validateEnvironmentDefinition(draft);
   assert.deepEqual(environmentNavigationIssues(draft), []);
-  assert.equal(draft.spatialLayout?.surfaces.length, 8);
-  assert.equal(draft.spatialLayout?.walls.length, 8);
+  assert.equal(draft.spatialLayout?.surfaces.length, 9);
+  assert.equal(draft.spatialLayout?.walls.length, 9);
+  assert.ok(draft.spatialLayout!.surfaces.some(surface => surface.id === "garden-planter-terrace"));
+  const courtyardWallSegments = draft.spatialLayout!.walls.filter(wall =>
+    wall.id === "engineering-rear" || wall.id === "engineering-courtyard-pier");
+  assert.equal(courtyardWallSegments.length, 2);
+  assert.ok(courtyardWallSegments.every(wall => wall.bounds.maxX <= -4.8 || wall.bounds.minX >= 1.6));
   const invalid = structuredClone(draft);
   Object.assign(invalid.spatialLayout!.walls[0]!.bounds, { minX: -50 });
   assert.throws(() => validateEnvironmentDefinition(invalid), /invalid spatial layout item/i);

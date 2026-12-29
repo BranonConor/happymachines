@@ -4,7 +4,32 @@ Status: **unapproved spatial draft, 2026-12-29**. CAMP-1 is not visually
 accepted and CAMP-2 is not an exceptional golden room. This is not a
 golden-room approval request.
 
-## Current iteration
+## Latest bounded pass
+
+The synthetic draft now opens the engineering courtyard-facing wall between
+two retained wall sections, reveals the existing planter on a stone terrace,
+moves the bench toward the garden and staggers the six engineering desks.
+No sprite or live-pack mapping changed. The actual renderer captures in
+`files/campus-stage-11/` and `files/campus-review-11/` show the planter is
+visible from the overview and engineering room. It still reads as a small
+potted plant, the bench is mostly concealed, and the engineering room remains
+dominated by similar desks. Evening retains a warm lamp pool but not a
+convincing collection of intimate work-light pools. The narrow overview fits
+but is very small. This is progress, **not an exceptional golden room or a
+request to approve one**.
+
+The existing desk-01 comparison did not establish its fit or a meaningful
+silhouette improvement, so the shared desk-02 runtime mapping was preserved.
+The failed-QA tree remains review-only and absent from rooms. No new assets
+were generated or promoted. The still-running preview on port 61595 serves the
+previous commit, not this iteration; it was not restarted or modified.
+
+The isolated 16-agent synthetic run observed startup long tasks up to 3119ms
+desktop and 3571ms narrow, with RAF p95 66.6ms desktop and 16.8ms narrow.
+These are variable headless observations, not supported-device measurements
+or evidence that the reported drawer freeze is fixed.
+
+## Previous iteration
 
 The shared renderer now supports bounded ground surfaces, cutaway wall segments,
 centered windows and a fit-to-bounds overview. Wall footprints participate in
