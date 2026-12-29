@@ -15,25 +15,26 @@ not the selectable or persisted campus. It keeps all 16 desk slots, uses the
 neutral handoff anchor and reuses existing scene-eligible artwork. No new art
 has been generated, approved or promoted.
 
-Renderer captures are under the session's `files/campus-review-9/` (16
+Renderer captures are under the session's `files/campus-review-10/` (16
 synthetic agents at 1280x800 and 390x740, zone views, chat, and lighting) and
-`files/campus-stage-9/` (empty and single-worker views, neutral and tilted
+`files/campus-stage-10/` (empty and single-worker views, neutral and tilted
 views, morning/afternoon/evening, and
 `individual-walk-work.webm`). The roughly 18-second video scripts a synthetic actor
 along a computed presentation route into a working pose; it is not evidence of
 provider or scheduler activity. At 390px the overview fits without cutting off
 the campus, but is small; focus enlarges a pavilion and intentionally crops
-its surroundings. The engineering room now has staggered furnished desks, a
-rug, seating and storage; the courtyard has benches and a geometric trellis.
+its surroundings. The engineering room groups furnished desks on a rug beside
+seating and storage, and the entrance and path are offset to one side.
 Picking was exercised at desktop and narrow widths, and the overview was
-captured with camera tilt. The screenshots still show a relatively symmetric,
-sparse composition and a potted plant under a simple trellis instead of a
-convincing courtyard landmark. Evening light remains uneven and the engineering
-slice does not yet demonstrate the requested exceptional golden-room quality.
+captured with camera tilt. The low courtyard planter is largely obscured by the
+engineering wall and does not read as a landmark. The six repeated workstation
+silhouettes still dominate the slice; warm local pools are visible at evening
+but the surrounding space remains dim. This bounded final pass does not
+demonstrate the requested exceptional golden-room quality.
 These captures are design evidence, not a visual approval request.
 
-In the latest headless 16-agent fixture startup included long tasks up to 370ms
-desktop and 1207ms narrow; RAF p95 was 16.8ms at both sizes. Earlier runs
+In the latest headless 16-agent fixture startup included long tasks up to 436ms
+desktop and 670ms narrow; RAF p95 was 16.8ms at both sizes. Earlier runs
 reached 2221ms during startup and 33.3ms desktop RAF p95. These variable
 synthetic measurements do not establish
 supported-device performance or a fix; prior synthetic hardware showed 755ms
@@ -97,14 +98,20 @@ No new assets were generated, approved, or promoted; Pixel Lab usage is zero.
 
 ## Next implementation and gates
 
-1. Iterate the bounded pavilion and courtyard draft into a genuinely distinctive
-   composition, retaining connector and workstation walkability. Review
-   desktop, narrow and panel-open compositions, picking and cutaways.
-2. After a readable CAMP-1 composition, develop the courtyard-facing
-   engineering slice with existing approved art. Capture overview, room and
-   actor shots in afternoon plus morning, evening and neutral detail. The owner
-   must explicitly approve the actual golden-room renderer evidence before
-   rollout. Do not treat this checkpoint or the baseline as that approval.
+The approved inventory does not include a courtyard-scale tree, outdoor
+landscaping, or varied workstation decor. Before further expansion, propose a
+small, individually reviewed candidate set: one original courtyard tree with
+a readable canopy and ground anchor, one alternate workstation silhouette or
+modular desk accessory set, and one warm task-light fixture. Use pxl for props
+and document provenance, scene scale and palette; stage each as a review
+candidate, never overwrite approved assets or promote without explicit user
+approval. The existing monstera and monitor remain legacy scene-eligible
+**proposed** assets, not approved assets; none was newly generated.
+
+After candidate review, revisit courtyard wall occlusion and engineering
+composition with walkability preserved. The owner must explicitly approve
+actual golden-room renderer evidence before rollout. Neither this checkpoint
+nor the current captures are that approval.
 
 No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.

@@ -25,7 +25,7 @@ const slot = 5;
 const agent = scene.agents[slot]!;
 const workstation = environment.desks.find(desk => desk.slot === slot)!;
 const destination = workstationApproachPoint(workstation);
-const start = { x: -1.5, z: 0 };
+const start = { x: 4.1, z: -1 };
 const route = routeThroughEnvironment(start, destination, environment);
 if (!route) throw new Error("The synthetic actor has no route to the engineering workstation.");
 const points = [start, ...route, destination];
