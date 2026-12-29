@@ -120,3 +120,68 @@ test("isolated production renderer captures a synthetic actor and fixed lighting
     await rm(output, { recursive: true, force: true });
   }
 });
+
+test("manual camera input interrupts a return from agent focus", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+}, async () => {
+  const output = await mkdtemp(join(tmpdir(), "happymachines-camera-audit-"));
+  let browser: Browser | undefined;
+  try {
+    await build({
+      configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
+    });
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    const drift: Record<string, number> = {};
+    for (const [scene, input] of [
+      ["legacy", "wheel"], ["legacy", "drag"], ["campus", "wheel"], ["campus", "drag"],
+    ] as const) {
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?legacy=${scene === "legacy" ? 1 : 0}&motion=still`);
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      await page.evaluate(() => window.campusStage.focusAgent(5));
+      await page.waitForTimeout(1200);
+      const focused = await page.evaluate(() => window.campusStage.projectDesk());
+      if (input === "wheel") {
+        await page.evaluate(() => {
+          window.campusStage.focusAgent(null);
+          document.querySelector("canvas")!.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, cancelable: true }));
+        });
+      } else {
+        await page.mouse.move(640, 400);
+        await page.mouse.down();
+        await page.evaluate(() => window.campusStage.focusAgent(null));
+        await page.mouse.move(710, 440);
+        await page.mouse.up();
+      }
+      await page.waitForTimeout(80);
+      const afterInput = await page.evaluate(() => window.campusStage.projectDesk());
+      await page.waitForTimeout(800);
+      const settled = await page.evaluate(() => window.campusStage.projectDesk());
+      assert.ok(focused && afterInput && settled);
+      assert.ok(Math.hypot(focused.x - afterInput.x, focused.y - afterInput.y) > 2,
+        `${input} must actually change the view`);
+      drift[`${scene}-${input}`] = Math.hypot(settled.x - afterInput.x, settled.y - afterInput.y);
+    }
+    // The campus camera also eases its field of view back to overview after focus.
+    assert.ok(Object.entries(drift).every(([key, value]) => value < (key.startsWith("campus") ? 15 : 2)),
+      `camera should stay at the manually adjusted view, not resume the old return: ${JSON.stringify(drift)}`);
+    await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?legacy=1&motion=still");
+    await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+    await page.evaluate(() => window.campusStage.focusAgent(5));
+    await page.waitForTimeout(1200);
+    const focused = await page.evaluate(() => window.campusStage.projectDesk());
+    await page.evaluate(() => window.campusStage.focusAgent(null));
+    await page.waitForTimeout(900);
+    const returned = await page.evaluate(() => window.campusStage.projectDesk());
+    assert.ok(focused && returned);
+    assert.ok(Math.hypot(focused.x - returned.x, focused.y - returned.y) > 20,
+      "without manual input, clearing focus still returns the camera");
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});

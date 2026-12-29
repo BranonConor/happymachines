@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 import { build } from "vite";
 import type { AgentTaskEvent, Room } from "../server/types";
 import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-keys";
+import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { projectRoomToWorkstations } from "../agent-inc-live/src/world-projection";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
@@ -32,7 +33,8 @@ function contrastRatio(foreground: readonly number[], background: readonly numbe
 }
 
 test("16-agent campus navigation and accepted handoff render at desktop and narrow widths", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  timeout: process.env.HM_LIVING_CAMPUS_DRAFT === "1" ? 300_000 : 180_000,
 }, async t => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-campus-ui-"));
   await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
@@ -185,6 +187,11 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         }
         if (url.pathname === "/api/environment-packs" && url.searchParams.get("id") === campus.id) {
           return route.fulfill({ json: { environment: campus } });
+        }
+        if (process.env.HM_LIVING_CAMPUS_DRAFT === "1" &&
+            url.pathname === "/api/environment-packs" && !url.searchParams.has("id")) {
+          return route.fulfill({ json: { environments: [LIVE_OFFICE_ENVIRONMENT, campus],
+            defaultEnvironmentId: LIVE_OFFICE_ENVIRONMENT.id, issues: [] } });
         }
         if (url.pathname === "/api/search-capability") return route.fulfill({
           json: { available: false, reason: "Synthetic fixture" },
@@ -362,6 +369,26 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
       const p95 = sortedIntervals[Math.floor(sortedIntervals.length * 0.95)]!;
       const maximum = sortedIntervals.at(-1)!;
       t.diagnostic(`${viewport.width}x${viewport.height}: 16-agent RAF frame interval p95=${p95.toFixed(1)}ms, max=${maximum.toFixed(1)}ms`);
+      if (viewport.width === 1280 && process.env.HM_LIVING_CAMPUS_DRAFT === "1") {
+        await page.getByRole("button", { name: "Open Overview" }).click();
+        await page.getByRole("tab", { name: "Settings", exact: true }).click();
+        for (const [label, isCampus] of [
+          ["HappyMachines Office", false], ["HappyMachines Campus", true],
+          ["HappyMachines Office", false], ["HappyMachines Campus", true],
+        ] as const) {
+          const previousCanvas = await page.locator(".world-host canvas").elementHandle();
+          assert.ok(previousCanvas);
+          await page.getByRole("combobox", { name: "Office world" }).click();
+          await page.getByRole("option", { name: new RegExp(label) }).click();
+          await page.waitForFunction(canvas => !canvas.isConnected, previousCanvas, { timeout: 45_000 });
+          await page.locator(".world-host canvas").waitFor({ state: "visible", timeout: 45_000 });
+          assert.equal(await page.locator(".world-host canvas").count(), 1);
+          if (isCampus) await navigation.waitFor({ state: "visible", timeout: 45_000 });
+          else await navigation.waitFor({ state: "hidden", timeout: 45_000 });
+          await previousCanvas.dispose();
+        }
+        await page.getByRole("complementary", { name: "Overview" }).getByRole("button", { name: "Close Overview" }).click();
+      }
       await page.getByRole("button", { name: /Manage agents/ }).click();
       await page.getByRole("button", { name: /Open Avery 1 conversation/ }).click();
       const split = page.locator("#agent-panel-split");

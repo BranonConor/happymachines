@@ -6,6 +6,35 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Camera interruption and scene-switch audit
+
+Closing agent focus starts a camera return to the previous view. In an
+isolated production-renderer regression, dragging or scrolling during that
+return was overwritten by the continuing animation. Before the fix a
+projected desk drifted 94–136px in the legacy office and 50–94px in the
+campus after manual input. Dragging past the threshold or scrolling now
+cancels the return; without input the original return still happens. The
+test covers both scenes and both input types. Campus projection still shifts
+slightly during its separate overview field-of-view transition.
+
+An isolated 16-agent app test switched draft campus to legacy office and back
+twice, observing each old canvas detach, one new canvas and the expected
+campus controls, without page errors or state mutations. This is not a GPU
+memory or exhaustive resource-leak measurement. The production renderer
+test also picked the visible synthetic worker in normal and tilted/narrow
+views. Occluded-target picking and all camera interruption combinations
+remain unproven; there is no claim that hidden objects cannot be selected.
+Evidence is in `files/campus-audit-16/` and `files/campus-stage-audit-16/`.
+The focused renderer and switch tests, 67 camera/campus/world tests,
+typecheck and build passed. No existing preview or real state was accessed.
+
+In this headless run startup long tasks reached 4,401ms desktop and 4,708ms
+narrow; RAF p95 was 133.3ms and 16.8ms. These variable synthetic measurements
+are not supported-device performance evidence and do not resolve the reported
+drawer freeze. No art was generated or promoted. The campus remains below the
+golden-room visual gate: it needs a landscape-scale landmark and distinctive
+actor-compatible engineering vignette. Neither rejected tree is eligible.
+
 ### Engineering audit: rotated geometry footprints
 
 The renderer rotates each composed fixture as a group, but navigation and

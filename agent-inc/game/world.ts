@@ -2711,6 +2711,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const dy = event.clientY - previousY;
     pointerTravel += Math.hypot(dx, dy);
     if (interaction && pointerTravel <= 5) return;
+    returningView = null;
     if (focusIndex !== null || zoneFocus) {
       focusCameraPanned = true;
       zoneFocus = null;
@@ -2755,6 +2756,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   };
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
+    returningView = null;
     const current = focusIndex !== null ? focusedZoom : zoom;
     const next = THREE.MathUtils.clamp(current * (event.deltaY > 0 ? 0.9 : 1.1),
       cameraInteraction.zoom.minimum, cameraInteraction.zoom.maximum);

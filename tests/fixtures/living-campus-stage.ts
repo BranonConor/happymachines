@@ -1,18 +1,22 @@
 import { createLiveWorldScene } from "../../agent-inc-live/src/live-world-simulation";
-import { workstationApproachPoint } from "../../agent-inc/game/environment-content";
+import { LIVE_OFFICE_ENVIRONMENT, workstationApproachPoint } from "../../agent-inc/game/environment-content";
 import { routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { createWorld } from "../../agent-inc/game/world";
 import { livingCampusDraft } from "./living-campus-draft";
 
 declare global {
   interface Window {
-    campusStage: { projectAgent: () => { x: number; y: number } | null };
+    campusStage: {
+      projectAgent: () => { x: number; y: number } | null;
+      projectDesk: () => { x: number; y: number } | null;
+      focusAgent: (index: number | null) => void;
+    };
   }
 }
 
 const parameters = new URLSearchParams(location.search);
 const clock = Number(parameters.get("hour") ?? "16") / 24;
-const draft = livingCampusDraft();
+const draft = parameters.get("legacy") === "1" ? LIVE_OFFICE_ENVIRONMENT : livingCampusDraft();
 const environment = parameters.get("neutral") === "1" ? {
   ...draft,
   daylight: draft.daylight.map(frame => ({
@@ -25,7 +29,7 @@ const slot = 5;
 const agent = scene.agents[slot]!;
 const workstation = environment.desks.find(desk => desk.slot === slot)!;
 const destination = workstationApproachPoint(workstation);
-const start = { x: 4.1, z: -1 };
+const start = parameters.get("legacy") === "1" ? destination : { x: 4.1, z: -1 };
 const route = routeThroughEnvironment(start, destination, environment);
 if (!route) throw new Error("The synthetic actor has no route to the engineering workstation.");
 const points = [start, ...route, destination];
@@ -43,7 +47,11 @@ const world = createWorld(host, scene, environment, {
   onAgentSelect(index) { document.documentElement.dataset.selectedAgent = String(index); },
   noticeActivityForStation: () => null,
 });
-window.campusStage = { projectAgent: () => world.projectAgent(slot) };
+window.campusStage = {
+  projectAgent: () => world.projectAgent(slot),
+  projectDesk: () => world.projectDesk(slot),
+  focusAgent: index => world.focusAgent(index),
+};
 async function startStage() {
   if (!empty) await world.setAgentCharacterDefinition(slot, "happymachines.studio-copper");
   world.setCameraTilt(Number(parameters.get("tilt") ?? "0"));
