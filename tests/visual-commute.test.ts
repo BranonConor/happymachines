@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { advanceVisualCommutes, isVisualHomeTime } from "../agent-inc/game/visual-commute";
+import { advanceVisualCommutes, isVisualHomeTime, visualCommuteEffects } from "../agent-inc/game/visual-commute";
 
 test("visual home time follows clock preview boundaries", () => {
   assert.equal(isVisualHomeTime((16 * 60 + 59) / 1440), false);
@@ -50,4 +50,28 @@ test("commuters share the route serially, pause, and handle recalls and removal"
   assert.equal(state.has(0), false);
   state = advanceVisualCommutes(state, recalled.slice(1), 8 / 24, 0, true);
   assert.ok([...state.values()].every(item => item.progress === 0));
+});
+
+test("commute effects follow motion without drawing waiting residents' full routes", () => {
+  const residents = Array.from({ length: 16 }, (_, slot) => ({ slot, identity: `agent-${slot}`, eligible: true }));
+  let state = advanceVisualCommutes(new Map(), residents, 12 / 24, 0, false);
+  let sawConcurrentSparks = false;
+  let sawSharedWire = false;
+  let sawWaiting = false;
+  for (let i = 0; i < 400; i++) {
+    const previous = state;
+    state = advanceVisualCommutes(previous, residents, 18 / 24, .2, false);
+    const effects = [...state].map(([slot, current]) => visualCommuteEffects(previous.get(slot), current, false));
+    assert.ok(effects.filter(effect => effect.wire).length <= 1);
+    sawConcurrentSparks ||= effects.filter(effect => effect.spark).length > 1;
+    sawSharedWire ||= effects.some(effect => effect.wire);
+    sawWaiting ||= [...state.values()].filter(item => item.progress === 1 / 3).length > 1 &&
+      effects.filter(effect => effect.wire).length <= 1;
+  }
+  assert.ok(sawConcurrentSparks && sawSharedWire && sawWaiting);
+  assert.ok([...state.values()].every(item => item.progress === 1));
+  assert.deepEqual(visualCommuteEffects({ identity: "old", progress: .5 }, { identity: "new", progress: .6 }, false),
+    { delta: 0, wire: false, spark: false });
+  assert.deepEqual(visualCommuteEffects({ identity: "a", progress: .5 }, { identity: "a", progress: .6 }, true),
+    { delta: .6 - .5, wire: false, spark: false });
 });

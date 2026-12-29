@@ -22,7 +22,7 @@ import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
 import { workstationChairVisible } from "./workstation-composition";
 import { tiltedCameraPosition } from "./camera-tilt";
-import { advanceVisualCommutes, isVisualHomeTime, type VisualCommute } from "./visual-commute";
+import { advanceVisualCommutes, isVisualHomeTime, visualCommuteEffects, type VisualCommute } from "./visual-commute";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateEnvironmentWallProfile, workstationApproachPoint,
@@ -1082,9 +1082,6 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       new THREE.Vector3(from.x, .14, from.z), new THREE.Vector3(to.x, .14, to.z)));
     return route;
   };
-  let apartmentSpine: THREE.Line | null = null;
-  let apartmentSpinePath: THREE.CatmullRomCurve3 | null = null;
-  let apartmentSpineSlot: number | null = null;
   const apartmentLights: THREE.PointLight[] = [];
   let commuteProgress = new Map<number, VisualCommute>();
   if (studioOffice) {
@@ -1095,7 +1092,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           vertexShader: `attribute float lineDistance; varying float distanceAlong;
             void main() { distanceAlong = lineDistance; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
           fragmentShader: `uniform vec3 ink; uniform float offset; varying float distanceAlong;
-            void main() { if (mod(distanceAlong - offset, 0.25) > 0.12) discard; gl_FragColor = vec4(ink, 0.7); }`,
+            void main() { if (mod(distanceAlong - offset, 0.25) > 0.12) discard; gl_FragColor = vec4(ink, 0.4); }`,
           transparent: true, depthWrite: false,
         }));
       wire.computeLineDistances();
@@ -1130,15 +1127,6 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       spark.visible = false;
       return spark;
     };
-    apartmentSpinePath = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-room.halfWidth + 4, .14, .8),
-      new THREE.Vector3(-room.halfWidth + 1.8, .14, .55),
-      new THREE.Vector3(-room.halfWidth + .15, .14, room.back + 1.9),
-      new THREE.Vector3(-room.halfWidth - .6, .14, room.back + 1.58),
-      new THREE.Vector3(-room.halfWidth - 1.35, .14, room.back + 1.58),
-    ]);
-    apartmentSpine = makeCommuteWire(apartmentSpinePath);
-    apartment.add(apartmentSpine);
     const transitNode = new THREE.Mesh(new THREE.SphereGeometry(.14, 12, 8),
       new THREE.MeshStandardMaterial({ color: environment.lightingRig.workstationFill.color,
         emissive: environment.lightingRig.workstationFill.color, emissiveIntensity: 1.5 }));
@@ -2864,31 +2852,17 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         apartment.visible = (isVisualHomeTime(clock) && [...residents.values()].some(resident => resident.eligible)) ||
           [...commuteProgress.values()].some(commute => commute.progress > 0);
         apartmentLights.forEach(localLight => { localLight.intensity = apartment.visible ? 18 : 0; });
-        let spineSlot: number | null = null;
-        for (const slot of residents.keys()) {
-          if (apartmentRooms.has(slot) && (spineSlot === null || slot < spineSlot)) spineSlot = slot;
-        }
-        if (apartmentSpine && apartmentSpinePath && spineSlot !== null && spineSlot !== apartmentSpineSlot) {
-          const home = apartmentRooms.get(spineSlot)!.home;
-          apartmentSpinePath.points[2].z = home.z + 1;
-          apartmentSpinePath.points[3].z = home.z + .68;
-          apartmentSpinePath.points[4].set(home.x, .14, home.z + .68);
-          apartmentSpine.geometry.setFromPoints(apartmentSpinePath.getPoints(48));
-          apartmentSpine.computeLineDistances();
-          apartmentSpineSlot = spineSlot;
-        }
-        if (apartmentSpine) (apartmentSpine.material as THREE.ShaderMaterial).uniforms.offset.value =
-          reducedMotion || simulation.commuteMotion === false ? 0 : elapsed * .3;
         for (const [slot, room] of apartmentRooms) {
-          const progress = commuteProgress.get(slot)?.progress ?? 0;
+          const current = commuteProgress.get(slot);
+          const progress = current?.progress ?? 0;
+          const { delta, wire, spark } = visualCommuteEffects(previousCommutes.get(slot), current,
+            reducedMotion || simulation.commuteMotion === false);
           room.group.visible = residents.has(slot);
-          room.wire.visible = residents.has(slot) && progress > 0 && progress < 1;
+          room.wire.visible = residents.has(slot) && wire;
           (room.wire.material as THREE.ShaderMaterial).uniforms.offset.value =
             reducedMotion || simulation.commuteMotion === false ? 0 : elapsed * .3;
-          const previous = previousCommutes.get(slot);
-          const delta = previous && previous.identity === commuteProgress.get(slot)?.identity ? progress - previous.progress : 0;
           commuteMovement.set(slot, delta);
-          room.spark.visible = room.wire.visible && !reducedMotion && simulation.commuteMotion !== false && delta !== 0;
+          room.spark.visible = residents.has(slot) && spark;
           const sparkUniforms = (room.spark.material as THREE.ShaderMaterial).uniforms;
           sparkUniforms.head.value = progress;
           if (delta !== 0) sparkUniforms.direction.value = Math.sign(delta);

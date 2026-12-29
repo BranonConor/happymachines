@@ -8,6 +8,13 @@ const QUEUE_POINT = 1 / 3;
 const TRAVEL_SECONDS = 3.6;
 const DEPARTURE_PAUSE_SECONDS = .45;
 
+export function visualCommuteEffects(previous: VisualCommute | undefined, current: VisualCommute | undefined,
+  reducedMotion: boolean): { delta: number; wire: boolean; spark: boolean } {
+  const delta = previous && current && previous.identity === current.identity ? current.progress - previous.progress : 0;
+  const moving = !reducedMotion && delta !== 0;
+  return { delta, wire: !!current && moving && current.progress > QUEUE_POINT && current.progress < 1, spark: moving };
+}
+
 export function isVisualHomeTime(clock: number): boolean {
   const remainder = clock % 1;
   const normalized = remainder < 0 ? remainder + 1 : remainder;

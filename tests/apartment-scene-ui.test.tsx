@@ -9,6 +9,8 @@ declare global {
     syntheticApartmentFeed: { onmessage: (event: { data: string }) => void };
     syntheticSparkTrace: { enabled: boolean; draws: { head: number; direction: number }[]; changedPixels: number | null; samples: number };
     commuteFrameIntervals: number[];
+    commuteWireCounts: number[];
+    commuteSparkCounts: number[];
     syntheticAgentMeshes: { figure: { visible: boolean }; backing: { visible: boolean };
       shadow: { visible: boolean }; requestedCharacterDefinitionId: string;
       authoredArt?: { idle: { left: { addEventListener: (type: string, listener: () => void) => void } } } }[];
@@ -21,7 +23,7 @@ declare global {
     syntheticGrounding: (index: number) => { distance: number; spritePixels: number; shadowPixels: number };
     syntheticFrameOverride?: { facing: "left" | "right" | "away" | "front"; frame: number | null };
     syntheticRenderer: { info: { render: { calls: number; triangles: number } } };
-    syntheticRooms: Map<number, { group: { visible: boolean; children: {
+    syntheticRooms: Map<number, { wire: { visible: boolean }; spark: { visible: boolean }; group: { visible: boolean; children: {
       geometry?: { type: string; index: { count: number } | null }; castShadow: boolean; receiveShadow: boolean;
     }[] } }>;
   }
@@ -534,9 +536,14 @@ test("visual time preview changes the real scene without changing actor work", {
     }
     await page.evaluate(`(() => {
       window.commuteFrameIntervals = [];
+      window.commuteWireCounts = [];
+      window.commuteSparkCounts = [];
       let previous = performance.now();
       const sample = now => {
         window.commuteFrameIntervals.push(now - previous);
+        const rooms = [...window.syntheticRooms.values()];
+        window.commuteWireCounts.push(rooms.filter(room => room.wire.visible).length);
+        window.commuteSparkCounts.push(rooms.filter(room => room.spark.visible).length);
         previous = now;
         if (window.commuteFrameIntervals.length < 120) requestAnimationFrame(sample);
       };
@@ -545,6 +552,7 @@ test("visual time preview changes the real scene without changing actor work", {
     await page.keyboard.press("Home");
     for (let index = 0; index < 16; index++) await page.keyboard.press("ArrowRight");
     await page.waitForTimeout(1000);
+    await page.waitForFunction(() => window.commuteFrameIntervals.length >= 120);
     if (transitionSession && process.env.HM_SCENE_PROFILE) {
       const { profile } = await transitionSession.send("Profiler.stop");
       writeFileSync(`${process.env.HM_SCENE_PROFILE}.transition`, JSON.stringify(profile));
@@ -554,6 +562,12 @@ test("visual time preview changes the real scene without changing actor work", {
     t.diagnostic(`${width}px ${colorScheme}: 16-agent transition maximum sampled frame interval ${largestFrame.toFixed(1)} ms`);
     t.diagnostic(`${width}px ${colorScheme}: transition shader links ${await page.evaluate(() => window.syntheticProgramLinks)}`);
     assert.ok(largestFrame < 1000, "starting simultaneous commutes does not freeze the scene");
+    const effects = await page.evaluate(() => ({
+      maxWires: Math.max(...window.commuteWireCounts),
+      maxSparks: Math.max(...window.commuteSparkCounts),
+    }));
+    assert.equal(effects.maxWires, 1, "the populated scene draws only the currently traveling shared-route wire");
+    assert.ok(effects.maxSparks > 0, "moving commuters retain their spark");
     if (width === 1280) {
       const failedArt = { ...crowded, revision: 5, personas: crowded.personas.map((persona, index) =>
         index === 0 ? { ...persona, characterDefinitionId: "happymachines.studio-blue" } : persona) };
