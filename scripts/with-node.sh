@@ -200,6 +200,9 @@ case "$command" in
   test-claude-canary)
     exec sh scripts/run-claude-tool-canary.sh "$NODE_BIN"
     ;;
+  test-byom-canary)
+    exec sh scripts/run-byom-canary.sh "$NODE_BIN"
+    ;;
   build)
     validate_world
     exec "$NODE_BIN" node_modules/vite/bin/vite.js build "$@"
