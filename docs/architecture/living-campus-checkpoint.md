@@ -100,8 +100,7 @@ No new assets were generated, approved, or promoted; Pixel Lab usage is zero.
 
 ### Candidate-art plan: inventory and decision gates
 
-This is a plan only: **no candidate has been generated or approved**. The
-actual manifest records approved `studio-oak-desk-review-01` (96x64, anchor
+The actual manifest records approved `studio-oak-desk-review-01` (96x64, anchor
 [48,51]) and `studio-oak-desk-review-02` (80x70, [40,54]), plus the Studio
 chair, bookcase, sofa, coffee counter and file cabinet. Test the first desk as
 an alternative before commissioning another desk: the live renderer currently
@@ -109,20 +108,26 @@ replaces desk art with desk-02 in `world.ts`, so using desk-01 per workstation
 would require an explicit, tested mapping change rather than assuming a recipe
 alone selects it. Neither desk variant establishes a courtyard landmark.
 Native-image inspection shows desk-01 has a lighter, wider top and slender
-legs, while desk-02 is darker and more compact. It remains a similar desk
-silhouette; no actual-room comparison or footprint/actor fit was established.
+legs, while desk-02 is darker and more compact. The existing isolated
+`DeskSceneReview` renderer was captured with desk-01 and the current desk in
+`files/campus-tree-review/approved-desks-showcase.png` and
+`current-desk-showcase.png`. The selected desk is partly obscured by the actor
+and equipment; the captures do not establish an improved engineering silhouette
+or validate its footprint. No runtime mapping was changed.
 
-The requested staging-only tree is **blocked pending a workflow decision**.
-The pixel-art skill requires candidate manifest and provenance entries;
-`docs/hd2d-art-brief.md` directs the existing `world:asset-candidate` intake,
-and `docs/architecture/world-content-packs.md` identifies the public manifest
-as the catalog source of truth. Those instructions do not explicitly define
-an alternative staging-only manifest that avoids changing the live catalog.
-The request forbids modifying that catalog and requires stopping before
-generation on approval-boundary uncertainty. No tree was authored or generated.
-Confirm whether a separate staging-only manifest/provenance record is acceptable,
-or authorize the standard review-only intake without scene eligibility; neither
-choice constitutes approval to promote or to use a paid service.
+Standard review-only intake on this isolated branch was subsequently
+authorized, without modifying a running preview or granting room eligibility.
+The intake creates `sceneEligible: false`, and environment validation rejects
+ineligible catalog assets in room packs. One local pxl candidate,
+`campus-courtyard-tree-review-01`, was staged through that path.
+Its exact provenance is in `prompts.md`. It has binary alpha, zero off-palette
+pixels and a provisional [63.5,151] trunk contact, but **fails pxl lint**
+(two orphan pixels and pillow shading); its sparse canopy and scene scale
+are not yet acceptable. Isolated showcase captures are in the session's
+`files/campus-tree-review/`. They are not room-render evidence or an approval
+request. No candidate promotion, room placement, paid service or deployment
+occurred. Correct the lint and visual quality before seeking explicit user art
+approval; the separate golden-room approval gate remains unchanged.
 
 The manifest has no approved plant in its plants category or approved lighting
 sprite; the active `office-monstera-01` and `modern-sleek-monitor-01` are

@@ -675,6 +675,28 @@ export const SPRITE_CATALOG = [
     "sha256": "8d1f53f0a4a0f51db7399bc2776ac74eb7945097fb050d3a9096023de9ccbaf9"
   },
   {
+    "id": "campus-courtyard-tree-review-01",
+    "file": "candidates/plants/campus-courtyard-tree-review-01.png",
+    "width": 128,
+    "height": 160,
+    "anchorPixels": [
+      63.5,
+      151
+    ],
+    "category": "plants",
+    "status": "review candidate; not approved for scene use",
+    "source": "pxl",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "provisional bottom-center trunk contact; tune in scene after approval",
+    "sha256": "dc45d2b71fd4384d9f412c208b030da541f3433d4b31e5fbbdd02b3617c691ee",
+    "provenance": {
+      "tool": "pxl",
+      "parameters": "pxl c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; art-src/campus-courtyard-tree.px.js; 126x158 source, 128x160 outlined; lossless RGBA conversion; palette sampled from approved studio furniture and mint character",
+      "prompt": "One original courtyard tree with a broad cool teal canopy and warm trunk, low-oblique upright sprite, neutral form shading, transparent binary alpha, no baked shadow, glow, ground or text; match approved HappyMachines studio furniture and 48-pixel character scale.",
+      "createdAt": "2026-12-29T19:13:58.112Z"
+    }
+  },
+  {
     "id": "carpet-tile-brown",
     "file": "surfaces/carpet-tile-brown.png",
     "width": 95,
