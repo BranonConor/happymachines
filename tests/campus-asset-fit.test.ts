@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { build } from "vite";
+import * as THREE from "three";
+import { approvedSpriteAssetById, ENVIRONMENT_ASSET_REGISTRY, loadApprovedSpriteManifest, loadApprovedSpriteTexture } from "../agent-inc/game/asset-registry";
+import { LIVE_OFFICE_ENVIRONMENT, validateEnvironmentAssetReferences } from "../agent-inc/game/environment-content";
+import { HD2DProp } from "../agent-inc/game/hd2d-prop";
+import { sampleDaylight, simulationSecondsForClockTime } from "../agent-inc/game/lighting";
+import { createWorldLighting } from "../agent-inc/game/world-lighting";
+import { livingCampusDraft } from "./fixtures/living-campus-draft";
+
+const id = "campus-pixellab-landmark-tree-review-01";
+test("review art cannot enter room content or production sprite loading", async () => {
+  const asset = approvedSpriteAssetById(id);
+  assert.ok(asset);
+  assert.notEqual(asset.sceneEligible, true);
+  assert.ok(!ENVIRONMENT_ASSET_REGISTRY.some(entry => entry.id === `catalog:${id}`));
+  await assert.rejects(loadApprovedSpriteTexture(id), /not eligible for scene rendering/i);
+  assert.throws(() => HD2DProp(new THREE.Scene(), asset, new THREE.Texture(), [0, 0, 0], 3.2), /scene-approved/);
+  const room = livingCampusDraft();
+  const exportedRoom = JSON.parse(JSON.stringify({ ...room, spritePlacements: [...room.spritePlacements,
+    { id: "invalid-review-art", assetId: id, source: "catalog", position: [0, 0, 0], size: [3.2, 3.2] }] }));
+  assert.throws(() => validateEnvironmentAssetReferences(exportedRoom, ENVIRONMENT_ASSET_REGISTRY), /unknown pixel asset/);
+});
+
+test("all review-only catalog assets remain ineligible for rooms and production loading", async () => {
+  const review = (await loadApprovedSpriteManifest()).filter(asset => asset.sceneEligible !== true);
+  assert.ok(review.some(asset => asset.id === id));
+  for (const asset of review) {
+    assert.ok(!ENVIRONMENT_ASSET_REGISTRY.some(entry => entry.id === `catalog:${asset.id}`), asset.id);
+    await assert.rejects(loadApprovedSpriteTexture(asset.id), /not eligible for scene rendering/i);
+    assert.throws(() => HD2DProp(new THREE.Scene(), asset, new THREE.Texture(), [0, 0, 0], 1), /scene-approved/);
+    const room = livingCampusDraft();
+    const serialized = JSON.parse(JSON.stringify({ ...room, spritePlacements: [...room.spritePlacements,
+      { id: "invalid-review-art", assetId: asset.id, source: "catalog", position: [0, 0, 0], size: [1, 1] }] }));
+    assert.throws(() => validateEnvironmentAssetReferences(serialized, ENVIRONMENT_ASSET_REGISTRY), /unknown pixel asset/);
+  }
+});
+
+test("shared lighting preserves the previous world rig calculations", () => {
+  for (const environment of [LIVE_OFFICE_ENVIRONMENT, livingCampusDraft()]) {
+    const { lightingPalette: p, lightingResponse: r, lightingRig: rig } = environment;
+    const ambient = new THREE.AmbientLight();
+    const bounce = new THREE.HemisphereLight();
+    const sun = new THREE.DirectionalLight();
+    const update = createWorldLighting(environment, ambient, bounce, sun);
+    for (const hour of [8, 16, 20, 2]) {
+      const light = sampleDaylight(simulationSecondsForClockTime(hour / 24, environment.daylightMotion),
+        environment.daylight, environment.daylightMotion);
+      const moon = light.moon / r.moonStrengthReference;
+      const share = light.sun + light.moon > 0 ? light.moon / (light.sun + light.moon) : 0;
+      update(light);
+      assert.deepEqual(sun.color.toArray(), new THREE.Color(light.sunColor).lerp(new THREE.Color(p.moonDirect), share)
+        .multiply(new THREE.Color(rig.sun.tint)).toArray());
+      assert.equal(sun.intensity, (light.sun * r.directSunScale + light.moon * r.directMoonScale) * rig.sun.intensityScale);
+      assert.deepEqual(sun.position.toArray(), [
+        THREE.MathUtils.lerp(light.sunX, rig.sun.nightPosition[0], share),
+        THREE.MathUtils.lerp(light.sunY, rig.sun.nightPosition[1], share),
+        THREE.MathUtils.lerp(rig.sun.position[2], rig.sun.nightPosition[2], share),
+      ]);
+      assert.deepEqual(ambient.color.toArray(), new THREE.Color(light.skyColor).lerp(new THREE.Color(p.moonAmbient), moon * r.moonAmbientBlend)
+        .lerp(new THREE.Color(p.warmAmbient), light.lamp * (r.warmthBase - moon * r.warmthNightReduction))
+        .multiply(new THREE.Color(rig.ambient.tint)).toArray());
+      assert.equal(ambient.intensity, light.ambient * r.ambientIntensityScale * rig.ambient.intensityScale);
+      assert.deepEqual(bounce.color.toArray(), new THREE.Color(light.bounceColor).lerp(new THREE.Color(p.moonBounce), moon * r.moonAmbientBlend)
+        .multiply(new THREE.Color(rig.hemisphere.skyTint)).toArray());
+      assert.deepEqual(bounce.groundColor.toArray(), new THREE.Color(p.groundBounce).multiply(new THREE.Color(rig.hemisphere.groundTint)).toArray());
+      assert.equal(bounce.intensity, light.ambient * r.hemisphereIntensityScale * rig.hemisphere.intensityScale);
+    }
+  }
+});
+
+const evidence = process.env.HM_CAMPUS_ASSET_FIT;
+const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
+test("isolated asset fit evidence uses the shared world lighting and camera", {
+  skip: !evidence ? "Set HM_CAMPUS_ASSET_FIT to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required",
+  timeout: 120_000,
+}, async () => {
+  assert.ok(evidence);
+  const output = await mkdtemp(join(tmpdir(), "campus-fit-review-"));
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  try {
+    await build({ configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/campus-asset-fit.html" } } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== "http://campus.test" || route.request().method() !== "GET") return route.abort("blockedbyclient");
+      const file = resolve(output, url.pathname.slice(1));
+      if (!file.startsWith(`${resolve(output)}/`)) return route.abort();
+      const contentType = ({ ".html": "text/html", ".js": "text/javascript", ".png": "image/png" } as Record<string, string>)[extname(file)];
+      return route.fulfill({ contentType: contentType ?? "application/octet-stream", body: await readFile(file) });
+    });
+    for (const view of ["overview", "close"]) {
+      for (const hour of [8, 16, 20]) {
+        await page.goto(`http://campus.test/tests/fixtures/campus-asset-fit.html?view=${view}&hour=${hour}`);
+        await page.waitForFunction(() => document.documentElement.dataset.ready === "true" || !!document.documentElement.dataset.error,
+          undefined, { timeout: 30_000 });
+        assert.equal(await page.locator("html").getAttribute("data-error"), null);
+        await page.screenshot({ path: join(evidence, `${view}-${hour}.png`) });
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});

@@ -6,6 +6,55 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Isolated tree comparison, not room integration
+
+`tests/fixtures/campus-asset-fit.html` is a synthetic, non-room review stage.
+It loads the unchanged PixelLab candidate only inside this fixture, alongside
+the approved mint character and oak desk and the scene-eligible *proposed
+legacy* monstera. It uses the production normalized sprite and normal-map
+materials, shared campus camera/FOV calculations, sampled daylight and the
+same ambient, hemisphere, directional and authored local light calculations.
+The common lighting calculation is extracted into `world-lighting.ts`;
+tests compare it with the prior calculations for campus and legacy at four
+times. The shared helper caches its color constants instead of allocating
+them at each lighting update.
+
+The candidate's provisional height of 3.2 and anchor `[64,115]`, the 1.52
+legacy plant height, and 1.2 desk height are comparison assumptions, not
+approved placements. The desk uses its manifest anchor `[40,54]`. The
+character frame uses the authored 0.95 by 1.32 render dimensions, but is a
+static scale reference, not an occupancy or animation test. The stage lacks
+the actual courtyard geometry, material treatments and depth ordering;
+its camera is an approximation of focused framing. It cannot establish
+real-room occlusion, actor interaction, navigation or final fit. Its long
+sprite shadows and nighttime light pools should not be mistaken for a
+finished courtyard. The tree is dark at 20:00 even with the draft's
+authored local lights.
+
+Overview and close captures at 08:00, 16:00 and 20:00 are in
+`files/campus-fit-19/` (for example `overview-16.png`, `close-16.png` and
+`close-20.png`). They are suitable for human *comparative review*, not a
+claim that the asset is ready for promotion. The 91 isolated-color warnings
+and six jagged-corner warnings remain unresolved visual judgments, not clean
+lint; original pixels and provenance remain unchanged. No new generation
+or spending occurred; the prior reported balance remains historical.
+
+Tests check every catalog asset lacking explicit scene eligibility against
+the registry, production texture and prop loaders, and serialized room
+reference validation. The workbench disables download when room validation
+fails; the test does not exercise its download UI itself. The fixture never
+calls `createWorld`, adds the tree to a pack or exports it. Individual asset
+approval and the separate CAMP-2 golden-room approval remain ungranted.
+No new golden-room composition change was retained in this pass: the
+existing actual-renderer evidence below still shows the landmark,
+composition, evening and narrow-view gaps. No preview or user data was used.
+The refreshed production-renderer captures after the lighting extraction are
+in `files/campus-production-19/`, including `overview-16.png`,
+`engineering-16.png`, `engineering-20.png` and
+`engineering-16-390.png`; they show the same unresolved gaps rather than a
+new golden-room composition. Focused eligibility, campus and camera tests,
+the isolated capture, typecheck, world validation and build passed.
+
 ### Camera field-of-view interruption and candidate fit boundary
 
 The campus wheel failure was not continued pan: two stationary desk
@@ -26,11 +75,10 @@ overlay excluded from exports, not a scene-lit sprite. The existing
 candidate with its own lighting and camera; it does not establish this tree's
 actual campus scale, lighting, anchor, occlusion or fit. The production room
 loader rejects review-only sprites. No eligibility bypass or misleading
-room-fit image was introduced. A dedicated non-room scene-lit comparison
-using shared rendering and lighting, or an explicitly approved review
-workflow with equivalent safeguards, remains needed before visual asset
-approval. The candidate's pixel warnings and provenance remain as documented
-below; no new generation, promotion or spending occurred.
+room-fit image was introduced at that point. The later isolated comparison
+above supplies a shared-renderer-material review, but not actual room fit.
+The candidate's pixel warnings and provenance remain as documented below;
+no new generation, promotion or spending occurred.
 
 ### PixelLab tree warning review and massing trial
 

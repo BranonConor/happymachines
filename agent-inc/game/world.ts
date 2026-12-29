@@ -22,6 +22,7 @@ import { SceneDepthFocus } from "./scene-depth-focus";
 import type { Point } from "./geometry";
 import { workstationChairVisible } from "./workstation-composition";
 import { spatialOverviewFieldOfView, tiltedCameraPosition } from "./camera-tilt";
+import { createWorldLighting } from "./world-lighting";
 import { advanceVisualCommutes, isVisualHomeTime, visualCommuteEffects, type VisualCommute } from "./visual-commute";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
@@ -762,10 +763,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     : (gameProgress?.workflow ?? 0);
   const lightingPalette = environment.lightingPalette;
   const lightingResponse = environment.lightingResponse;
-  const moonColor = new THREE.Color(lightingPalette.moonDirect);
   const moonAmbient = new THREE.Color(lightingPalette.moonAmbient);
-  const moonBounce = new THREE.Color(lightingPalette.moonBounce);
-  const warmAmbient = new THREE.Color(lightingPalette.warmAmbient);
   const nightFoliage = new THREE.Color(lightingPalette.nightFoliage);
   const gameScene = environment.gameScene;
   const coreDefinition = gameScene.core;
@@ -1015,6 +1013,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   scene.add(ambient, skyBounce);
   const sunlight = new THREE.DirectionalLight(environment.lightingRig.sun.tint,
     2.4 * environment.lightingRig.sun.intensityScale);
+  const applyWorldLighting = createWorldLighting(environment, ambient, skyBounce, sunlight);
   sunlight.position.set(...environment.lightingRig.sun.position);
   sunlight.castShadow = true;
   const shadowSize = host.clientWidth < 980 || matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
@@ -3009,8 +3008,6 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const lightingRefresh = now - lastLightingUpdate >= 1 / 15 || previewChanged || themeChanged;
       if (lightingRefresh) {
         light = sampleDaylight(simulation.time, environment.daylight, environment.daylightMotion, previewOffset);
-        const direct = light.sun * lightingResponse.directSunScale + light.moon * lightingResponse.directMoonScale;
-        const moonShare = (light.sun + light.moon) > 0 ? light.moon / (light.sun + light.moon) : 0;
         moonStrength = light.moon / lightingResponse.moonStrengthReference;
         night = THREE.MathUtils.clamp(1 - light.sun / lightingResponse.nightSunReference, 0, 1);
         daylightShadow = Math.min(1, light.sun / lightingResponse.shadowSunReference);
@@ -3025,23 +3022,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         plantLighting.warmth.value = light.warmth;
         plantLighting.sunSide.value = THREE.MathUtils.clamp(light.sunX / lightingResponse.sunSideReference, -1, 1);
         foliageMaterial.color.setHex(0xffffff).lerp(nightFoliage, moonStrength * lightingResponse.foliageNightBlend);
-        sunlight.color.setHex(light.sunColor).lerp(moonColor, moonShare).multiply(new THREE.Color(environment.lightingRig.sun.tint));
-        sunlight.intensity = direct * environment.lightingRig.sun.intensityScale;
-        sunlight.position.set(
-          THREE.MathUtils.lerp(light.sunX, environment.lightingRig.sun.nightPosition[0], moonShare),
-          THREE.MathUtils.lerp(light.sunY, environment.lightingRig.sun.nightPosition[1], moonShare),
-          THREE.MathUtils.lerp(environment.lightingRig.sun.position[2], environment.lightingRig.sun.nightPosition[2], moonShare),
-        );
-        ambient.color.setHex(light.skyColor)
-          .lerp(moonAmbient, moonStrength * lightingResponse.moonAmbientBlend)
-          .lerp(warmAmbient, light.lamp * (lightingResponse.warmthBase - moonStrength * lightingResponse.warmthNightReduction))
-          .multiply(new THREE.Color(environment.lightingRig.ambient.tint));
-        ambient.intensity = light.ambient * lightingResponse.ambientIntensityScale * environment.lightingRig.ambient.intensityScale;
-        skyBounce.color.setHex(light.bounceColor).lerp(moonBounce, moonStrength * lightingResponse.moonAmbientBlend)
-          .multiply(new THREE.Color(environment.lightingRig.hemisphere.skyTint));
-        skyBounce.groundColor.setHex(lightingPalette.groundBounce)
-          .multiply(new THREE.Color(environment.lightingRig.hemisphere.groundTint));
-        skyBounce.intensity = light.ambient * lightingResponse.hemisphereIntensityScale * environment.lightingRig.hemisphere.intensityScale;
+        applyWorldLighting(light);
         const shadeMaterial = floorShade.material as THREE.ShaderMaterial;
         shadeMaterial.uniforms.uSunSide.value = THREE.MathUtils.clamp(light.sunX / lightingResponse.sunSideReference, -1, 1) * daylightShadow;
         shadeMaterial.uniforms.uNight.value = night;
