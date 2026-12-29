@@ -16,6 +16,7 @@ const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   : chromium.executablePath();
 const hardwareProfile = process.env.HM_CAMPUS_HARDWARE_PROFILE === "1";
+const screenshotDirectory = process.env.HM_CAMPUS_SCREENSHOT_DIRECTORY ?? tmpdir();
 
 function colorLuminance(rgb: readonly number[]) {
   return rgb.slice(0, 3).map(value => {
@@ -320,14 +321,14 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         assert.equal(gpu.featureStatus.webgl, "enabled");
         assert.equal(gpu.featureStatus.gpu_compositing, "enabled");
       }
-      await page.screenshot({ path: `/tmp/happymachines-handoff-${viewport.width}.png` });
+      await page.screenshot({ path: join(screenshotDirectory, `happymachines-handoff-${viewport.width}.png`) });
       for (let index = 0; index < 3; index++) {
         await zoneControls.nth(index).click();
         await page.waitForTimeout(viewport.width === 1280 ? 800 : 100);
-        await page.screenshot({ path: `/tmp/happymachines-campus-zone-${index}-${viewport.width}.png` });
+        await page.screenshot({ path: join(screenshotDirectory, `happymachines-campus-zone-${index}-${viewport.width}.png`) });
       }
       await controls.getByText("Campus overview").click();
-      await page.screenshot({ path: `/tmp/happymachines-campus-${viewport.width}.png` });
+      await page.screenshot({ path: join(screenshotDirectory, `happymachines-campus-${viewport.width}.png`) });
       const frameIntervals = await page.evaluate<number[]>(`new Promise(resolveSamples => {
         const samples = [];
         let previous = 0;
@@ -363,7 +364,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         assert.equal(clipping.overflow, "hidden", "chat split clips its child surfaces");
         assert.equal(clipping.topLeft, clipping.shellLeft, "chat split follows the shell's left corner");
         assert.equal(clipping.topRight, clipping.shellRight, "chat split follows the shell's right corner");
-        await page.screenshot({ path: `/tmp/happymachines-chat-${theme}-${viewport.width}.png` });
+        await page.screenshot({ path: join(screenshotDirectory, `happymachines-chat-${theme}-${viewport.width}.png`) });
       }
       if (viewport.width === 1280) {
         for (const stage of lifecycleStates) {
@@ -376,7 +377,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
           await page.reload();
           await page.locator("canvas").first().waitFor({ state: "visible", timeout: 10_000 });
           await page.waitForTimeout(200);
-          await page.screenshot({ path: `/tmp/happymachines-campus-lifecycle-${stage.name}.png` });
+          await page.screenshot({ path: join(screenshotDirectory, `happymachines-campus-lifecycle-${stage.name}.png`) });
         }
       }
       assert.deepEqual(mutations, [], "camera navigation and lifecycle replay must not mutate room state");
