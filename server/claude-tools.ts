@@ -3,6 +3,7 @@ import { z } from "zod";
 import { repositoryRequestTool, repositoryTool, type AccessIntent, type RepositoryGrant } from "./repository.js";
 import type { WebSearch } from "./web-search.js";
 import { MAX_TEAM_DELEGATION_TASKS, type AgentDelegationProposalInput } from "./types.js";
+import { COMPANY_CAPABILITIES, COMPANY_DEPARTMENT_IDS } from "../shared/company-organization.js";
 
 type Options = {
   repository?: RepositoryGrant;
@@ -59,9 +60,11 @@ export function createHappyMachinesMcpServer(options: Options) {
         if (!requestAccess.handler) throw new Error("Repository access requests are unavailable in this session.");
         return requestAccess.handler(value, invocation("request_repository_access", value));
       }, args)),
-      ...(options.proposeTeamWork ? [tool("propose_team_work", `Assign up to ${MAX_TEAM_DELEGATION_TASKS} independent workstreams to teammates as part of this task. Give a concise, user-facing rationale and brief tasks. Add successCriteria when you can state a clear deliverable or check (up to 8 per task). Use dependsOn only when a task needs another result, with one-based positions in the tasks array. For repository work, set repositoryAccess to read for research or edit for changes. Omit it to inherit the current task's access. Suggested owners are hints. HappyMachines queues eligible tasks automatically when your current turn finishes. Delegation does not need routine user approval. Each teammate keeps their own repository access, and safe scheduling can queue work until a teammate is available or bundle ordered steps when fewer teammates are available.`, {
+      ...(options.proposeTeamWork ? [tool("propose_team_work", `Assign up to ${MAX_TEAM_DELEGATION_TASKS} independent workstreams to teammates as part of this task. Give a concise, user-facing rationale and brief tasks. Add successCriteria when you can state a clear deliverable or check (up to 8 per task). Use departmentId as a preference and requiredCapabilities only when every listed capability is needed. Allowed departments: ${COMPANY_DEPARTMENT_IDS.join(", ")}; allowed capabilities: ${COMPANY_CAPABILITIES.join(", ")}. A department is descriptive and never grants access; required capabilities are checked against the eligible roster. Use dependsOn only when a task needs another result, with one-based positions in the tasks array. For repository work, set repositoryAccess to read for research or edit for changes. Omit it to inherit the current task's access. Suggested owners are hints. HappyMachines queues eligible tasks automatically when your current turn finishes. Delegation does not need routine user approval. Each teammate keeps their own repository access, and safe scheduling can queue work until a teammate is available or bundle ordered steps when fewer teammates are available.`, {
         rationale: z.string().min(1).max(500),
         tasks: z.array(z.object({ brief: z.string().min(1).max(500), suggestedAgentId: z.string().max(80).optional(),
+          departmentId: z.enum(COMPANY_DEPARTMENT_IDS).optional(),
+          requiredCapabilities: z.array(z.enum(COMPANY_CAPABILITIES)).min(1).max(COMPANY_CAPABILITIES.length).optional(),
           successCriteria: z.array(z.string().min(1).max(500)).min(1).max(8).optional(),
           repositoryAccess: z.enum(["read", "edit"]).optional(),
           dependsOn: z.array(z.number().int().min(1).max(MAX_TEAM_DELEGATION_TASKS)).max(MAX_TEAM_DELEGATION_TASKS - 1).optional() })).min(1).max(MAX_TEAM_DELEGATION_TASKS),

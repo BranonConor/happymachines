@@ -17,7 +17,8 @@ import { validateProfile } from "../server/providers.js";
 
 test("Claude MCP tools accept ordered manager plans longer than three tasks", async () => {
   const proposal = { rationale: "Split research from implementation.", tasks: [
-    { brief: "Review the API", repositoryAccess: "read" as const },
+    { brief: "Review the API", repositoryAccess: "read" as const, departmentId: "research" as const,
+      requiredCapabilities: ["research" as const] },
     { brief: "Implement the client", repositoryAccess: "edit" as const },
     { brief: "Review the implementation", repositoryAccess: "read" as const, dependsOn: [2] },
     { brief: "Write a release summary", repositoryAccess: "read" as const, dependsOn: [3] },
@@ -40,6 +41,8 @@ test("Claude MCP tools accept ordered manager plans longer than three tasks", as
     assert.ok(delegation, "Claude sessions with team access must expose the manager delegation tool.");
     assert.match(delegation.description ?? "", /queues eligible tasks automatically/i);
     assert.match(delegation.description ?? "", /does not need routine user approval/i);
+    assert.match(delegation.description ?? "", /departmentId/i);
+    assert.match(delegation.description ?? "", /requiredCapabilities/i);
     const result = await client.callTool({ name: "propose_team_work", arguments: proposal });
     assert.equal(result.isError, undefined);
     assert.deepEqual(received, [proposal]);

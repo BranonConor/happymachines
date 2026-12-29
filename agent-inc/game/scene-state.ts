@@ -11,6 +11,17 @@ export type SceneAgent = {
   state: SceneAgentState;
   /** Presentation-only work phase; it never controls task execution. */
   activity?: SceneAgentActivity;
+  /** Render-only behavior rule state; never persisted as harness task data. */
+  presentationBehavior?: {
+    activeRuleId?: string;
+    enteredAt?: number;
+    action?: "idle" | "work" | "wait" | "review" | "handoff" | "unavailable" | "celebrate";
+    overlay?: "approval" | "blocked" | "complete" | "error" | "handoff" | null;
+    priority?: number;
+    fallbackUsed?: boolean;
+    oneShotAtByRule: Readonly<Record<string, number>>;
+    oneShotUntilByRule: Readonly<Record<string, number>>;
+  };
   deskIdle?: boolean;
   x: number;
   z: number;

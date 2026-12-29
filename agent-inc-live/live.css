@@ -1,5 +1,46 @@
 /* Layout and responsive structure only; interactive visuals come from shadcn components. */
 @layer components {
+.campus-navigation {
+  position: absolute;
+  z-index: 5;
+  top: calc(max(var(--office-inset), env(safe-area-inset-top)) + 56px);
+  left: max(12px, env(safe-area-inset-left));
+  display: grid;
+  gap: 7px;
+  width: min(680px, calc(100% - 24px));
+  pointer-events: none;
+}
+.campus-navigation > * { pointer-events: auto; }
+.campus-navigation-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  color: var(--foreground);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--foreground) 10%, transparent);
+  font-size: .75rem;
+  font-weight: 650;
+}
+.campus-zone-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.campus-zone {
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--foreground) 8%, transparent);
+  text-align: left;
+}
+.campus-zone:hover { background: var(--card); }
+.campus-zone > span { display: grid; min-width: 0; gap: 2px; text-align: left; }
+.campus-zone strong, .campus-zone small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campus-zone strong { font-size: .72rem; }
+.campus-zone small { color: var(--muted-foreground); font-size: .62rem; font-weight: 450; }
 .live-shell .world-host.context-lost::after { content: none; }
 .live-shell .identity, .live-shell .top-stats {
   box-sizing: border-box;
@@ -214,6 +255,9 @@
   }
 }
 @media (max-width: 540px) {
+  .campus-navigation { top: calc(max(var(--office-inset), env(safe-area-inset-top)) + 56px); left: 8px; width: calc(100% - 16px); }
+  .campus-zone-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .campus-navigation-heading { font-size: .7rem; }
   .live-shell .identity { gap: 6px; padding: 5px 6px; }
   .live-shell .top-stats { top: calc(max(var(--office-inset), env(safe-area-inset-top)) + 52px); }
   .live-shell .brand-icon { width: 24px; height: 24px; }
@@ -231,6 +275,3 @@
   .live-shell .brand-wordmark { width: 108px; }
 }
 }
-
-
-

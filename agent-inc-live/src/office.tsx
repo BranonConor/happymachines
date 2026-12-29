@@ -7,6 +7,8 @@ import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
+import { COMPANY_CAPABILITIES, COMPANY_DEPARTMENTS, inferredOrganizationProfile,
+  type CompanyCapability, type DepartmentId } from "../../shared/company-organization";
 import { useMessageReceipts } from "./message-receipts";
 import { getStreamedMessage, streamedRosterRevision, subscribeToStreamedRoster } from "./streamed-message-store";
 import { visibleConversationMessages } from "./visible-conversation-messages";
@@ -194,6 +196,7 @@ type AgentPersona = {
   id: string; name: string; artId: number; appearanceId?: string; characterDefinitionId?: string; createdAt: number; updatedAt: number;
   setupCompleted?: boolean;
   profile: { workingStyle: string; specialties: string[]; title: string; rank: string; instructions?: string };
+  homeDepartmentId?: DepartmentId; capabilities?: CompanyCapability[];
   memories: { id: string; text: string; provenance: string; approvedAt: number }[];
   repositoryPolicies?: PersonaRepositoryPolicy[];
   teamMemberIds?: string[];
@@ -280,6 +283,7 @@ function isActive(agent: SdkAgent): agent is SdkAgent & { deskIndex: number } {
 }
 function delegationAvailability(agent: SdkAgent, persona?: AgentPersona): string {
   if (agent.archived) return "Archived";
+  if (agent.sessionStartup === "deferred") return "Waiting for assigned work";
   if (agent.sessionConnection === "paused") return "Connection paused";
   if (agent.sessionStartup === "failed") return "Setup failed";
   if (agent.workspaceReady === false) return "Preparing workspace";
@@ -316,27 +320,32 @@ function providerProfileRuntime(room: SdkRoom | null, profileId: string): { labe
     const assignment = assignments.get(agent.assignmentId);
     return assignment?.status === "active" && assignment.modelProfileId === profileId;
   });
-  if (!assignedAgents.length) return { label: "Not in use", detail: "No active agent session uses this profile.", tone: "quiet" };
+  const deferred = assignedAgents.filter(agent => agent.sessionStartup === "deferred").length;
+  const runningAgents = assignedAgents.filter(agent => agent.sessionStartup !== "deferred");
+  if (!runningAgents.length) return deferred
+    ? { label: "On demand", detail: `${deferred} provisioned agent${deferred === 1 ? " waits" : "s wait"} for assigned work; no provider session is running.`, tone: "quiet" }
+    : { label: "Not in use", detail: "No active agent session uses this profile.", tone: "quiet" };
 
   // Count each session in exactly one bucket: provider reconnect state takes
   // precedence, then setup, then a usable session or one needing attention.
-  const reconnecting = assignedAgents.filter(agent => agent.sessionConnection !== "paused" && (agent.providerReconnect ||
+  const reconnecting = runningAgents.filter(agent => agent.sessionConnection !== "paused" && (agent.providerReconnect ||
     agent.phase === "error" && /^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(agent.activity))).length;
-  const starting = assignedAgents.filter(agent => agent.sessionConnection !== "paused" && !agent.providerReconnect &&
+  const starting = runningAgents.filter(agent => agent.sessionConnection !== "paused" && !agent.providerReconnect &&
     (agent.sessionConnection === "starting" || agent.sessionStartup === "starting")).length;
   // A healthy-looking phase is only a saved conversation state. Call a
   // provider ready after this server process has actually attached its session.
-  const ready = assignedAgents.filter(agent => !agent.providerReconnect && agent.sessionConnection === "ready" &&
+  const ready = runningAgents.filter(agent => !agent.providerReconnect && agent.sessionConnection === "ready" &&
     agent.sessionStartup !== "failed" && ["idle", "thinking", "working", "permission"].includes(agent.phase)).length;
-  const attention = assignedAgents.length - ready - reconnecting - starting;
-  if (ready && !attention && !reconnecting && !starting) return { label: "Ready", detail: `${ready} active agent session${ready === 1 ? "" : "s"}.`, tone: "ready" };
-  if (starting && !ready && !reconnecting && !attention) return { label: "Starting", detail: `${starting} agent session${starting === 1 ? "" : "s"} starting.`, tone: "quiet" };
+  const attention = runningAgents.length - ready - reconnecting - starting;
+  const deferredDetail = deferred ? ` ${deferred} provisioned agent${deferred === 1 ? " waits" : "s wait"} for assigned work; no provider session is running.` : "";
+  if (ready && !attention && !reconnecting && !starting) return { label: "Ready", detail: `${ready} active agent session${ready === 1 ? "" : "s"}.${deferredDetail}`, tone: "ready" };
+  if (starting && !ready && !reconnecting && !attention) return { label: "Starting", detail: `${starting} agent session${starting === 1 ? "" : "s"} starting.${deferredDetail}`, tone: "quiet" };
   if (ready || reconnecting || starting) {
     const parts = [ready ? `${ready} ready` : "", starting ? `${starting} starting` : "",
       reconnecting ? `${reconnecting} reconnecting` : "", attention ? `${attention} need attention` : ""].filter(Boolean);
-    return { label: "Mixed", detail: parts.join(" · "), tone: attention ? "attention" : "quiet" };
+    return { label: "Mixed", detail: `${parts.join(" · ")}.${deferredDetail}`, tone: attention ? "attention" : "quiet" };
   }
-  return { label: "Needs attention", detail: `${attention} agent session${attention === 1 ? "" : "s"} need attention.`, tone: "attention" };
+  return { label: "Needs attention", detail: `${attention} agent session${attention === 1 ? "" : "s"} need attention.${deferredDetail}`, tone: "attention" };
 }
 async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const response = await fetch(input, init);
@@ -619,6 +628,8 @@ function LiveOffice() {
   const [orgMode, setOrgMode] = useState(false);
   const [orgHelpOpen, setOrgHelpOpen] = useState(false);
   const [orgSaveStatus, setOrgSaveStatus] = useState("");
+  const [companyExperienceSaving, setCompanyExperienceSaving] = useState(false);
+  const [companyProvisioningSaving, setCompanyProvisioningSaving] = useState(false);
   const orgModeRef = useRef(false);
   const orgSaveLock = useRef(false);
   orgModeRef.current = orgMode;
@@ -670,6 +681,7 @@ function LiveOffice() {
   const [useRealTime, setUseRealTime] = useState(false);
   const [, forceClockRender] = useState(0);
   const [selected, setSelected] = useState("");
+  const companyLandingHandled = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [teamUpdateOpenFor, setTeamUpdateOpenFor] = useState<string | null>(null);
   const [requestingTeamRecap, setRequestingTeamRecap] = useState(false);
@@ -796,7 +808,8 @@ function LiveOffice() {
   const [profileEditingId, setProfileEditingId] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState({
     name: "", appearanceId: COWORKER_APPEARANCES[0].id, characterDefinitionId: DEFAULT_CHARACTER_DEFINITION_ID,
-    workingStyle: "", instructions: "", specialties: "", title: "",
+    workingStyle: "", instructions: "", specialties: "", title: "", homeDepartmentId: "unassigned" as DepartmentId | "unassigned",
+    capabilities: "",
   });
   const [guidancePreview, setGuidancePreview] = useState<{ next: string; current: string | null } | null>(null);
   const [guidanceLoading, setGuidanceLoading] = useState(false);
@@ -1516,6 +1529,34 @@ function LiveOffice() {
     setTab("agents");
     chatOptionsOpen.current = false;
   };
+  const saveCompanyExperience = async (mode: "legacy" | "ceo", requestedCeoAgentId?: string | null) => {
+    setCompanyExperienceSaving(true);
+    try {
+      if (!await act("company-experience", { mode, ...(requestedCeoAgentId !== undefined ? { ceoAgentId: requestedCeoAgentId } : {}) })) return;
+      if (mode === "ceo") {
+        const ceoId = requestedCeoAgentId ?? roomRef.current?.ceoAgentId;
+        const agent = roomRef.current?.agents.find(candidate => candidate.id === ceoId && !candidate.archived);
+        if (agent) selectActor(agent.sessionId);
+      }
+    } finally { setCompanyExperienceSaving(false); }
+  };
+  const saveCompanyProvisioning = async (enabled: boolean) => {
+    setCompanyProvisioningSaving(true);
+    try { await act("company-provisioning", { enabled }); }
+    finally { setCompanyProvisioningSaving(false); }
+  };
+  useEffect(() => {
+    if (!sdkRoom || companyLandingHandled.current) return;
+    companyLandingHandled.current = true;
+    if (sdkRoom.companyExperience !== "ceo") return;
+    const agent = sdkRoom.agents.find(candidate => candidate.id === sdkRoom.ceoAgentId);
+    if (agent && !agent.archived) selectActor(agent.sessionId);
+    else {
+      setOverviewTab("settings");
+      setPanelOpen(false);
+      setLeftMenuOpen(true);
+    }
+  }, [sdkRoom?.revision]);
   const openCombinedChanges = (meeting: Meeting, origin: HandoffRoute | { managerId: string }) => {
     if (!meeting.integrationWorktree) return;
     const agents = roomRef.current?.agents ?? [];
@@ -2299,6 +2340,20 @@ function LiveOffice() {
     .filter((event): event is Extract<ProgressEvent, { kind: "reward" }> => event.kind === "reward"),
   [sdkRoom?.progression]);
   const deskCount = activeEnvironment.desks.length;
+  const campusZoneSummaries = activeEnvironment.campus?.zones.map(zone => {
+    const workstationIds = new Set(zone.workstationIds);
+    const activeCount = activeAgents.filter(agent => {
+      const placement = activeEnvironment.desks.find(desk => desk.slot === agent.deskIndex);
+      return !!placement && workstationIds.has(placement.id);
+    }).length;
+    return {
+      zone,
+      activeCount,
+      departments: zone.departmentIds.map(id => COMPANY_DEPARTMENTS.find(department => department.id === id)?.label ?? id)
+        .join(" · "),
+      center: { x: (zone.bounds.minX + zone.bounds.maxX) / 2, z: (zone.bounds.minZ + zone.bounds.maxZ) / 2 },
+    };
+  });
   const sceneDeskPlacement = sceneDeskPopover
     ? activeEnvironment.desks.find(desk => desk.id === sceneDeskPopover.deskId && desk.workstationId === sceneDeskPopover.workstationId)
     : undefined;
@@ -2325,6 +2380,17 @@ function LiveOffice() {
   const signLabel = connected ? "SDK online" : sdkRoom?.error ? "SDK needs attention" :
     signKind === "connecting" ? "Connecting…" : "SDK offline";
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
+  const companyExperience = sdkRoom?.companyExperience ?? "legacy";
+  const companyProvisioningEnabled = sdkRoom?.companyProvisioningEnabled ?? false;
+  const companyMode = companyExperience === "ceo";
+  const ceoAgent = sdkRoom?.ceoAgentId
+    ? sdkRoom.agents.find(agent => agent.id === sdkRoom.ceoAgentId)
+    : undefined;
+  const companyWorkerInspector = companyMode && !!selectedAgent && selectedAgent.id !== ceoAgent?.id;
+  const availableCeoAgents = sdkRoom ? sdkRoom.agents.filter(agent => !agent.archived && !!agent.assignmentId &&
+    sdkRoom.assignments?.some(assignment => assignment.id === agent.assignmentId &&
+      assignment.personaId === agent.personaId && assignment.status === "active") &&
+    personaFor(sdkRoom, agent)?.setupCompleted === true) : [];
   const selectedCopilotAuthFailure = selectedAgent?.phase === "error" &&
     isCopilotAuthenticationError(selectedAgent.activity);
   const draft = selectedAgent ? chatDrafts.get(selectedAgent.id) ?? "" : "";
@@ -2803,6 +2869,8 @@ function LiveOffice() {
       instructions: selectedPersona.profile.instructions ?? "",
       specialties: selectedPersona.profile.specialties.join(", "),
       title: selectedPersona.profile.title,
+      homeDepartmentId: inferredOrganizationProfile(selectedPersona).departmentId ?? "unassigned",
+      capabilities: inferredOrganizationProfile(selectedPersona).capabilities.join(", "),
     });
     setGuidancePreview(null);
   }, [selectedPersona?.id, selected]);
@@ -2821,6 +2889,9 @@ function LiveOffice() {
   const cachedSnapshot = sdkRoom?.snapshots?.find(item => item.fullName === chosenRepository?.fullName &&
     item.ref === chosenRepository.defaultBranch);
   const selectedActor = actors.find(actor => actor.key === selected);
+  const selectedPresentationBehavior = selectedAgent?.deskIndex !== null && selectedAgent?.deskIndex !== undefined
+    ? sceneRef.current?.agents[selectedAgent.deskIndex]?.presentationBehavior
+    : undefined;
   const confirmAgent = sdkRoom?.agents.find(agent => agent.id === confirmAgentId);
   const confirmName = agentName(sdkRoom, confirmAgent);
   const assignmentAgent = sdkRoom?.agents.find(agent => agent.id === assignmentAgentId);
@@ -2907,6 +2978,8 @@ function LiveOffice() {
       workingStyle: persona.profile.workingStyle,
       instructions: persona.profile.instructions ?? "",
       specialties: persona.profile.specialties.join(", "), title: persona.profile.title,
+      homeDepartmentId: inferredOrganizationProfile(persona).departmentId ?? "unassigned",
+      capabilities: inferredOrganizationProfile(persona).capabilities.join(", "),
     });
     setProfileEditingId(persona.id);
   };
@@ -2918,6 +2991,8 @@ function LiveOffice() {
         personaId: persona.id, name: profileDraft.name.trim(),
         artId: characterAppearanceIndexById(profileDraft.appearanceId), appearanceId: profileDraft.appearanceId,
         characterDefinitionId: profileDraft.characterDefinitionId,
+        homeDepartmentId: profileDraft.homeDepartmentId === "unassigned" ? null : profileDraft.homeDepartmentId,
+        capabilities: profileDraft.capabilities.split(/[,\n]/).map(item => item.trim()).filter(Boolean),
         workingStyle: profileDraft.workingStyle.trim(), specialties: profileDraft.specialties
           .split(/[,\n]/).map(item => item.trim()).filter(Boolean),
         instructions: profileDraft.instructions.trim(), title: profileDraft.title.trim(), rank: persona.profile.rank,
@@ -3003,6 +3078,21 @@ function LiveOffice() {
           onChange={event => setProfileDraft({ ...profileDraft, title: event.target.value })} /></label>
         <label>Specialties (comma-separated) <Input value={profileDraft.specialties}
           onChange={event => setProfileDraft({ ...profileDraft, specialties: event.target.value })} /></label>
+        <label>Home department <Select value={profileDraft.homeDepartmentId} onValueChange={value => {
+          if (value === "unassigned" || COMPANY_DEPARTMENTS.some(department => department.id === value)) {
+            setProfileDraft({ ...profileDraft, homeDepartmentId: value as DepartmentId | "unassigned" });
+          }
+        }}>
+          <SelectTrigger size="sm" aria-label="Home department"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="unassigned">Not assigned</SelectItem>
+            {COMPANY_DEPARTMENTS.map(department =>
+              <SelectItem key={department.id} value={department.id}>{department.label}</SelectItem>)}
+          </SelectContent>
+        </Select><small>A descriptive home, not an access grant or authority level.</small></label>
+        <label>Capabilities (comma-separated) <Input value={profileDraft.capabilities}
+          onChange={event => setProfileDraft({ ...profileDraft, capabilities: event.target.value })} />
+          <small>Use: {COMPANY_CAPABILITIES.join(", ")}.</small></label>
       </Disclosure.Panel>
     </Disclosure.Root>
     <div className="persona-actions">
@@ -3318,7 +3408,8 @@ function LiveOffice() {
   }, [sdkRoom?.revision, selected, activeEnvironment]);
   const daylight = sampleDaylight(sceneRef.current?.time ?? ((localClockTime() - activeEnvironment.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS, activeEnvironment.daylight, activeEnvironment.daylightMotion);
 
-  const showTeamUpdate = !!selectedTeamStatus && !!selectedAgent && !selectedAgent.archived && !setupOpen && !settingsOpen;
+  const showTeamUpdate = !companyWorkerInspector && !!selectedTeamStatus && !!selectedAgent &&
+    !selectedAgent.archived && !setupOpen && !settingsOpen;
   const showTeamStatusLabel = !!selectedTeamStatus && (selectedAgent?.phase === "idle" ||
     selectedTeamStatus.tone === "attention" || selectedTeamStatus.tone === "review" || selectedTeamStatus.tone === "result");
 
@@ -3530,6 +3621,72 @@ function LiveOffice() {
     </TabsContent>
     <TabsContent value="settings" keepMounted className="overview-tab-content">
       <section className="activity-view overview-list" aria-label="Settings overview">
+              <div className="activity-row overview-team-concurrency">
+                <div className="activity-row-heading"><strong>Company experience</strong></div>
+                <p>CEO mode gives founder requests one front door. It uses existing assignments, team policies, and repository grants; changing modes never starts or provisions an agent. Legacy mode keeps direct coworker conversations.</p>
+                <Select value={companyExperience} disabled={!sdkRoom || companyExperienceSaving}
+                  onValueChange={value => {
+                    if (value !== "legacy" && value !== "ceo") return;
+                    if (value === "ceo" && !availableCeoAgents.some(agent => agent.id === ceoAgent?.id)) {
+                      setActionError("Choose a configured, active agent as CEO before enabling CEO mode.");
+                      return;
+                    }
+                    void saveCompanyExperience(value);
+                  }}>
+                  <SelectTrigger size="sm" aria-label="Company experience" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    <SelectItem value="legacy">Legacy · direct agent conversations</SelectItem>
+                    <SelectItem value="ceo" disabled={!availableCeoAgents.some(agent => agent.id === ceoAgent?.id)}>
+                      CEO · one founder-facing conversation
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <label htmlFor="company-ceo-agent"><strong>Designated CEO</strong></label>
+                <Select value={ceoAgent?.id ?? ""} disabled={!sdkRoom || companyExperienceSaving || !availableCeoAgents.length}
+                  onValueChange={value => {
+                    if (value) void saveCompanyExperience(companyExperience, value);
+                  }}>
+                  <SelectTrigger id="company-ceo-agent" size="sm" aria-label="Designated CEO" className="w-full">
+                    <SelectValue placeholder={availableCeoAgents.length ? "Choose a configured agent" : "No configured agent available"} />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    {availableCeoAgents.map(agent =>
+                      <SelectItem key={agent.id} value={agent.id}>{agentName(sdkRoom, agent)}</SelectItem>)}
+                    {ceoAgent && !availableCeoAgents.some(agent => agent.id === ceoAgent.id) &&
+                      <SelectItem value={ceoAgent.id} disabled>
+                        {agentName(sdkRoom, ceoAgent)} · unavailable
+                      </SelectItem>}
+                  </SelectContent>
+                </Select>
+                {companyMode && (!ceoAgent || ceoAgent.archived) && <Alert variant="destructive" role="status">
+                  <AlertTitle>The designated CEO is unavailable.</AlertTitle>
+                  <AlertDescription>Choose another configured agent or switch back to legacy mode. No work is sent automatically.</AlertDescription>
+                </Alert>}
+                {companyExperienceSaving && <p role="status">Saving company experience…</p>}
+              </div>
+              <div className="activity-row overview-team-concurrency">
+                <div className="activity-row-heading"><strong>Automatic worker provisioning</strong></div>
+                <p>Off by default. When enabled in CEO mode, HappyMachines may create up to two workers for one goal and four across active team work. A new provider session starts only after its no-repository task is queued. New workers receive no repository grants; repository work stays waiting for a separately authorized coworker.</p>
+                <Select value={companyProvisioningEnabled ? "on" : "off"}
+                  itemToStringLabel={value => value === "on" ?
+                    "On · bounded and no access inheritance" : "Off · existing roster only"}
+                  disabled={!sdkRoom || !companyMode || !ceoAgent || ceoAgent.archived ||
+                    companyProvisioningSaving || companyExperienceSaving}
+                  onValueChange={value => {
+                    if (value === "on" || value === "off") void saveCompanyProvisioning(value === "on");
+                  }}>
+                  <SelectTrigger size="sm" aria-label="Automatic worker provisioning" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    <SelectItem value="off">Off · existing roster only</SelectItem>
+                    <SelectItem value="on">On · bounded and no access inheritance</SelectItem>
+                  </SelectContent>
+                </Select>
+                {companyProvisioningSaving && <p role="status">Saving provisioning policy…</p>}
+              </div>
               <div className="activity-row overview-team-concurrency">
                 <div className="activity-row-heading"><strong>Team work at once</strong></div>
                 <p>Maximum teammate tasks HappyMachines runs at once. Lowering this lets current work finish before starting more.</p>
@@ -4280,6 +4437,26 @@ function LiveOffice() {
               characterId: effectiveAgentCharacterDefinitionId(personaFor(sdkRoom, agent) ?? {}) }))} project={projectCommute}
             select={selectActor} commuteEffects={commuteEffects} />}
           <div ref={host} className="world-host">
+            {campusZoneSummaries && !sceneAvailability && <nav className="campus-navigation" aria-label="Campus zones">
+              <div className="campus-navigation-heading">
+                <span>HappyMachines Campus</span>
+                <Button type="button" size="sm" variant="outline" onClick={() => {
+                  try { worldRef.current?.fitCampus(); }
+                  catch (error) { reportSceneFailure.current?.(error); }
+                }}>Campus overview</Button>
+              </div>
+              <div className="campus-zone-list">
+                {campusZoneSummaries.map(({ zone, activeCount, departments, center }) =>
+                  <Button key={zone.id} type="button" size="sm" variant="ghost" className="campus-zone"
+                    aria-label={`Focus ${zone.label}, ${activeCount} active ${activeCount === 1 ? "coworker" : "coworkers"}. Departments: ${departments}.`}
+                    onClick={() => {
+                      try { worldRef.current?.focusZone(center); }
+                      catch (error) { reportSceneFailure.current?.(error); }
+                    }}>
+                    <span><strong>{zone.label}</strong><small>{activeCount} active · {departments}</small></span>
+                  </Button>)}
+              </div>
+            </nav>}
             {sceneAvailability && <Alert className="absolute top-1/2 left-1/2 z-10 w-[min(26rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 shadow-sm" role="status">
               <AlertTitle>{sceneAvailability === "context-lost" ? "Reconnecting the 3D office" : "3D office unavailable"}</AlertTitle>
               <AlertDescription>Agent chat and team activity are still available.</AlertDescription>
@@ -4421,7 +4598,8 @@ function LiveOffice() {
             "--hm-canvas-panel-width": "calc(100vw - 24px)",
             "--hm-chat-column-width": `min(${preferredChatWidth}px, calc(100vw - 24px))` } as React.CSSProperties}
           role="complementary"
-          aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${setupOpen ? "profile setup" : settingsOpen ? "settings" : "conversation"}` :
+          aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${companyWorkerInspector ? "worker inspector" :
+            setupOpen ? "profile setup" : settingsOpen ? "settings" : companyMode ? "CEO conversation" : "conversation"}` :
             tab === "store" ? "Store" : tab === "meetings" ? "Handoff" : "Agents"}
           aria-hidden={!panelOpen} inert={!panelOpen}>
           <ResizablePanelGroup groupRef={canvasGroupRef} id="agent-panel-split" orientation="horizontal"
@@ -4716,10 +4894,14 @@ function LiveOffice() {
                   onClick={() => { if (newHireOpen) { setNewHireOpen(false); setActionError(""); } else backToOverview(); }}
                   aria-label={newHireOpen ? "Back to agents" : "Back to Overview"}><ArrowLeftIcon aria-hidden="true" /></IconButton>}
               <h2>{newHireOpen ? "Add agent" : selectedAgent ? settingsOpen ? "Agent settings" : setupOpen && selectedPersona?.setupCompleted !== false ?
-                "Edit agent" : selectedActor?.name : tab === "store" ? "Store" : tab === "meetings" ? "Handoff" : "Agents"}</h2>
+                "Edit agent" : companyWorkerInspector ? `${selectedActor?.name ?? "Agent"} · worker inspector` : selectedActor?.name :
+                tab === "store" ? "Store" : tab === "meetings" ? "Handoff" : "Agents"}</h2>
+              {companyWorkerInspector && ceoAgent && !ceoAgent.archived && <Button type="button" size="sm" variant="outline"
+                onClick={() => selectActor(ceoAgent.sessionId)}>Return to CEO</Button>}
               {selectedAgent && !(showTeamUpdate && selectedAgent.phase === "idle") &&
                 <Badge variant="secondary" className={`activity-tag chat-status status-${selectedActor?.status}`}>
                   {selectedAgent.archived ? "Archived" :
+                    selectedAgent.sessionStartup === "deferred" ? "Waiting for assigned work" :
                     selectedAgent.sessionConnection === "paused" ? "Connection paused" :
                     selectedAgent.sessionStartup === "starting" || selectedAgent.sessionConnection === "starting" ? "Starting" :
                       selectedAgent.sessionStartup === "failed" ? "Setup failed" :
@@ -5036,7 +5218,7 @@ function LiveOffice() {
                 <Badge variant="secondary" className="activity-tag chat-stale-status" role="status"
                   aria-label="No recent update. The task is still running; long operations can be quiet."
                   title="The task is still running. Long operations can be quiet.">No recent update</Badge>}
-              {selectedAgent && !setupOpen && !settingsOpen && <div className="chat-options" data-chat-options>
+              {selectedAgent && !setupOpen && !settingsOpen && !companyWorkerInspector && <div className="chat-options" data-chat-options>
                 <DropdownMenu onOpenChange={open => { chatOptionsOpen.current = open; }}>
                   <DropdownMenuTrigger render={<IconButton ref={chatOptionsButton} type="button" className="chat-options-toggle"
                     aria-label={`Options for ${selectedActor?.name ?? "agent"}`} />}>
@@ -5723,6 +5905,13 @@ function LiveOffice() {
                       </div>
                     </div>
                     {selectedPersona ? <>
+                      {(() => {
+                        const organization = inferredOrganizationProfile(selectedPersona);
+                        const department = COMPANY_DEPARTMENTS.find(item => item.id === organization.departmentId);
+                        return <p><strong>Department:</strong> {department?.label ?? "Not assigned"}
+                          {" · descriptive only"}{organization.capabilities.length ?
+                            ` · Capabilities: ${organization.capabilities.join(", ")}` : ""}</p>;
+                      })()}
                       {selectedPersona.profile.workingStyle && <p><strong>Working style:</strong> {selectedPersona.profile.workingStyle}</p>}
                       {!!selectedPersona.profile.specialties.length &&
                         <p><strong>Specialties:</strong> {selectedPersona.profile.specialties.join(", ")}</p>}
@@ -5793,7 +5982,25 @@ function LiveOffice() {
               </section>
             )}
             {selectedAgent && !setupOpen && !settingsOpen && (
-              <section className="activity-view conversation-view" aria-label="SDK conversation">
+              <section className="activity-view conversation-view" aria-label={companyWorkerInspector ? "Worker inspector" :
+                companyMode ? "CEO conversation" : "SDK conversation"}>
+                  {companyWorkerInspector && <p className="activity-row overview-team-concurrency" role="note">
+                    Worker transcript and task history. New messages go through {ceoAgent?.name ?? "the CEO"} in the CEO conversation.
+                  </p>}
+                  {companyWorkerInspector && selectedAgent?.deskIndex !== null && selectedAgent?.deskIndex !== undefined &&
+                    <Disclosure.Root className="world-behavior-details">
+                      <Disclosure.Trigger>World presentation details</Disclosure.Trigger>
+                      <Disclosure.Panel className="ui-disclosure-panel">
+                        <p>Last scene rule resolution. This describes rendering only and is not task or provider status.</p>
+                        <dl>
+                          <div><dt>Rule</dt><dd>{selectedPresentationBehavior?.activeRuleId ?? "Not projected"}</dd></div>
+                          <div><dt>Action</dt><dd>{selectedPresentationBehavior?.action ?? "Not projected"}</dd></div>
+                          <div><dt>Attention overlay</dt><dd>{selectedPresentationBehavior?.overlay ?? "None"}</dd></div>
+                          <div><dt>Priority</dt><dd>{selectedPresentationBehavior?.priority ?? "—"}</dd></div>
+                          <div><dt>Fallback</dt><dd>{selectedPresentationBehavior?.fallbackUsed ? "Used" : "Not used"}</dd></div>
+                        </dl>
+                      </Disclosure.Panel>
+                    </Disclosure.Root>}
                   <div className="conversation-messages">
                     {selectedAgent.archived && selectedAgent.messages.length === 0 &&
                       <Empty className="conversation-empty"><EmptyHeader>
@@ -5989,14 +6196,15 @@ function LiveOffice() {
             <small>Expires in 90 seconds. Worktrees are not OS sandboxes; inspect paths and commands before allowing once.</small>
           </Alert>}
           {selectedAgent?.archived && <p className="archived-chat-notice">Archived · open Agents to restore this agent before sending a message.</p>}
-          {selectedAgent?.phase === "error" && selectedAgent.sessionConnection !== "paused" && !selectedCopilotAuthFailure && selectedAgent.sessionStartup !== "failed" &&
+          {selectedAgent?.phase === "error" && selectedAgent.sessionConnection !== "paused" && !selectedCopilotAuthFailure &&
             selectedAgent.sessionStartup !== "starting" && selectedAgent.sessionConnection !== "starting" &&
             !selectedAgent.archived && <AppButton type="button" className="focus-button"
             disabled={/^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity)}
             onClick={() => void act("retry", { agentId: selectedAgent.id })}>
             {/^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity) ? "Reconnecting…" :
               selectedAgent.sessionStartup === "failed" ? "Retry agent setup" : "Retry agent connection"}</AppButton>}
-          {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && !activeTaskReview && <form className="conversation-composer" onSubmit={event => {
+          {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && !activeTaskReview &&
+            !companyWorkerInspector && <form className="conversation-composer" onSubmit={event => {
             event.preventDefault();
             if (!draft.trim() || goalMode && !isGoal(draft.trim())) return;
             const prompt = draft;
@@ -6269,6 +6477,9 @@ if (window.location.hash === "#design") {
 }
 if (window.location.pathname.replace(/\/$/, "") === "/design") {
   void import("./sprite-showcase").then(({ mountSpriteShowcase }) => mountSpriteShowcase(root));
+} else if (window.location.pathname.replace(/\/$/, "") === "/workbench/activity") {
+  void import("./company-activity-fixture-workbench").then(({ mountCompanyActivityFixtureWorkbench }) =>
+    mountCompanyActivityFixtureWorkbench(root));
 } else if (window.location.pathname.replace(/\/$/, "") === "/workbench") {
   void import("./design-workbench").then(({ mountDesignWorkbench }) => mountDesignWorkbench(root));
 } else {

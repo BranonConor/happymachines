@@ -267,6 +267,38 @@ export function environmentNavigationIssues(environment: WorldEnvironmentDefinit
     path: `desks[${unreachable[0]}].approachPoint`,
     message: `Environment ${environment.id} has workstations without safe routes between every workstation pair: ${unreachable.join(", ")}.`,
   }] : [];
+  const campus = environment.campus;
+  if (campus) {
+    const connected = new Map(campus.zones.map(zone => [zone.id, new Set<string>()]));
+    campus.connectors.forEach((connector, index) => {
+      if (routeThroughEnvironment(connector.from, connector.to, environment) === null) {
+        issues.push({
+          path: `campus.connectors[${index}]`,
+          message: `Environment ${environment.id} campus connector "${connector.id}" has no safe route.`,
+        });
+        return;
+      }
+      connected.get(connector.fromZoneId)?.add(connector.toZoneId);
+      connected.get(connector.toZoneId)?.add(connector.fromZoneId);
+    });
+    const start = campus.zones[0]?.id;
+    const reached = new Set(start ? [start] : []);
+    const queue = [...reached];
+    for (let index = 0; index < queue.length; index++) {
+      for (const neighbor of connected.get(queue[index]!) ?? []) {
+        if (reached.has(neighbor)) continue;
+        reached.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+    const disconnected = campus.zones.filter(zone => !reached.has(zone.id));
+    if (disconnected.length) {
+      issues.push({
+        path: "campus.connectors",
+        message: `Environment ${environment.id} campus zones are disconnected: ${disconnected.map(zone => zone.id).join(", ")}.`,
+      });
+    }
+  }
   for (const target of unreachablePresentationTargets(environment)) {
     issues.push({
       path: target.path,

@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { build } from "vite";
+import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-keys";
+import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
+
+const chrome = process.platform === "darwin"
+  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  : chromium.executablePath();
+
+test("16-agent campus navigation focuses connected zones and fits the overview at desktop and narrow widths", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+}, async t => {
+  const output = await mkdtemp(join(tmpdir(), "happymachines-campus-ui-"));
+  await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+  const campus = loadEnvironmentPacks([{
+    fileName: "happymachines.campus.json",
+    content: await readFile(join(process.cwd(), "agent-inc/game/environments/happymachines.campus.json"), "utf8"),
+  }])[0]!;
+  const now = Date.now();
+  const fixture = {
+    schemaVersion: 44, revision: 1, workspace: "/tmp/fixture", connected: true, error: null,
+    providerEntry: "complete", providerEntryGeneration: 0, modelProfiles: [],
+    agents: Array.from({ length: 16 }, (_, index) => ({
+      id: `agent-${index + 1}`, personaId: `persona-${index + 1}`, assignmentId: `assignment-${index + 1}`,
+      sessionId: `session-${index + 1}`, deskIndex: index, archived: false, workspace: "/tmp/fixture",
+      workspaceKind: "scratch", createdAt: now, updatedAt: now, idleSince: now, phase: "thinking",
+      activity: "Working", messages: [],
+    })),
+    personas: Array.from({ length: 16 }, (_, index) => ({
+      id: `persona-${index + 1}`, name: `Avery ${index + 1}`, artId: 0, createdAt: now, updatedAt: now,
+      setupCompleted: true, profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
+    })),
+    assignments: [], progression: [], projects: [], meetings: [], worktrees: [],
+  };
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  try {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
+      const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      const mutations: string[] = [];
+      const requests: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      page.on("request", request => requests.push(request.url()));
+      await page.addInitScript(`
+        localStorage.setItem(${JSON.stringify(ACTIVE_ENVIRONMENT_KEY)}, ${JSON.stringify(campus.id)});
+        window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
+        if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
+      `);
+      await context.route("http://office.test/**", async route => {
+        if (route.request().method() !== "GET") mutations.push(route.request().url());
+        const url = new URL(route.request().url());
+        if (url.pathname === "/api/state") return route.fulfill({ json: fixture });
+        if (url.pathname === "/api/environment-packs" && url.searchParams.get("id") === campus.id) {
+          return route.fulfill({ json: { environment: campus } });
+        }
+        if (url.pathname === "/api/search-capability") return route.fulfill({
+          json: { available: false, reason: "Synthetic fixture" },
+        });
+        if (url.pathname === "/api/connections/storage-policy") return route.fulfill({
+          json: { policy: "automatic-local-v1" },
+        });
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
+        const path = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+        const file = resolve(output, path);
+        if (!file.startsWith(`${resolve(output)}/`)) return route.abort();
+        return route.fulfill({
+          contentType: ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+            ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png" } as Record<string, string>)[extname(file)] ??
+              "application/octet-stream",
+          body: await readFile(file),
+        });
+      });
+      await page.goto("http://office.test/");
+
+      const navigation = page.getByRole("navigation", { name: "Campus zones" });
+      try {
+        await navigation.waitFor({ state: "visible", timeout: 10_000 });
+      } catch (error) {
+        console.error("Campus UI diagnostics", {
+          errors, requests, body: (await page.locator("body").innerText()).slice(0, 3_000),
+          activeEnvironment: await page.evaluate(key => localStorage.getItem(key), ACTIVE_ENVIRONMENT_KEY),
+        });
+        throw error;
+      }
+      const controls = navigation.getByRole("button");
+      assert.equal(await controls.count(), 4, "overview plus three connected zone controls");
+      const zoneControls = controls.filter({ hasText: /active/ });
+      assert.equal(await zoneControls.count(), 3);
+      assert.match(await zoneControls.nth(0).getAttribute("aria-label") ?? "", /4 active coworkers/);
+      assert.match(await zoneControls.nth(1).getAttribute("aria-label") ?? "", /6 active coworkers/);
+      assert.match(await zoneControls.nth(2).getAttribute("aria-label") ?? "", /6 active coworkers/);
+      for (let index = 0; index < 3; index++) await zoneControls.nth(index).click();
+      await controls.getByText("Campus overview").click();
+      await page.screenshot({ path: `/tmp/happymachines-campus-${viewport.width}.png` });
+      const frameIntervals = await page.evaluate<number[]>(`new Promise(resolveSamples => {
+        const samples = [];
+        let previous = 0;
+        const sample = time => {
+          if (previous) samples.push(time - previous);
+          previous = time;
+          if (samples.length < 60) requestAnimationFrame(sample);
+          else resolveSamples(samples);
+        };
+        requestAnimationFrame(sample);
+      })`);
+      const sortedIntervals = [...frameIntervals].sort((left, right) => left - right);
+      const p95 = sortedIntervals[Math.floor(sortedIntervals.length * 0.95)]!;
+      const maximum = sortedIntervals.at(-1)!;
+      t.diagnostic(`${viewport.width}x${viewport.height}: 16-agent RAF frame interval p95=${p95.toFixed(1)}ms, max=${maximum.toFixed(1)}ms`);
+      assert.deepEqual(mutations, [], "camera navigation must not mutate room state");
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});

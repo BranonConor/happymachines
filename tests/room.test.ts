@@ -23,6 +23,7 @@ import { progression, RANKS, type ProgressEvent } from "../server/progression.js
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster.js";
 import { DEFAULT_CHARACTER_DEFINITION_ID } from "../agent-inc/game/character-definition-catalog.js";
 import { characterAppearanceFor } from "../agent-inc/game/character-appearance-content.js";
+import { inferredOrganizationProfile } from "../shared/company-organization.js";
 import { ConnectionStore } from "../server/connections.js";
 import { ASSISTANT_BUFFER_EXCEEDED, ASSISTANT_BUFFER_LIMIT, CredentialOutputRedactor, INCOMPLETE_CREDENTIAL,
   INTERRUPTED_OUTPUT, OUTPUT_REDACTION_UNAVAILABLE, type OutputRedactor } from "../server/output-redaction.js";
@@ -9193,6 +9194,607 @@ test("v5 migration backs up roster and transcripts and keeps old assignment guid
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("schema 43 migration backs up room data and defaults the company experience to legacy", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "company-v43-"));
+  const path = join(directory, "state.json");
+  const workspace = "/dedicated";
+  const adapter = new MockAdapter();
+  const seed = await openReturningRoom(adapter, new MemoryStore(), workspace);
+  const agent = await createReady(seed, 0);
+  agent.messages.push({ id: "company-v43-message", role: "user", content: "Preserve this history." });
+  const legacy = structuredClone(seed.state);
+  legacy.schemaVersion = 43;
+  delete legacy.companyExperience;
+  delete legacy.ceoAgentId;
+  await seed.close();
+  try {
+    await writeFile(path, JSON.stringify(legacy));
+    const migrated = await openReturningRoom(adapter, new FileStore(path), workspace);
+    try {
+      assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
+      assert.equal(migrated.state.companyExperience, "legacy");
+      assert.equal(migrated.state.ceoAgentId, undefined);
+      assert.equal(migrated.state.agents[0].id, agent.id);
+      assert.equal(migrated.state.agents[0].sessionId, agent.sessionId);
+      assert.equal(migrated.state.agents[0].messages.at(-1)?.content, "Preserve this history.");
+      assert.deepEqual(JSON.parse(await readFile(`${path}.v43.bak`, "utf8")), JSON.parse(JSON.stringify(legacy)));
+    } finally { await migrated.close(); }
+    const reopened = await openReturningRoom(adapter, new FileStore(path), workspace);
+    try {
+      assert.equal(reopened.state.companyExperience, "legacy");
+      assert.equal(reopened.state.agents[0].id, agent.id);
+    } finally { await reopened.close(); }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("CEO designation requires an existing configured agent and legacy rollback preserves it", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  try {
+    const ceo = await createReady(room, 0);
+    const notConfigured = await createReady(room, 1, false);
+    const sessionCount = adapter.sessions.size;
+    await assert.rejects(room.setCompanyExperience("ceo"), /Choose an existing active agent/);
+    await assert.rejects(room.setCompanyExperience("legacy", randomUUID()), /configured, active agent/);
+    await assert.rejects(room.setCompanyExperience("legacy", notConfigured.id), /configured, active agent/);
+    await assert.rejects(room.setCompanyExperience("invalid"), /Choose the legacy or CEO/);
+    await room.setCompanyExperience("legacy", ceo.id);
+    assert.equal(room.state.companyExperience, "legacy");
+    assert.equal(room.state.ceoAgentId, ceo.id);
+    await room.setCompanyExperience("ceo");
+    assert.equal(room.state.companyExperience, "ceo");
+    assert.equal(room.state.ceoAgentId, ceo.id);
+    await room.setCompanyExperience("legacy");
+    assert.equal(room.state.companyExperience, "legacy");
+    assert.equal(room.state.ceoAgentId, ceo.id);
+    assert.equal(adapter.sessions.size, sessionCount, "changing experience must not start or provision a provider session");
+    assert.equal((store.saved as Room).companyExperience, "legacy");
+    assert.equal((store.saved as Room).ceoAgentId, ceo.id);
+  } finally { await room.close(); }
+  const reopened = await openReturningRoom(adapter, store, "/dedicated");
+  try {
+    assert.equal(reopened.state.companyExperience, "legacy");
+    assert.equal(reopened.state.ceoAgentId, (store.saved as Room).ceoAgentId);
+  } finally { await reopened.close(); }
+});
+
+test("invalid saved CEO experience or identity is rejected without overwriting room state", async () => {
+  const baseline = await openReturningRoom(new MockAdapter(), new MemoryStore(), "/dedicated");
+  const valid = structuredClone(baseline.state);
+  await baseline.close();
+  for (const damaged of [
+    { ...valid, companyExperience: "ceo" as const, ceoAgentId: undefined },
+    { ...valid, companyExperience: "experimental" as unknown as Room["companyExperience"] },
+    { ...valid, ceoAgentId: randomUUID() },
+  ]) {
+    const store = new MemoryStore();
+    store.saved = damaged;
+    const before = structuredClone(store.saved);
+    await assert.rejects(RoomController.open(new MockAdapter(), store, "/dedicated"),
+      /company experience or CEO identity/);
+    assert.deepEqual(store.saved, before);
+  }
+});
+
+test("department metadata is validated, persists with persona edits, and derives only from known legacy specialties", async () => {
+  const store = new MemoryStore();
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  let personaId = "";
+  try {
+    const agent = await createReady(room, 0);
+    const persona = room.state.personas!.find(item => item.id === agent.id)!;
+    personaId = persona.id;
+    persona.profile.specialties = ["Research", "API design"];
+    assert.deepEqual(inferredOrganizationProfile(persona), { departmentId: "research", capabilities: ["research"] });
+    await room.editPersona(persona.id, {
+      name: persona.name, artId: persona.artId, instructions: persona.profile.instructions,
+      workingStyle: persona.profile.workingStyle, specialties: persona.profile.specialties,
+      title: persona.profile.title, rank: persona.profile.rank,
+      homeDepartmentId: "design", capabilities: ["design", "accessibility"],
+    });
+    assert.deepEqual(inferredOrganizationProfile(persona), { departmentId: "design", capabilities: ["design", "accessibility"] });
+    const before = structuredClone(persona);
+    await assert.rejects(room.editPersona(persona.id, {
+      name: persona.name, artId: persona.artId, instructions: persona.profile.instructions,
+      workingStyle: persona.profile.workingStyle, specialties: persona.profile.specialties,
+      title: persona.profile.title, rank: persona.profile.rank,
+      homeDepartmentId: "untrusted", capabilities: ["design"],
+    }), /Invalid persona profile/);
+    assert.deepEqual(persona, before);
+  } finally { await room.close(); }
+  const reopened = await openReturningRoom(adapter, store, "/dedicated");
+  try {
+    const persona = reopened.state.personas!.find(item => item.id === personaId)!;
+    assert.equal(persona.homeDepartmentId, "design");
+    assert.deepEqual(persona.capabilities, ["design", "accessibility"]);
+    assert.deepEqual(persona.profile.specialties, ["Research", "API design"]);
+  } finally { await reopened.close(); }
+  const invalid = structuredClone(store.saved as Room);
+  invalid.personas![0]!.capabilities = ["untrusted"] as unknown as NonNullable<Room["personas"]>[number]["capabilities"];
+  store.saved = invalid;
+  await assert.rejects(RoomController.open(adapter, store, "/dedicated"), /Saved persona roster is invalid/);
+});
+
+test("department preference ranks eligible specialists ahead of suggested generalists", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    const generalist = await createReady(room, 1);
+    const specialist = await createReady(room, 2);
+    const setOrganization = async (agent: Agent, homeDepartmentId: "engineering" | "research") => {
+      const persona = room.state.personas!.find(item => item.id === agent.id)!;
+      await room.editPersona(persona.id, {
+        name: persona.name, artId: persona.artId, instructions: persona.profile.instructions,
+        workingStyle: persona.profile.workingStyle, specialties: persona.profile.specialties,
+        title: persona.profile.title, rank: persona.profile.rank,
+        characterDefinitionId: persona.characterDefinitionId ?? DEFAULT_CHARACTER_DEFINITION_ID,
+        homeDepartmentId, capabilities: ["research"],
+      });
+    };
+    await setOrganization(generalist, "engineering");
+    await setOrganization(specialist, "research");
+    await room.send(manager.id, "Coordinate a research task.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    const managerPrompt = adapter.sessions.get(manager.sessionId)!.sent[0] ?? "";
+    assert.match(managerPrompt, /"department":"research"[^}]*"capabilities":\["research"\]/);
+    const proposal = { rationale: "Research with the available specialist.", tasks: [{
+      brief: "Find the requested background.", departmentId: "research" as const,
+      requiredCapabilities: ["research" as const], suggestedAgentId: generalist.id,
+    }] };
+    await assert.rejects(room.proposeTeamWork(manager.id, { rationale: "Reject an unsupported department.",
+      tasks: [{ brief: "Unsupported work.", departmentId: "untrusted" as unknown as "research" }] }),
+    /Give each task a short description/);
+    await room.proposeTeamWork(manager.id, proposal);
+    adapter.sessions.get(manager.sessionId)!.emit(event("session.idle", { taskId: source.id }));
+    for (let attempt = 0; attempt < 100 && source.delegationProposals?.[0]?.status === "pending"; attempt++) await delay(10);
+    assert.equal(source.delegationProposals?.[0]?.status, "accepted");
+    assert.equal(room.state.meetings?.[0]?.owners[0]?.agentId, specialist.id);
+  } finally { await room.close(); }
+});
+
+test("CEO provisioning is opt-in, bounded, idempotent, and starts only with queued no-repository work", { timeout: 30000 }, async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  const room = await openReturningRoom(adapter, store, "/dedicated");
+  try {
+    const ceo = await createReady(room, 0);
+    await room.setCompanyExperience("ceo", ceo.id);
+    assert.equal(room.state.companyProvisioningEnabled, false, "legacy offices default to no provisioning");
+    const before = adapter.sessions.size;
+    await room.send(ceo.id, "Plan a focused research task.");
+    const source = room.state.tasks!.find(task => task.agentId === ceo.id && task.status === "running")!;
+    await room.proposeTeamWork(ceo.id, { rationale: "Use a research specialist.", tasks: [{
+      brief: "Summarize deterministic intent normalization options.",
+      departmentId: "research", requiredCapabilities: ["research"],
+    }] });
+
+    const createCalls: { workspace: string; queuedOwner: boolean }[] = [];
+    const create = adapter.create.bind(adapter);
+    adapter.create = async (workspace, ...args) => {
+      const provisioned = room.state.agents.find(agent => agent.workspace === workspace);
+      if (provisioned && provisioned.id !== ceo.id) {
+        createCalls.push({
+          workspace,
+          queuedOwner: room.state.meetings?.some(meeting => meeting.owners.some(owner =>
+            owner.agentId === provisioned.id && owner.status === "queued" && owner.startApproved)) ?? false,
+        });
+      }
+      return create(workspace, ...args);
+    };
+    adapter.sessions.get(ceo.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 300 && !source.delegationProposals?.[0]?.waitingReason; attempt++) await delay(10);
+    assert.equal(room.state.agents.length, 1, "disabled provisioning does not create an agent");
+    assert.equal(adapter.sessions.size, before, "disabled provisioning makes no provider calls");
+    assert.equal(source.delegationProposals?.[0]?.status, "pending");
+
+    await room.setCompanyProvisioningEnabled(true);
+    assert.equal(room.state.companyProvisioningEnabled, true);
+    for (let attempt = 0; attempt < 300 && !room.state.meetings?.length; attempt++) await delay(10);
+
+    const meeting = room.state.meetings?.find(item => item.sourceTaskId === source.id);
+    assert.ok(meeting, "the CEO handoff is persisted");
+    assert.equal(meeting.owners.length, 1);
+    const provisioned = room.state.agents.find(agent => agent.id === meeting.owners[0]!.agentId)!;
+    assert.ok(provisioned);
+    assert.equal(provisioned.sessionStartup, undefined, "queued provisioning must start its provider session for assigned work");
+    assert.equal(room.state.personas!.find(persona => persona.id === provisioned.personaId)?.homeDepartmentId, "research");
+    assert.deepEqual(room.state.personas!.find(persona => persona.id === provisioned.personaId)?.capabilities, ["research"]);
+    assert.equal(room.state.personas!.find(persona => persona.id === provisioned.personaId)?.repositoryPolicies?.length ?? 0, 0,
+      "a new worker receives no inherited repository grants");
+    assert.deepEqual(createCalls, [{ workspace: provisioned.workspace, queuedOwner: true }],
+      "the provider session starts only after the assigned owner is durably queued");
+    assert.equal(adapter.sessions.size, before + 1);
+    const task = room.state.tasks!.find(candidate => candidate.agentId === provisioned.id && candidate.status === "running");
+    assert.ok(task, "the provisioned agent begins the assigned work");
+    assert.equal(task.repository, undefined);
+    assert.equal(task.repositoryAccess, undefined);
+
+    await room.setCompanyProvisioningEnabled(true);
+    assert.equal(room.state.agents.filter(agent => agent.provisioning?.rootWorkItemId === source.workItemId).length, 1,
+      "re-enabling the same policy does not create duplicate workers");
+    const saved = store.saved as Room;
+    assert.equal(saved.companyProvisioningEnabled, true);
+    assert.ok(room.state.agents.find(agent => agent.id === provisioned.id)?.provisioning);
+  } finally { await room.close(); }
+});
+
+test("CEO provisioning enforces per-goal budgets and keeps deferred workers sessionless across restart", { timeout: 30000 }, async () => {
+  const adapter = new MockAdapter();
+  const store = new MemoryStore();
+  let room = await openReturningRoom(adapter, store, "/dedicated");
+  try {
+    const ceo = await createReady(room, 0);
+    await room.setCompanyExperience("ceo", ceo.id);
+    await room.setCompanyProvisioningEnabled(true);
+    await room.close();
+    const saved = store.saved as Room;
+    saved.schemaVersion = 44;
+    delete saved.companyProvisioningEnabled;
+    store.saved = saved;
+    room = await RoomController.open(adapter, store, "/dedicated");
+    assert.equal(room.state.companyExperience, "ceo");
+    assert.equal(room.state.ceoAgentId, ceo.id);
+    assert.equal(room.state.companyProvisioningEnabled, false, "schema 44 upgrades with provisioning disabled");
+    await room.connect();
+    for (let attempt = 0; attempt < 100 &&
+      room.state.agents.find(agent => agent.id === ceo.id)?.sessionConnection !== "ready"; attempt++) await delay(10);
+    assert.equal(room.state.agents.find(agent => agent.id === ceo.id)?.sessionConnection, "ready",
+      room.state.agents.find(agent => agent.id === ceo.id)?.activity);
+    await room.setCompanyProvisioningEnabled(true);
+    await room.send(ceo.id, "Plan a bounded multi-discipline goal.");
+    const source = room.state.tasks!.find(task => task.agentId === ceo.id && task.status === "running")!;
+    const provision = (room as unknown as {
+      provisionForDelegation(sourceAgentId: string, rootWorkItemId: string,
+        tasks: readonly AgentDelegationProposalInput["tasks"][number][], eligible: readonly Agent[],
+        repository?: string, team?: readonly string[]): Promise<Agent[]>;
+    }).provisionForDelegation.bind(room);
+    assert.deepEqual(await provision(ceo.id, source.workItemId!, [{
+      brief: "Do not provision repository-scoped work.", departmentId: "research", requiredCapabilities: ["research"],
+    }], [], "example/project"), [], "repository-scoped work waits for a separately authorized teammate");
+    assert.deepEqual(await provision(ceo.id, source.workItemId!, [{
+      brief: "Do not widen an active team restriction.", departmentId: "research", requiredCapabilities: ["research"],
+    }], [], undefined, ["restricted-agent"]), [], "an active team roster is never bypassed");
+    const first = await provision(ceo.id, source.workItemId!, [{
+      brief: "Research the options.", departmentId: "research", requiredCapabilities: ["research"],
+    }], []);
+    const second = await provision(ceo.id, source.workItemId!, [{
+      brief: "Review quality requirements.", departmentId: "quality", requiredCapabilities: ["quality"],
+    }], first);
+    const overflow = await provision(ceo.id, source.workItemId!, [{
+      brief: "Implement an independent capability.", departmentId: "engineering", requiredCapabilities: ["engineering"],
+    }], [...first, ...second]);
+    assert.equal(first.length, 1);
+    assert.equal(second.length, 1);
+    assert.equal(overflow.length, 0, "a root goal cannot exceed two provisioned identities");
+    const provisioned = [...first, ...second];
+    assert.ok(provisioned.every(agent => agent.sessionStartup === "deferred"));
+    assert.equal(adapter.sessions.size, 1, "deferred identities do not open provider sessions while idle");
+
+    await room.close();
+    room = await RoomController.open(adapter, store, "/dedicated");
+    assert.ok(provisioned.every(agent => room.state.agents.find(candidate => candidate.id === agent.id)?.sessionStartup === "deferred"));
+    assert.equal(adapter.sessions.size, 1, "restoring deferred identities makes no provider calls");
+    assert.ok(room.state.agents.filter(agent => agent.provisioning?.rootWorkItemId === source.workItemId).length === 2);
+  } finally { await room.close(); }
+});
+
+test("CEO provisioned worker startup failures remain visible and retry the queued assignment", { timeout: 30000 }, async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const ceo = await createReady(room, 0);
+    await room.setCompanyExperience("ceo", ceo.id);
+    await room.setCompanyProvisioningEnabled(true);
+    await room.send(ceo.id, "Plan a retryable research task.");
+    const source = room.state.tasks!.find(task => task.agentId === ceo.id && task.status === "running")!;
+    await room.proposeTeamWork(ceo.id, { rationale: "Use a bounded research specialist.", tasks: [{
+      brief: "Summarize research evidence.", departmentId: "research", requiredCapabilities: ["research"],
+    }] });
+    adapter.createError = new Error("fixture provider unavailable");
+    adapter.sessions.get(ceo.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const worker = room.state.agents.find(agent => agent.provisioning?.rootWorkItemId === source.workItemId);
+      if (worker?.sessionStartup === "failed") break;
+      await delay(10);
+    }
+    const worker = room.state.agents.find(agent => agent.provisioning?.rootWorkItemId === source.workItemId)!;
+    const meeting = room.state.meetings?.find(item => item.sourceTaskId === source.id)!;
+    assert.equal(worker.sessionStartup, "failed");
+    assert.equal(worker.phase, "error");
+    assert.equal(meeting.owners[0]?.status, "queued");
+    assert.match(worker.activity, /fixture provider unavailable/);
+    assert.equal(adapter.sessions.size, 1, "failed startup does not leave a provider session behind");
+
+    adapter.createError = null;
+    await room.retryAgent(worker.id);
+    for (let attempt = 0; attempt < 300 &&
+      !room.state.tasks?.some(task => task.agentId === worker.id && task.status === "running"); attempt++) await delay(10);
+    assert.ok(room.state.tasks?.some(task => task.agentId === worker.id && task.status === "running"));
+    assert.equal(room.state.meetings?.find(item => item.id === meeting.id)?.owners[0]?.status, "running");
+    assert.equal(adapter.sessions.size, 2);
+    assert.equal(room.state.agents.filter(agent => agent.provisioning?.rootWorkItemId === source.workItemId).length, 1,
+      "retry reuses the persisted worker identity");
+  } finally { await room.close(); }
+});
+
+test("CEO provisioning enforces the active global worker budget across independent goals", { timeout: 60000 }, async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const managers = await Promise.all(Array.from({ length: 5 }, (_, index) => createReady(room, index)));
+    await room.setCompanyExperience("ceo", managers[0]!.id);
+    await room.setCompanyProvisioningEnabled(true);
+    const disciplines = [
+      { departmentId: "research" as const, capability: "research" as const },
+      { departmentId: "engineering" as const, capability: "engineering" as const },
+      { departmentId: "quality" as const, capability: "quality" as const },
+      { departmentId: "design" as const, capability: "design" as const },
+      { departmentId: "operations" as const, capability: "operations" as const },
+    ];
+    for (let index = 0; index < managers.length; index++) {
+      const manager = managers[index]!;
+      const discipline = disciplines[index]!;
+      await room.setCompanyExperience("ceo", manager.id);
+      await room.send(manager.id, `Coordinate a bounded ${discipline.departmentId} task.`);
+      const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+      await room.proposeTeamWork(manager.id, { rationale: `Assign ${discipline.departmentId} work.`, tasks: [{
+        brief: `Complete the ${discipline.departmentId} assignment.`,
+        departmentId: discipline.departmentId, requiredCapabilities: [discipline.capability],
+      }] });
+      adapter.sessions.get(manager.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+      if (index < 3) {
+        for (let attempt = 0; attempt < 300; attempt++) {
+          const meeting = room.state.meetings?.find(item => item.sourceTaskId === source.id);
+          const owner = meeting?.owners[0] && room.state.agents.find(agent => agent.id === meeting.owners[0]!.agentId);
+          if (meeting && owner?.sessionStartup !== "deferred") break;
+          await delay(10);
+        }
+        const meeting = room.state.meetings?.find(item => item.sourceTaskId === source.id);
+        assert.ok(meeting, `goal ${index + 1} provisions an eligible specialist`);
+        const owner = room.state.agents.find(agent => agent.id === meeting.owners[0]?.agentId)!;
+        assert.equal(owner.provisioning?.ordinal, 1);
+        assert.notEqual(owner.sessionStartup, "deferred", "assigned workers start after their queued work is persisted");
+      } else if (index === 3) {
+        for (let attempt = 0; attempt < 300 && !room.state.meetings?.some(meeting => meeting.sourceTaskId === source.id); attempt++) {
+          await delay(10);
+        }
+        const meeting = room.state.meetings?.find(item => item.sourceTaskId === source.id);
+        assert.ok(meeting, "the fourth specialist remains durably queued");
+        const owner = room.state.agents.find(agent => agent.id === meeting.owners[0]?.agentId)!;
+        assert.equal(owner.sessionStartup, "deferred", "the runtime's concurrent-work cap prevents idle startup");
+        assert.match(meeting.owners[0]?.waitingReason ?? "", /worker slot/);
+      } else {
+        for (let attempt = 0; attempt < 300 && !source.delegationProposals?.[0]?.waitingReason; attempt++) await delay(10);
+        assert.equal(source.delegationProposals?.[0]?.status, "pending");
+        assert.match(source.delegationProposals?.[0]?.waitingReason ?? "", /eligible teammate/);
+        assert.equal(room.state.meetings?.some(meeting => meeting.sourceTaskId === source.id), false);
+      }
+    }
+    assert.equal(room.state.agents.filter(agent => agent.provisioning).length, 4,
+      "the fifth independent goal cannot exceed the four-worker active budget");
+    assert.equal(adapter.sessions.size, managers.length + 3, "queued and capped workers do not open idle provider sessions");
+  } finally { await room.close(); }
+});
+
+test("CEO goal moves research through engineering and quality into an exact combined review", { timeout: 180000 }, async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "happymachines-company-delivery-")));
+  const adapter = new MockAdapter();
+  let room: RoomController | undefined;
+  const git = (directory: string, ...args: string[]) =>
+    execFileSync("git", ["-C", directory, ...args], { encoding: "utf8" }).trim();
+  const commit = (directory: string, subject: string) =>
+    git(directory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", subject);
+  try {
+    git(root, "init", "-q", "-b", "main");
+    await writeFile(join(root, "README.md"), "Deterministic intent fixture.\n");
+    await writeFile(join(root, "package.json"), JSON.stringify({
+      name: "deterministic-intent-fixture", private: true, type: "module",
+    }, null, 2));
+    git(root, "add", "README.md", "package.json");
+    commit(root, "Initialize deterministic intent fixture");
+    const office = await openReturningRoom(adapter, new MemoryStore(), join(root, "workspace"),
+      join(root, "trees"), new FixtureSource(root));
+    room = office;
+    const [project] = await office.lookupProject("Fixture/company-delivery");
+    git(root, "remote", "add", "origin", canonicalGitHubUrl(project.fullName));
+
+    const ceo = await createReady(office, 0);
+    const researcher = await createReady(office, 1);
+    const engineer = await createReady(office, 2);
+    const quality = await createReady(office, 3);
+    await office.addProject(project, true, true);
+    await office.setPersonaProject(ceo.id, project.fullName, "write");
+    await office.setPersonaProject(researcher.id, project.fullName, "read");
+    await office.setPersonaProject(engineer.id, project.fullName, "write");
+    await office.setPersonaProject(quality.id, project.fullName, "write");
+    const setDepartment = async (agent: Agent, department: "research" | "engineering" | "quality") => {
+      const persona = office.state.personas!.find(item => item.id === agent.id)!;
+      await office.editPersona(persona.id, {
+        name: persona.name, artId: persona.artId, instructions: persona.profile.instructions,
+        workingStyle: persona.profile.workingStyle, specialties: persona.profile.specialties,
+        title: persona.profile.title, rank: persona.profile.rank,
+        characterDefinitionId: persona.characterDefinitionId ?? DEFAULT_CHARACTER_DEFINITION_ID,
+        homeDepartmentId: department, capabilities: [department],
+      });
+    };
+    await setDepartment(researcher, "research");
+    await setDepartment(engineer, "engineering");
+    await setDepartment(quality, "quality");
+    await office.setTeamConcurrency(3);
+    await office.setCompanyExperience("ceo", ceo.id);
+
+    await office.send(ceo.id, `Improve deterministic product intent in ${project.fullName}.`);
+    const source = office.state.tasks!.find(task => task.agentId === ceo.id && task.status === "running")!;
+    assert.equal(source.repositoryAccess, "edit");
+    await office.proposeTeamWork(ceo.id, { rationale: "Research, implement and verify one bounded improvement.", tasks: [
+      { brief: "Research deterministic intent normalization options.", departmentId: "research",
+        requiredCapabilities: ["research"], repositoryAccess: "read",
+        successCriteria: ["Record the chosen normalization rule and its tradeoff."] },
+      { brief: "Implement deterministic intent normalization.", departmentId: "engineering",
+        requiredCapabilities: ["engineering"], repositoryAccess: "edit", dependsOn: [1],
+        successCriteria: ["Normalize leading, trailing and repeated whitespace."] },
+      { brief: "Add a regression test for deterministic intent normalization.", departmentId: "quality",
+        requiredCapabilities: ["quality"], repositoryAccess: "edit", dependsOn: [2],
+        successCriteria: ["Verify the implementation against the agreed normalization behavior."] },
+    ] });
+    adapter.sessions.get(ceo.sessionId)!.emit({ ...event("session.idle"), taskId: source.id });
+    for (let attempt = 0; attempt < 300 && !office.state.meetings?.some(item => item.sourceTaskId === source.id); attempt++) await delay(10);
+    const meeting = office.state.meetings!.find(item => item.sourceTaskId === source.id)!;
+    const ownerFor = (text: string) => meeting.owners.find(owner => owner.task.includes(text));
+    const researchOwner = ownerFor("Research deterministic intent");
+    const engineeringOwner = ownerFor("Implement deterministic intent");
+    const qualityOwner = ownerFor("Add a regression test");
+    assert.equal(researchOwner?.agentId, researcher.id);
+    assert.equal(engineeringOwner?.agentId, engineer.id);
+    assert.equal(qualityOwner?.agentId, quality.id);
+    assert.equal(engineeringOwner?.dependsOn?.[0], researcher.id);
+    assert.equal(qualityOwner?.dependsOn?.[0], engineer.id);
+
+    const researchSession = adapter.sessions.get(researcher.sessionId)!;
+    const engineeringSession = adapter.sessions.get(engineer.sessionId)!;
+    const qualitySession = adapter.sessions.get(quality.sessionId)!;
+    for (let attempt = 0; attempt < 300 && !researchSession.sent.length; attempt++) await delay(10);
+    assert.equal(engineeringSession.sent.length, 0, "engineering waits for research evidence");
+    assert.equal(qualitySession.sent.length, 0, "quality waits for the engineering change");
+    const researchTask = office.state.tasks!.find(task => task.id === researchOwner!.taskId)!;
+    assert.equal(researchTask.repositoryAccess, "read");
+    assert.equal(researchTask.branch, undefined, "research remains read-only and does not create a delivery branch");
+    researchSession.emit({ ...event("assistant.message", {
+      content: "Research recommends trimming ends and collapsing internal whitespace; this preserves word boundaries.",
+    }), taskId: researchTask.id });
+    researchSession.emit({ ...event("session.idle"), taskId: researchTask.id });
+
+    for (let attempt = 0; attempt < 300 && !engineeringSession.sent.length; attempt++) await delay(10);
+    assert.ok(engineeringSession.sent.length, "engineering starts after the research task completes");
+    assert.equal(qualitySession.sent.length, 0);
+    const engineeringTask = office.state.tasks!.find(task => task.id === engineeringOwner!.taskId)!;
+    for (let attempt = 0; attempt < 500 && !engineeringTask.branch; attempt++) await delay(10);
+    assert.ok(engineeringTask.branch);
+    const engineeringGrant = await office.taskReviewGrant(engineeringTask.id, engineeringTask.branch);
+    assert.ok(engineeringGrant?.worktree);
+    await mkdir(join(engineeringGrant.worktree.path, "src"), { recursive: true });
+    await writeFile(join(engineeringGrant.worktree.path, "src/intent.js"),
+      "export function normalizeIntent(value) {\n  return value.trim().replace(/\\s+/g, \" \");\n}\n");
+    git(engineeringGrant.worktree.path, "add", "src/intent.js");
+    commit(engineeringGrant.worktree.path, "Implement deterministic intent normalization");
+    engineeringSession.emit({ ...event("assistant.message", {
+      content: "Implemented deterministic normalization with trimming and whitespace collapse.",
+    }), taskId: engineeringTask.id });
+    engineeringSession.emit({ ...event("session.idle"), taskId: engineeringTask.id });
+
+    for (let attempt = 0; attempt < 500 && !qualitySession.sent.length; attempt++) await delay(10);
+    assert.ok(qualitySession.sent.length, "quality starts after engineering completes");
+    const qualityTask = office.state.tasks!.find(task => task.id === qualityOwner!.taskId)!;
+    for (let attempt = 0; attempt < 500 && !qualityTask.branch; attempt++) await delay(10);
+    assert.ok(qualityTask.branch);
+    const qualityGrant = await office.taskReviewGrant(qualityTask.id, qualityTask.branch);
+    assert.ok(qualityGrant?.worktree);
+    await mkdir(join(qualityGrant.worktree.path, "test"), { recursive: true });
+    const qualityTestPath = join(qualityGrant.worktree.path, "test/intent.test.js");
+    await writeFile(qualityTestPath,
+      "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\n" +
+      "import { normalizeIntent } from \"../src/intent.js\";\n" +
+      "test(\"trims and collapses intent whitespace\", () => {\n" +
+      "  assert.equal(normalizeIntent(\"  deterministic   intent  \"), \"deterministic intent\");\n" +
+      "});\ntest(\"keeps empty intent empty\", () => assert.equal(normalizeIntent(\"  \"), \"\"));\n");
+    const qualityPreviewSource = join(qualityGrant.worktree.path, "src/intent.js");
+    await mkdir(join(qualityGrant.worktree.path, "src"), { recursive: true });
+    await writeFile(qualityPreviewSource, await readFile(join(engineeringGrant.worktree.path, "src/intent.js"), "utf8"));
+    const qualityEnvironment = { ...process.env };
+    delete qualityEnvironment.NODE_TEST_CONTEXT;
+    const verification = execFileSync(process.execPath, ["--test", "test/intent.test.js"], {
+      cwd: qualityGrant.worktree.path, encoding: "utf8", env: qualityEnvironment,
+    });
+    assert.match(verification, /# pass 2/, "quality runs both assertions against the engineering implementation");
+    await rm(qualityPreviewSource, { force: true });
+    await rm(join(qualityGrant.worktree.path, "src"), { recursive: true, force: true });
+    git(qualityGrant.worktree.path, "add", "test/intent.test.js");
+    commit(qualityGrant.worktree.path, "Verify deterministic intent normalization");
+    qualitySession.emit({ ...event("assistant.message", {
+      content: "Added a regression assertion for trimmed and collapsed intent whitespace.",
+    }), taskId: qualityTask.id });
+    qualitySession.emit({ ...event("session.idle"), taskId: qualityTask.id });
+
+    for (let attempt = 0; attempt < 600 && !office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree;
+      attempt++) await delay(10);
+    const integration = office.state.meetings!.find(item => item.id === meeting.id)?.integrationWorktree;
+    assert.ok(integration, "the CEO root receives one combined delivery after quality completes");
+    assert.equal(integration.branchCommits.length, 2);
+    assert.deepEqual((await readdir(join(integration.path, "src"))), ["intent.js"]);
+    assert.deepEqual((await readdir(join(integration.path, "test"))), ["intent.test.js"]);
+    assert.equal((await office.previewMeetingIntegration(meeting.id)).integrationReady, false);
+    await assert.rejects(office.publishMeetingIntegration(meeting.id), /no longer ready to publish/);
+
+    for (const owner of [engineeringOwner!, qualityOwner!]) {
+      const task = office.state.tasks!.find(item => item.id === owner.taskId)!;
+      const grant = await office.taskReviewGrant(task.id, task.branch);
+      assert.ok(grant);
+      const diff = await readWorktreeDiff(grant, task.branch!);
+      await office.reviewTask(task.id, "accepted", task.reviewCriteria!.map(() => "met" as const),
+        "The exact implementation or regression test is present.", randomUUID(), diff);
+    }
+    assert.equal((await office.previewMeetingIntegration(meeting.id)).integrationReady, true);
+
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await writeFile(join(bin, "git"), `#!/bin/sh
+if [ "$1" = "-C" ] && [ "$3" = "push" ]; then exit 0; fi
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+    await writeFile(join(bin, "gh"), `#!/bin/sh
+case "$2" in
+  list)
+    head=$("${realGit}" -C "$PWD" rev-parse HEAD) || exit 1
+    printf '[{"url":"https://github.com/${project.fullName}/pull/43","headRefOid":"%s","isCrossRepository":false}]' "$head"
+    ;;
+  create) exit 0 ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const previousPath = process.env.PATH;
+    process.env.PATH = `${bin}:${previousPath ?? ""}`;
+    try {
+      const published = await office.publishMeetingIntegration(meeting.id);
+      assert.equal(published?.pullRequestUrl, `https://github.com/${project.fullName}/pull/43`);
+      assert.ok(published?.commit);
+      assert.equal(git(published.path, "rev-parse", "HEAD^{tree}"), integration.mergedTree,
+        "publication contains exactly the human-reviewed engineering and quality branches");
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+    }
+  } finally {
+    await room?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("delegation with unavailable required capabilities waits with an explicit reason", async () => {
+  const adapter = new MockAdapter();
+  const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
+  try {
+    const manager = await createReady(room, 0);
+    await createReady(room, 1);
+    await room.send(manager.id, "Coordinate a secure review.");
+    const source = room.state.tasks!.find(task => task.agentId === manager.id && task.status === "running")!;
+    await room.proposeTeamWork(manager.id, { rationale: "Require a security specialist.",
+      tasks: [{ brief: "Review security controls.", requiredCapabilities: ["security"] }] });
+    const proposal = source.delegationProposals?.[0];
+    assert.ok(proposal);
+    adapter.sessions.get(manager.sessionId)!.emit(event("session.idle", { taskId: source.id }));
+    for (let attempt = 0; attempt < 100 && !proposal.waitingReason; attempt++) await delay(10);
+    assert.equal(proposal.status, "pending");
+    assert.match(proposal.waitingReason ?? "", /security capabilities/);
+    assert.equal(room.state.meetings?.length, 0);
+  } finally { await room.close(); }
 });
 
 test("atomic v1 backup supports rollback; unknown schema or invalid linkage cannot overwrite state", async () => {

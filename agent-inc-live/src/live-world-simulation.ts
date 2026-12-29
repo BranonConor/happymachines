@@ -3,6 +3,7 @@ import { deskPresence, visualBreakStage } from "../../agent-inc/game/desk-behavi
 import { assignLoungeSpots, routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { workstationDefinitionFor, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 import type { LiveWorldSceneState, SceneAgent } from "../../agent-inc/game/scene-state";
+import { officeSceneActivity, resolveOfficeBehavior } from "./office-behavior";
 import { projectWorldActivity, type WorldActivityIntent } from "./world-activity";
 import type { WorkstationActorProjection } from "./world-projection";
 
@@ -50,6 +51,20 @@ export function reconcileLiveWorldScene(
   scene.activeAgentSlots = shown.filter(({ actor }) => !!actor).map(({ slot }) => slot);
   const activity = shown.map(({ actor, workstationRecipeId }) => actor ? projectWorldActivity(actor, now, actor.activeTask,
     workstationDefinitionFor(environment, workstationRecipeId).activityKeywords) : null);
+  const behaviors = shown.map(({ slot, actor }, index) => {
+    const intent = activity[index];
+    if (!actor || !intent) return null;
+    const agent = scene.agents[slot]!;
+    const behavior = resolveOfficeBehavior(intent, agent.presentationBehavior, now);
+    agent.presentationBehavior = {
+      ...behavior.memory,
+      action: behavior.action,
+      overlay: behavior.overlay,
+      priority: behavior.priority,
+      fallbackUsed: behavior.fallbackUsed,
+    };
+    return behavior;
+  });
   const presence = shown.map(({ actor }, index) => {
     if (!actor) return null;
     const projected = activity[index]?.presence;
@@ -80,14 +95,15 @@ export function reconcileLiveWorldScene(
       agent.route = [];
       agent.taskId = undefined;
       agent.activity = undefined;
+      delete agent.presentationBehavior;
       agent.state = "idle";
       agent.deskIdle = false;
       return;
     }
+    const behavior = behaviors[workstationIndex];
     const projectedPresence = activity[workstationIndex]?.presence;
-    agent.activity = !actor.meetingTurn && activity[workstationIndex]?.characterCue === "celebrating" ? "celebrating" :
-      projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked"
-        ? projectedPresence : undefined;
+    const intent = activity[workstationIndex];
+    agent.activity = behavior && intent ? officeSceneActivity(intent, behavior, !!actor.meetingTurn) : undefined;
     const busy = !!actor.meetingTurn || projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
     const destination = (breakKind[workstationIndex] === "coffee" ? coffeeSpots[workstationIndex] :
       breakKind[workstationIndex] === "lounge" ? loungeSpots[workstationIndex] : null) ?? deskDestination;
@@ -147,6 +163,7 @@ export function reconcileLiveWorldScene(
     agent.route = [];
     agent.taskId = undefined;
     agent.activity = undefined;
+    delete agent.presentationBehavior;
     agent.state = "idle";
     agent.deskIdle = false;
   }

@@ -12,6 +12,7 @@ import type { ModelProfile } from "./providers.js";
 import type { ProgressEvent } from "./progression.js";
 import type { ResumeLedger } from "../shared/agent-resume.js";
 import type { Objective } from "../shared/hackathon.js";
+import type { CompanyCapability, DepartmentId } from "../shared/company-organization.js";
 export type RepositoryRequest = { id: string; repoHint: string; purpose: string; scope: "read" | "edit";
   configuredProject?: string;
   status?: "resolving" | "review" | "cloning" | "error"; candidates?: RemoteRepository[];
@@ -20,19 +21,26 @@ export type UsageSummary = { status: "ready" | "partial" | "unavailable"; measur
 export const MAX_AGENTS = 16;
 /** One manager plus the largest team that can fit in the office. */
 export const MAX_TEAM_DELEGATION_TASKS = MAX_AGENTS - 1;
+/** Provisioning can add at most two workers to one root goal. */
+export const MAX_PROVISIONED_AGENTS_PER_ROOT = 2;
+/** Provisioned workers with queued or active work are bounded across the office. */
+export const MAX_ACTIVE_PROVISIONED_AGENTS = 4;
 /** Latest room state schema; migrations and the saved-state type advance together. */
-export const CURRENT_ROOM_SCHEMA_VERSION = 43 as const;
+export const CURRENT_ROOM_SCHEMA_VERSION = 45 as const;
 export type PersonaMemory = { id: string; text: string; provenance: string; approvedAt: number };
 export type AgentPersona = {
   id: string; name: string; artId: number; appearanceId?: string; characterDefinitionId?: string; createdAt: number; updatedAt: number;
   setupCompleted: boolean;
   profile: { instructions: string; workingStyle: string; specialties: string[]; title: string; rank: string };
+  /** Descriptive assignment hints; they never grant repository or provider access. */
+  homeDepartmentId?: DepartmentId; capabilities?: CompanyCapability[];
   memories: PersonaMemory[];
   /** Active outgoing connections restrict delegation; no active connections permit eligible coworkers. */
   teamMemberIds?: string[];
   repositoryPolicies?: { fullName: string; read: boolean; write?: boolean; excluded: boolean }[];
 };
 export type NewAgentProfile = { name?: string; workingStyle?: string; instructions?: string;
+  homeDepartmentId?: DepartmentId; capabilities?: CompanyCapability[];
   project?: { fullName: string; access: "read" | "edit" } };
 export type AgentTaskStatus = "running" | "completed" | "cancelled" | "failed" | "interrupted";
 export type AgentTaskReviewVersion = { contentFingerprint: string; headCommit: string };
@@ -68,7 +76,8 @@ export type AgentWorkItem = { id: string; agentId: string; assignmentId: string;
   orchestrationStopPending?: boolean;
   /** Number of focused manager follow-up handoffs used for this original request. */
   autonomousFollowUpsUsed?: 0 | 1 | 2 | 3 };
-export type AgentDelegationTask = { brief: string; suggestedAgentId?: string;
+export type AgentDelegationTask = { brief: string; suggestedAgentId?: string; departmentId?: DepartmentId;
+  requiredCapabilities?: CompanyCapability[];
   /** Explicit outcomes the teammate can use to guide work and later review. */
   successCriteria?: string[];
   /** Narrow the repository access inherited from the manager's task. */
@@ -269,8 +278,10 @@ export type Agent = {
   creationRequestId?: string;
   /** Hash of the normalized create request; prevents reusing an ID for different input. */
   creationRequestFingerprint?: string;
+  /** Provisioned identity provenance and per-root idempotency slot; never implies repository access. */
+  provisioning?: { rootWorkItemId: string; ordinal: number };
   /** Provider session bootstrap is asynchronous; the agent remains visible while it starts. */
-  sessionStartup?: "starting" | "failed";
+  sessionStartup?: "starting" | "failed" | "deferred";
   /** Connection state of this process's live provider session; reset when the server starts. */
   sessionConnection?: "starting" | "ready" | "failed" | "paused";
   /** False while the dedicated scratch directory is being created; older saved agents are ready by default. */
@@ -306,7 +317,12 @@ export type ProviderReconnectPreset = "quick" | "steady" | "patient";
 export type QueuedPrompt = { agentId: string; assignmentId: string; requestId: string; prompt: string; createdAt: number;
   /** Delivery may have reached the provider before a crash or connection failure. Never replay it automatically. */
   deliveryState?: "needs-review"; recoveryTaskId?: string; deliveryError?: string };
-export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | typeof CURRENT_ROOM_SCHEMA_VERSION; personas?: AgentPersona[]; assignments?: Assignment[];
+export type CompanyExperience = "legacy" | "ceo";
+export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | typeof CURRENT_ROOM_SCHEMA_VERSION;
+  companyExperience?: CompanyExperience; ceoAgentId?: string;
+  /** Explicit CEO-only worker provisioning; omitted and migrated values mean disabled. */
+  companyProvisioningEnabled?: boolean;
+  personas?: AgentPersona[]; assignments?: Assignment[];
   tasks?: AgentTask[];
   workItems?: AgentWorkItem[];
   /** User messages waiting for an agent's active or starting turn to finish. */

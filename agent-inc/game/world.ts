@@ -715,6 +715,8 @@ export type World = {
   setUpgrades: (ids: readonly string[]) => void;
   render: (elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme?: boolean) => void;
   focusAgent: (index: number | null) => void;
+  focusZone: (point: Point) => void;
+  fitCampus: () => void;
   setCameraTilt: (amount: number) => void;
   setAgentPersona: (index: number, persona: CharacterAppearanceRef) => void;
   setAgentCharacterArt: (index: number, art: AuthoredCharacterArt | null) => void;
@@ -2476,6 +2478,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let pointerTravel = 0;
   let selectedAgent: number | null = null;
   let focusIndex: number | null = null;
+  let zoneFocus: Point | null = null;
   let focusCameraPanned = false;
   let focusBlend = 0;
   let focusedZoom = cameraInteraction.zoom.focused;
@@ -2662,7 +2665,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const dy = event.clientY - previousY;
     pointerTravel += Math.hypot(dx, dy);
     if (interaction && pointerTravel <= 5) return;
-    if (focusIndex !== null) focusCameraPanned = true;
+    if (focusIndex !== null || zoneFocus) {
+      focusCameraPanned = true;
+      zoneFocus = null;
+    }
     interaction?.onAgentHover(null, event.clientX, event.clientY);
     interaction?.onSpriteHover?.(null, event.clientX, event.clientY, null);
     interaction?.onDeskHover?.(null, "chair", chairInteraction.affordance, event.clientX, event.clientY, null, null, null);
@@ -2706,6 +2712,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const current = focusIndex !== null ? focusedZoom : zoom;
     const next = THREE.MathUtils.clamp(current * (event.deltaY > 0 ? 0.9 : 1.1),
       cameraInteraction.zoom.minimum, cameraInteraction.zoom.maximum);
+    zoneFocus = null;
     if (focusIndex !== null) focusedZoom = next;
     else zoom = next;
   };
@@ -2798,9 +2805,39 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       }
       if (next !== null) returningView = null;
       if (next !== null && next !== selectedAgent) focusedZoom = cameraInteraction.zoom.focused;
+      zoneFocus = null;
       focusCameraPanned = false;
       selectedAgent = next;
       focusIndex = selectedAgent;
+    },
+    focusZone(point) {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) {
+        throw new RangeError("Campus focus requires finite world coordinates.");
+      }
+      if (!zoneFocus && selectedAgent === null && !viewBeforeFocus) {
+        viewBeforeFocus = { panX, panZ, zoom };
+      }
+      zoneFocus = {
+        x: THREE.MathUtils.clamp(point.x, -cameraInteraction.focus.panBounds[0], cameraInteraction.focus.panBounds[0]),
+        z: THREE.MathUtils.clamp(point.z, -cameraInteraction.focus.panBounds[1], cameraInteraction.focus.panBounds[1]),
+      };
+      focusIndex = null;
+      selectedAgent = null;
+      returningView = null;
+      focusedZoom = cameraInteraction.zoom.focused;
+      focusCameraPanned = false;
+    },
+    fitCampus() {
+      zoneFocus = null;
+      focusIndex = null;
+      selectedAgent = null;
+      viewBeforeFocus = null;
+      returningView = null;
+      focusCameraPanned = false;
+      panX = 0;
+      panZ = 0;
+      zoom = THREE.MathUtils.clamp(1, cameraInteraction.zoom.minimum, cameraInteraction.zoom.maximum);
+      focusedZoom = cameraInteraction.zoom.focused;
     },
     projectDesk(index) {
       const desk = stationPlacements.find(placement => placement.slot === index)?.position;
@@ -3251,7 +3288,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         speck.position.y = 2.2 + (reducedMotion ? 0 : Math.sin(animationTime * 1.2 + i * 2.1) * 0.15);
         speck.visible = busy || i % 3 === 0;
       });
-      if (focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) && !focusCameraPanned) {
+      if (zoneFocus && !focusCameraPanned) {
+        const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
+        panX = THREE.MathUtils.lerp(panX, zoneFocus.x, easing);
+        panZ = THREE.MathUtils.lerp(panZ, zoneFocus.z, easing);
+        zoom = THREE.MathUtils.lerp(zoom, focusedZoom, easing);
+      } else if (focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) && !focusCameraPanned) {
         const agent = agentMeshes[focusIndex].group.position;
         const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
         panX = THREE.MathUtils.lerp(panX, THREE.MathUtils.clamp(agent.x + cameraInteraction.focus.horizontalOffset,

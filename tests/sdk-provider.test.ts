@@ -296,6 +296,8 @@ test("unsigned SDK delegation waits for an explicit retry after restart, then ca
             const delegationTool = input.tools?.find(tool => tool.function?.name === "propose_team_work");
             assert.ok(delegationTool);
             assert.match(delegationTool.function?.description ?? "", /successCriteria/i);
+            assert.match(delegationTool.function?.description ?? "", /departmentId/i);
+            assert.match(delegationTool.function?.description ?? "", /requiredCapabilities/i);
             streamModelReply(response, model, { tool_calls: [{ index: 0, id: toolCallId, type: "function",
               function: { name: "propose_team_work", arguments: JSON.stringify({
                 rationale: "Find the orientation location and have a teammate check the directions.",

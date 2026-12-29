@@ -130,7 +130,7 @@ function noticeForTask(task: WorldTaskActivitySnapshot, keywords: WorkstationAct
   if (latestEvent) {
     const cue = TASK_EVENT_CUE[latestEvent.type];
     if (cue === "tool") return noticeForLabel(latestEvent.summary, keywords);
-    if (cue !== "ignore") return cue;
+    if (cue && cue !== "ignore") return cue;
   }
   // A running task between tool calls is waiting on the model. Historical
   // completed tools are useful in the transcript, but not as current scene state.
@@ -167,6 +167,9 @@ export function projectWorldActivity(actor: WorldActorActivitySnapshot,
         return { presence: "blocked", workstationNotice: "blocked", recoveryCue };
       }
       if (task.status === "completed") {
+        if (task.needsHumanAttention) {
+          return { presence: "waiting", workstationNotice: "review", recoveryCue: null };
+        }
         // Celebration is temporary; the task's own review remains visible.
         const expiresAt = endedAt === undefined ? undefined : endedAt + 6_000;
         if (endedAt !== undefined && expiresAt !== undefined && now >= endedAt && now < expiresAt) {

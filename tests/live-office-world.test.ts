@@ -303,7 +303,7 @@ test("every authored environment pack runs through the shared world simulation",
     "happymachines.six-seat-studio-lounge", "happymachines.twelve-seat-lounge",
   ]);
   assert.deepEqual(environments.filter(environment => environment.wallSconceRecipeId)
-    .map(environment => environment.wallSconceRecipeId), Array(5).fill("happymachines.classic-wall-sconce"));
+    .map(environment => environment.wallSconceRecipeId), Array(6).fill("happymachines.classic-wall-sconce"));
   assert.deepEqual([...new Set(environments.map(environment => environment.wallTrimRecipeId).filter(Boolean))].sort(), [
     "happymachines.mist-wall-trim", "happymachines.pine-wall-trim", "happymachines.warm-wall-trim",
   ]);
@@ -560,7 +560,8 @@ test("reconciled task activity keeps a stale idle actor at work rather than on b
   actor.activeTask = { ...projectedTask, status: "completed", completedAt: 201_003, needsHumanAttention: true };
   const completed = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 201_003).get(0);
   assert.equal(completed?.presence, "waiting");
-  assert.equal(completed?.characterCue, "celebrating");
+  assert.equal(completed?.workstationNotice, "review");
+  assert.equal(completed?.characterCue, undefined, "review attention takes priority over celebration");
   assert.equal(scene.agents[0]?.taskId, undefined);
   const review = reconcileLiveWorldScene(scene, placements, occupied, LIVE_OFFICE_ENVIRONMENT, 207_003).get(0);
   assert.equal(review?.workstationNotice, "review");
@@ -572,6 +573,29 @@ test("reconciled task activity keeps a stale idle actor at work rather than on b
   assert.deepEqual(scene.agents[0]?.target, LIVE_OFFICE_ENVIRONMENT.coffee!.breakSpots[0],
     "ordinary idle breaks resume after work is cleared");
   assert.deepEqual(snapshot, before, "animation cannot change provider or task state");
+});
+
+test("live scene reconciliation attaches the pure behavior rule without changing the saved task", () => {
+  const task: AgentTask = {
+    id: "behavior-task", agentId: "worker", assignmentId: "assignment", userMessageId: "prompt",
+    goal: "Run the configured checks", status: "running", startedAt: 1_000, updatedAt: 2_000,
+    traceIds: [], trace: [],
+    events: [{ id: "checks-started", sequence: 1, type: "verification.started", occurredAt: 2_000,
+      summary: "Run the configured checks." }],
+  };
+  const snapshot: WorldProjectionRoom = {
+    agents: [{ id: "worker", sessionId: "session", assignmentId: "assignment", phase: "working",
+      activity: "Running checks", archived: false, deskIndex: 0, createdAt: 1_000, updatedAt: 2_000 }],
+    tasks: [task],
+  };
+  const before = structuredClone(snapshot);
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const placements = projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT);
+  reconcileLiveWorldScene(scene, placements, [], LIVE_OFFICE_ENVIRONMENT, 2_100);
+
+  assert.equal(scene.agents[0]?.presentationBehavior?.activeRuleId, "activity.verification");
+  assert.equal(scene.agents[0]?.activity, "working");
+  assert.deepEqual(snapshot, before, "behavior resolution cannot mutate durable room state");
 });
 
 test("a stale workstation recipe falls back without taking down live agent activity", () => {
