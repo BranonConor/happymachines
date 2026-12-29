@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 
 import { loadEnvironmentDefinition, LIVE_OFFICE_ENVIRONMENT, validateEnvironmentDefinition, validateEnvironmentAssetReferences, type WorldEnvironmentDefinition } from "./environment-content";
-import { inspectEnvironmentPackManifest, loadEnvironmentPacks, type EnvironmentPackIssue, type EnvironmentPackSource } from "./environment-packs";
+import { loadEnvironmentPacks, type EnvironmentPackIssue, type EnvironmentPackSource } from "./environment-packs";
+import { validateCatalog, type CatalogValidationRequest, type CatalogValidationResult } from "./environment-catalog-validation";
 import { ENVIRONMENT_ASSET_REGISTRY } from "./asset-registry";
 import { environmentNavigationIssues } from "./live-layout";
 import { ACTIVE_ENVIRONMENT_KEY, ACTIVATE_ENVIRONMENT_KEY, CUSTOM_ENVIRONMENT_INDEX_KEY,
@@ -66,6 +67,49 @@ const manifestLoader = Object.values(manifestLoaders)[0];
 const environmentLoadCache = new Map<string, Promise<WorldEnvironmentDefinition | undefined>>();
 let catalogCache: Promise<WorldEnvironmentCatalog> | undefined;
 
+class CatalogWorkerUnavailable extends Error {}
+
+async function validateCatalogOffThread(request: CatalogValidationRequest): Promise<CatalogValidationResult> {
+  if (typeof Worker === "undefined") return validateCatalog(request);
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL("./environment-catalog-worker.ts", import.meta.url), { type: "module" });
+  } catch (error) {
+    console.warn("Room catalog validation worker unavailable; validating on the main thread.", error);
+    return validateCatalog(request);
+  }
+  try {
+    return await new Promise<CatalogValidationResult>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new CatalogWorkerUnavailable("Room catalog validation worker timed out.")), 30_000);
+      worker.onmessage = (event: MessageEvent<{ result?: CatalogValidationResult; error?: string }>) => {
+        clearTimeout(timeout);
+        if (event.data.error) reject(new Error(event.data.error));
+        else if (event.data.result) resolve(event.data.result);
+        else reject(new CatalogWorkerUnavailable("Room catalog validation worker returned no result."));
+      };
+      worker.onerror = event => {
+        clearTimeout(timeout);
+        reject(new CatalogWorkerUnavailable(event.message || "Room catalog validation worker failed."));
+      };
+      worker.onmessageerror = () => {
+        clearTimeout(timeout);
+        reject(new CatalogWorkerUnavailable("Room catalog validation worker returned an unreadable message."));
+      };
+      try { worker.postMessage(request); }
+      catch (error) {
+        clearTimeout(timeout);
+        reject(new CatalogWorkerUnavailable(`Room catalog validation worker could not start: ${String(error)}`));
+      }
+    });
+  } catch (error) {
+    if (!(error instanceof CatalogWorkerUnavailable)) throw error;
+    console.warn("Room catalog validation worker unavailable; validating on the main thread.", error);
+    return validateCatalog(request);
+  } finally {
+    worker.terminate();
+  }
+}
+
 async function loadRuntimeEnvironment(id?: string): Promise<WorldEnvironmentCatalog | WorldEnvironmentDefinition | undefined> {
   if (typeof fetch !== "function") return undefined;
   try {
@@ -78,9 +122,9 @@ async function loadRuntimeEnvironment(id?: string): Promise<WorldEnvironmentCata
       return loadEnvironmentPacks([{ fileName: `${id}.json`, content: payload.environment }])[0];
     }
     if (!Array.isArray(payload.environments)) return undefined;
-    const definitions = payload.environments.map(value => loadEnvironmentPacks([
-      { fileName: `${(value as { id?: string }).id}.json`, content: value },
-    ])[0]);
+    const result = await validateCatalogOffThread({ kind: "runtime", environments: payload.environments });
+    if (result.kind !== "runtime") throw new Error("Unexpected room catalog validation result.");
+    const definitions = result.definitions;
     const byId = new Map(definitions.map(definition => [definition.id, definition]));
     if (!byId.has(LIVE_OFFICE_ENVIRONMENT.id)) byId.set(LIVE_OFFICE_ENVIRONMENT.id, LIVE_OFFICE_ENVIRONMENT);
     const defaultEnvironment = (typeof payload.defaultEnvironmentId === "string" && byId.get(payload.defaultEnvironmentId)) || LIVE_OFFICE_ENVIRONMENT;
@@ -172,7 +216,9 @@ export function loadWorldEnvironmentCatalog(): Promise<WorldEnvironmentCatalog> 
         loadIssues.push({ fileName: "world-content-manifest.json",
           message: `Could not load the environment manifest: ${error instanceof Error ? error.message : "temporary load failure"}.` });
       }
-      const inspection = inspectEnvironmentPackManifest(manifestSource, packSources);
+      const result = await validateCatalogOffThread({ kind: "bundled", manifest: manifestSource, sources: packSources });
+      if (result.kind !== "bundled") throw new Error("Unexpected room catalog validation result.");
+      const inspection = result.inspection;
       const byId = new Map<string, WorldEnvironmentDefinition>();
       for (const definition of inspection.definitions) {
         if (byId.has(definition.id)) throw new Error(`Environment ID is registered more than once: ${definition.id}`);
