@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { build } from "vite";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
+import { inspectEnvironmentPackManifest } from "../agent-inc/game/environment-packs";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -22,6 +23,12 @@ test("production office remains interactive across drawers and a 16-agent night 
   const now = new Date();
   now.setHours(16, 59, 0, 0);
   const timestamp = now.getTime();
+  const directory = "agent-inc/game/environments";
+  const sources = await Promise.all((await readdir(directory)).filter(name => name.endsWith(".json")).sort()
+    .map(async fileName => ({ fileName, content: await readFile(join(directory, fileName), "utf8") })));
+  const catalog = inspectEnvironmentPackManifest(await readFile("agent-inc/game/world-content-manifest.json", "utf8"), sources);
+  const catalogStatuses: number[] = [];
+  const workers: string[] = [];
   const fixture = {
     schemaVersion: 44, revision: 1, workspace: "/tmp/fixture", connected: true, error: null,
     providerEntry: "complete", providerEntryGeneration: 0, modelProfiles: [],
@@ -46,12 +53,21 @@ test("production office remains interactive across drawers and a 16-agent night 
     const errors: string[] = [];
     const mutations: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
+    page.on("worker", worker => workers.push(worker.url()));
     await page.addInitScript(`
       window.EventSource = class { onmessage = null; addEventListener() {} close() {} };
       if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
       window.__longTasks = [];
       new PerformanceObserver(list => window.__longTasks.push(...list.getEntries().map(entry =>
         ({ start: entry.startTime, duration: entry.duration })))).observe({ type: "longtask", buffered: true });
+      window.__frameIntervals = [];
+      let previousFrame;
+      function recordFrame(time) {
+        if (previousFrame !== undefined) window.__frameIntervals.push(time - previousFrame);
+        previousFrame = time;
+        requestAnimationFrame(recordFrame);
+      }
+      requestAnimationFrame(recordFrame);
     `);
     await context.route("**/*", async route => {
       const request = route.request();
@@ -59,6 +75,11 @@ test("production office remains interactive across drawers and a 16-agent night 
       if (url.origin !== "http://office.test") return route.abort("blockedbyclient");
       if (request.method() !== "GET") mutations.push(url.pathname);
       if (url.pathname === "/api/state") return route.fulfill({ json: fixture });
+      if (url.pathname === "/api/environment-packs") {
+        catalogStatuses.push(200);
+        return route.fulfill({ json: { environments: catalog.definitions, issues: catalog.issues,
+          defaultEnvironmentId: catalog.defaultEnvironmentId } });
+      }
       if (url.pathname === "/api/connections") return route.fulfill({ json: [] });
       if (url.pathname === "/api/search-capability") return route.fulfill({
         json: { available: false, reason: "Synthetic fixture" },
@@ -91,6 +112,7 @@ test("production office remains interactive across drawers and a 16-agent night 
     await session.send("Profiler.setSamplingInterval", { interval: 1000 });
     await session.send("Profiler.start");
     await page.evaluate(() => { (window as unknown as { __longTasks: unknown[] }).__longTasks = []; });
+    await page.evaluate(() => { (window as unknown as { __frameIntervals: number[] }).__frameIntervals = []; });
     now.setHours(17, 0, 0, 0);
     await page.clock.setFixedTime(now);
     try {
@@ -98,6 +120,8 @@ test("production office remains interactive across drawers and a 16-agent night 
         t.diagnostic(`drawer cycle ${iteration + 1}`);
         await page.getByRole("button", { name: "Open Overview" }).click();
         const overview = page.getByRole("complementary", { name: "Overview" });
+        await overview.getByRole("tab", { name: "Settings", exact: true }).click();
+        await overview.getByRole("combobox", { name: "Office world" }).waitFor();
         await overview.getByRole("button", { name: "Close Overview" }).click({ timeout: 10_000 });
         await page.getByRole("button", { name: /Manage agents/ }).click();
         await page.getByRole("button", { name: /Open Agent 0 conversation/ }).click();
@@ -133,8 +157,16 @@ test("production office remains interactive across drawers and a 16-agent night 
     }
     const longTasks = await page.evaluate(() =>
       (window as unknown as { __longTasks: { start: number; duration: number }[] }).__longTasks);
+    const intervals = await page.evaluate(() =>
+      (window as unknown as { __frameIntervals: number[] }).__frameIntervals);
+    const sortedIntervals = [...intervals].sort((a, b) => a - b);
     t.diagnostic(`Chrome ${browser.version()}; ${renderer}; four drawer cycles, ` +
-      `${longTasks.length} long tasks, maximum ${Math.max(0, ...longTasks.map(task => task.duration)).toFixed(1)} ms`);
+      `${longTasks.length} long tasks, maximum ${Math.max(0, ...longTasks.map(task => task.duration)).toFixed(1)} ms; ` +
+      `largest ${JSON.stringify([...longTasks].sort((a, b) => b.duration - a.duration).slice(0, 5))}; ` +
+      `${intervals.length} frame intervals, p95 ${(sortedIntervals[Math.floor(sortedIntervals.length * .95)] ?? 0).toFixed(1)} ms, ` +
+      `max ${Math.max(0, ...intervals).toFixed(1)} ms; catalog statuses ${JSON.stringify(catalogStatuses)}; workers ${JSON.stringify(workers)}`);
+    assert.ok(catalogStatuses.includes(200));
+    assert.ok(workers.some(url => url.includes("environment-catalog-worker")));
     assert.ok(longTasks.every(task => task.duration < 3_000), "no multi-second route-planning stall during drawer cycles");
     assert.deepEqual(mutations, []);
     assert.deepEqual(errors, []);
