@@ -10,6 +10,12 @@ const env = livingCampusDraft();
 const params = new URLSearchParams(location.search);
 const hour = Number(params.get("hour") ?? "16");
 const close = params.get("view") === "close";
+const architecture = params.get("set") === "architecture";
+if (architecture) {
+  const header = document.querySelector("header");
+  if (!header) throw new Error("Missing review label.");
+  header.textContent = "ISOLATED REVIEW · not a room or approval | Left to right: screen, pier, window, planter · approved character and desk";
+}
 const root = document.getElementById("stage");
 if (!root) throw new Error("Missing review stage.");
 const scene = new THREE.Scene();
@@ -96,9 +102,17 @@ async function characterReference() {
   mesh.customDepthMaterial = createNormalizedSpriteDepthMaterial(texture);
   scene.add(mesh);
 }
-void Promise.all([
+const assets = architecture ? [
+  sprite("candidates/architecture/campus-architecture-screen-pilot-01.png", 128, 128, [64, 117], 2.2, -4.8),
+  sprite("candidates/architecture/campus-architecture-pier-pilot-01.png", 128, 128, [64, 117], 2.2, -2.8),
+  sprite("candidates/architecture/campus-architecture-window-pilot-01.png", 128, 128, [64, 114], 2.2, 1.6),
+  sprite("candidates/architecture/campus-architecture-planter-pilot-01.png", 128, 128, [64, 114], 2.2, 4.3),
+] : [
   sprite("candidates/plants/campus-pixellab-landmark-tree-review-01.png", 128, 128, [64, 115], 3.2, -2.3),
   sprite("plants/office-monstera-01.png", 109, 117, [54.5, 114], 1.52, 2.3),
+];
+void Promise.all([
+  ...assets,
   sprite("candidates/furniture/studio-oak-desk-review-02.png", 80, 70, [40, 54], 1.2, 0),
   characterReference(),
 ]).then(() => {

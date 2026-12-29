@@ -99,13 +99,15 @@ test("isolated asset fit evidence uses the shared world lighting and camera", {
       const contentType = ({ ".html": "text/html", ".js": "text/javascript", ".png": "image/png" } as Record<string, string>)[extname(file)];
       return route.fulfill({ contentType: contentType ?? "application/octet-stream", body: await readFile(file) });
     });
-    for (const view of ["overview", "close"]) {
-      for (const hour of [8, 16, 20]) {
-        await page.goto(`http://campus.test/tests/fixtures/campus-asset-fit.html?view=${view}&hour=${hour}`);
-        await page.waitForFunction(() => document.documentElement.dataset.ready === "true" || !!document.documentElement.dataset.error,
-          undefined, { timeout: 30_000 });
-        assert.equal(await page.locator("html").getAttribute("data-error"), null);
-        await page.screenshot({ path: join(evidence, `${view}-${hour}.png`) });
+    for (const set of ["tree", "architecture"]) {
+      for (const view of ["overview", "close"]) {
+        for (const hour of [8, 16, 20]) {
+          await page.goto(`http://campus.test/tests/fixtures/campus-asset-fit.html?set=${set}&view=${view}&hour=${hour}`);
+          await page.waitForFunction(() => document.documentElement.dataset.ready === "true" || !!document.documentElement.dataset.error,
+            undefined, { timeout: 30_000 });
+          assert.equal(await page.locator("html").getAttribute("data-error"), null);
+          await page.screenshot({ path: join(evidence, `${set}-${view}-${hour}.png`) });
+        }
       }
     }
     assert.deepEqual(errors, []);

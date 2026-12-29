@@ -1988,3 +1988,47 @@ The passing design was promoted with
 `scripts/approve-character-sheet-candidate.mjs`. Promotion enables authored
 character-pack use only; no completed pack, runtime mapping, or agent
 assignment was added.
+
+# Campus architecture component pilot — 2026-12-29
+
+- One PixelLab `create_1_direction_object` call, object
+  `bfef49d6-88d4-4c77-a5b1-51e3c86f75a6`, job
+  `848351a8-19a0-498c-a4f4-e2e3f4fad71b`, 128×128, sidescroller,
+  four indexed review frames, no image input, no provided seed, 10
+  subscription generations total. Nothing was selected on the provider or
+  approved for a room. The pre-call balance was 1,772.20; the post-call
+  balance was 1,762.20 subscription generations and $0 purchased credits.
+- Common exact prompt: “An individual modular architectural element for an
+  original warm modern studio campus, neutral unlit crisp pixel art, front
+  facing low-oblique HD-2D sprite. Isolated transparent background, no
+  ground or cast shadow, no people, no furniture, no text. Warm stone,
+  honey oak and charcoal metal, selective outline, simple readable
+  clustered shading. Each numbered object is a separate component, not a
+  room or complete building.” The four exact item prompts are in their
+  respective manifest entries.
+- Palette, sampled from approved Copper character art, completion cue and
+  Studio oak desk: `#153428`, `#1c412c`, `#234d31`, `#526052`, `#4fa03b`,
+  `#7ba965`, `#393537`, `#5b462f`, `#6f483a`, `#917051`, `#af967d`,
+  `#d4be9d`, `#f3e6c2` (`max_colors=13`). No concept image or external
+  reference was sent.
+- Unchanged PNG SHA-256, frame index and visible inclusive bounds:
+  - screen, 0, `[16,12,111,117]`:
+    `8e8d476cfb55b115801b41c52834cb67d039afeb9e4882138e0558964bc7f689`
+  - pier, 1, `[44,12,83,117]`:
+    `4e94e3bf6af08268e52e5435aa4332723f6370a9d3421fadb2eafae6610fe481`
+  - window, 2, `[29,13,98,114]`:
+    `4d4acfc98ac1bc46eb192fa97097eb014e478c56139a5b0dfc0c1b3ef99e03e0`
+  - planter, 3, `[11,76,116,114]`:
+    `5088e82bd0c893e9387e7ba4baf7af21f35f101318580b1ce6e516dd8883f9d4`
+- All four use binary alpha and have zero opaque off-palette pixels. The
+  screen and window contain transparent openings; verify their actual
+  geometry, scale, texture density, joins and occlusion before any use.
+  Anchors remain unset in the manifest. The comparison fixture uses
+  provisional anchors `[64,117]`, `[64,117]`, `[64,114]`, `[64,114]`
+  respectively and a 2.2-unit canvas height; none is approved.
+  `pxl trace` reported 100% fidelity for each image. Lint reported isolated
+  low-contrast color marks: screen 30, pier 40, planter 23; the window was
+  clean under these rules. These are warnings, not evidence that every
+  flagged mark is erroneous. The pier has a strong baked vertical light
+  gradient, and the planter is a flat wall, not a complete planted bed.
+  No automatic repainting was performed.

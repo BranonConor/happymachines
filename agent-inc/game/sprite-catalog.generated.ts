@@ -675,6 +675,82 @@ export const SPRITE_CATALOG = [
     "sha256": "8d1f53f0a4a0f51db7399bc2776ac74eb7945097fb050d3a9096023de9ccbaf9"
   },
   {
+    "id": "campus-architecture-pier-pilot-01",
+    "file": "candidates/architecture/campus-architecture-pier-pilot-01.png",
+    "width": 128,
+    "height": 128,
+    "category": "architecture",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "4e94e3bf6af08268e52e5435aa4332723f6370a9d3421fadb2eafae6610fe481",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_1_direction_object; 128x128; sidescroller; four indexed items; palette 13 colors; object bfef49d6-88d4-4c77-a5b1-51e3c86f75a6; frame 1; 10 generations total",
+      "jobId": "848351a8-19a0-498c-a4f4-e2e3f4fad71b",
+      "prompt": "One isolated modern pavilion masonry pier: rectangular warm cream stone column with a dark charcoal metal cap and base, upright straight-on front elevation, neutral shading, no ground or cast shadow.",
+      "createdAt": "2026-12-29T23:53:23.384Z"
+    }
+  },
+  {
+    "id": "campus-architecture-planter-pilot-01",
+    "file": "candidates/architecture/campus-architecture-planter-pilot-01.png",
+    "width": 128,
+    "height": 128,
+    "category": "architecture",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "5088e82bd0c893e9387e7ba4baf7af21f35f101318580b1ce6e516dd8883f9d4",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_1_direction_object; 128x128; sidescroller; four indexed items; palette 13 colors; object bfef49d6-88d4-4c77-a5b1-51e3c86f75a6; frame 3; 10 generations total",
+      "jobId": "848351a8-19a0-498c-a4f4-e2e3f4fad71b",
+      "prompt": "One isolated landscape architecture element: low rectangular warm stone planter retaining wall with a simple cap and subtle joint pattern, no plants, no dirt, no ground or cast shadow, upright front elevation.",
+      "createdAt": "2026-12-29T23:53:24.741Z"
+    }
+  },
+  {
+    "id": "campus-architecture-screen-pilot-01",
+    "file": "candidates/architecture/campus-architecture-screen-pilot-01.png",
+    "width": 128,
+    "height": 128,
+    "category": "architecture",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "8e8d476cfb55b115801b41c52834cb67d039afeb9e4882138e0558964bc7f689",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_1_direction_object; 128x128; sidescroller; four indexed items; palette 13 colors; object bfef49d6-88d4-4c77-a5b1-51e3c86f75a6; frame 0; 10 generations total",
+      "jobId": "848351a8-19a0-498c-a4f4-e2e3f4fad71b",
+      "prompt": "One isolated modular architectural screen: tall rectangular honey oak vertical timber slats within a slim charcoal frame, upright straight-on front elevation, open spaces transparent, no backdrop, no ground, no light effects.",
+      "createdAt": "2026-12-29T23:53:22.692Z"
+    }
+  },
+  {
+    "id": "campus-architecture-window-pilot-01",
+    "file": "candidates/architecture/campus-architecture-window-pilot-01.png",
+    "width": 128,
+    "height": 128,
+    "category": "architecture",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "4d4acfc98ac1bc46eb192fa97097eb014e478c56139a5b0dfc0c1b3ef99e03e0",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "create_1_direction_object; 128x128; sidescroller; four indexed items; palette 13 colors; object bfef49d6-88d4-4c77-a5b1-51e3c86f75a6; frame 2; 10 generations total",
+      "jobId": "848351a8-19a0-498c-a4f4-e2e3f4fad71b",
+      "prompt": "One isolated modern pavilion window frame: upright rectangular charcoal mullioned frame with clearly empty transparent openings, no glass reflections, no wall, no background, no scenery, no floor or cast shadow.",
+      "createdAt": "2026-12-29T23:53:24.066Z"
+    }
+  },
+  {
     "id": "campus-courtyard-grove-review-01",
     "file": "candidates/plants/campus-courtyard-grove-review-01.png",
     "width": 128,

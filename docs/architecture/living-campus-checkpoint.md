@@ -6,6 +6,36 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### PixelLab architecture component pilot
+
+One text-only, 10-generation PixelLab call produced four separate 128×128
+review frames: timber screen, stone pier, open window frame and low stone
+wall. They were staged unchanged with `sceneEligible: false`; no provider
+review frames were selected, and no asset was added to a room. Binary alpha,
+palette counts, exact prompts, raw hashes and lint results are recorded in
+`prompts.md`. The scene-eligible count remains 37. The building-kit API was
+not used because its documentation did not establish transparent window
+openings or compatibility with this renderer.
+
+The native and 3× sheet is `files/campus-architecture-pilot/architecture-native-3x.png`.
+Sanctioned showcase images are `architecture-screen-showcase.png`,
+`architecture-pier-showcase.png`, `architecture-window-showcase.png` and
+`architecture-planter-showcase.png`. The isolated production-material
+comparison captures `architecture-overview-16.png`,
+`architecture-close-8.png`, `architecture-close-16.png` and
+`architecture-close-20.png` in the same directory.
+
+These are individual flat sprites, not a joined building kit; the pier's
+strong painted light gradient conflicts with neutral lighting, and the window
+is quite dark in the evening comparison. The stage lacks actual architecture,
+perspective joins, local occlusion, collision and actor interaction; scale and
+anchors are provisional. Three components have lint warnings, and the
+window's clean lint alone does not establish integration quality. This is
+comparative evidence, not a request to promote any of them or an approval
+of the golden room. A separately designed, production-renderer pavilion
+composition remains necessary. The asset and CAMP-2 visual gates remain
+separate. No existing preview or user state was accessed.
+
 ### Engineering threshold and roof-massing trial
 
 The isolated draft now has a paved engineering courtyard apron and two
