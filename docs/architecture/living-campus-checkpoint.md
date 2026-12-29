@@ -108,6 +108,21 @@ an alternative before commissioning another desk: the live renderer currently
 replaces desk art with desk-02 in `world.ts`, so using desk-01 per workstation
 would require an explicit, tested mapping change rather than assuming a recipe
 alone selects it. Neither desk variant establishes a courtyard landmark.
+Native-image inspection shows desk-01 has a lighter, wider top and slender
+legs, while desk-02 is darker and more compact. It remains a similar desk
+silhouette; no actual-room comparison or footprint/actor fit was established.
+
+The requested staging-only tree is **blocked pending a workflow decision**.
+The pixel-art skill requires candidate manifest and provenance entries;
+`docs/hd2d-art-brief.md` directs the existing `world:asset-candidate` intake,
+and `docs/architecture/world-content-packs.md` identifies the public manifest
+as the catalog source of truth. Those instructions do not explicitly define
+an alternative staging-only manifest that avoids changing the live catalog.
+The request forbids modifying that catalog and requires stopping before
+generation on approval-boundary uncertainty. No tree was authored or generated.
+Confirm whether a separate staging-only manifest/provenance record is acceptable,
+or authorize the standard review-only intake without scene eligibility; neither
+choice constitutes approval to promote or to use a paid service.
 
 The manifest has no approved plant in its plants category or approved lighting
 sprite; the active `office-monstera-01` and `modern-sleek-monitor-01` are
