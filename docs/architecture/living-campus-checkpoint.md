@@ -8,6 +8,42 @@ golden-room approval request.
 
 ### Startup investigation
 
+#### Normal-map follow-up
+
+A temporary instrumented run of the 16-agent draft measured the interval
+covering `drawImage` plus `getImageData` separately from the height/normal
+loops and `putImageData`. The desktop observation included 337 calls,
+1069.5ms combined draw/readback and 27.2ms combined processing; narrow
+included 333 calls, 962.1ms and 49.8ms respectively. These are aggregate
+instrumented wall times across startup work, not a single blocking task or
+an uninstrumented benchmark; hashing, byte comparisons, world mounts and
+browser scheduling affect results.
+
+The probe grouped by dimensions, `flipY` and input hash, then compared full
+RGBA input and generated normal-map output bytes within each group. It saw
+zero source or output mismatches: desktop had 83 groups across 337 calls and
+narrow 75 across 333. These observations apply to this fixture, not arbitrary
+mutable textures. In each observation the 20x26 status-light sprite appeared
+32 times as 32 distinct texture objects with matching input and output bytes;
+the measured draw/readback total for those calls was 64.0ms desktop and
+62.0ms narrow. Desktop had 315 distinct texture objects for 337 calls, narrow
+311 for 333, so a texture-identity cache alone cannot eliminate most of the
+observed duplication.
+
+`normalMapForSprite` is already a per-world weak identity cache; the default
+`cutout` path bypasses it. `statusLightArt()` creates a new fixed-image texture
+per station. Normal maps are disposed via the owning world's collected set;
+authored character textures also have reference-counted lifetimes and other
+materials can replace maps. Cross-world or image-content caching would need
+explicit mutation, orientation and ownership rules. A per-world status-light
+reuse is a narrow candidate, but this pass did not establish a tested
+implementation with exact rendering, repeated mount/unmount disposal and a
+comparable uninstrumented before/after benefit. No cache or performance fix
+was shipped; the evidence is insufficient to trade lifecycle correctness for
+a speculative improvement. Raw samples are in
+`files/campus-normal-investigation/byte-probe.log`; instrumentation was
+removed. The existing preview and approval boundaries were untouched.
+
 The same isolated 16-agent UI fixture was run sequentially at commit
 `eeeda91b8e4e9de49b1855f2702e8fdb924a8059`, once with the existing campus
 pack and once with the synthetic spatial draft. Without the CPU profiler, the
