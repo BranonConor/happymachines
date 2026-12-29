@@ -719,6 +719,29 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "campus-pixellab-landmark-tree-review-01",
+    "file": "candidates/plants/campus-pixellab-landmark-tree-review-01.png",
+    "width": 128,
+    "height": 128,
+    "anchorPixels": [
+      64,
+      115
+    ],
+    "category": "plants",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "provisional trunk contact; unverified in a scene",
+    "sha256": "7a54caab18839cf77400b107905a2501fc1952c03243556455f9697c4a26dc23",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "1-direction object, 128x128, sidescroller, four-candidate review sheet, frame 0, explicit 13-color palette sampled from approved Copper, completion pop and oak desk, 10 subscription generations; no reference image",
+      "jobId": "e099550b-73d8-4581-aa78-ea1b2b8ffc1a",
+      "prompt": "An original single mature courtyard tree for a small coastal-modern studio garden, upright low-oblique HD-2D sprite. A broad asymmetrical airy canopy of clustered olive-green foliage with readable negative spaces and visible branching; sturdy warm brown trunk and grounded roots. Chunky deliberate pixel clusters, selective tinted outlines, restrained upper-left form shading. Isolated transparent background; no pot, paving, floor, cast shadow, text, flowers, lights, buildings, characters or other objects. Readable beside a 48px coworker and small oak workstations; natural silhouette rather than a round ball of foliage.",
+      "createdAt": "2026-12-29T23:27:40.193Z"
+    }
+  },
+  {
     "id": "carpet-tile-brown",
     "file": "surfaces/carpet-tile-brown.png",
     "width": 95,

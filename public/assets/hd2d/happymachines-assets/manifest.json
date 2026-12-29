@@ -6679,7 +6679,10 @@
       "status": "review candidate; not approved for scene use",
       "sceneEligible": false,
       "alphaMode": "binary",
-      "anchorPixels": [63.5, 151],
+      "anchorPixels": [
+        63.5,
+        151
+      ],
       "anchorConvention": "provisional trunk contact; unverified in a scene",
       "source": "pxl",
       "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
@@ -6689,6 +6692,33 @@
         "parameters": "pxl c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; 126x158 plus selective outline; approved Studio palette; local build and lossless RGBA conversion",
         "prompt": "Original courtyard landmark tree with two overlapping cool teal canopy masses and warm branching trunk, upright low-oblique view, neutral upper-left form shading, binary transparency, no ground, baked shadow, glow or text; match approved Studio palette and 48px character scale.",
         "createdAt": "2026-12-29T22:39:49.837Z"
+      }
+    },
+    {
+      "id": "campus-pixellab-landmark-tree-review-01",
+      "file": "candidates/plants/campus-pixellab-landmark-tree-review-01.png",
+      "category": "plants",
+      "width": 128,
+      "height": 128,
+      "rgba": true,
+      "kind": "sprite",
+      "status": "review candidate; not approved for scene use",
+      "sceneEligible": false,
+      "alphaMode": "binary",
+      "anchorPixels": [
+        64,
+        115
+      ],
+      "anchorConvention": "provisional trunk contact; unverified in a scene",
+      "source": "Pixel Lab",
+      "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+      "sha256": "7a54caab18839cf77400b107905a2501fc1952c03243556455f9697c4a26dc23",
+      "provenance": {
+        "tool": "Pixel Lab",
+        "parameters": "1-direction object, 128x128, sidescroller, four-candidate review sheet, frame 0, explicit 13-color palette sampled from approved Copper, completion pop and oak desk, 10 subscription generations; no reference image",
+        "jobId": "e099550b-73d8-4581-aa78-ea1b2b8ffc1a",
+        "prompt": "An original single mature courtyard tree for a small coastal-modern studio garden, upright low-oblique HD-2D sprite. A broad asymmetrical airy canopy of clustered olive-green foliage with readable negative spaces and visible branching; sturdy warm brown trunk and grounded roots. Chunky deliberate pixel clusters, selective tinted outlines, restrained upper-left form shading. Isolated transparent background; no pot, paving, floor, cast shadow, text, flowers, lights, buildings, characters or other objects. Readable beside a 48px coworker and small oak workstations; natural silhouette rather than a round ball of foliage.",
+        "createdAt": "2026-12-29T23:27:40.193Z"
       }
     }
   ],

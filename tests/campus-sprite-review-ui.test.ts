@@ -39,6 +39,10 @@ test("review-only campus trees and approved desk fit appear in the isolated spri
     await page.getByRole("button", { name: /Campus courtyard grove review/i }).click();
     await page.getByText("review candidate; not approved for scene use").first().waitFor();
     await page.screenshot({ path: join(evidence, "grove-showcase.png"), fullPage: true });
+    await search.fill("campus pixellab landmark tree");
+    await page.getByRole("button", { name: /Campus pixellab landmark tree review/i }).click();
+    await page.getByText("review candidate; not approved for scene use").first().waitFor();
+    await page.screenshot({ path: join(evidence, "pixellab-tree-showcase.png"), fullPage: true });
     await search.fill("studio oak desk");
     await page.getByRole("button", { name: /Studio oak desk review/i }).first().click();
     await page.getByText("visible pixels").waitFor();

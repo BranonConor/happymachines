@@ -60,6 +60,9 @@ surfaces are bounded by the room, and walls must clear workstation footprints
 and approaches. Campus connector endpoints in a spatial layout must be clear
 and able to reach a workstation in their respective zones. The overview camera
 fits the authored bounds; pavilion and individual focus use a closer framing.
+Optional `overheads` add bounded structural beams with a bottom at least two
+world units above the floor and a top no higher than four. They participate in
+camera fitting but not floor navigation; do not use them for low obstacles.
 This is a low-level draft capability, not a finished or approved campus pack.
 It does not change legacy rooms or the scheduling and permission model.
 

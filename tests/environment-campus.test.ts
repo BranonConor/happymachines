@@ -99,6 +99,7 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   assert.deepEqual(environmentNavigationIssues(draft), []);
   assert.equal(draft.spatialLayout?.surfaces.length, 9);
   assert.equal(draft.spatialLayout?.walls.length, 9);
+  assert.equal(draft.spatialLayout?.overheads?.[0]?.id, "engineering-courtyard-lintel");
   assert.ok(draft.spatialLayout!.surfaces.some(surface => surface.id === "garden-planter-terrace"));
   const courtyardWallSegments = draft.spatialLayout!.walls.filter(wall =>
     wall.id === "engineering-rear" || wall.id === "engineering-courtyard-pier");
@@ -113,6 +114,7 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   Object.assign(invalid.spatialLayout!.walls[0]!.bounds, { minX: -50 });
   assert.throws(() => validateEnvironmentDefinition(invalid), /invalid spatial layout item/i);
   const overlap = structuredClone(draft);
+  Object.assign(overlap.spatialLayout!.walls[4]!, { window: undefined });
   Object.assign(overlap.spatialLayout!.walls[4]!.bounds, {
     minX: -8.5, maxX: -7.5, minZ: -7.5, maxZ: -7,
   });
@@ -121,6 +123,21 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
   const invalidWindow = structuredClone(draft);
   Object.assign(invalidWindow.spatialLayout!.walls[0]!.window!, { width: 100 });
   assert.throws(() => validateEnvironmentDefinition(invalidWindow), /invalid wall window/i);
+  const lowLintel = structuredClone(draft);
+  Object.assign(lowLintel.spatialLayout!.overheads![0]!, { bottom: 1 });
+  assert.throws(() => validateEnvironmentDefinition(lowLintel), /invalid overhead structure/i);
+  const duplicateLintel = structuredClone(draft);
+  Object.assign(duplicateLintel.spatialLayout!.overheads![0]!, { id: duplicateLintel.spatialLayout!.walls[0]!.id });
+  assert.throws(() => validateEnvironmentDefinition(duplicateLintel), /invalid overhead structure/i);
+  const outsideLintel = structuredClone(draft);
+  Object.assign(outsideLintel.spatialLayout!.overheads![0]!.bounds, { minX: -50 });
+  assert.throws(() => validateEnvironmentDefinition(outsideLintel), /invalid overhead structure/i);
+  const noLintel = structuredClone(draft);
+  Object.assign(noLintel.spatialLayout!, { overheads: [] });
+  const connector = draft.campus!.connectors[1]!;
+  assert.deepEqual(routeThroughEnvironment(connector.from, connector.to, draft),
+    routeThroughEnvironment(connector.from, connector.to, noLintel),
+    "an overhead lintel must not obstruct the courtyard route");
   const blockedConnector = structuredClone(draft);
   Object.assign(blockedConnector.spatialLayout!.walls[0]!.bounds, {
     minX: -3, maxX: -2.1, minZ: -3.8, maxZ: -3,
@@ -133,7 +150,8 @@ test("review-only courtyard trees cannot be placed in a room", async () => {
   const manifest = JSON.parse(await readFile(new URL("../public/assets/hd2d/happymachines-assets/manifest.json", import.meta.url), "utf8")) as {
     assets: { id: string; sceneEligible?: boolean }[];
   };
-  for (const id of ["campus-courtyard-tree-review-01", "campus-courtyard-grove-review-01"]) {
+  for (const id of ["campus-courtyard-tree-review-01", "campus-courtyard-grove-review-01",
+    "campus-pixellab-landmark-tree-review-01"]) {
     assert.equal(manifest.assets.find(asset => asset.id === id)?.sceneEligible, false);
     const source = livingCampusDraft();
     const draft = { ...source, spritePlacements: [...source.spritePlacements,

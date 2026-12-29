@@ -1,5 +1,28 @@
 # Prompt set
 
+## PixelLab campus landmark tree — review candidate, not scene-eligible
+
+The manifest records the exact prompt, job and parameters. Generated on
+2026-12-29 as frame 0 of four 128x128 options from object
+`c93e751f-dbeb-414e-8494-7dc9d682fe8c`, job
+`e099550b-73d8-4581-aa78-ea1b2b8ffc1a`; 10 subscription generations,
+no image input. The user's later explicit direction permits PixelLab for
+environment art in this iteration only; ordinary source-routing rules remain.
+The raw, unchanged PNG SHA-256 is
+`7a54caab18839cf77400b107905a2501fc1952c03243556455f9697c4a26dc23`.
+Its 13-color requested palette, sampled from approved Copper character art,
+completion cue and Studio oak desk, is `#153428`, `#1c412c`, `#234d31`,
+`#526052`, `#4fa03b`, `#7ba965`, `#393537`, `#5b462f`, `#6f483a`,
+`#917051`, `#af967d`, `#d4be9d`, `#f3e6c2`. Binary alpha, zero opaque
+off-palette pixels, visible bounds inclusive [9,10,121,118]. The [64,115]
+trunk anchor is provisional and not scene-tested.
+
+**QA blocked:** pxl trace reported 100% fidelity; lint reported 91 stray
+same-color pixels and six jagged corners. Density, anchoring and lighting
+beside a coworker are not established. The unchanged candidate stays
+showcase-only, not approval-ready or eligible for a room. No correction or
+asset promotion has been authorized.
+
 ## Campus courtyard grove — review candidate, not scene-eligible
 
 Exact brief: Original courtyard landmark tree with two overlapping cool teal

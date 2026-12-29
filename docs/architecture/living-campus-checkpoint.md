@@ -6,6 +6,52 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Concept-informed engineering and PixelLab pilot
+
+The new concept pack was inspected as visual direction only. Its third-party
+mood-board material is not a licensed asset source and was not sent to
+PixelLab or committed. The user's later explicit instruction permits
+selective PixelLab environmental art for this iteration; it does not approve
+any asset, supersede the individual approval gate, or change ordinary source
+routing for future work.
+
+The synthetic engineering pavilion now has glazed wall sections, a shared
+bounded overhead lintel and a separate lounge rug; the shelf was moved away
+from the glass. Overheads are validated, included in overview camera fit and
+excluded from floor navigation. The production renderer captures in
+`files/campus-concept-17-confirm/` show the frame connected and the shelf clear
+of the glass. Compare `overview-16.png`, `engineering-8.png`,
+`engineering-16.png`, `engineering-20.png`, `individual-16.png` and
+`engineering-16-390.png`. The narrow engineering view still crops the room
+sides; the courtyard still centers a small proposed-legacy plant, workstation
+silhouettes remain repetitive, and evening is dominated by the lounge lamp.
+The images are not an exceptional golden room or a CAMP-2 approval request.
+The draft is synthetic, not a selectable or persisted live pack.
+
+A single 10-generation PixelLab request returned four tree variants. Frame 0
+is registered as `campus-pixellab-landmark-tree-review-01`, explicitly
+ineligible for rooms. `prompts.md` and the manifest record the unchanged PNG,
+prompt, request, palette, provisional anchor and SHA-256. Binary alpha and
+palette checks pass; pxl trace reported 100% fidelity, but lint found 91 stray
+same-color pixels and six jagged corners. It is not approval-ready; scale,
+anchor and actual-room lighting remain unverified. The four-variant 3x sheet
+is `files/campus-pixellab-tree-pilot/contact-3x.png`, and the sanctioned
+showcase with native and enlarged previews is
+`files/campus-pixellab-showcase/pixellab-tree-showcase.png`. The older two
+rejected candidates remain ineligible. Nothing was placed in a room or
+promoted. PixelLab reported $0 purchased credits and 1,772.20 subscription
+generations remaining after the request; concurrent account activity could
+change that balance.
+
+Focused architecture, routing, eligibility and camera tests passed (85
+passed, one capture test skipped because its evidence directory was not set
+in that run); the isolated showcase test passed. Typecheck, world validation
+and build passed. The earlier capture run supplied the renderer images above.
+No existing preview or real state was accessed. These checks do not prove
+GPU-memory disposal, occluded picking, supported-device performance or a fix
+for the unconfirmed drawer freeze. Neither the tree nor the golden room has
+been approved, and no deployment or CAMP-3 rollout has occurred.
+
 ### Camera interruption and scene-switch audit
 
 Closing agent focus starts a camera return to the previous view. In an

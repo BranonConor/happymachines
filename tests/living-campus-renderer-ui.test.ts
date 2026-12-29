@@ -156,9 +156,12 @@ test("manual camera input interrupts a return from agent focus", {
         await page.mouse.move(710, 440);
         await page.mouse.up();
       }
-      await page.waitForTimeout(80);
+      await page.evaluate(() => new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const afterInput = await page.evaluate(() => window.campusStage.projectDesk());
       await page.waitForTimeout(800);
+      await page.evaluate(() => new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const settled = await page.evaluate(() => window.campusStage.projectDesk());
       assert.ok(focused && afterInput && settled);
       assert.ok(Math.hypot(focused.x - afterInput.x, focused.y - afterInput.y) > 2,

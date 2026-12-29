@@ -1293,6 +1293,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       block(scene, x, ground + opening.sill + opening.height / 2, z,
         0.08, opening.height, depth + 0.04, environment.surfaces.trim);
     }
+    for (const overhead of spatialLayout.overheads ?? []) {
+      const { minX, maxX, minZ, maxZ } = overhead.bounds;
+      block(scene, (minX + maxX) / 2, floorRecipe.planeY + overhead.bottom + overhead.height / 2,
+        (minZ + maxZ) / 2, maxX - minX, overhead.height, maxZ - minZ, overhead.color);
+    }
   }
   const floorShade = new THREE.Mesh(
     new THREE.PlaneGeometry(room.halfWidth * 2 - floorRecipe.planeInset, room.front - room.back - floorRecipe.planeInset),
@@ -2781,7 +2786,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     if (!spatialLayout) return;
     spatialOverviewFov = spatialOverviewFieldOfView(
       tiltedCameraPosition(environment.camera.position, environment.camera.target, cameraTilt), environment.camera.target,
-      { ...room, height: Math.max(0, ...spatialLayout.walls.map(wall => wall.height + 0.09)) },
+      { ...room, height: Math.max(0, ...spatialLayout.walls.map(wall => wall.height + 0.09),
+        ...(spatialLayout.overheads ?? []).map(item => item.bottom + item.height)) },
       camera.aspect, environment.camera.fieldOfView);
     spatialFocusFov = Math.min(spatialOverviewFov, spatialStandardFov);
     camera.fov = THREE.MathUtils.lerp(spatialOverviewFov, spatialFocusFov, spatialFocusBlend);

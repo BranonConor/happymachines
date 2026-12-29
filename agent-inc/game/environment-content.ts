@@ -324,6 +324,7 @@ export type EnvironmentSpatialLayout = {
   surfaces: readonly { id: string; bounds: EnvironmentFloorBounds; color: number; material?: "wood" }[];
   walls: readonly { id: string; bounds: EnvironmentFloorBounds; height: number; color: number;
     window?: { width: number; height: number; sill: number } }[];
+  overheads?: readonly { id: string; bounds: EnvironmentFloorBounds; bottom: number; height: number; color: number }[];
 };
 export type EnvironmentCampusAffordanceKind =
   | "workstation" | "research-desk" | "design-table" | "review-station"
@@ -2224,7 +2225,8 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       bounds.minX >= -room.halfWidth && bounds.maxX <= room.halfWidth &&
       bounds.minZ >= room.back && bounds.maxZ <= room.front;
     if (!layout || !validColor(layout.groundColor) || !Array.isArray(layout.surfaces) ||
-        layout.surfaces.length > 32 || !Array.isArray(layout.walls) || layout.walls.length > 64) {
+        layout.surfaces.length > 32 || !Array.isArray(layout.walls) || layout.walls.length > 64 ||
+        (layout.overheads !== undefined && (!Array.isArray(layout.overheads) || layout.overheads.length > 32))) {
       invalidEnvironmentContent("spatialLayout", `Environment ${environment.id} has an invalid spatial layout.`);
     }
     const ids = new Set<string>();
@@ -2248,6 +2250,15 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
         ids.add(item.id);
         if (kind === "walls") validateFixtureDeskClearance(`wall ${item.id}`, path, item.bounds);
       }
+    }
+    for (const [index, item] of (layout.overheads ?? []).entries()) {
+      const path = `spatialLayout.overheads[${index}]`;
+      if (!item || !/^[a-z][a-z0-9-]*$/.test(item.id) || ids.has(item.id) ||
+          !validBounds(item.bounds) || !validColor(item.color) || !finite(item.bottom) ||
+          !finite(item.height) || item.bottom < 2 || item.height <= 0 || item.bottom + item.height > 4) {
+        invalidEnvironmentContent(path, `Environment ${environment.id} has an invalid overhead structure.`);
+      }
+      ids.add(item.id);
     }
   }
   const invalidDeskPlacement = desks.find(desk => !pointIsInsideRoom(desk.position) ||
