@@ -7,7 +7,7 @@ import { livingCampusDraft } from "./living-campus-draft";
 declare global {
   interface Window {
     campusStage: {
-      projectAgent: () => { x: number; y: number } | null;
+      projectAgent: (index?: number) => { x: number; y: number } | null;
       projectDesk: (index?: number) => { x: number; y: number } | null;
       focusAgent: (index: number | null) => void;
       fitCampus: () => void;
@@ -40,7 +40,14 @@ const stationary = parameters.get("motion") === "still";
 const empty = parameters.get("empty") === "1";
 Object.assign(agent, { ...start, state: stationary ? "working" : "walking", activity: "working", target: destination });
 if (stationary) Object.assign(agent, destination);
-scene.activeAgentSlots = empty ? [] : [slot];
+const occupiedSlots = parameters.get("occupied") === "1" ? [5, 7, 9, 11, 13, 15] : [slot];
+for (const index of occupiedSlots) {
+  const worker = scene.agents[index]!;
+  const desk = environment.desks.find(item => item.slot === index)!;
+  const point = workstationApproachPoint(desk);
+  if (index !== slot) Object.assign(worker, point, { state: "working", activity: "working", target: point });
+}
+scene.activeAgentSlots = empty ? [] : occupiedSlots;
 const host = document.getElementById("stage");
 if (!host) throw new Error("Synthetic stage is missing.");
 const world = createWorld(host, scene, environment, {
@@ -49,13 +56,13 @@ const world = createWorld(host, scene, environment, {
   noticeActivityForStation: () => null,
 });
 window.campusStage = {
-  projectAgent: () => world.projectAgent(slot),
+  projectAgent: index => world.projectAgent(index ?? slot),
   projectDesk: index => world.projectDesk(index ?? slot),
   focusAgent: index => world.focusAgent(index),
   fitCampus: () => world.fitCampus(),
 };
 async function startStage() {
-  if (!empty) await world.setAgentCharacterDefinition(slot, "happymachines.studio-copper");
+  if (!empty) await Promise.all(occupiedSlots.map(index => world.setAgentCharacterDefinition(index, "happymachines.studio-copper")));
   world.setCameraTilt(Number(parameters.get("tilt") ?? "0"));
   if (parameters.get("view") === "individual") {
     world.focusAgent(slot);

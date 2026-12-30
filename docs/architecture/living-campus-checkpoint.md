@@ -6,6 +6,41 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Engineering composition trial
+
+A bounded occupied-room trial tested staggered engineering workstations,
+quarter-turn desk orientations, a lower courtyard planter, a relocated
+lantern and a wider focused zoom. Actual `createWorld` captures showed
+edge-on monitors on rotated desks, a visually empty planter and an
+undistinguished pavilion. The wider zoom also changed individual-agent
+focus because both use the same focused zoom setting. One consolidated
+correction restored the original orientations, arbor, lantern and camera;
+the remaining desk stagger still read as two rows and was also discarded.
+No scene or production environment change from this trial was retained.
+
+The synthetic stage now supports `occupied=1`: six stationary Copper
+clones occupy the engineering desk approaches, without claiming to
+represent real identities or activity. The browser test captures 08:00,
+18:00 and 20:00 at 1280px and 390px and checks all six can be projected;
+projection does not prove that every actor is visible or pickable. The
+existing single-actor picking and camera-interruption coverage remains.
+Final baseline evidence is in the session's
+`files/campus-composition-24-final/engineering-occupied-{8,18,20}-{1280,390}.png`;
+the rejected first trial and corrected stagger are respectively in
+`files/campus-composition-24/` and `files/campus-composition-24-corrected/`.
+These captures are isolated synthetic production-renderer evidence, not
+an interactive room preview or visual approval.
+
+The pavilion and work areas still lack a distinctive composition, and the
+courtyard lacks a landscape-scale focal point. Narrow focused framing
+clips side details; independently fitting a zone would require camera
+engineering rather than changing the shared agent-focus zoom. Existing
+desk sprites do not read well at the tested quarter-turn angles. These
+observations do not establish that eligible geometry cannot solve the
+creative problem, only that this bounded pass did not solve it. No
+candidate was placed or promoted, no generation or spending occurred,
+and neither individual asset nor golden-room approval was granted.
+
 ### Landmark placement and evening mitigation study
 
 The non-room study in `tests/fixtures/campus-landmark-study.ts` compares

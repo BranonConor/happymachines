@@ -87,6 +87,18 @@ test("isolated production renderer captures a synthetic actor and fixed lighting
       await page.waitForTimeout(1200);
       await page.screenshot({ path: join(evidence, `${view}-16-390.png`) });
     }
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const hour of [8, 18, 20]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?view=engineering&hour=${hour}&motion=still&occupied=1`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        await page.waitForTimeout(1200);
+        const projected = await page.evaluate(() => [5, 7, 9, 11, 13, 15].map(slot => window.campusStage.projectAgent(slot)));
+        assert.ok(projected.every(Boolean), "all six synthetic engineering occupants must be active");
+        await page.screenshot({ path: join(evidence, `engineering-occupied-${hour}-${width}.png`) });
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 740 });
     await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?view=individual&hour=16&motion=still&tilt=1");
     await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
     await page.waitForTimeout(1200);
