@@ -2172,3 +2172,39 @@ tests still pass. Typecheck and build, including world validation, passed.
 A separately served synthetic snapshot was checked on loopback; the old
 previews and live state were not touched. Browser shutdown completed in
 these runs, but the earlier intermittent failure remains undiagnosed.
+
+#### Garden room — fresh synthetic composition
+
+`tests/fixtures/garden-room/` starts a separate Three.js scene rather than
+extending the pavilion fixture. A glazed workshop occupies one edge of a
+paved garden, with a large review-only tree, raised planting, an outdoor
+worktable, steps, lights and three synthetic workers. The box UV helper from
+the preceding experiment is reused with existing pxl stone, timber and roof
+studies. Other surfaces use colored geometry; no new pixel assets or paid
+generation were made. The concept garden plate was viewed locally in full;
+its pixels were not extracted or transmitted.
+
+The actual-renderer batch is session `files/garden-room-01/`; a single
+correction adjusted framing, extended paving, added a rear wing and reduced
+floating plant placements. Confirmation views are `files/garden-room-02/`,
+with day/evening at 1280 and 390 pixels and worktable views. Compared with
+the concept, the scene is a different spatial arrangement with a visible
+garden landmark and clear outdoor actors, but still reads as regular paving
+and discrete raised planters around a simple glazed box. The roof remains
+partly clipped at desktop; the narrow view leaves extensive empty background
+and crops the garden edges. It lacks the concept's enclosing, richly varied
+landscape, substantial architectural detail and lived-in interior. It is an
+experiment, not a visual milestone or approval request.
+
+Six focused tests passed, including actual pointer selection of worker 1 at
+desktop and narrow sizes, selection via the native control, orbit, lighting,
+fixed synthetic motion, the adapter's alpha-aware occlusion/disposal and
+box-UV dimension/boundary checks. The browser test blocks external requests;
+an independently served loopback snapshot was also checked for selection,
+lighting and external requests. Typecheck, world validation and build passed.
+The material checks cover adjacent unrotated box UVs, not visual texture
+seamlessness, rotated meshes or terrain geometry; those remain unresolved.
+The walker follows an authored oscillation, not navigation or collision.
+No live harness, providers, user state or production asset approvals are
+connected. Browser shutdown succeeded in these runs, but the earlier
+intermittent shutdown failure remains undiagnosed.
