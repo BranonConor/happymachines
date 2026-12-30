@@ -6,6 +6,51 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Engineering-courtyard transition mapping (design only)
+
+The selectable room is still unchanged. A potential engineering-owned
+physical treatment could cover approximately x=3.55..9.4 and z=-6.4..5.35:
+the engineering desks and rug, plus the rear strip between the semantic
+zone and the existing outside wall. This is a design envelope, not validated
+ownership or a proposed new semantic zone. The research and executive
+zones and their desks remain outside it; the shared boundary lamp needs
+separate clearance and visual consideration. The engineering connector
+ends at (3.55, -1.05), on its west edge, and the existing engineering
+corridor wall follows x=3.45 from z=-6.3 to -2.6. A viable design must
+retain a walkable connection through that edge and preserve the existing
+transit and desk-approach routes.
+
+The envelope is not empty: it contains the right studio's rug
+(x=3.775..8.425, z=-1.95..5.35), the right rear plant, the review
+cabinet/monitor at (7.5, -3.35), and the right rear bookcase. The rear
+window centered at x=6.4, full-width wall layers, cap and trim share the
+same edge. The sconce at x=4.2 is close enough that replacing it could
+change light outside this envelope. A genuinely exterior treatment must
+account for the wall, window, trim and edge beyond it together, not just
+overlay a wall or change the rug. Existing desk and actor contact shadows
+also sit above the current floor and rug, so an added floor must respect
+their layering.
+
+No integrated candidate or new renderer facility was produced in this
+pass. In particular, the prior regression fingerprints the entire shared
+wall/floor and constrains added geometry to the semantic zone; it would need
+to be replaced by precise physical-ownership and neighbor-preservation
+assertions rather than simply removed. Any reusable partial-shell design
+must clip full-width wall/cap/trim consistently, handle affected window and
+wall-mounted details, preserve the unaffected sconce's contribution, and
+validate its surfaces and obstacle bounds alongside existing routing.
+`geometryPlacementBounds` represents a composed prop by one enclosing
+rectangle, so a multi-post frame cannot safely imply a walkable opening
+without separate obstacle-aware parts or an appropriate wall abstraction.
+Camera focus/resize, actor visibility and picking would still need actual
+occupied renderer proof.
+
+The previous overlay captures below demonstrate the failure of that
+specific approach, not the outcome of this newly mapped alternative.
+The floor/shell transition has not yet been implemented or visually
+evaluated; the real room is not ready for a review snapshot or golden-room
+approval. No new asset was generated or promoted.
+
 ### Scoped shell experiment (not retained)
 
 An experimental regional surface/wall/overhead facility was tested against
