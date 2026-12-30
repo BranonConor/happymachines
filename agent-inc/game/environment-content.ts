@@ -266,6 +266,8 @@ export type EnvironmentSpritePlacement = {
 /** A small, composed low-poly object built from colored box pieces. */
 export type EnvironmentGeometryPlacement = {
   id: string;
+  /** Explicit rear-transition ground owner for fixtures entirely outside the room. */
+  groundOwnerId?: string;
   /** Optional reusable room recipe reference in authored content. */
   recipeId?: string;
   /** Center point of the composed object in room coordinates. */
@@ -1416,6 +1418,7 @@ function validateGeometryPlacements(
   value: unknown,
   room: { halfWidth: number; back: number; front: number },
   path: string,
+  transitions: readonly EnvironmentRearTransition[] = [],
 ): void {
   const validTuple = (tuple: unknown, length: number, positive = false): tuple is number[] =>
     Array.isArray(tuple) && tuple.length === length && tuple.every((coordinate: unknown) =>
@@ -1423,6 +1426,7 @@ function validateGeometryPlacements(
   const validColor = (color: unknown) => Number.isInteger(color) && (color as number) >= 0 && (color as number) <= 0xffffff;
   if (!Array.isArray(value) || value.length > 256 || value.some((placement: EnvironmentGeometryPlacement | null | undefined) =>
       !placement || typeof placement.id !== "string" || !placement.id.trim() ||
+      (placement.groundOwnerId !== undefined && (typeof placement.groundOwnerId !== "string" || !placement.groundOwnerId.trim())) ||
       !validTuple(placement.position, 3) ||
       (placement.rotationDegrees !== undefined && !([0, 90, 180, 270] as const).includes(placement.rotationDegrees)) ||
       (placement.interaction !== undefined && (placement.interaction.affordance !== "inspect" ||
@@ -1439,7 +1443,13 @@ function validateGeometryPlacements(
     if (duplicateIds.has(placement.id)) invalidEnvironmentContent(`${path}[${placement.id}].id`, "Geometry placement IDs must be unique.");
     duplicateIds.add(placement.id);
     const bounds = geometryPlacementBounds(placement);
-    if (bounds.minX < -room.halfWidth || bounds.maxX > room.halfWidth || bounds.minZ < room.back || bounds.maxZ > room.front) {
+    if (placement.groundOwnerId !== undefined) {
+      const owner = transitions.find(transition => transition.id === placement.groundOwnerId);
+      if (!owner || placement.interaction || bounds.minX < owner.ground.minX || bounds.maxX > owner.ground.maxX ||
+          bounds.minZ < owner.ground.minZ || bounds.maxZ > owner.ground.maxZ) {
+        invalidEnvironmentContent(`${path}[${placement.id}].pieces`, "Geometry fixture must fit its owned exterior ground and cannot have an exterior click target.");
+      }
+    } else if (bounds.minX < -room.halfWidth || bounds.maxX > room.halfWidth || bounds.minZ < room.back || bounds.maxZ > room.front) {
       invalidEnvironmentContent(`${path}[${placement.id}].pieces`, "Geometry fixture extends beyond the room bounds after rotation.");
     }
     if (placement.interaction && !spriteInteractionWithinRoom(placement.position, placement.interaction, room, 0.02,
@@ -2662,7 +2672,7 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
     validateFixtureDeskClearance(`plant ${plant.plant.id}`, `plants[${plant.plant.id}].footprint`, plant);
   }
   validateSpritePlacements(environment.spritePlacements, room, "spritePlacements[]", `${environment.id} live room`, true);
-  validateGeometryPlacements(environment.geometryPlacements, room, "geometryPlacements[]");
+  validateGeometryPlacements(environment.geometryPlacements, room, "geometryPlacements[]", environment.rearTransitions);
   for (const placement of environment.spritePlacements) {
     if (!placement.contact) continue;
     const [width, depth] = placement.contact.size;

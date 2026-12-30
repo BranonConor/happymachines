@@ -7,6 +7,7 @@ import { environmentNavigationIssues, routeThroughEnvironment } from "../agent-i
 import { withGroundedTransitionMarkers } from "./fixtures/grounded-transition-markers.js";
 import { characterDefinitionById, LIVE_COWORKER_CHARACTER, validateCharacterDefinition } from "../agent-inc/game/character-content.js";
 import { validateAuthoredCharacterArt } from "../agent-inc/game/authored-character-art.js";
+import { openCourtTrial } from "./fixtures/open-court-trial.js";
 
 async function fixture(): Promise<WorldEnvironmentDefinition> {
   const content = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
@@ -205,4 +206,50 @@ test("rotated multi-piece fixtures remain solid at and above character-height bo
     assert.ok(environmentFloorObstacleBounds(environment).some(item =>
       item.minX === bounds.minX && item.maxX === bounds.maxX && item.minZ === bounds.minZ && item.maxZ === bounds.maxZ));
   }
+});
+
+test("exterior fixtures require an explicit existing ground owner and fit completely inside it", async () => {
+  const environment = await fixture();
+  const placement = { id: "courtyard-fixture", position: [6.5, 0, -8] as const,
+    groundOwnerId: "engineering-courtyard",
+    pieces: [{ offset: [0, .4, 0] as const, size: [.5, .8, .5] as const, color: 0 }] };
+  environment.geometryPlacements = [...environment.geometryPlacements, placement];
+  assert.doesNotThrow(() => validateEnvironmentDefinition(environment));
+  const outside = structuredClone(environment);
+  Object.assign(outside.geometryPlacements.at(-1)!, { position: [7.6, 0, -8] });
+  assert.throws(() => validateEnvironmentDefinition(outside), /geometry|ground/i);
+  const unknown = structuredClone(environment);
+  Object.assign(unknown.geometryPlacements.at(-1)!, { groundOwnerId: "unknown" });
+  assert.throws(() => validateEnvironmentDefinition(unknown), /geometry|ground/i);
+  const missing = structuredClone(environment);
+  delete (missing.geometryPlacements.at(-1)! as { groundOwnerId?: string }).groundOwnerId;
+  assert.throws(() => validateEnvironmentDefinition(missing), /geometry/i);
+  const straddle = structuredClone(environment);
+  Object.assign(straddle.geometryPlacements.at(-1)!, { position: [6.5, 0, -6.4] });
+  assert.throws(() => validateEnvironmentDefinition(straddle), /geometry|ground/i);
+  const rotated = structuredClone(environment);
+  Object.assign(rotated.geometryPlacements.at(-1)!, {
+    position: [5.65, 0, -8], rotationDegrees: 90,
+    pieces: [{ offset: [0, .4, 0], size: [.5, .8, 1], color: 0 }],
+  });
+  assert.throws(() => validateEnvironmentDefinition(rotated), /geometry|ground/i);
+  const interactive = structuredClone(environment);
+  Object.assign(interactive.geometryPlacements.at(-1)!, { interaction: {
+    affordance: "inspect", title: "Test", description: "Test",
+    hitArea: { offset: [0, 0, 0], size: [.5, .5] },
+  } });
+  assert.throws(() => validateEnvironmentDefinition(interactive), /geometry|ground/i);
+  const obstacle = environmentFloorObstacleBounds(environment);
+  assert.ok(obstacle.some(item => item.minX === 6.25 && item.maxX === 6.75 &&
+    item.minZ === -8.25 && item.maxZ === -7.75));
+});
+
+test("open court composition trial maintains routes and authored obstacles", async () => {
+  const content = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
+  const environment = openCourtTrial(loadEnvironmentDefinition(content));
+  assert.deepEqual(environmentNavigationIssues(environment), []);
+  for (const desk of environment.desks) assert.ok(
+    routeThroughEnvironment(workstationApproachPoint(desk), { x: 6.3, z: -7.5 }, environment), desk.id);
+  for (const x of [4.4, 8.2]) assert.ok(environmentFloorObstacleBounds(environment)
+    .some(bounds => bounds.minX < x && bounds.maxX > x && bounds.minZ < -8.35 && bounds.maxZ > -8.35));
 });

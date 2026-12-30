@@ -9,6 +9,7 @@ import campusContent from "../../agent-inc/game/environments/happymachines.campu
 import { withGroundedTransitionMarkers } from "./grounded-transition-markers";
 import { characterDefinitionById } from "../../agent-inc/game/character-content";
 import { loadAuthoredCharacterArt } from "../../agent-inc/game/authored-character-art";
+import { openCourtTrial } from "./open-court-trial";
 
 declare global {
   interface Window {
@@ -51,7 +52,8 @@ if (proposal === "actual-ground-before") {
 if (parameters.get("view") === "exterior") {
   draft.camera.position = [0, 18, -26];
 }
-const selectedDraft = parameters.get("grounded-markers") === "1" ? withGroundedTransitionMarkers(draft) : draft;
+const selectedDraft = parameters.get("open-court-trial") === "1" ? openCourtTrial(draft) :
+  parameters.get("grounded-markers") === "1" ? withGroundedTransitionMarkers(draft) : draft;
 const environment = parameters.get("neutral") === "1" ? {
   ...selectedDraft,
   daylight: selectedDraft.daylight.map(frame => ({

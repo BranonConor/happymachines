@@ -14,6 +14,7 @@ const evidence = process.env.HM_CAMPUS_STAGE_DIRECTORY;
 const proposalEvidence = process.env.HM_CAMPUS_PROPOSAL_DIRECTORY;
 const transitionEvidence = process.env.HM_CAMPUS_TRANSITION_DIRECTORY;
 const groundedEvidence = process.env.HM_CAMPUS_GROUNDED_DIRECTORY;
+const openCourtEvidence = process.env.HM_CAMPUS_OPEN_COURT_DIRECTORY;
 
 async function installRoutes(context: BrowserContext, output: string) {
   await context.route("**/*", async route => {
@@ -45,6 +46,47 @@ async function clickSyntheticWorker(page: Page) {
   }
   assert.fail("the visible worker could not be picked");
 }
+
+test("open court trial renders occupied and walking synthetic campus views", {
+  skip: !openCourtEvidence ? "Set HM_CAMPUS_OPEN_COURT_DIRECTORY to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+}, async () => {
+  assert.ok(openCourtEvidence);
+  const output = await mkdtemp(join(tmpdir(), "happymachines-open-court-"));
+  let browser: Browser | undefined;
+  try {
+    await build({ configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const width of [1280, 390]) for (const hour of [8, 18, 20]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const trial of [0, 1]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&open-court-trial=${trial}&view=engineering&hour=${hour}&motion=still&occupied=all`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(openCourtEvidence, `occupied-${trial}-${hour}-${width}.png`) });
+      }
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&open-court-trial=1&view=engineering&hour=${hour}&transition-route=1&motion=still`);
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      for (const fraction of [0, .35, .7]) {
+        await page.evaluate(value => window.campusStage.sampleRoute(value), fraction);
+        await page.waitForTimeout(250);
+        await clickSyntheticWorker(page);
+        await page.screenshot({ path: join(openCourtEvidence, `walking-${fraction}-${hour}-${width}.png`) });
+      }
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
 
 test("grounded marker alternative renders and picks a synthetic actor after art replacement", {
   skip: !groundedEvidence ? "Set HM_CAMPUS_GROUNDED_DIRECTORY to an existing evidence directory" :

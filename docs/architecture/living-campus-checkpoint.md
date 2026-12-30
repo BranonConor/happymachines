@@ -6,6 +6,44 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Open-sky courtyard trial (not transferred)
+
+An isolated actual-campus renderer trial widened the engineering opening
+to x=3.8..8.8 and placed two separate grounded exterior piers and an
+interior lantern with a local light. To clear that opening it removed the
+engineering wall sconce, seam and right bookcase in the trial, so its
+lighting and wall dressing were not identical. Routes from all 16 desk
+approaches to the courtyard passed, and one walking actor was picked at
+three samples at desktop/narrow in morning, golden hour and evening.
+
+The trial was not transferred to the opt-in room: the supported front
+view reveals a bare slab and two posts, with cropped post tops and the
+same rows of desks. It does not read as the requested purposeful courtyard
+or distinctive engineering pavilion. At narrow width the exterior remains
+small; evening is dark, and the light source is partly obscured by the
+plant. Compare `files/campus-open-36/occupied-0-8-1280.png` and
+`files/campus-open-36/occupied-1-8-1280.png`; see
+`occupied-1-18-390.png`, `occupied-1-20-1280.png` and
+`walking-0-8-1280.png` in that directory. Picking is sampled and does not
+prove continuous visibility, crowd behavior or all angles. No golden-room
+review or approval is implied.
+
+The useful enabling facility is retained: geometry may specify
+`groundOwnerId` referring to a rear transition, and its entire rotated
+footprint must fit that transition's authored exterior ground. Unowned
+geometry remains subject to the original room bounds. Exterior click
+targets are rejected until they have an explicitly supported hit-area
+model. Navigation retains the same conservative composed footprint for
+all pieces, including elevated ones. Legacy and neighboring room content
+are unchanged. The trial remains fixture-only, not production room content.
+
+The unresolved blocker is creative and spatial, not asset eligibility:
+the existing front framing and shallow exterior expose little ground,
+while the current cutaway lacks a convincing architectural silhouette,
+landmark and workstation arrangement. A reviewable design requires an
+integrated spatial and camera solution, not accepting this wider opening
+as a pavilion; it must still respect owner boundaries and actor visibility.
+
 ### Grounded-marker alternative to headroom
 
 The renderer and router do not share an actor-height contract. Character
