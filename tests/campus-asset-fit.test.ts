@@ -108,6 +108,24 @@ test("isolated asset fit evidence uses the shared world lighting and camera", {
           assert.equal(await page.locator("html").getAttribute("data-error"), null);
           await page.screenshot({ path: join(evidence, `${set}-${view}-${hour}.png`) });
         }
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 800 });
+          for (const hour of [8, 16, 20]) {
+            await page.goto(`http://campus.test/tests/fixtures/campus-asset-fit.html?set=composition&view=overview&hour=${hour}`);
+            await page.waitForFunction(() => document.documentElement.dataset.ready === "true" || !!document.documentElement.dataset.error,
+              undefined, { timeout: 30_000 });
+            assert.equal(await page.locator("html").getAttribute("data-error"), null);
+            const actorPixels = JSON.parse((await page.locator("html").getAttribute("data-actor-pixels")) ?? "[]") as number[];
+            assert.equal(actorPixels.length, 2);
+            assert.ok(actorPixels.every(count => count >= 10), `${width}px at ${hour}: actor visible pixels ${actorPixels}`);
+            const joins = JSON.parse((await page.locator("html").getAttribute("data-joins")) ?? "[]") as
+              { overlap: number; depthOffset: number }[];
+            assert.equal(joins.length, 5);
+            assert.ok(joins.every(join => join.overlap > 0 && join.overlap < 0.25 && join.depthOffset < 0.051),
+              `review-frame bounding spans or depths do not meet: ${JSON.stringify(joins)}`);
+            await page.screenshot({ path: join(evidence, `composition-${hour}-${width}.png`) });
+          }
+        }
       }
     }
     assert.deepEqual(errors, []);

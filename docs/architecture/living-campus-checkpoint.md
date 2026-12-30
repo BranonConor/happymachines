@@ -6,6 +6,42 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Pavilion composition review and room-draft side returns
+
+The review-only fixture assembles the existing four architecture candidates
+and tree with a static approved actor, desk, simple pavilion shell and
+courtyard. It loads candidates directly in a standalone Three.js stage, not
+in a room pack or through the production asset loader. The stage uses the
+shared sprite materials, normal maps, daylight, world light rig and spatial
+camera-fit function; its geometry, framing, shadows and local lighting are
+only a study, not the actual room. Nothing is flattened or promoted.
+
+The decision sheet is `files/campus-composition-21/decision-sheet.png`, with
+full-sized captures `composition-{8,16,20}-{1280,390}.png` in the same
+directory. At both widths the tests verify at least 10 changed rendered
+pixels per static character when each character alone is hidden (actor
+shadows disabled for this measurement). They also check that the five
+window/pier pairs' horizontal world-space source-bounds spans overlap and their
+planes are 0.05 world units apart. These are coarse checks, not proof of
+watertight pixel seams, depth ordering from other angles, actor movement,
+picking or collision. The facade reads as repeated flat panels rather than
+a complete building system, and the window loses contrast at night. The
+tree is readable in this composition but its real courtyard fit and the
+documented lint findings remain unresolved. Candidate scale and anchors
+remain provisional.
+
+Separately, the synthetic campus draft's engineering side returns are longer
+and taller using existing shared wall geometry. Actual `createWorld` captures
+are in `files/campus-return-21/`, including `overview-16.png`,
+`engineering-16.png`, `engineering-20.png` and
+`engineering-16-390.png`. These enclose the room more clearly without the
+large obstructing fascia from the prior trial; the courtyard still lacks a
+landscape-scale landmark and the narrow view still crops the room. Navigation
+validation passes and both connector routes equal those with the old returns.
+This is a draft refinement, not a finished CAMP-2 golden room. Individual
+asset promotion and golden-room visual approval remain separate and
+ungranted; no new generation, preview access or live-state access occurred.
+
 ### PixelLab architecture component pilot
 
 One text-only, 10-generation PixelLab call produced four separate 128×128

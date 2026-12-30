@@ -110,6 +110,17 @@ test("isolated three-pavilion draft has bounded walkable architecture", () => {
       routeThroughEnvironment(connector.from, connector.to, withoutNewPaving),
       `${connector.id} route must not be changed by paving`);
   }
+  const shorterReturns = structuredClone(draft);
+  for (const wall of shorterReturns.spatialLayout!.walls.filter(item =>
+    item.id === "engineering-side" || item.id === "engineering-side-east")) {
+    wall.bounds.maxZ = 6;
+    wall.height = 1.4;
+  }
+  for (const connector of draft.campus!.connectors) {
+    assert.deepEqual(routeThroughEnvironment(connector.from, connector.to, draft),
+      routeThroughEnvironment(connector.from, connector.to, shorterReturns),
+      `${connector.id} route must not be changed by pavilion returns`);
+  }
   const courtyardWallSegments = draft.spatialLayout!.walls.filter(wall =>
     wall.id === "engineering-rear" || wall.id === "engineering-courtyard-pier");
   assert.equal(courtyardWallSegments.length, 2);
