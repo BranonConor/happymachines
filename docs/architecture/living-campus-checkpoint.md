@@ -2468,3 +2468,70 @@ production. Rebuild the test snapshot with `HM_NATURE_LAB_SOURCE` pointing
 at the extracted files and `HM_NATURE_LAB_OUTPUT` to an empty directory.
 No generation was used or paid for, no private reference was transmitted,
 and no asset, golden-room or production approval is implied.
+
+#### Text-only eight-view PixelLab cluster — bounded 2.5D test
+
+One 128×128 original, transparent, eight-direction object was generated
+with PixelLab Pro Flash on 2026-12-29, without a style image or private
+reference upload. Prompt, verbatim: “An original compact garden planting
+cluster: two irregular warm sandstone rocks nestled among layered broad
+leaves, small ferns and restrained pale flowers. A single freestanding low
+planter-scale object, natural silhouette with visible gaps in foliage, no
+pot, no path, no building, no characters. Neutral daylight, subtle form
+shading without cast ground shadow, crisp detailed pixel art, muted moss
+greens and warm stone, readable at a small game-character scale. Transparent
+background.” Parameters: high top-down, seed 7342, eight directions, no
+palette or image input. Object ID `dba7da12-a805-44c0-8c46-bb8a357a0a2b`,
+job `07d0269a-2510-4e43-87f6-19838c9f27bc`. The provider's
+[terms](https://www.pixellab.ai/termsofservice) permit commercial use of
+outputs subject to third-party rights and restrictions on model training;
+that is not a production approval.
+
+The prior balance was 1,722.20 generations and $0 credits. The receipt
+reports six generations for the first image and two for rotations; the
+subsequent balance is 1,714.20 and $0: **eight subscription generations,
+zero dollar credits**. Original ZIP SHA-256
+`7afd2d87f5019914278b74b8d4c0ee139a8219e5f71885a4bf293d7e9c65fc60`;
+eight raw rotation PNGs and ZIP remain in session
+`files/pixellab-rock-source/`. All have binary alpha (zero intermediate
+alpha pixels); bounding boxes vary between approximately 70–77 pixels
+wide and 65–77 pixels high on the 128×128 canvas. They are review-only,
+unapproved and outside the production manifest.
+
+The independent `tests/fixtures/pixellab-depth-lab/` places one billboard
+over an actual raised bank and a separate 3D rock, uses nearest sampling,
+alpha-tested shadows, eight discrete view sprites, day/evening light and
+the existing alpha-aware synthetic actor adapter. This is a deliberately
+bounded test, **not** a volumetric reconstruction: view selection is an
+untuned azimuth heuristic, orientations switch discretely, the foliage has
+no per-leaf geometry or normal map, and its lighting and shadow follow the
+card rather than the depicted volume. Art already carries form shading.
+The physical rock is visibly offset from the painted rocks; no matching
+depth or collision mesh has been authored.
+
+Compare `generated-*` and `baseline-*` screenshots in
+`files/pixellab-depth-lab-01/` at 1280 and 390 widths in both lighting
+states, plus `generated-orbit-1280.png`, against the privately viewed garden
+plate. The generated object has more coherent leaf/rock detail than the
+low-poly CC0 sample, but it looks like two oversized smooth orange boulders
+on a single dark card, does not blend into its underlying rock/bank and
+cannot form the concept's varied, spatially enveloping garden. The existing
+foliage is not a size-normalized like-for-like comparison because the same
+3-world-unit card shows different amounts of transparent padding in each
+source. At mobile size the fine foliage disappears. The result is not
+sufficient evidence for a cohesive courtyard rollout; this one sample is
+not proof that PixelLab or 2.5D art cannot succeed with authored multi-layer
+depth, stable anchors and coordinated assets.
+
+Browser tests confirmed pointer selection of an unobstructed actor at both
+sizes, a keyboard selection control, an orbit-induced view change, and
+blocked external requests. Separate adapter tests cover transparent and
+opaque texels and solid blockers using synthetic test textures, **not**
+end-to-end occlusion through this exact generated sprite; the actor was
+not placed behind it in the visual test. Renderer counters report five
+calls and 64 triangles for both modes, not frame-time or whole-scene
+performance. No synthetic adapter or scene is connected to real providers,
+data, scheduling or production code. Recommended next step remains a
+technical artist-authored, coherent multi-layer 2.5D/3D asset package with
+measured anchors, scale, per-angle continuity and actual occlusion tests,
+rather than repeated text-only guesses or production promotion.
