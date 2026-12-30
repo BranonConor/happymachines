@@ -6,6 +6,43 @@ golden-room approval request.
 
 ## Independent replacement-world study: landscaped massing
 
+### Hillside foundations and connected roof study
+
+The experimental scene replaces its rectangular base with an irregular
+extruded edge, connected retaining shelves around the building foundations,
+additional stepped planting shelves and branching stone circulation. A glazed
+rear gallery, deeper roof fragments and raised stone end bays link and vary
+the pavilion profiles. Review-only vegetation and the landmark tree are
+unchanged. No generation was necessary for this geometry experiment, so the
+additional cost was zero. Existing pxl stone and previously documented
+PixelLab vegetation are reused without promotion.
+
+The initial batch and single correction are recorded in session
+`files/campus-world-experiment-21/` and `files/campus-world-experiment-22/`,
+with actual desktop/narrow, day/evening and focus views. The edge is no longer
+a rectangle and the buildings share a stronger plinth, but the result still
+reads as a shallow, angular diorama with largely open rooms, repeated textures,
+and isolated planting rather than the concept's mature hillside buildings and
+continuous landscape. The overview tree obscures some workshop occupants;
+the workshop camera shows most occupants, but a column obscures one. Narrow
+overview remains very small and focus intentionally crops its surroundings.
+This is not a visual milestone or approval request.
+
+The sandbox retains the stable-ID adapter, alpha-aware picking, selector and
+synthetic oscillating walker; it does not provide collision or terrain-aware
+navigation. Existing production navigation tests do not validate this new
+sandbox terrain. The real-harness integration plan below remains applicable:
+an opt-in read-only adapter needs stable key/slot reconciliation, coordinate
+and elevation mapping, removal and visibility handling, selection routing,
+motion preferences, lifecycle and synthetic integration tests before any
+live use. No real state, provider, production room or eligibility change is
+involved.
+
+The selected 25 tests, typecheck, world validation and build passed; one
+actual pointer hit and the synthetic alpha/opaque obstacle cases were sampled,
+not every angle. Headless native keyboard selection and the earlier
+intermittent browser shutdown issue remain limitations described below.
+
 ### Alpha-aware selection and compact controls
 
 The independent study now samples the texture alpha at raycast UVs for

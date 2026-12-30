@@ -65,6 +65,8 @@ const mats = {
   stone: new THREE.MeshStandardMaterial({ color: 0xc3b69a, roughness: 1 }),
   paving: new THREE.MeshStandardMaterial({ color: 0xc3b69a, roughness: 1, side: THREE.DoubleSide }),
   edge: new THREE.MeshStandardMaterial({ color: 0x8e816b, roughness: 1 }),
+  cliff: new THREE.MeshStandardMaterial({ color: 0x746e5a, roughness: 1 }),
+  soil: new THREE.MeshStandardMaterial({ color: 0x5c7046, roughness: 1 }),
   wood: new THREE.MeshStandardMaterial({ color: 0x967047, roughness: 1 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x39443d, roughness: 1 }),
   wall: new THREE.MeshStandardMaterial({ color: 0xd8c6a5, roughness: 1 }),
@@ -84,8 +86,35 @@ function beamBetween(x1: number, z1: number, x2: number, z2: number, y: number, 
   const mesh = box((x1+x2)/2, y, (z1+z2)/2, Math.hypot(x2-x1, z2-z1), width, width, material);
   mesh.rotation.y = -Math.atan2(z2-z1, x2-x1);
 }
-box(0, -.55, 0, 20, 1, 16, mats.edge);
-box(0, -.02, 0, 20, .1, 16, mats.grass);
+function terrain(points: readonly (readonly [number, number])[], bottom: number, height: number, top: THREE.Material, side: THREE.Material) {
+  const shape = new THREE.Shape();
+  points.forEach(([x, z], index) => {
+    if (index === 0) shape.moveTo(x, -z);
+    else shape.lineTo(x, -z);
+  });
+  shape.closePath();
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+  geometry.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geometry, [top, side]);
+  mesh.position.y = bottom;
+  mesh.receiveShadow = true; mesh.castShadow = true; scene.add(mesh);
+  return mesh;
+}
+terrain([[-10,-7.7],[-7.6,-8.25],[-3.3,-7.95],[-1.2,-8.45],[3.1,-8.0],
+  [5.5,-7.0],[8.6,-6.8],[9.65,-4.7],[9.35,-1.7],[10,.7],[9.7,3.8],
+  [8.6,4.7],[8.55,6.6],[6.5,7.35],[4.4,7.1],[2.5,7.75],[.5,7.3],
+  [-1.4,7.85],[-3.8,7.45],[-6.3,7.7],[-8.35,6.7],[-8.7,5.25],[-10,4.0],
+  [-9.55,1.9],[-10.3,-.4],[-9.65,-2.8]], -.9, .94, mats.grass, mats.cliff);
+// Connected retaining shelves meet the pavilion foundations rather than floating planters.
+terrain([[-9.9,-6.8],[-8.6,-7.7],[-3.0,-7.65],[-2.65,-6.25],[2.8,-6.6],
+  [3.15,-4.5],[1.8,-3.95],[-2.55,-4.15],[-3.0,-.8],[-5.0,-.55],
+  [-6.6,-.85],[-9.1,-.35],[-9.85,-1.4]], .03, .3, mats.soil, mats.edge);
+terrain([[2.75,-4.5],[4.25,-5.05],[8.65,-4.7],[9.2,-3.5],[9.1,.35],
+  [8.25,1.0],[6.8,.85],[5.3,1.12],[3.3,.55],[2.6,-.7]], .03, .25, mats.soil, mats.edge);
+terrain([[-9.8,4.25],[-8.6,3.1],[-7.6,3.35],[-6.6,4.45],[-4.8,5.45],
+  [-4.05,6.75],[-6.5,7.15],[-8.3,6.4],[-9.0,5.0]], .04, .13, mats.moss, mats.soil);
+terrain([[2.5,5.0],[3.6,3.7],[5.6,3.25],[7.9,3.1],[9.2,3.9],
+  [8.35,6.35],[6.4,6.95],[4.2,6.85],[3.15,6.1]], .04, .12, mats.moss, mats.soil);
 // Irregular, layered garden islands sit alongside a broad winding promenade.
 function island(x: number, z: number, rx: number, rz: number, height: number, material: THREE.Material) {
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, height, 12), material);
@@ -106,6 +135,11 @@ for (const [x,z,w] of [[-6.15,3.55,1],[-5.35,4.15,1],[-4.45,4.42,1],
   box(x!, .25, z!, w!, .42, .20, mats.edge);
 }
 for (let i=0;i<3;i++) box(-.8, .09 + i*.075, 2.45 - i*.23, 1.7, .15, .46, mats.stone);
+for (const [x1,z1,x2,z2] of [[-9.2,4.35,-8.4,5.3],[-8.4,5.3,-7.2,5.95],
+  [-7.2,5.95,-5.7,6.4],[3.3,5.9,4.5,6.35],[4.5,6.35,6.0,6.38],
+  [6.0,6.38,7.4,5.9]]) {
+  beamBetween(x1!,z1!,x2!,z2!,.14,.22,mats.edge);
+}
 function walkway(points: [number, number][], width: number) {
   const curve = new THREE.CatmullRomCurve3(points.map(([x,z]) => new THREE.Vector3(x, .07, z)));
   const vertices: number[] = [], indices: number[] = [], uvs: number[] = [];
@@ -126,6 +160,8 @@ function walkway(points: [number, number][], width: number) {
 walkway([[-3.4,7.3],[-1.8,5.6],[0,4.0],[1.7,2.1],[4.4,.15]], 1.55);
 walkway([[-6.0,-.2],[-3.8,.4],[-1.4,1.2],[0,4.0]], .8);
 walkway([[1.1,2.9],[2.5,2.1],[3.8,1.4],[5.8,.7]], 1.05);
+walkway([[-5.7,-.12],[-4.7,.45],[-3.4,.65],[-1.4,1.15],[.1,3.1]], .68);
+walkway([[.1,-3.95],[.6,-2.5],[1.35,-1.0],[1.8,.6],[2.0,1.9]], .72);
 for (const [x,z,w,d] of [[-5,-.35,2.4,.85],[-3.4,.1,1.5,.8],[-1.9,.45,1.5,.75],
   [0,-4.1,2.8,.7],[1.8,-3.3,1.2,.7],[3.3,-1.8,1.1,.8]]) {
   island(x!,z!,w!/2,d!/2,.065,mats.stone);
@@ -143,6 +179,51 @@ function pavilion(cx: number, cz: number, w: number, d: number, h: number, floor
 pavilion(-6.1, -3.1, 6.2, 5.3, 2.7, mats.wood);
 pavilion(6.1, -1.7, 5.4, 4.4, 2.2, mats.wood);
 pavilion(0, -6.05, 5.4, 3.4, 3.5, mats.stone);
+// A connected stone plinth and taller enclosed rear volumes establish a hillside section.
+box(-2.95,.31,-4.65,.42,.62,3.1,mats.edge);
+box(2.85,.3,-4.05,.42,.60,2.4,mats.edge);
+box(0,.29,-4.25,5.4,.58,.35,mats.edge);
+box(-6.1,.3,-.42,6.0,.6,.3,mats.edge);
+box(6.1,.28,.52,5.2,.56,.3,mats.edge);
+// The back-of-house tower and studio end bay create distinct inhabited silhouettes.
+box(-8.35,2.4,-5.55,1.55,3.75,.48,mats.wall);
+box(-8.35,4.35,-5.5,1.9,.19,1.25,mats.roof);
+box(-8.35,4.63,-5.78,1.5,.4,.7,mats.dark);
+box(2.25,2.55,-7.45,.8,4.0,.48,mats.wall);
+box(2.25,4.65,-7.25,1.05,.18,1.2,mats.roof);
+box(8.35,1.85,-3.4,.45,2.7,1.1,mats.wall);
+box(8.35,3.28,-3.2,1.15,.18,1.65,mats.roof);
+// Glazed cutaway end facades retain open sightlines into the rooms.
+for (const x of [-8.65,-7.65,-6.65,-5.65,-4.65,-3.65]) {
+  box(x,2.0,-5.7,.86,1.9,.035,mats.glass);
+  box(x-.46,2.0,-5.66,.08,2.0,.08,mats.dark);
+}
+for (const z of [-3.35,-2.55,-1.75,-.95]) {
+  box(8.78,1.72,z,.04,1.8,.68,mats.glass);
+  box(8.75,1.72,z-.38,.08,1.9,.08,mats.dark);
+}
+box(-2.95,2.95,-5.9,.13,.14,3.0,mats.dark);
+box(2.9,2.85,-5.8,.13,.14,2.5,mats.dark);
+box(0,2.85,-4.58,5.8,.14,.14,mats.dark);
+// A covered rear gallery links the workshop and library rooflines.
+box(-2.95,2.6,-5.45,.32,4.15,.42,mats.wall);
+box(-2.95,4.32,-5.55,.72,.18,2.2,mats.roof);
+const galleryRoof = box(-1.85,3.3,-5.95,2.1,.16,1.55,mats.roof);
+galleryRoof.rotation.x = -.24;
+for (const x of [-2.7,-1.9,-1.1]) {
+  box(x,2.55,-5.2,.65,.95,.04,mats.glass);
+  box(x-.36,2.55,-5.16,.08,1.05,.08,mats.dark);
+}
+// Deep roof edges and stone end bays provide silhouette without roofing over the work areas.
+const pitchedWorkshop = box(-7.35,3.69,-5.0,2.3,.16,2.0,mats.roof);
+pitchedWorkshop.rotation.x = -.32;
+const pitchedStudio = box(7.7,3.15,-3.05,2.15,.16,1.75,mats.roof);
+pitchedStudio.rotation.x = .27;
+box(-9.0,1.55,-4.95,.34,1.9,1.2,mats.wall);
+box(8.7,1.55,-3.25,.32,1.9,1.1,mats.wall);
+for (const x of [-8.65,-7.65,-6.65,-5.65,-4.65,-3.65]) {
+  box(x,2.8,-5.71,.73,.11,.08,mats.dark);
+}
 // Asymmetrical roof fragments preserve the cutaway view while giving each building a silhouette.
 const workshopRoof = box(-6.1, 3.4, -5.18, 7.0, .16, 1.85, mats.roof);
 workshopRoof.rotation.x = -.22;
