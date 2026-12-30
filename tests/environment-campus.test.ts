@@ -43,7 +43,7 @@ test("campus shared content and non-engineering stations match the pre-pavilion 
     Array.from({ length: 16 }, (_, index) => [`office-desk-${String(index + 1).padStart(2, "0")}`, index]));
   assert.deepEqual(desks.filter((desk: { slot: number }) => [5, 7, 9, 11, 13, 15].includes(desk.slot))
     .map((desk: { slot: number; position: { x: number; z: number } }) => [desk.slot, desk.position]),
-  [[5, { x: 4.65, z: -.8 }], [7, { x: 6.45, z: -.25 }], [9, { x: 8.2, z: -.8 }],
+  [[5, { x: 4.65, z: -.8 }], [7, { x: 6.45, z: -1.35 }], [9, { x: 8.2, z: -.8 }],
     [11, { x: 4.65, z: 1.9 }], [13, { x: 6.45, z: 2.45 }], [15, { x: 8.2, z: 1.9 }]]);
   const campus = await loadCampus();
   const zone = campus.campus!.zones.find(item => item.id === "engineering-studio")!.bounds;

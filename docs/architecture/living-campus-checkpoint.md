@@ -1323,6 +1323,52 @@ No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
 # Engineering courtyard study (unapproved, synthetic)
 
+### Workshop light and tree review, 2026-12-29
+
+The actual opt-in pack moves the center rear workstation toward the common
+workbench and adds a grounded workshop lantern and matching local light. IDs
+and slots are unchanged. The light gives the rear workstations more illumination
+in the 20:00 comparison, but the desk grid remains dominant and the front
+workstations remain dark. A proposed tiered geometric planting replacement
+read as stacked boxes in the actual renderer and was removed. The original
+low blocky planting and sparse terrace remain; this is not the requested
+finished visual pass or a golden-room approval request. Small workstation
+rotations are not supported: placement, collision and animation use
+quarter-turns. Changing that contract or forcing a footprint overlap was not
+justified for this pass.
+
+Actual `createWorld` captures in `files/campus-actual-45/` cover occupied
+synthetic actors at 1280 and 390 widths, 08:00, 18:00 and 20:00, plus four
+samples of one courtyard-to-desk walking route with picking. Compare
+`occupied-overlay-0-20-1280.png` with the prior
+`files/campus-actual-43/occupied-overlay-0-20-1280.png`. The matching
+`occupied-overlay-1-*` adds the tree **and screen** via the isolated test
+transform, not the room pack. This is a visual comparison, not a production
+placement or a standalone tree approval.
+
+The marked 3x tree review at
+`files/campus-pixellab-tree-pilot/candidate-native-lint-review.png` shows
+the flagged color singletons distributed through the canopy highlights,
+branch edges and bark; they are not detached alpha islands. Some add texture
+but individual high-contrast flecks may look noisy. The six thin-line corner
+flags concern local pixel edges, not a demonstrated broken silhouette.
+The lint is not clean, and this visual assessment does not certify every
+mark. PixelLab policy requires a trace and lint attempt, not a mechanical
+zero-warning threshold; automated deletion is not justified by the evidence.
+
+At the test-only 2.8-unit height, the tree reads as a landmark in the actual
+room, but its trunk contact is hidden by the bed and its canopy reads dark at
+390px evening. The `[64,115]` anchor is three pixels above the lowest visible
+row (118), so the current capture cannot confirm contact or final scale. In
+the separately instrumented `files/campus-candidate-41/` study, a sampled
+worker in front of the blocked rear bed remained visible and pickable; that
+does not establish visibility for all routes, tilts or actor sizes, and the
+study's footprint is not production placement. Resolve ground-contact and
+density/lighting at a visible base, then review those limitations with the
+candidate before requesting its individual approval. No sprite was edited or
+promoted. The independent 63518 preview remains pinned to the preceding
+commit and does not show this pass.
+
 ### Actual opt-in engineering draft
 
 The selectable HappyMachines Campus pack now authors the wider

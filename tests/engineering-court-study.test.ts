@@ -25,6 +25,12 @@ test("the selectable campus retains neighboring zones and routes through the eng
   assert.equal(bed.groundOwnerId, "engineering-courtyard");
   assert.ok(environmentFloorObstacleBounds(campus).some(box =>
     JSON.stringify(box) === JSON.stringify(geometryPlacementBounds(bed))));
+  const lantern = campus.geometryPlacements.find(item => item.id === "engineering-workshop-lantern")!;
+  const glow = campus.localLights.find(item => item.id === "engineering-workshop-glow")!;
+  assert.deepEqual(glow.position, [lantern.position[0], lantern.position[1] + 1.28, lantern.position[2]]);
+  assert.ok(lantern.pieces.some(piece => piece.emissive && piece.intensity));
+  assert.ok(environmentFloorObstacleBounds(campus).some(box =>
+    JSON.stringify(box) === JSON.stringify(geometryPlacementBounds(lantern))));
 });
 
 test("court study preserves neighboring zones and provides an engineering transition", () => {
