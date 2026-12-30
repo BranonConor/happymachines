@@ -196,6 +196,30 @@ function stonePier(x: number, z: number, height: number) {
   box(x,.55+height/2,z,.46,height,.46,mats.wall);
   box(x,.58+height,z,.62,.16,.62,mats.dark);
 }
+// Gables have real thickness and independently lit faces rather than camera-facing tiles.
+function gableRoof(x: number, z: number, width: number, depth: number, eave: number, rise: number) {
+  const slopeLength = Math.hypot(width / 2, rise);
+  const pitch = Math.atan2(rise, width / 2);
+  for (const sign of [-1, 1]) {
+    const slope = box(x + sign * width / 4, eave + rise / 2, z, slopeLength, .18, depth, mats.roof);
+    slope.rotation.z = -sign * pitch;
+    const fascia = box(x + sign * width / 4, eave + rise / 2, z + depth / 2, slopeLength, .23, .15, mats.dark);
+    fascia.rotation.z = -sign * pitch;
+  }
+  const shape = new THREE.Shape();
+  shape.moveTo(-width / 2, 0); shape.lineTo(0, rise); shape.lineTo(width / 2, 0); shape.closePath();
+  const wall = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: .18, bevelEnabled: false }), mats.wall);
+  wall.position.set(x, eave, z - depth / 2); wall.castShadow = true; wall.receiveShadow = true; scene.add(wall);
+  box(x, eave + rise + .04, z, .18, .18, depth + .2, mats.dark);
+}
+function stoneRetainingRun(points: readonly (readonly [number, number])[], base: number, height: number) {
+  for (let i = 1; i < points.length; i++) {
+    const [x1,z1] = points[i-1]!, [x2,z2] = points[i]!;
+    const wall = box((x1+x2)/2, base+height/2, (z1+z2)/2, Math.hypot(x2-x1,z2-z1), height, .22, mats.wall);
+    wall.rotation.y = -Math.atan2(z2-z1,x2-x1);
+    beamBetween(x1,z1,x2,z2,base+height,.16,mats.edge);
+  }
+}
 // Workshop: a deep masonry gable wing attached to a tall, glazed working hall.
 foundation(-6.1,-3.1,6.2,5.3,mats.wood);
 foundation(-8.55,-5.15,1.8,2.35,mats.stone);
@@ -205,26 +229,20 @@ stonePier(-8.92,-5.7,3.3); stonePier(-3.18,-5.7,3.3);
 stonePier(-8.95,-2.75,2.9);
 glazedSide(-3.18,-3.72,3.65,2.75);
 box(-6.1,3.44,-5.6,6.5,.2,.35,mats.dark);
-roof(-6.05,3.7,-5.25,6.8,1.75,-.28);
-roof(-8.55,4.05,-4.95,2.15,2.6,-.35);
-roof(-5.6,3.82,-4.85,3.4,2.0,-.35);
+gableRoof(-6.05,-5.15,6.45,1.65,3.55,.7);
 for (let x=-8.3;x<=-3.6;x+=1.15) {
   box(x,3.2,-3.55,.13,.16,3.7,mats.wood);
   box(x,2.0,-5.51,.74,1.6,.05,mats.glass);
 }
-box(-8.52,4.42,-5.75,.65,.8,.65,mats.wall);
-roof(-8.52,4.86,-5.65,.95,1.0,-.12);
+box(-8.52,4.35,-5.75,.55,.9,.55,mats.wall);
+box(-8.52,4.84,-5.75,.72,.12,.72,mats.dark);
 // Library: a taller stone lantern with clerestory and glazed link to the workshop.
 foundation(0,-6.05,5.4,3.4,mats.stone);
 box(0,2.15,-7.64,5.4,3.2,.3,mats.wall);
 box(-2.55,2.15,-6.8,.3,3.2,1.7,mats.wall);
 box(2.55,2.15,-6.8,.3,3.2,1.7,mats.wall);
 stonePier(-2.55,-7.6,3.65); stonePier(2.55,-7.6,3.65);
-roof(0,4.35,-7.0,5.95,1.8,-.25);
-box(0,4.35,-7.45,3.2,.65,.25,mats.wall);
-roof(0,4.85,-7.0,3.65,1.85,-.35);
-box(0,4.46,-6.98,3.0,.38,.06,mats.glass);
-for (const x of [-1.4,-.7,0,.7,1.4]) box(x,4.46,-6.94,.09,.43,.09,mats.dark);
+gableRoof(0,-7.05,5.95,1.7,4.05,.8);
 for (const x of [-1.9,-1.1,-.3,.5,1.3,2.1]) {
   box(x,3.75,-7.38,.64,.65,.05,mats.glass);
   box(x-.35,3.75,-7.32,.08,.72,.08,mats.dark);
@@ -239,13 +257,20 @@ box(8.65,1.85,-3.0,.25,2.55,1.7,mats.wall);
 stonePier(8.65,-3.8,2.8); stonePier(3.55,-3.8,2.8);
 glazedSide(8.65,-1.7,3.5,2.3);
 roof(6.1,3.25,-3.05,6.0,1.8,.18);
-roof(7.5,3.43,-2.9,2.8,2.25,.25);
 for (let x=3.85;x<=8.4;x+=1.15) box(x,2.83,-1.7,.14,.15,3.8,mats.wood);
 box(7.7,1.9,-3.7,1.45,.85,.08,mats.rug);
 box(4.5,1.7,-3.7,1.15,.85,.08,mats.wall);
 for (const [x,z,w,d] of [[-3.0,-4.6,.4,2.6],[2.9,-4.3,.4,2.5],
   [0,-4.25,5.2,.3],[-6.1,-.42,6.0,.3],[6.1,.52,5.2,.3]]) {
   box(x!, .28, z!, w!, .56, d!, mats.edge);
+}
+stoneRetainingRun([[-9.65,3.0],[-8.75,3.45],[-7.75,3.65]],.04,.26);
+stoneRetainingRun([[-7.0,4.05],[-5.7,4.5],[-4.5,4.6],[-3.4,4.35]],.04,.42);
+stoneRetainingRun([[4.1,6.25],[5.3,6.6],[6.6,6.55],[7.8,6.05]],.04,.22);
+for (const [x,z,s] of [[-9.15,3.5,.4],[-8.5,5.8,.55],[-6.9,6.55,.48],
+  [3.8,6.3,.45],[7.8,5.7,.45],[8.8,3.6,.42]]) {
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s!,0),mats.cliff);
+  rock.position.set(x!, .18, z!); rock.scale.set(1.35,.55,.8); rock.castShadow = true; rock.receiveShadow = true; scene.add(rock);
 }
 for (let i=0;i<3;i++) box(-6.1, .12+i*.1, -.28-i*.25, 2.8, .2, .5, mats.edge);
 for (let i=0;i<3;i++) box(6.1, .12+i*.1, .82-i*.25, 2.4, .2, .5, mats.edge);
@@ -356,7 +381,8 @@ const assets = [plant("tree.png",-5.1,.49,2.4,4.8,4.8),
     [-9,4.9,0,1.2],[-8.1,5.3,1,1.35],[-7.1,5.5,3,1.2],[-6.0,5.2,9,1.25],[-5.0,5.4,13,1.15],
     [4.3,5.85,1,1.45],[5.3,6.1,2,1.3],[6.5,6.0,13,1.4],[7.6,5.7,0,1.3],[8.25,4.7,3,1.3],
   ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.29,z,size,size))];
-const textures = [surface("world-stone",mats.wall,1), surface("world-stone",mats.paving,1)];
+const textures = [surface("world-stone",mats.wall,1), surface("world-stone",mats.paving,1),
+  surface("world-roof",mats.roof,1)];
 const modes = {
   day: { sky: 0x536e68, sun: 0xffedc4, sunPower: 3.2, ambient: 2, foliage: 1.15, lamps: 0, emission: .5 },
   golden: { sky: 0x756d62, sun: 0xffbe77, sunPower: 2.6, ambient: 1.55, foliage: .95, lamps: 4, emission: 1.3 },

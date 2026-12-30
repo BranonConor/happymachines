@@ -1,6 +1,7 @@
 // Review-only surface studies. Palette sampled from existing Studio oak and office art.
 pal({ a:"#5b462f", b:"#917051", c:"#af967d", d:"#d4be9d", e:"#f3e6c2",
-  f:"#393537", g:"#526052", h:"#7ba965", i:"#234d31", j:"#6f483a" })
+  f:"#393537", g:"#526052", h:"#7ba965", i:"#234d31", j:"#6f483a",
+  k:"#46594e", l:"#68766a" })
 
 sprite("world-stone", {w:64,h:64},
   rect(0,0,64,64,"d"),
@@ -14,9 +15,9 @@ sprite("world-timber", {w:64,h:64},
     rect((y*3+9)%45,y+9,13,1,"a"),rect((y*5+21)%49,y+12,9,1,"c")]))
 sprite("world-roof", {w:64,h:64},
   rect(0,0,64,64,"g"),
-  ...[0,8,16,24,32,40,48,56].flatMap((y,row) => [
-    rect(0,y,64,1,"f"), rect(row%2 ? 15 : 31,y,1,8,"f"), rect(row%2 ? 47 : 63,y,1,8,"f"),
-    rect(2,y+2,12,1,"c")]))
+  ...[0,16,32,48].flatMap((y,row) => [
+    rect(0,y,64,1,"k"), rect(row%2 ? 15 : 31,y,1,16,"k"), rect(row%2 ? 47 : 63,y,1,16,"k"),
+    rect(2,y+2,12,1,"l")]))
 sprite("world-ground", {w:64,h:64},
   rect(0,0,64,64,"g"),
   ...[[5,6],[24,4],[46,12],[12,24],[37,28],[55,38],[5,46],[25,52],[43,58]].map(([x,y]) =>

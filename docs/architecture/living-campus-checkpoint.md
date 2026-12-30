@@ -1941,3 +1941,57 @@ lifecycle failures are not diagnosed as fixed. No PixelLab request or new
 spend occurred; the original unapproved tree and vegetation remain
 test-snapshot-only. No production loader, manifest, provider, or room was
 changed. Real harness integration and individual asset approvals remain open.
+
+#### Modular architecture pilot (review only)
+
+PixelLab's building-kit `materials` layout generates a matched set of
+projected 2D building pieces, not a 3D kit or seamless material maps. A
+text-only pilot generated kit `7e943ad7-cc38-4f30-a577-c9f8a9c17d17`, job
+`236ce76f-cbc9-4b5a-b028-9c00d18c30c8`, seed `13742`: square-topdown,
+48-pixel tile, two wall tiles, segmentation outline, gable roof, 24 colors.
+The three prompts requested original pixel art: hand-cut warm pale sandstone
+blocks with restrained irregular joints and subtle moss; warm weathered oak
+planks with subtle broad boards; and dark desaturated forest slate shingles
+with restrained variation, all in neutral even light. No images, code or
+private data were submitted.
+
+The original 80-piece archive is retained, unchanged and **not loaded**, at
+`tests/fixtures/campus-world-experiment/review-assets/pixellab-building-kit-7e943ad7-review-only.zip`;
+SHA-256 `f1b968523779a85cdd798684efacf379860c7705714fc0249c6c939cdc149440`.
+The 76×129 images contain projected, composed pieces with transparency.
+Inspection of floor, both wall orientations, pillar and flat roof showed
+perspective and baked outlines unsuitable as direct tileable UV maps on
+orbitable Three.js surfaces. They were not altered, promoted or integrated.
+This pilot cost 10 subscription generations and $0 credits; the reported
+balance changed from 1,742.20 to 1,732.20 generations. The prior vegetation
+pilot cost another 10 generations. PixelLab's
+[terms](https://www.pixellab.ai/termsofservice) state that users retain
+ownership of generated content and may use, modify and distribute outputs,
+except for model training without permission, while remaining responsible for
+third-party rights. This is not a legal clearance or an asset approval.
+
+As a concrete geometry experiment, the isolated scene now constructs
+thick, lit gable roofs with eaves and gable walls, stone retaining runs and
+low rocks; a revised original `pxl` roof material reduces the previous
+high-contrast repetition. The prototype uses no generated kit pieces. Its
+first and single corrected actual-renderer batches are in session
+`files/campus-world-experiment-25/` and `files/campus-world-experiment-26/`
+respectively, covering day, evening and focused views at 1280 and 390 pixels.
+The correction removed overlapping, noisy roof fragments. The result remains
+an open cutaway on a broad slab, with an empty central lawn, thin building
+depth and a very small narrow overview. Some actors are obscured in the
+overview; focused views are intentionally cropped. This is **not** the
+requested substantial architectural/landscape transformation or a
+golden-room candidate. The original plates were not directly re-viewed in
+this pass because they are in the supplied archive and the instruction
+prohibits extraction; the assessment uses the user's stated comparison, not
+a claimed new side-by-side inspection.
+
+The final isolated renderer check passed 26 focused tests and closed its
+browser; it exercised one pointer pick, selector focus/change, synthetic
+walking and lighting/focus controls while blocking external requests.
+Typecheck, world validation and build passed. It does not establish
+collision-aware navigation, all-view occlusion, native-select arrow-key
+behavior, real-harness integration or a fix for prior intermittent browser
+cleanup failures. No production manifest, provider, real user state or
+legacy office was changed.
