@@ -1,10 +1,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import campusContent from "../agent-inc/game/environments/happymachines.campus.json";
-import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, loadEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content";
+import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, geometryPlacementBounds, loadEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content";
 import { routeThroughEnvironment } from "../agent-inc/game/live-layout";
 import { engineeringCourtStudy } from "./fixtures/engineering-court-study";
 import { candidateCourtLayout } from "./fixtures/campus-review-layout";
+
+test("the selectable campus retains neighboring zones and routes through the engineering courtyard", () => {
+  const campus = loadEnvironmentDefinition(campusContent);
+  const slots = [5, 7, 9, 11, 13, 15];
+  assert.deepEqual(campus.desks.map(desk => [desk.id, desk.slot]),
+    Array.from({ length: 16 }, (_, slot) => [`office-desk-${String(slot + 1).padStart(2, "0")}`, slot]));
+  assert.deepEqual(campus.desks.filter(desk => !slots.includes(desk.slot)).map(desk => [desk.slot, desk.position.x, desk.position.z]),
+    [[0, -1, .15], [1, .85, .15], [2, -2.35, 1.75], [3, 2.25, 1.75], [4, -4.7, -.35],
+      [6, -6.8, -.35], [8, -4.7, 1.65], [10, -6.8, 1.65], [12, -4.7, 3.65], [14, -6.8, 3.65]]);
+  for (const connector of campus.campus!.connectors) {
+    assert.notEqual(routeThroughEnvironment(connector.from, connector.to, campus), null, connector.id);
+  }
+  for (const slot of slots) {
+    const desk = campus.desks.find(item => item.slot === slot)!;
+    assert.notEqual(routeThroughEnvironment({ x: 6.2, z: -7.3 }, workstationApproachPoint(desk), campus), null, desk.id);
+  }
+  const bed = campus.geometryPlacements.find(item => item.id === "engineering-courtyard-garden-bed")!;
+  assert.equal(bed.groundOwnerId, "engineering-courtyard");
+  assert.ok(environmentFloorObstacleBounds(campus).some(box =>
+    JSON.stringify(box) === JSON.stringify(geometryPlacementBounds(bed))));
+});
 
 test("court study preserves neighboring zones and provides an engineering transition", () => {
   const baseline = loadEnvironmentDefinition(campusContent);

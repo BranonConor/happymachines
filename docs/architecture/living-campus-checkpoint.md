@@ -1323,6 +1323,41 @@ No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
 # Engineering courtyard study (unapproved, synthetic)
 
+### Actual opt-in engineering draft
+
+The selectable HappyMachines Campus pack now authors the wider
+engineering-owned opening and ground, low grounded edge beds, a rear garden
+bed, two visible courtyard lanterns and an adjacent workbench with its own
+task light. The six engineering desk IDs and slots remain stable, with
+staggered positions; neighbors, connectors and the legacy office are not
+rearranged. Widening the opening deliberately removes the right bookcase,
+right sconce and seam at x=5.2 in addition to the previously removed window
+and beam. It is not identical lighting or wall detail. The beds use conservative
+floor obstacles, not passable overheads. The low geometric planting is a
+placeholder, not a new sprite or individual art approval.
+
+Actual-pack synthetic `createWorld` evidence is in `files/campus-actual-43/`:
+`occupied-overlay-0-{8,18,20}-{1280,390}.png` is the real eligible pack;
+`occupied-overlay-1-*` adds the unapproved tree and screen only through the
+isolated test transform. Their candidate pixels are not in the pack or
+production loader. `walking-{0,0.35,0.7,1}-*-*.png` shows samples on the
+courtyard-to-desk route, with successful picking at those sampled positions.
+Six occupied actors are synthetic Copper clones. All six approaches and both
+connectors have routes, and room validation and legacy checks pass; those
+results are not proof for every actor, crowd, camera, or route. Supported
+camera resize and manual interruption tests also run.
+
+This is retained progress, not the approved golden room. In the actual pack
+the low planting reads as blocky and the terrace remains sparse; despite
+staggering, the desk grid remains dominant. Rotating a desk in the correction
+attempt caused a validated footprint overlap with slot 5, so the rotation
+was not retained. The evening courtyard and workbench have visible sources,
+but the rear workstations remain dark. The test overlay gives a useful
+landmark comparison, not permission to load the candidates. Individual
+asset and golden-room approvals are still outstanding. No new generation,
+spend, provider access or user state changes occurred; no new performance
+claim is made, and the reported drawer freeze remains unconfirmed.
+
 ### Rear landmark bed and court focus
 
 The test-only composition now places tree and screen in separately grounded

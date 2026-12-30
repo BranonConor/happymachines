@@ -18,10 +18,18 @@ test("campus shared content and non-engineering stations match the pre-pavilion 
   const { desks, geometryPlacements, rearTransitions, ...shared } = raw;
   assert.deepEqual(rearTransitions, [{
     id: "engineering-courtyard", ownerZoneId: "engineering-studio",
-    opening: { minX: 5.7, maxX: 7.45 },
-    ground: { minX: 3.8, maxX: 8.8, minZ: -9, maxZ: -6.4 }, groundColor: 12168593,
+    opening: { minX: 3.8, maxX: 8.8 },
+    ground: { minX: 3.8, maxX: 8.8, minZ: -10.4, maxZ: -6.4 }, groundColor: 12168593,
   }]);
   assert.deepEqual(shared.wall.windowCenters, [-6.4, -2.05, 2.05]);
+  assert.deepEqual(shared.wall.structuralSeams, [-5.2, -3.2, -.95, .95, 3.2]);
+  assert.deepEqual(shared.wall.sconceCenters, [-4.2]);
+  shared.wall.structuralSeams.push(5.2);
+  shared.wall.sconceCenters.push(4.2);
+  shared.wall.bookcases.push({ id: "office-bookcase-right", assetId: "bookcase", variant: 1,
+    position: [8.3, 1.13, -5.91], size: [1.27, 2.12],
+    frame: { offset: [0, -.01, -.17], padding: [.055, .06], depth: .3, color: 6377056 } });
+  delete shared.localLights;
   shared.wall.windowCenters = [-6.4, -2.05, 2.05, 6.4];
   const plant = shared.plants.find((item: { id: string }) => item.id === "office-plant-window-right");
   assert.deepEqual(plant.position, { x: 8.5, z: -4.65 });
@@ -35,14 +43,16 @@ test("campus shared content and non-engineering stations match the pre-pavilion 
     Array.from({ length: 16 }, (_, index) => [`office-desk-${String(index + 1).padStart(2, "0")}`, index]));
   assert.deepEqual(desks.filter((desk: { slot: number }) => [5, 7, 9, 11, 13, 15].includes(desk.slot))
     .map((desk: { slot: number; position: { x: number; z: number } }) => [desk.slot, desk.position]),
-  [[5, { x: 4.55, z: 0 }], [7, { x: 6.35, z: 0 }], [9, { x: 8.15, z: 0 }],
-    [11, { x: 4.55, z: 2.3 }], [13, { x: 6.35, z: 2.3 }], [15, { x: 8.15, z: 2.3 }]]);
+  [[5, { x: 4.65, z: -.8 }], [7, { x: 6.45, z: -.25 }], [9, { x: 8.2, z: -.8 }],
+    [11, { x: 4.65, z: 1.9 }], [13, { x: 6.45, z: 2.45 }], [15, { x: 8.2, z: 1.9 }]]);
   const campus = await loadCampus();
   const zone = campus.campus!.zones.find(item => item.id === "engineering-studio")!.bounds;
   for (const item of campus.geometryPlacements.filter(item => !originalIds.includes(item.id))) {
     const bounds = geometryPlacementBounds(item);
-    assert.ok(bounds.minX >= zone.minX && bounds.maxX <= zone.maxX &&
-      bounds.minZ >= zone.minZ && bounds.maxZ <= zone.maxZ, `${item.id} must stay in the engineering zone`);
+    const allowed = item.groundOwnerId ? campus.rearTransitions![0]!.ground :
+      { minX: zone.minX, maxX: zone.maxX, minZ: campus.room.back, maxZ: zone.maxZ };
+    assert.ok(bounds.minX >= allowed.minX && bounds.maxX <= allowed.maxX &&
+      bounds.minZ >= allowed.minZ && bounds.maxZ <= allowed.maxZ, `${item.id} must stay within its engineering-owned space`);
   }
 });
 
@@ -77,7 +87,7 @@ test("campus draft maps all workstations to three connected functional zones", a
   assert.ok(handoff[0]!.supportedActions.includes("handoff"));
   assert.deepEqual(campus.spritePlacements.map(item => item.id),
     ["campus-research-reference-cabinet", "campus-engineering-review-cabinet", "campus-engineering-review-monitor"]);
-  assert.deepEqual(campus.geometryPlacements.map(item => item.id),
+  assert.deepEqual(campus.geometryPlacements.filter(item => item.id.startsWith("campus-")).map(item => item.id),
     ["campus-research-corridor-wall", "campus-engineering-corridor-wall"]);
   assert.equal(new Set(campus.loungeRugs.map(rug => JSON.stringify(rug.palette))).size, 3,
     "the three studios have distinct authored surfaces");
@@ -87,7 +97,7 @@ test("campus draft maps all workstations to three connected functional zones", a
     return [new Set(desks.map(desk => desk.position.x)).size, new Set(desks.map(desk => desk.position.z)).size];
   };
   assert.deepEqual(composition("research-design-studio"), [2, 3]);
-  assert.deepEqual(composition("engineering-studio"), [3, 2]);
+  assert.deepEqual(composition("engineering-studio"), [3, 4]);
   assert.deepEqual(environmentNavigationIssues(campus), []);
   const queues = visualCommuteQueuePoints(campus, campus.desks.length);
   assert.equal(queues.length, campus.desks.length);

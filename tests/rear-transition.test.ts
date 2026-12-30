@@ -13,6 +13,9 @@ async function fixture(): Promise<WorldEnvironmentDefinition> {
   const content = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
   const environment = loadEnvironmentDefinition(content);
   environment.wall.windowCenters = environment.wall.windowCenters.filter(x => x !== 6.4);
+  environment.localLights = environment.localLights.filter(light => light.groundOwnerId !== "engineering-courtyard");
+  environment.geometryPlacements = environment.geometryPlacements.filter(item =>
+    item.groundOwnerId !== "engineering-courtyard" && item.id !== "engineering-common-workbench");
   environment.rearTransitions = [{
     id: "engineering-courtyard", ownerZoneId: "engineering-studio",
     opening: { minX: 5.7, maxX: 7.45 },

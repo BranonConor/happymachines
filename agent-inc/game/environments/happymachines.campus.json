@@ -6,8 +6,8 @@
     {
       "id": "engineering-courtyard",
       "ownerZoneId": "engineering-studio",
-      "opening": { "minX": 5.7, "maxX": 7.45 },
-      "ground": { "minX": 3.8, "maxX": 8.8, "minZ": -9, "maxZ": -6.4 },
+      "opening": { "minX": 3.8, "maxX": 8.8 },
+      "ground": { "minX": 3.8, "maxX": 8.8, "minZ": -10.4, "maxZ": -6.4 },
       "groundColor": 12168593
     }
   ],
@@ -690,12 +690,10 @@
       -3.2,
       -0.95,
       0.95,
-      3.2,
-      5.2
+      3.2
     ],
     "sconceCenters": [
-      -4.2,
-      4.2
+      -4.2
     ],
     "window": {
       "openingHalfWidth": 0.9,
@@ -802,33 +800,6 @@
         "variant": 0,
         "position": [
           -8.3,
-          1.13,
-          -5.91
-        ],
-        "size": [
-          1.27,
-          2.12
-        ],
-        "frame": {
-          "offset": [
-            0,
-            -0.01,
-            -0.17
-          ],
-          "padding": [
-            0.055,
-            0.06
-          ],
-          "depth": 0.3,
-          "color": 6377056
-        }
-      },
-      {
-        "id": "office-bookcase-right",
-        "assetId": "bookcase",
-        "variant": 1,
-        "position": [
-          8.3,
           1.13,
           -5.91
         ],
@@ -1207,8 +1178,8 @@
       "slot": 5,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 4.55,
-        "z": 0
+        "x": 4.65,
+        "z": -0.8
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1255,8 +1226,8 @@
       "slot": 7,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 6.35,
-        "z": 0
+        "x": 6.45,
+        "z": -0.25
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1303,8 +1274,8 @@
       "slot": 9,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 8.15,
-        "z": 0
+        "x": 8.2,
+        "z": -0.8
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1351,8 +1322,8 @@
       "slot": 11,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 4.55,
-        "z": 2.3
+        "x": 4.65,
+        "z": 1.9
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1399,8 +1370,8 @@
       "slot": 13,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 6.35,
-        "z": 2.3
+        "x": 6.45,
+        "z": 2.45
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1447,8 +1418,8 @@
       "slot": 15,
       "workstationId": "happymachines.standard-workstation",
       "position": {
-        "x": 8.15,
-        "z": 2.3
+        "x": 8.2,
+        "z": 1.9
       },
       "rotationDegrees": 0,
       "footprint": {
@@ -1580,7 +1551,74 @@
         { "offset": [0, 0.43, 0], "size": [0.22, 0.86, 3.7], "color": 8875635 },
         { "offset": [0, 0.89, 0], "size": [0.3, 0.12, 3.7], "color": 14265992 }
       ]
+    },
+    {
+      "id": "engineering-courtyard-west-edge",
+      "groundOwnerId": "engineering-courtyard",
+      "position": [4.1, 0, -8.65],
+      "pieces": [
+        { "offset": [0, 0.14, 0], "size": [0.42, 0.28, 2.5], "color": 11970447 },
+        { "offset": [0, 0.32, 0], "size": [0.34, 0.1, 2.4], "color": 5467481 }
+      ]
+    },
+    {
+      "id": "engineering-courtyard-east-edge",
+      "groundOwnerId": "engineering-courtyard",
+      "position": [8.5, 0, -8.65],
+      "pieces": [
+        { "offset": [0, 0.14, 0], "size": [0.42, 0.28, 2.5], "color": 11970447 },
+        { "offset": [0, 0.32, 0], "size": [0.34, 0.1, 2.4], "color": 5467481 }
+      ]
+    },
+    {
+      "id": "engineering-courtyard-garden-bed",
+      "groundOwnerId": "engineering-courtyard",
+      "position": [6.3, 0, -9.8],
+      "pieces": [
+        { "offset": [0, 0.16, 0], "size": [4.4, 0.32, 1.2], "color": 10194550 },
+        { "offset": [0, 0.34, 0], "size": [4.25, 0.08, 1.08], "color": 5401936 },
+        { "offset": [-1.5, 0.55, 0], "size": [0.65, 0.4, 0.65], "color": 5136730 },
+        { "offset": [-0.85, 0.5, 0], "size": [0.5, 0.3, 0.5], "color": 6527351 },
+        { "offset": [0.95, 0.52, 0], "size": [0.55, 0.35, 0.55], "color": 6527351 },
+        { "offset": [1.5, 0.62, 0], "size": [0.72, 0.55, 0.72], "color": 5136730 }
+      ]
+    },
+    {
+      "id": "engineering-courtyard-light-west",
+      "groundOwnerId": "engineering-courtyard",
+      "position": [4.75, 0, -7.9],
+      "pieces": [
+        { "offset": [0, 0.4, 0], "size": [0.22, 0.8, 0.22], "color": 4344131 },
+        { "offset": [0, 0.93, 0], "size": [0.3, 0.26, 0.3], "color": 16763271, "emissive": 16755282, "intensity": 0.65 },
+        { "offset": [0, 1.1, 0], "size": [0.36, 0.08, 0.36], "color": 4344131 }
+      ]
+    },
+    {
+      "id": "engineering-courtyard-light-east",
+      "groundOwnerId": "engineering-courtyard",
+      "position": [7.95, 0, -7.9],
+      "pieces": [
+        { "offset": [0, 0.4, 0], "size": [0.22, 0.8, 0.22], "color": 4344131 },
+        { "offset": [0, 0.93, 0], "size": [0.3, 0.26, 0.3], "color": 16763271, "emissive": 16755282, "intensity": 0.65 },
+        { "offset": [0, 1.1, 0], "size": [0.36, 0.08, 0.36], "color": 4344131 }
+      ]
+    },
+    {
+      "id": "engineering-common-workbench",
+      "position": [4.85, 0, -3.75],
+      "pieces": [
+        { "offset": [-0.57, 0.34, 0], "size": [0.16, 0.68, 0.52], "color": 6704192 },
+        { "offset": [0.57, 0.34, 0], "size": [0.16, 0.68, 0.52], "color": 6704192 },
+        { "offset": [0, 0.72, 0], "size": [1.46, 0.08, 0.7], "color": 12828052 },
+        { "offset": [-0.52, 0.91, -0.15], "size": [0.08, 0.34, 0.08], "color": 4344131 },
+        { "offset": [-0.52, 1.1, -0.15], "size": [0.24, 0.14, 0.22], "color": 16763271, "emissive": 16755282, "intensity": 0.5 }
+      ]
     }
+  ],
+  "localLights": [
+    { "id": "engineering-courtyard-glow-west", "groundOwnerId": "engineering-courtyard", "position": [4.75, 0.93, -7.9], "color": 16766107, "intensity": 0.75, "distance": 5, "decay": 2, "nightBoost": 2 },
+    { "id": "engineering-courtyard-glow-east", "groundOwnerId": "engineering-courtyard", "position": [7.95, 0.93, -7.9], "color": 16766107, "intensity": 0.75, "distance": 5, "decay": 2, "nightBoost": 2 },
+    { "id": "engineering-workbench-glow", "position": [4.33, 1.1, -3.9], "color": 16766107, "intensity": 0.8, "distance": 5, "decay": 2, "nightBoost": 2 }
   ],
   "floorLamps": [
     {

@@ -17,6 +17,7 @@ const groundedEvidence = process.env.HM_CAMPUS_GROUNDED_DIRECTORY;
 const openCourtEvidence = process.env.HM_CAMPUS_OPEN_COURT_DIRECTORY;
 const courtStudyEvidence = process.env.HM_CAMPUS_COURT_STUDY_DIRECTORY;
 const candidateCourtEvidence = process.env.HM_CAMPUS_CANDIDATE_COURT_DIRECTORY;
+const actualDraftEvidence = process.env.HM_CAMPUS_ACTUAL_DRAFT_DIRECTORY;
 
 async function installRoutes(context: BrowserContext, output: string) {
   await context.route("**/*", async route => {
@@ -33,21 +34,73 @@ async function installRoutes(context: BrowserContext, output: string) {
   });
 }
 
-async function clickSyntheticWorker(page: Page) {
-  const projected = await page.evaluate(() => window.campusStage.projectAgent());
+async function clickSyntheticWorker(page: Page, slot = 5) {
+  const projected = await page.evaluate(index => window.campusStage.projectAgent(index), slot);
   assert.ok(projected, "the synthetic worker has a projected screen position");
   for (const dy of [0, -6, 6, -12, 12]) {
     for (const dx of [0, -6, 6, -12, 12]) {
       await page.mouse.move(projected.x + dx, projected.y + dy);
-      if (await page.locator("html").getAttribute("data-hovered-agent") === "5") {
+      if (await page.locator("html").getAttribute("data-hovered-agent") === String(slot)) {
         await page.mouse.click(projected.x + dx, projected.y + dy);
-        assert.equal(await page.locator("html").getAttribute("data-selected-agent"), "5");
+        assert.equal(await page.locator("html").getAttribute("data-selected-agent"), String(slot));
         return;
       }
     }
   }
   assert.fail("the visible worker could not be picked");
 }
+
+test("actual campus draft renders occupied and walking with optional isolated review overlay", {
+  skip: !actualDraftEvidence ? "Set HM_CAMPUS_ACTUAL_DRAFT_DIRECTORY to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 240_000,
+}, async () => {
+  assert.ok(actualDraftEvidence);
+  const output = await mkdtemp(join(tmpdir(), "happymachines-actual-court-"));
+  let browser: Browser | undefined;
+  try {
+    let injected = false;
+    await build({ configFile: false, logLevel: "silent", publicDir: "public",
+      plugins: [{ name: "test-only-candidate-injection", enforce: "pre", transform(code, id) {
+        if (!id.endsWith("/agent-inc/game/world.ts")) return;
+        const needle = "  const scene = new THREE.Scene();";
+        assert.equal(code.split(needle).length, 2);
+        injected = true;
+        return `import { attachReviewCandidates } from "/tests/fixtures/campus-review-injection.ts";\n` +
+          code.replace(needle, `${needle}\n  attachReviewCandidates(scene);`);
+      } }],
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
+    assert.ok(injected);
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const width of [1280, 390]) for (const hour of [8, 18, 20]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const overlay of [0, 1]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&review-candidates=${overlay}&view=court&hour=${hour}&motion=still&occupied=1`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        if (overlay) await page.locator("html[data-review-ready='true']").waitFor({ timeout: 45_000 });
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(actualDraftEvidence, `occupied-overlay-${overlay}-${hour}-${width}.png`) });
+      }
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&view=court&hour=${hour}&transition-route=1&motion=still`);
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      for (const fraction of [0, .35, .7, 1]) {
+        await page.evaluate(value => window.campusStage.sampleRoute(value), fraction);
+        await page.waitForTimeout(250);
+        await clickSyntheticWorker(page);
+        await page.screenshot({ path: join(actualDraftEvidence, `walking-${fraction}-${hour}-${width}.png`) });
+      }
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
 
 test("isolated instrumented createWorld compares review candidates without changing room content", {
   skip: !candidateCourtEvidence ? "Set HM_CAMPUS_CANDIDATE_COURT_DIRECTORY to an existing evidence directory" :
