@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -94,6 +95,20 @@ test("isolated asset fit evidence uses the shared world lighting and camera", {
     await page.route("**/*", async route => {
       const url = new URL(route.request().url());
       if (url.origin !== "http://campus.test" || route.request().method() !== "GET") return route.abort("blockedbyclient");
+      const variant = /^\/review-tree\/frame_([0-3])\.png$/.exec(url.pathname);
+      if (variant) {
+        const directory = process.env.HM_CAMPUS_TREE_VARIANTS;
+        if (!directory) return route.abort("blockedbyclient");
+        const bytes = await readFile(join(directory, `frame_${variant[1]}.png`));
+        const hashes = [
+          "7a54caab18839cf77400b107905a2501fc1952c03243556455f9697c4a26dc23",
+          "72a9d1ffb81cef93fe5c65379f337e2dbd2a04794164b20acd4706d32580c15c",
+          "ed21f3335da5f8a1897717d4baa5fde41f9d4aeef2ebb7d899808668699857bb",
+          "f5d6aba4502ebd6fb458a9a981845fe4ffce135797ce67144ced4d083178eda8",
+        ];
+        assert.equal(createHash("sha256").update(bytes).digest("hex"), hashes[Number(variant[1])]);
+        return route.fulfill({ contentType: "image/png", body: bytes });
+      }
       const file = resolve(output, url.pathname.slice(1));
       if (!file.startsWith(`${resolve(output)}/`)) return route.abort();
       const contentType = ({ ".html": "text/html", ".js": "text/javascript", ".png": "image/png" } as Record<string, string>)[extname(file)];
@@ -127,6 +142,37 @@ test("isolated asset fit evidence uses the shared world lighting and camera", {
           }
         }
       }
+    }
+    if (process.env.HM_CAMPUS_TREE_VARIANTS) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const observations: Record<string, number[]> = {};
+      const renderTree = async (label: string, query: string) => {
+        await page.goto(`http://campus.test/tests/fixtures/campus-asset-fit.html?set=tree-motion&${query}`);
+        await page.waitForFunction(() => document.documentElement.dataset.ready === "true" || !!document.documentElement.dataset.error,
+          undefined, { timeout: 30_000 });
+        assert.equal(await page.locator("html").getAttribute("data-error"), null);
+        const pixels = JSON.parse((await page.locator("html").getAttribute("data-actor-pixels")) ?? "[]") as number[];
+        assert.equal(pixels.length, 2);
+        observations[label] = pixels;
+        await page.screenshot({ path: join(evidence, `${label}.png`) });
+      };
+      for (let variant = 0; variant < 4; variant++) {
+        await renderTree(`tree-variant-${variant}`, `variant=${variant}&hour=16&actorX=-0.5&actorZ=4`);
+      }
+      for (const angle of ["overview", "tilt"]) {
+        for (const hour of [8, 20]) {
+          for (const [position, x, z] of [["front", -2.65, 4], ["behind", -2.65, 2], ["side", -0.5, 3]] as const) {
+            await renderTree(`tree-motion-${angle}-${hour}-${position}`, `variant=0&angle=${angle}&hour=${hour}&actorX=${x}&actorZ=${z}`);
+          }
+          const front = observations[`tree-motion-${angle}-${hour}-front`]!;
+          const behind = observations[`tree-motion-${angle}-${hour}-behind`]!;
+          assert.ok(front[0]! > 10 && behind[0]! > 10, "working reference should be visible");
+          assert.ok(front[1]! > behind[1]!, "the isolated tree should occlude the behind sample");
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await renderTree("tree-motion-narrow-16", "variant=0&hour=16&actorX=-2.65&actorZ=4");
+      await writeFile(join(evidence, "actor-visibility.json"), JSON.stringify(observations, null, 2));
     }
     assert.deepEqual(errors, []);
   } finally {

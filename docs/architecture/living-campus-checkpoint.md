@@ -6,6 +6,50 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Four-tree comparison and isolated occlusion
+
+The four original PixelLab frames were compared at native and nearest 3x
+scale and at identical 4.3-unit height and provisional `[64,115]` anchor in
+the non-room composition. `files/campus-tree-qa-22/variant-comparison.png`
+shows both. Frame 0 is the strongest of this set: its tiered canopy and
+twisting trunk read at overview scale; frame 1 loses fine branches, frame 2
+is narrower and noisier, and frame 3 reads as a darker single mass. The
+choice is an assessment, not an approval. Frames 1-3 are served only from
+the session evidence directory by an explicitly enabled test route with
+fixed SHA-256 checks; they are not catalogued or placed in a room.
+
+The selected original `campus-pixellab-landmark-tree-review-01` remains
+unchanged: 128x128, SHA-256
+`7a54caab18839cf77400b107905a2501fc1952c03243556455f9697c4a26dc23`,
+PixelLab job `e099550b-73d8-4581-aa78-ea1b2b8ffc1a`, object
+`c93e751f-dbeb-414e-8494-7dc9d682fe8c`. No derivative was warranted:
+the 91 isolated-color warnings lie amid textured canopy and bark, and the
+six corner warnings do not establish an obvious defect worth repainting.
+They remain open visual warnings, not clean QA. No pixel changed and there is
+no before/after correction to claim; the comparison sheet shows the original
+in both pixel and renderer contexts. Palette and full provenance remain in
+`prompts.md`.
+
+`files/campus-tree-qa-22/occlusion-comparison.png` compares overview and
+tilt at 08:00 and 20:00. The fixture samples an approved walking frame at
+three positions and an approved working frame, not continuous animation or
+a real desk interaction. Actor shadows are disabled for pixel-difference
+measurement. At 1280x800 the front walking sample changes 1009 pixels and
+the behind sample 156 in overview; at tilt they change 1110 and 186.
+These are different positions, not an occlusion percentage, but the
+behind-tree actor is visually difficult to see. The tree is also dark in
+the evening. The 390px sample is `tree-motion-narrow-16.png`; complete
+captures and measured counts are in the same directory. The stage uses
+production sprite materials, light rig and camera math, but is not
+`createWorld`: it cannot establish real-room picking, navigation, depth,
+continuous movement, or final anchor and scale.
+
+This is not yet a responsible asset-promotion request: actual courtyard
+placement and mitigation of actor occlusion and evening readability remain
+unproven. Individual asset and golden-room approvals are separate and
+ungranted. No candidates entered rooms, no originals were overwritten and
+no generation or spending occurred.
+
 ### Pavilion composition review and room-draft side returns
 
 The review-only fixture assembles the existing four architecture candidates

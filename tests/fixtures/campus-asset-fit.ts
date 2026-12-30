@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { spatialOverviewFieldOfView } from "../../agent-inc/game/camera-tilt";
+import { spatialOverviewFieldOfView, tiltedCameraPosition } from "../../agent-inc/game/camera-tilt";
 import { sampleDaylight, simulationSecondsForClockTime } from "../../agent-inc/game/lighting";
 import { createNormalizedSpriteDepthMaterial, createNormalizedSpriteMaterial, createSpriteNormalMap } from "../../agent-inc/game/sprite-normalization";
 import { createWorldLighting } from "../../agent-inc/game/world-lighting";
@@ -12,10 +12,11 @@ const hour = Number(params.get("hour") ?? "16");
 const close = params.get("view") === "close";
 const architecture = params.get("set") === "architecture";
 const composition = params.get("set") === "composition";
-if (architecture || composition) {
+const treeReview = params.get("set") === "tree-motion";
+if (architecture || composition || treeReview) {
   const header = document.querySelector("header");
   if (!header) throw new Error("Missing review label.");
-  header.textContent = composition
+  header.textContent = composition || treeReview
     ? "ISOLATED CONCEPT STUDY · review-only assets · not a room or approval"
     : "ISOLATED REVIEW · not a room or approval | Left to right: screen, pier, window, planter · approved character and desk";
 }
@@ -32,11 +33,14 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 root.appendChild(renderer.domElement);
 const aspect = root.clientWidth / root.clientHeight;
 const camera = new THREE.PerspectiveCamera(env.camera.fieldOfView, aspect, 0.1, 100);
-camera.position.set(...env.camera.position);
+const cameraPosition = treeReview && params.get("angle") === "tilt"
+  ? tiltedCameraPosition(env.camera.position, env.camera.target, 0.35)
+  : env.camera.position;
+camera.position.set(...cameraPosition);
 camera.lookAt(...env.camera.target);
 const layout = env.spatialLayout!;
-camera.fov = spatialOverviewFieldOfView(env.camera.position, env.camera.target,
-  composition ? { ...env.room, halfWidth: 5.1, back: -4, front: 5, height: 4.3 }
+camera.fov = spatialOverviewFieldOfView(cameraPosition, env.camera.target,
+  composition || treeReview ? { ...env.room, halfWidth: 5.1, back: -4, front: 5, height: 4.3 }
     : { ...env.room, height: Math.max(...layout.walls.map(wall => wall.height + 0.09),
       ...(layout.overheads ?? []).map(item => item.bottom + item.height)) }, aspect, env.camera.fieldOfView);
 if (close) {
@@ -77,8 +81,8 @@ scene.add(floor);
 const textureLoader = new THREE.TextureLoader();
 const rootUrl = "/assets/hd2d/happymachines-assets/";
 async function sprite(file: string, width: number, height: number, anchor: readonly [number, number],
-  worldHeight: number, x: number, z = 0) {
-  const texture = await textureLoader.loadAsync(rootUrl + file);
+  worldHeight: number, x: number, z = 0, url = rootUrl + file) {
+  const texture = await textureLoader.loadAsync(url);
   if (texture.image.width !== width || texture.image.height !== height) throw new Error(`Unexpected dimensions for ${file}`);
   const normal = createSpriteNormalMap(texture);
   const worldWidth = worldHeight * width / height;
@@ -91,20 +95,22 @@ async function sprite(file: string, width: number, height: number, anchor: reado
   mesh.customDepthMaterial = createNormalizedSpriteDepthMaterial(texture);
   scene.add(mesh);
 }
-async function characterReference(x = -0.9, z = 0) {
-  const sheet = await textureLoader.loadAsync(`${rootUrl}candidates/characters/teammate-mint-cardigan-8dir-review-01.png`);
+async function characterReference(x = -0.9, z = 0, pose: "idle" | "walking" | "working" = "idle") {
+  const file = pose === "walking" ? "copper-walk-directions-review-01.png" :
+    pose === "working" ? "copper-idle-typing-review-01.png" : "teammate-mint-cardigan-8dir-review-01.png";
+  const sheet = await textureLoader.loadAsync(`${rootUrl}candidates/characters/${file}`);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 48;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Cannot create character reference frame.");
-  context.drawImage(sheet.image, 0, 0, 48, 48, 0, 0, 48, 48);
+  context.drawImage(sheet.image, pose === "idle" ? 0 : 48, pose === "working" ? 48 : 0, 48, 48, 0, 0, 48, 48);
   sheet.dispose();
   const texture = new THREE.CanvasTexture(canvas);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.32),
     createNormalizedSpriteMaterial(texture, { normalMap: createSpriteNormalMap(texture) }));
   mesh.position.set(x, 0.67, z);
-  mesh.name = composition ? "review-actor" : "";
-  mesh.castShadow = !composition;
+  mesh.name = treeReview ? `review-actor-${pose}` : composition ? "review-actor" : "";
+  mesh.castShadow = !(composition || treeReview);
   mesh.customDepthMaterial = createNormalizedSpriteDepthMaterial(texture);
   scene.add(mesh);
 }
@@ -115,7 +121,7 @@ function block(x: number, y: number, z: number, width: number, height: number, d
   mesh.receiveShadow = true;
   scene.add(mesh);
 }
-if (composition) {
+if (composition || treeReview) {
   // Deliberately separate geometry: no environment pack or candidate placement is created.
   block(0, 0.02, -1.15, 9.2, 0.04, 5.2, 0xb69b77);
   block(0, 0.025, 3.15, 9.2, 0.05, 3.4, 0xc3b49b);
@@ -127,17 +133,22 @@ if (composition) {
   block(-2.65, 0.18, 0.35, 0.12, 0.36, 0.6, 0x39413f);
   block(-1.75, 0.18, 0.35, 0.12, 0.36, 0.6, 0x39413f);
 }
-const assets = composition ? [
+const variant = Number(params.get("variant") ?? "0");
+if (treeReview && (!Number.isInteger(variant) || variant < 0 || variant > 3)) throw new Error("Invalid tree variant.");
+const treePath = treeReview ? `/review-tree/frame_${variant}.png` : "";
+const assets = composition || treeReview ? [
   sprite("candidates/architecture/campus-architecture-screen-pilot-01.png", 128, 128, [64, 117], 2.8, -3.45, -3.35),
   ...[-2.2, 0, 2.2].map(x =>
     sprite("candidates/architecture/campus-architecture-window-pilot-01.png", 128, 128, [64, 114], 2.8, x, -3.35)),
   ...[-1.1, 1.1, 3.35].map(x =>
     sprite("candidates/architecture/campus-architecture-pier-pilot-01.png", 128, 128, [64, 117], 2.8, x, -3.3)),
   sprite("candidates/architecture/campus-architecture-planter-pilot-01.png", 128, 128, [64, 114], 2.4, 3.1, 2.7),
-  sprite("candidates/plants/campus-pixellab-landmark-tree-review-01.png", 128, 128, [64, 115], 4.3, -2.65, 3.0),
+  sprite("candidates/plants/campus-pixellab-landmark-tree-review-01.png", 128, 128, [64, 115], 4.3, -2.65, 3.0,
+    treeReview ? treePath : undefined),
   sprite("candidates/furniture/studio-oak-desk-review-02.png", 80, 70, [40, 54], 1.2, 1.3, 0),
-  characterReference(0.1, 0.55),
-  characterReference(1.45, 3.4),
+  characterReference(0.1, 0.55, treeReview ? "working" : "idle"),
+  characterReference(treeReview ? Number(params.get("actorX") ?? "-2.65") : 1.45,
+    treeReview ? Number(params.get("actorZ") ?? "4") : 3.4, treeReview ? "walking" : "idle"),
 ] : architecture ? [
   sprite("candidates/architecture/campus-architecture-screen-pilot-01.png", 128, 128, [64, 117], 2.2, -4.8),
   sprite("candidates/architecture/campus-architecture-pier-pilot-01.png", 128, 128, [64, 117], 2.2, -2.8),
@@ -149,13 +160,13 @@ const assets = composition ? [
 ];
 void Promise.all([
   ...assets,
-  ...(composition ? [] : [
+  ...(composition || treeReview ? [] : [
     sprite("candidates/furniture/studio-oak-desk-review-02.png", 80, 70, [40, 54], 1.2, 0),
     characterReference(),
   ]),
 ]).then(() => {
   renderer.render(scene, camera);
-  if (composition) {
+  if (composition || treeReview) {
     const gl = renderer.getContext();
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const pixels = () => {
@@ -165,7 +176,9 @@ void Promise.all([
     };
     const baseline = pixels();
     const visibility: number[] = [];
-    for (const actor of scene.children.filter(child => child.name === "review-actor")) {
+    const actors = scene.children.filter(child => child.name.startsWith("review-actor"));
+    if (treeReview) actors.sort((a, b) => b.name.localeCompare(a.name));
+    for (const actor of actors) {
       actor.visible = false;
       renderer.render(scene, camera);
       const withoutActor = pixels();
