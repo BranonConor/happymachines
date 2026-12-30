@@ -2135,3 +2135,40 @@ new technical-art build was **not delivered**. The material trial exposes a
 specific surface-mapping problem but is not a substitute for the needed
 world-scale material/geometry design or for a sufficiently art-directed
 landscape and pavilion. No approval or harness integration is implied.
+
+#### Dimension-aware material experiment — partial, not the requested redesign
+
+`tests/fixtures/material-courtyard/` is a separate synthetic copy of the
+previous courtyard, with a limited box-geometry UV helper. Each unrotated
+box face projects its local coordinates plus position at two world units per
+texture repeat. Shared textures are configured once for nearest sampling,
+repeat wrapping and no mipmaps; geometry creation does not mutate them.
+Tests check two differently sized adjacent front faces, their shared UV
+boundary, invalid dimensions and texture state. This is **not a general
+world-space material pipeline**: rotated meshes do not retain world-aligned
+projection, extruded terraces and irregular flags use their existing UVs, the
+source tiles have not been proven seamless, and distinct tread, paving,
+glazing and terrain are mostly flat materials rather than a developed asset
+family. No new pixels or PixelLab calls were made; the existing review-only
+pxl studies and vegetation remain isolated from production.
+
+One four-view render batch and one correction are recorded in session
+`files/material-courtyard-01/` and `files/material-courtyard-02/`. The
+correction removed conspicuous repeating ground marks, widened the framing
+and reduced front posts. A clerestory, canopy and additional shelves were
+added, but the result is still recognizably the old pavilion and courtyard,
+not the requested genuinely new, richly layered scene. Interior actors can
+still be partly obscured by framing, mobile remains a small cutaway amid
+empty ground, and planting and paths lack the reference's natural richness.
+The source plates were viewed locally only. This is an art-quality failure,
+not a provider or renderer limitation proven by the experiment, and is not
+ready for visual approval.
+
+The six focused geometry, adapter, route and browser tests passed, including
+browser light/view controls, keyboard focus/select change, orbit and fixed
+synthetic motion with external requests blocked. No pointer selection was
+verified in this new browser view; the adapter's independent alpha/occlusion
+tests still pass. Typecheck and build, including world validation, passed.
+A separately served synthetic snapshot was checked on loopback; the old
+previews and live state were not touched. Browser shutdown completed in
+these runs, but the earlier intermittent failure remains undiagnosed.

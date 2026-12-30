@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Material courtyard · isolated study</title>
+  <style>
+    * { box-sizing: border-box }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #293d37 }
+    body { display: grid; grid-template-columns: 220px minmax(0, 1fr); font: 14px/1.4 system-ui, sans-serif }
+    #stage { min-width: 0; min-height: 0 }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none }
+    aside { padding: 18px 14px; color: #f9f0df; background: #253a31; overflow: auto }
+    h1 { font-size: 19px; line-height: 1.15; margin: 0 0 8px }
+    p { margin: 0 0 12px }
+    summary { cursor: pointer; font-weight: 650 }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 }
+    button, select { font: inherit; color: #fff3da; background: #405748; border: 1px solid #b5c3a9; border-radius: 4px; padding: 7px; cursor: pointer }
+    button[aria-pressed="true"] { color: #253a31; background: #ebc781; border-color: #ebc781 }
+    :focus-visible { outline: 3px solid #ffe3a7; outline-offset: 2px }
+    @media (max-width: 600px) {
+      body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0,1fr) }
+      aside { padding: 8px 12px; max-height: 45vh; font-size: 12px }
+      h1 { font-size: 16px; margin-bottom: 2px }
+      p { margin-bottom: 4px }
+    }
+  </style>
+</head>
+<body>
+<aside>
+  <h1>Material courtyard</h1>
+  <p>Synthetic study · review only · not approved</p>
+  <details id="settings">
+    <summary>View and worker controls</summary>
+    <p>Drag to orbit, scroll to zoom, or select a worker.</p>
+    <div class="row"><button data-light="day" aria-pressed="true">Day</button><button data-light="evening" aria-pressed="false">Evening</button></div>
+    <div class="row"><button data-view="whole" aria-pressed="true">Pavilion</button><button data-view="garden" aria-pressed="false">Garden</button><button data-view="interior" aria-pressed="false">Interior</button></div>
+    <label for="worker">Select worker</label>
+    <select id="worker"><option value="">None</option><option value="worker-1">Worker 1</option><option value="worker-2">Worker 2</option><option value="worker-3">Worker 3</option><option value="walker">Walker</option></select>
+    <p id="selection" role="status">No worker selected</p>
+  </details>
+</aside>
+<main id="stage" aria-label="Interactive synthetic pavilion scene"></main>
+<script type="module" src="./slice.ts"></script>
+</body>
+</html>
