@@ -1620,3 +1620,34 @@ There is no new performance evidence, and the reported drawer freeze remains
 unconfirmed. The next design step is a credible exterior landscape and
 architecture at actor scale, with an explicit eligible-art/placement solution,
 followed by occupied renderer review before any real-room rollout.
+
+### Independent world experiment
+
+The replacement-world experiment in `tests/fixtures/campus-world-experiment/`
+is a standalone Three.js scene, not a room pack or a harness integration. It
+has three open-front buildings, a central path, a pergola, synthetic actors,
+day/golden/evening light and the existing **unapproved** PixelLab tree. The
+tree is copied only into a separately built test snapshot; this changes neither
+its eligibility nor production loading. No new assets were generated and
+this pass spent zero credits.
+
+Compared with the concept's layered terrain, richly textured surfaces, lush
+planting and varied intimate interiors, the experiment still reads as a sparse
+geometric model. Its roof beams and individual buildings are clearer than the
+old partitioned office, but vegetation is faceted, the path is flat, workers
+are repeated stand-ins, and narrow overview makes the world small. There is no
+ambient occlusion, collision, routing, worker picking, identity mapping or
+provider behavior. The independent camera and real lights demonstrate an
+alternative composition, not performance or integration readiness. The tree
+can obscure workers from some angles. Its individual approval and the later
+golden-room approval remain separate and outstanding.
+
+Desktop and narrow captures for the three light modes are under session
+`files/campus-world-experiment-05/`. The isolated preview uses the same scene
+snapshot; it is not the application. Browser interactions and its loopback
+requests were checked without real state or providers. The opt-in automated
+renderer test captured all six views and checked its buttons, but did not pass:
+Playwright's `browser.close()` hung. A minimal browser-only reproduction also
+hung with both system Chrome and an existing cached headless Chromium; this is
+not evidence of an experiment-specific shutdown defect. Do not treat the
+renderer test as passing until the browser lifecycle issue is resolved.
