@@ -40,9 +40,13 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition, review
       position: [6.25, 0, -9.83] as const,
     }] : (["tree", "screen"] as const).map(kind => ({
       id: `review-${kind}-footprint`, groundOwnerId: transition.id,
-      position: [candidateCourtLayout[kind].x, 0, candidateCourtLayout[kind].z] as const,
-      pieces: [{ offset: [0, .08, 0] as const,
-        size: [candidateCourtLayout[kind].width, .16, candidateCourtLayout[kind].depth] as const, color: 0x807d69 }],
+      position: [candidateCourtLayout[kind].baseX, 0, candidateCourtLayout[kind].baseZ] as const,
+      pieces: [
+        { offset: [0, .16, 0] as const,
+          size: [candidateCourtLayout[kind].width, .32, candidateCourtLayout[kind].depth] as const, color: 0x9b8e76 },
+        { offset: [0, .33, 0] as const,
+          size: [candidateCourtLayout[kind].width - .1, .06, candidateCourtLayout[kind].depth - .1] as const, color: 0x526d50 },
+      ],
     }))),
     ...[4.75, 8.15].map((x, index) => ({
       id: `court-study-rear-light-${index}`, groundOwnerId: transition.id, position: [x, 0, -8.1] as const,

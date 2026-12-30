@@ -73,11 +73,11 @@ const agent = scene.agents[slot]!;
 const workstation = environment.desks.find(desk => desk.slot === slot)!;
 const routeCase = parameters.get("candidate-route");
 if (routeCase && routeCase !== "tree" && routeCase !== "screen") throw new Error("Unknown candidate route");
-const destination = routeCase === "tree" ? { x: 7.65, z: -10 } :
-  routeCase === "screen" ? { x: 5.2, z: -10.17 } : workstationApproachPoint(workstation);
+const destination = routeCase === "tree" ? { x: 7.55, z: -8.65 } :
+  routeCase === "screen" ? { x: 6.3, z: -7.3 } : workstationApproachPoint(workstation);
 const start = parameters.get("legacy") === "1" ? destination :
-  routeCase === "tree" ? { x: 7.65, z: -8.7 } :
-  routeCase === "screen" ? { x: 5.2, z: -9.27 } :
+  routeCase === "tree" ? { x: 5.05, z: -8.65 } :
+  routeCase === "screen" ? { x: 5.05, z: -8.65 } :
   parameters.get("wide-route") === "1" ? { x: 4.2, z: -8 } :
   parameters.get("transition-route") === "1" ? { x: 6.2, z: -7.3 } :
     proposal === "actual-campus" || proposal === "actual-baseline" || proposal === "actual-ground-before" ? environment.campus!.connectors[1]!.to : { x: 4.1, z: -1 };
@@ -182,6 +182,8 @@ async function startStage() {
     world.focusZone({ x: 6.3, z: -7.5 }, { minX: 3.8, maxX: 8.8, minZ: -9, maxZ: -6.4 });
   } else if (parameters.get("view") === "court") {
     world.focusZone({ x: 6.2, z: -3 }, { minX: 3.8, maxX: 8.8, minZ: -10.4, maxZ: 4.5 });
+  } else if (parameters.get("view") === "court-detail") {
+    world.focusZone({ x: 6.3, z: -8.1 }, { minX: 3.8, maxX: 8.8, minZ: -10.4, maxZ: -5.8 });
   } else if (parameters.get("view") === "engineering") window.campusStage.focusEngineering();
   else world.fitCampus();
   document.documentElement.dataset.ready = "true";

@@ -1323,6 +1323,43 @@ No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
 # Engineering courtyard study (unapproved, synthetic)
 
+### Rear landmark bed and court focus
+
+The test-only composition now places tree and screen in separately grounded
+planting beds that together reach the rear ground boundary and close its
+walkable width. This removes the previously sampled route behind the tree
+rather than allowing workers into a known occluded pocket. The court route
+is in front of the bed and still connects to all six desk approaches; solid
+collision and the owned-ground validator remain in force. The tiny grass
+candidate was removed from this study, not promoted or deleted. A court-detail
+focus uses the existing camera API for a closer look without changing the
+production camera or the full-court view.
+
+Matched candidate-on/off `createWorld` evidence is in
+`files/campus-candidate-41/`. In `tree-{0,1}-0.5-8-1280.png` and
+`tree-{0,1}-1-20-390.png`, the sampled worker is visible with the tree and
+pickable; `court-detail-{8,20}-{1280,390}.png` shows the closer focus.
+These are samples, not proof of visibility over every possible route, tilt,
+actor size or camera. Neighbor zones and six desk approaches remain tested;
+the test scene still changes engineering desk positions and displaced wall
+details, not the selectable pack. The full view still reads as desk rows and
+a bare court, the rear side structure overlaps the tree silhouette, and
+the evening work area remains dark. Therefore this is a useful sightline
+experiment, not a cohesive actual-room design ready to transfer or a
+golden-room approval request. No separate interactive preview was started for
+this incomplete study. Existing preview listeners were observed without
+accessing, restarting or modifying them; responsiveness was not tested.
+
+Clarification to the earlier lint wording: the skill explicitly requires
+clean lint for pxl assets and, for Pixel Lab output, a trace-and-lint attempt;
+its overall QA checklist must pass before an approval request. It does not
+state a mechanical zero-warning threshold for Pixel Lab output. The tree's
+successful trace and 91 isolated-color / six corner warnings remain
+undispositioned; treating them as intentional without a defensible assessment
+would not establish quality clearance. No visual correction was justified,
+so no derivative, generation, spending or approval is claimed. The candidate
+remains ineligible, with provisional anchor and scale.
+
 ### Candidate footprint and sightline diagnostic
 
 The test-only study now gives the tree a 1 by 0.8 grounded base and the
@@ -1349,8 +1386,7 @@ but the evening working area is still dark and the desk rows still dominate.
 This is diagnostic progress, not an asset or golden-room approval request.
 
 The original tree variant remains unchanged. Its trace succeeded at 100%
-fidelity, so the pixel-art skill's clean-lint QA prerequisite applies:
-91 isolated-color and six corner warnings remain unresolved. They occur in
+fidelity, and 91 isolated-color and six corner warnings remain unresolved. They occur in
 connected canopy and bark; automatically erasing them would alter intentional
 texture without a demonstrated correction. No derivative is claimed clean.
 The provisional anchor, scale and occlusion need resolution as well. The

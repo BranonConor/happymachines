@@ -13,7 +13,6 @@ export function attachReviewCandidates(scene: THREE.Scene): void {
   document.body.append(label);
   const assets = [
     { file: "campus-pixellab-landmark-tree-review-01.png", folder: "plants", anchor: [64, 115], height: 2.8, ...candidateCourtLayout.tree },
-    { file: "campus-courtyard-grass-pilot-01.png", folder: "plants", anchor: [64, 117], height: 1.25, ...candidateCourtLayout.grass },
     { file: "campus-architecture-screen-pilot-01.png", folder: "architecture", anchor: [64, 117], height: 1.65, ...candidateCourtLayout.screen },
   ];
   const loader = new THREE.TextureLoader();

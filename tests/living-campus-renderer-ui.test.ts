@@ -109,6 +109,12 @@ test("isolated instrumented createWorld compares review candidates without chang
           await clickSyntheticWorker(page);
         }
       }
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-footprints=1&review-candidates=1&candidate-route=tree&view=court-detail&hour=${hour}&motion=still`);
+      await page.locator("html[data-review-ready='true'][data-ready='true']").waitFor({ timeout: 45_000 });
+      await page.evaluate(() => window.campusStage.sampleRoute(.5));
+      await page.waitForTimeout(500);
+      await clickSyntheticWorker(page);
+      await page.screenshot({ path: join(candidateCourtEvidence, `court-detail-${hour}-${width}.png`) });
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     const lightingSamples: number[] = [];
