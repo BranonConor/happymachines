@@ -12,8 +12,10 @@ export function attachReviewCandidates(scene: THREE.Scene): void {
     background: "#17201d", padding: "6px", font: "12px sans-serif", zIndex: "2" });
   document.body.append(label);
   const assets = [
-    { file: "campus-pixellab-landmark-tree-review-01.png", folder: "plants", anchor: [64, 115], height: 2.8, ...candidateCourtLayout.tree },
-    { file: "campus-architecture-screen-pilot-01.png", folder: "architecture", anchor: [64, 117], height: 1.65, ...candidateCourtLayout.screen },
+    { file: "campus-pixellab-landmark-tree-review-01.png", folder: "plants", anchor: [64, 119], height: 2.8, baseY: .36, ...candidateCourtLayout.tree },
+    ...(query.get("review-tree-only") === "1" ? [] : [
+      { file: "campus-architecture-screen-pilot-01.png", folder: "architecture", anchor: [64, 117], height: 1.65, baseY: .36, ...candidateCourtLayout.screen },
+    ]),
   ];
   const loader = new THREE.TextureLoader();
   void Promise.all(assets.map(async asset => {
@@ -22,7 +24,7 @@ export function attachReviewCandidates(scene: THREE.Scene): void {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(asset.height, asset.height),
       createNormalizedSpriteMaterial(texture, { normalMap: normal }));
     mesh.position.set(asset.x + (.5 - asset.anchor[0]! / 128) * asset.height,
-      (asset.anchor[1]! / 128 - .5) * asset.height, asset.z);
+      asset.baseY + (asset.anchor[1]! / 128 - .5) * asset.height, asset.z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.customDepthMaterial = createNormalizedSpriteDepthMaterial(texture);

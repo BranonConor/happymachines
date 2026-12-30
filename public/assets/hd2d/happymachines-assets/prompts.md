@@ -40,7 +40,7 @@ completion cue and Studio oak desk, is `#153428`, `#1c412c`, `#234d31`,
 off-palette pixels, visible bounds inclusive [9,10,121,118]. The [64,115]
 trunk anchor is provisional and not scene-tested.
 
-**QA blocked:** pxl trace reported 100% fidelity; lint reported 91 isolated
+**Review assessment:** pxl trace reported 100% fidelity; lint reported 91 isolated
 low-contrast color pixels and six doubled corners. The lint's "orphan" rule
 detects isolated *colors inside opaque shapes*, not disconnected alpha.
 All 6,123 opaque pixels form one 8-connected component; there are no
@@ -51,9 +51,16 @@ detail. Six thin-line corners also remain flagged. No pixels were changed:
 the candidate already has binary alpha and zero off-palette opaque pixels,
 and no deterministic correction was justified without repainting texture.
 This is not a clean lint result or proof that every mark is intentional.
-Density, anchoring and lighting beside a coworker are not established.
-The unchanged candidate stays showcase-only, not approval-ready or eligible
-for a room.
+In an isolated `createWorld` review, test-only contact `[64,119]` at 2.8
+world units places the roots on a raised bed; the source and manifest anchor
+are unchanged. Beside an approved Copper actor the tree reads as a landmark,
+though its 128-pixel canvas spans about 46 pixels per world unit versus
+Copper's 48-pixel canvas over 1.32 units, about 36 per unit. It is visibly
+darker and smaller at narrow evening scale. The full QA disposition and
+matched candidate-on/off and sampled route evidence are recorded in
+`docs/architecture/living-campus-checkpoint.md`. This is evidence for an
+individual human decision, not approval or scene eligibility; final placement,
+lighting and anchor must be verified if later integrated.
 
 ## Campus courtyard grove — review candidate, not scene-eligible
 

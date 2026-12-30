@@ -18,6 +18,7 @@ const openCourtEvidence = process.env.HM_CAMPUS_OPEN_COURT_DIRECTORY;
 const courtStudyEvidence = process.env.HM_CAMPUS_COURT_STUDY_DIRECTORY;
 const candidateCourtEvidence = process.env.HM_CAMPUS_CANDIDATE_COURT_DIRECTORY;
 const actualDraftEvidence = process.env.HM_CAMPUS_ACTUAL_DRAFT_DIRECTORY;
+const treeReviewEvidence = process.env.HM_CAMPUS_TREE_REVIEW_DIRECTORY;
 
 async function installRoutes(context: BrowserContext, output: string) {
   await context.route("**/*", async route => {
@@ -49,6 +50,63 @@ async function clickSyntheticWorker(page: Page, slot = 5) {
   }
   assert.fail("the visible worker could not be picked");
 }
+
+test("isolated tree review compares grounded candidate and samples a safe route", {
+  skip: !treeReviewEvidence ? "Set HM_CAMPUS_TREE_REVIEW_DIRECTORY to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+}, async () => {
+  assert.ok(treeReviewEvidence);
+  const output = await mkdtemp(join(tmpdir(), "happymachines-tree-review-"));
+  let browser: Browser | undefined;
+  try {
+    let injected = false;
+    await build({ configFile: false, logLevel: "silent", publicDir: "public",
+      plugins: [{ name: "test-only-tree-injection", enforce: "pre", transform(code, id) {
+        if (!id.endsWith("/agent-inc/game/world.ts")) return;
+        const needle = "  const scene = new THREE.Scene();";
+        assert.equal(code.split(needle).length, 2);
+        injected = true;
+        return `import { attachReviewCandidates } from "/tests/fixtures/campus-review-injection.ts";\n` +
+          code.replace(needle, `${needle}\n  attachReviewCandidates(scene);`);
+      } }],
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
+    assert.ok(injected);
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const width of [1280, 390]) for (const hour of [8, 20]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const view of ["court", "court-detail"]) for (const review of [0, 1]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-footprints=1&review-tree-only=1&review-candidates=${review}&candidate-route=tree&view=${view}&hour=${hour}&motion=still`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        if (review) await page.locator("html[data-review-ready='true']").waitFor({ timeout: 45_000 });
+        await page.evaluate(() => window.campusStage.sampleRoute(.5));
+        await page.waitForTimeout(300);
+        await clickSyntheticWorker(page);
+        await page.screenshot({ path: join(treeReviewEvidence, `${view}-${review}-${hour}-${width}.png`) });
+      }
+      for (const review of [0, 1]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-footprints=1&review-tree-only=1&review-candidates=${review}&candidate-route=tree&view=court&hour=${hour}&motion=still`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        if (review) await page.locator("html[data-review-ready='true']").waitFor({ timeout: 45_000 });
+        for (const fraction of [0, .25, .5, .75, 1]) {
+          await page.evaluate(value => window.campusStage.sampleRoute(value), fraction);
+          await page.waitForTimeout(150);
+          await clickSyntheticWorker(page);
+          await page.screenshot({ path: join(treeReviewEvidence, `route-${review}-${fraction}-${hour}-${width}.png`) });
+        }
+      }
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
 
 test("actual campus draft renders occupied and walking with optional isolated review overlay", {
   skip: !actualDraftEvidence ? "Set HM_CAMPUS_ACTUAL_DRAFT_DIRECTORY to an existing evidence directory" :

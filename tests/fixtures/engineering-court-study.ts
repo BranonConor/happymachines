@@ -9,8 +9,10 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition, review
   transition.ground.minZ = -10.4;
   transition.groundColor = 0xb9ae91;
   environment.geometryPlacements = environment.geometryPlacements.filter(item =>
-    !item.id.startsWith("open-court-pier-") && item.id !== "open-court-lantern");
-  environment.localLights = environment.localLights.filter(item => item.id !== "open-court-lantern-light");
+    !item.id.startsWith("open-court-pier-") && item.id !== "open-court-lantern" &&
+    !item.id.startsWith("engineering-courtyard-"));
+  environment.localLights = environment.localLights.filter(item => item.id !== "open-court-lantern-light" &&
+    !item.id.startsWith("engineering-courtyard-"));
   const deskPositions = new Map<number, [number, number]>([
     [5, [4.65, -.8]], [7, [6.45, -.25]], [9, [8.2, -.8]],
     [11, [4.65, 1.9]], [13, [6.45, 2.45]], [15, [8.2, 1.9]],
@@ -25,9 +27,11 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition, review
       pieces: [
         { offset: [0, .13, 0] as const, size: [.5, .26, 2.5] as const, color: 0xb6a78f },
         { offset: [0, .4, 0] as const, size: [.42, .3, 2.38] as const, color: 0x536d59 },
-        { offset: [0, .88, -.95] as const, size: [.2, 1.7, .2] as const, color: 0x3e4945 },
-        { offset: [0, .88, .95] as const, size: [.2, 1.7, .2] as const, color: 0x3e4945 },
-        { offset: [0, 1.78, 0] as const, size: [.34, .12, 2.1] as const, color: 0x57483c },
+        ...(index === 0 ? [{ offset: [0, .88, -.95] as const, size: [.2, 1.7, .2] as const, color: 0x3e4945 }] : []),
+        ...(index === 0 ? [
+          { offset: [0, .88, .95] as const, size: [.2, 1.7, .2] as const, color: 0x3e4945 },
+          { offset: [0, 1.78, 0] as const, size: [.34, .12, 2.1] as const, color: 0x57483c },
+        ] : []),
       ],
     })),
     ...(!reviewFootprints ? [{

@@ -61,6 +61,9 @@ test("the grounded landmark beds close the rear edge while preserving court and 
   }
   const tree = candidateCourtLayout.tree;
   const screen = candidateCourtLayout.screen;
+  assert.ok(tree.x >= tree.baseX - tree.width / 2 && tree.x <= tree.baseX + tree.width / 2);
+  assert.ok(tree.z >= tree.baseZ - tree.depth / 2 && tree.z <= tree.baseZ + tree.depth / 2,
+    "tree contact lies within the conservative bed footprint");
   const clearance = study.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
   assert.ok(screen.baseX - screen.width / 2 <= ground.minX + clearance);
   assert.ok(screen.baseX + screen.width / 2 >= tree.baseX - tree.width / 2 - 1e-8);

@@ -1323,6 +1323,51 @@ No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
 # Engineering courtyard study (unapproved, synthetic)
 
+### Grounded PixelLab tree: individual-asset review
+
+The test-only actual-campus-derived study now positions the unmodified
+PixelLab tree on a separately colliding raised bed. The review uses pixel
+anchor `[64,119]`, plane height 2.8 and bed-top y=.36, with the tree at
+(7.7, -9.08). The east rear upright was removed **only in the fixture**;
+the roots are visible on the bed without that pillar crossing them. The bed
+and adjacent screen footprint reach the rear ground boundary, retaining a
+conservative obstruction while the sampled route runs in front. The study
+changes the surrounding courtyard and desk arrangement and is not the
+selectable room. No tree or screen was added to the production pack.
+
+Comparison images in `files/campus-tree-47/` are actual `createWorld`
+captures, with no screen sprite: `comparison-{8,20}-{1280,390}.png` pairs
+candidate absent and present, while `court-detail-1-8-1280.png` shows the
+root contact next to a synthetic worker. The original, native and 3x pixels
+and marked lint are in
+`files/campus-pixellab-tree-pilot/candidate-native-lint-review.png`.
+At five samples along one front-of-bed route, with the candidate on and off,
+the worker was pickable at both widths and both times. Selected screenshots
+show the worker visible, including in front of the trunk at the endpoint.
+This does not prove continuous visibility, other actor sizes, tilts, routes,
+crowds or production integration; picking alone is not visibility proof.
+
+Checklist for the unchanged candidate:
+
+| Item | Disposition |
+| --- | --- |
+| Alpha / antialiasing | 6,123 opaque pixels, 10,261 transparent; binary alpha and one 8-connected opaque component. |
+| Frames and anchor | Single static frame; clip consistency is not applicable. Visible rows end at 118; test-only `[64,119]` is a bottom-center contact baseline, not a change to the provisional manifest anchor. The screenshot supports contact in this fixture, not every future placement. |
+| Palette | Zero opaque pixels outside the recorded 13-color palette sampled from approved assets. |
+| Trace and lint | PixelLab trace reproduced pixels at 100%; lint reported 91 isolated-color and six corner flags, not clean lint. The 91 are distributed across canopy and trunk (68 above row 80, 23 below), not detached alpha islands. Most appear as form texture; some high-contrast flecks may look noisy. The corner marks are small local thin-line edge steps rather than an evident broken silhouette; their individual aesthetic quality remains a human judgment. No unsupported pixel deletion or derivative was made. The skill requires trace/lint attempts for PixelLab, not a zero-warning threshold. |
+| Silhouette and lighting | The original reads at native and desktop room scale, with no apparent baked floor shadow or light spill; cast shadows and illumination come from the renderer. At 390px evening the silhouette remains recognizable but detail is dark and small. |
+| Mirror | Static single-facing tree; the reviewed placement is not mirrored, so directional mirroring and animation are not applicable. |
+| Density and scale | At 2.8 units the 128-pixel canvas is about 45.7 px/unit, versus the Copper 48-pixel canvas over 1.32 units, about 36.4 px/unit (roughly 26% finer). It reads coherently beside the worker in the comparison, but exact density matching and narrow-evening legibility are tradeoffs for human review, not a claim of identical pixel scale. |
+| Provenance | Manifest, prompt and source IDs exist; unchanged 128x128 PNG SHA-256 `7a54caab18839cf77400b107905a2501fc1952c03243556455f9697c4a26dc23`. No new generation or spending. |
+
+These are sufficient evidence to ask for a human **individual sprite**
+decision with the stated density, dusk and sampled-occlusion tradeoffs; they
+do not grant approval or establish a production fit. The asset remains
+`sceneEligible: false`. Any integration requires the approved sprite,
+appropriate owned placement and collision, independent route/sightline
+checks and separate golden-room visual approval. Existing pinned previews
+were not touched.
+
 ### Workshop light and tree review, 2026-12-29
 
 The actual opt-in pack moves the center rear workstation toward the common
