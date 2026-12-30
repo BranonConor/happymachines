@@ -1,5 +1,5 @@
 import type { Point } from "./geometry";
-import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, workstationApproachPoint, type EnvironmentCampusAction, type EnvironmentCampusAffordance, type EnvironmentCampusAffordanceKind, type EnvironmentFloorBounds, type WorkstationDefinition, type WorkstationDecorationKind, type WorkstationPlacementDefinition, type WorldEnvironmentDefinition } from "./environment-content";
+import { DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, environmentFloorObstacleBounds, rearShellSolidBounds, workstationApproachPoint, type EnvironmentCampusAction, type EnvironmentCampusAffordance, type EnvironmentCampusAffordanceKind, type EnvironmentFloorBounds, type WorkstationDefinition, type WorkstationDecorationKind, type WorkstationPlacementDefinition, type WorldEnvironmentDefinition } from "./environment-content";
 
 export function assignLoungeSpots(idle: readonly boolean[], environment: WorldEnvironmentDefinition,
   reserved: readonly Point[] = []): (Point | null)[] {
@@ -66,6 +66,16 @@ type WalkableRect = EnvironmentFloorBounds;
 
 export type NavigationReservation = { point: Point; radius: number };
 
+function withinWalkableGround(point: Point, environment: WorldEnvironmentDefinition,
+  roomInset: number, extensionInset: number): boolean {
+  const { room } = environment;
+  return Math.abs(point.x) <= room.halfWidth - roomInset &&
+    point.z >= room.back + roomInset && point.z <= room.front - roomInset ||
+    !!environment.rearTransitions?.some(({ ground }) =>
+      point.x >= ground.minX + extensionInset && point.x <= ground.maxX - extensionInset &&
+      point.z >= ground.minZ + extensionInset && point.z <= room.back + roomInset);
+}
+
 function segmentEntersRect(from: Point, to: Point, rect: WalkableRect): boolean {
   if (Math.max(from.x, to.x) <= rect.minX || Math.min(from.x, to.x) >= rect.maxX ||
       Math.max(from.z, to.z) <= rect.minZ || Math.min(from.z, to.z) >= rect.maxZ) return false;
@@ -103,6 +113,13 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
   reservations: readonly NavigationReservation[]): Point[] | null {
   const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
   const inset = environment.navigation?.waypointInset ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.waypointInset;
+  const transitions = environment.rearTransitions;
+  const shellSolids = rearShellSolidBounds(environment);
+  if ([from, to].some(point => shellSolids.some(rect =>
+    point.x > rect.minX - clearance && point.x < rect.maxX + clearance &&
+    point.z > rect.minZ - clearance && point.z < rect.maxZ + clearance))) return null;
+  const inside = (point: Point) => withinWalkableGround(point, environment, 0, clearance);
+  if (transitions?.length && (!inside(from) || !inside(to))) return null;
   const bounds: WalkableRect[] = [
     ...environmentFloorObstacleBounds(environment),
     ...reservations.map(({ point, radius }) => ({
@@ -116,7 +133,16 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
   const blockers = bounds.filter(rect =>
     !(from.x > rect.minX && from.x < rect.maxX && from.z > rect.minZ && from.z < rect.maxZ) &&
     !(to.x > rect.minX && to.x < rect.maxX && to.z > rect.minZ && to.z < rect.maxZ));
-  const clear = (a: Point, b: Point) => blockers.every(rect => !segmentEntersRect(a, b, rect));
+  const clear = (a: Point, b: Point) => {
+    if (transitions?.length) {
+      if (!inside(a) || !inside(b)) return false;
+      if ((a.z < environment.room.back || b.z < environment.room.back) &&
+          !transitions.some(({ ground }) => a.x >= ground.minX + clearance && a.x <= ground.maxX - clearance &&
+            b.x >= ground.minX + clearance && b.x <= ground.maxX - clearance &&
+            Math.min(a.z, b.z) >= ground.minZ + clearance)) return false;
+    }
+    return blockers.every(rect => !segmentEntersRect(a, b, rect));
+  };
   const orthogonalSegment = (a: Point, b: Point): Point[] | null => {
     if (Math.abs(a.x - b.x) < 1e-8 || Math.abs(a.z - b.z) < 1e-8) return clear(a, b) ? [] : null;
     for (const bend of [{ x: b.x, z: a.z }, { x: a.x, z: b.z }]) {
@@ -132,8 +158,8 @@ function routeAroundObstacles(from: Point, to: Point, environment: WorldEnvironm
     { x: rect.maxX + inset, z: rect.minZ - inset },
     { x: rect.maxX + inset, z: rect.maxZ + inset },
     { x: rect.minX - inset, z: rect.maxZ + inset },
-  ]).filter(point => Math.abs(point.x) < environment.room.halfWidth &&
-    point.z > environment.room.back && point.z < environment.room.front &&
+  ]).filter(point => (transitions?.length ? inside(point) : Math.abs(point.x) < environment.room.halfWidth &&
+    point.z > environment.room.back && point.z < environment.room.front) &&
     blockers.every(rect => !(point.x > rect.minX && point.x < rect.maxX && point.z > rect.minZ && point.z < rect.maxZ)));
   const points = [from, to, ...corners];
   const distances = points.map(() => Number.POSITIVE_INFINITY);
@@ -246,8 +272,7 @@ function handoffStagingPoints(affordance: EnvironmentCampusAffordance): readonly
 function presentationPointIsClear(point: Point, environment: WorldEnvironmentDefinition,
   blockedPoints: readonly Point[]): boolean {
   const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
-  if (Math.abs(point.x) > environment.room.halfWidth - clearance ||
-      point.z < environment.room.back + clearance || point.z > environment.room.front - clearance) return false;
+  if (!withinWalkableGround(point, environment, clearance, clearance)) return false;
   if (environmentFloorObstacleBounds(environment).some(rect =>
     point.x > rect.minX - clearance && point.x < rect.maxX + clearance &&
     point.z > rect.minZ - clearance && point.z < rect.maxZ + clearance)) return false;

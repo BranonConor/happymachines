@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { environmentFloorObstacleBounds, LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, rearTransitionGroundBounds,
+  validateEnvironmentDefinition, workstationApproachPoint, type WorldEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
+import { environmentNavigationIssues, routeThroughEnvironment } from "../agent-inc/game/live-layout.js";
+
+async function fixture(): Promise<WorldEnvironmentDefinition> {
+  const content = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
+  const environment = loadEnvironmentDefinition(content);
+  environment.wall.windowCenters = environment.wall.windowCenters.filter(x => x !== 6.4);
+  environment.rearTransitions = [{
+    id: "engineering-courtyard", ownerZoneId: "engineering-studio",
+    opening: { minX: 5.7, maxX: 7.45 },
+    ground: { minX: 5.4, maxX: 7.7, minZ: -9, maxZ: environment.room.back },
+    groundColor: 0xb9ad91,
+  }];
+  return environment;
+}
+
+test("rear transition validates and routes through a split wall", async () => {
+  const environment = await fixture();
+  validateEnvironmentDefinition(environment);
+  const ground = rearTransitionGroundBounds(environment, environment.rearTransitions![0]!);
+  const existingFloorBack = -(environment.room.front - environment.room.back - environment.floor.planeInset) / 2;
+  assert.ok(ground.minZ < existingFloorBack && ground.maxZ > existingFloorBack,
+    "extension surface overlaps the existing floor plane");
+  const solids = environmentFloorObstacleBounds(environment);
+  assert.ok(solids.some(item => item.minX < 5 && item.maxX === 5.7 && item.minZ < environment.room.back));
+  assert.ok(solids.some(item => item.minX === 7.45 && item.maxX > 8 && item.minZ < environment.room.back));
+  const from = { x: 6, z: -5.7 }, to = { x: 6, z: -7.3 };
+  assert.deepEqual(routeThroughEnvironment(from, to, environment), []);
+  assert.equal(routeThroughEnvironment({ x: 0, z: -5.7 }, { x: 0, z: -7.3 }, environment), null);
+  assert.equal(routeThroughEnvironment({ x: 3, z: -6.4 }, { x: 6.2, z: -7.3 }, environment), null,
+    "a start inside solid shell must not make the solid traversable");
+  const approach = { x: 4, z: -5.7 }, outside = { x: 6.2, z: -7.3 };
+  const route = routeThroughEnvironment(approach, outside, environment);
+  assert.ok(route);
+  const points = [approach, ...route, outside];
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1]!, b = points[index]!;
+    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / .025));
+    for (let step = 0; step <= steps; step++) {
+      const x = a.x + (b.x - a.x) * step / steps, z = a.z + (b.z - a.z) * step / steps;
+      if (Math.abs(z - environment.room.back) < .1) {
+        assert.ok(x >= 5.7 + .18 && x <= 7.45 - .18, `crosses solid rear wall at ${x}, ${z}`);
+      }
+      if (z < environment.room.back) assert.ok(x >= 5.4 + .18 && x <= 7.7 - .18 && z >= -9 + .18);
+    }
+  }
+  assert.deepEqual(environmentNavigationIssues(environment), []);
+  for (const desk of environment.desks) {
+    assert.ok(routeThroughEnvironment(workstationApproachPoint(desk), { x: 6.2, z: -7.3 }, environment),
+      `transition route from ${desk.id}`);
+  }
+});
+
+test("rear transition rejects invalid ownership, bounds and wall fixtures", async () => {
+  const environment = await fixture();
+  const invalid = structuredClone(environment);
+  invalid.rearTransitions![0]!.ownerZoneId = "unknown";
+  assert.throws(() => validateEnvironmentDefinition(invalid), /rear transition/i);
+  const badBounds = structuredClone(environment);
+  badBounds.rearTransitions![0]!.ground.maxX = 20;
+  assert.throws(() => validateEnvironmentDefinition(badBounds), /rear transition/i);
+  const overlap = structuredClone(environment);
+  overlap.rearTransitions = [...overlap.rearTransitions!, { ...structuredClone(overlap.rearTransitions![0]!), id: "other" }];
+  assert.throws(() => validateEnvironmentDefinition(overlap), /rear transition/i);
+  const conflict = structuredClone(environment);
+  conflict.wall.windowCenters = [...conflict.wall.windowCenters, 6.4];
+  assert.throws(() => validateEnvironmentDefinition(conflict), /rear transition.*window/i);
+  const seam = structuredClone(environment);
+  seam.wall.structuralSeams = [...seam.wall.structuralSeams, 6];
+  assert.throws(() => validateEnvironmentDefinition(seam), /rear transition.*detail/i);
+  const bookcase = structuredClone(environment);
+  bookcase.wall.bookcases = [...bookcase.wall.bookcases,
+    { ...structuredClone(bookcase.wall.bookcases[0]!), id: "in-opening", position: [6.3, 1.13, -5.91] }];
+  assert.throws(() => validateEnvironmentDefinition(bookcase), /rear transition.*detail/i);
+  const narrow = structuredClone(environment);
+  narrow.rearTransitions![0]!.opening.maxX = 5.8;
+  assert.throws(() => validateEnvironmentDefinition(narrow), /rear transition/i);
+  const incompatible = structuredClone(environment);
+  incompatible.spatialLayout = { groundColor: 0, surfaces: [], walls: [] };
+  assert.throws(() => validateEnvironmentDefinition(incompatible), /rear transition/i);
+});
+
+test("legacy office without transitions retains its routes and obstacles", () => {
+  const office = structuredClone(LIVE_OFFICE_ENVIRONMENT);
+  const absent = structuredClone(office);
+  delete absent.rearTransitions;
+  validateEnvironmentDefinition(absent);
+  assert.deepEqual(environmentFloorObstacleBounds(office), environmentFloorObstacleBounds(absent));
+  const a = workstationApproachPoint(office.desks[0]!), b = workstationApproachPoint(office.desks[5]!);
+  assert.deepEqual(routeThroughEnvironment(a, b, office), routeThroughEnvironment(a, b, absent));
+});

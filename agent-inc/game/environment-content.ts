@@ -3,6 +3,7 @@ import worldObjectCatalog from "./objects/catalog.json";
 import type { Point } from "./geometry";
 import { characterDefinitionById, hasCharacterDefinition } from "./character-definition-catalog";
 import { hasCharacterAppearance } from "./character-appearance-content";
+import { segmentShellWall } from "./shell-segmentation";
 import type { CharacterPose, Facing, LiveNoticeActivity } from "./sprite-art";
 import { isDepartmentId, type DepartmentId } from "../../shared/company-organization";
 import { DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, type WorkstationActivityKeywords,
@@ -318,6 +319,37 @@ export function geometryPlacementBounds(placement: EnvironmentGeometryPlacement)
 }
 
 export type EnvironmentFloorBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
+/** An owned ground extension and full-height opening in the legacy rear shell. */
+export type EnvironmentRearTransition = {
+  id: string;
+  ownerZoneId: string;
+  opening: { minX: number; maxX: number };
+  ground: EnvironmentFloorBounds;
+  groundColor: number;
+};
+
+/** Extend the rendered slab to overlap the legacy floor plane without a seam. */
+export function rearTransitionGroundBounds(environment: WorldEnvironmentDefinition,
+  transition: EnvironmentRearTransition): EnvironmentFloorBounds {
+  const floorBack = -(environment.room.front - environment.room.back - environment.floor.planeInset) / 2;
+  return { ...transition.ground, maxZ: Math.max(transition.ground.maxZ, floorBack + .001) };
+}
+
+/** The actual ground-level solids left on the existing rear boundary. */
+export function rearShellSolidBounds(environment: WorldEnvironmentDefinition): EnvironmentFloorBounds[] {
+  const transitions = environment.rearTransitions;
+  if (!transitions?.length) return [];
+  const { room } = environment;
+  const halfDepth = Math.max(...environment.wall.sections
+    .filter(section => section.centerY - section.height / 2 <= 0.1)
+    .map(section => section.depth / 2), 0.1);
+  return segmentShellWall({
+    ownerId: "rear-shell",
+    bounds: { minX: -room.halfWidth, maxX: room.halfWidth, minZ: room.back - halfDepth, maxZ: room.back + halfDepth,
+      bottom: 0, top: 1 },
+    openings: transitions.map(({ id, opening }) => ({ id, ...opening, bottom: 0, top: 1 })),
+  }).map(({ minX, maxX, minZ, maxZ }) => ({ minX, maxX, minZ, maxZ }));
+}
 /** Optional outdoor ground and independent, walkable architectural surfaces. */
 export type EnvironmentSpatialLayout = {
   groundColor: number;
@@ -398,6 +430,7 @@ export function environmentFloorObstacleBounds(environment: WorldEnvironmentDefi
         minZ: obstacle.position.z - depth / 2, maxZ: obstacle.position.z + depth / 2 };
     }),
     ...environment.geometryPlacements.map(geometryPlacementBounds),
+    ...rearShellSolidBounds(environment),
     ...(environment.spatialLayout?.walls.map(wall => wall.bounds) ?? []),
     ...environment.spritePlacements.flatMap(({ position, contact }) => contact ? [{
       minX: position[0] - contact.size[0] / 2, maxX: position[0] + contact.size[0] / 2,
@@ -537,6 +570,8 @@ export type WorldEnvironmentDefinition = {
   lounge?: { seatGroups: readonly { id: string; seats: readonly EnvironmentPoint[] }[]; sofas: readonly LoungeSofaDefinition[] };
   /** Optional semantic campus map; it only describes existing room geometry and workstations. */
   campus?: EnvironmentCampus;
+  /** Opt-in rear-shell openings and adjoining exterior ground. */
+  rearTransitions?: readonly EnvironmentRearTransition[];
   /** Replaces the legacy full-width live wall with bounded surfaces and wall segments. */
   spatialLayout?: EnvironmentSpatialLayout;
   /** Shared namespaced layout for reusable lounge furniture and seating zones. */
@@ -2447,6 +2482,63 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
       bookcase.position[2] < room.back || bookcase.position[2] > room.front) ||
       new Set(wall.bookcases.map(bookcase => bookcase.id)).size !== wall.bookcases.length) {
     invalidEnvironmentContent("wall.bookcases[]", `Environment ${environment.id} has invalid wall bookcase placements.`);
+  }
+  if (environment.rearTransitions !== undefined) {
+    const transitions = environment.rearTransitions;
+    if (environment.spatialLayout || !Array.isArray(transitions) || !transitions.length || transitions.length > 8 ||
+        !wall.sections.some(section => section.region === "full-width" &&
+          section.centerY - section.height / 2 <= .1 && section.centerY + section.height / 2 >= .8)) {
+      invalidEnvironmentContent("rearTransitions", `Environment ${environment.id} has invalid rear transitions.`);
+    }
+    const ids = new Set<string>();
+    for (const transition of transitions) {
+      const { opening, ground } = transition ?? {};
+      const owner = environment.campus?.zones.find(zone => zone.id === transition?.ownerZoneId);
+      const clearance = environment.navigation?.characterClearance ?? DEFAULT_ENVIRONMENT_NAVIGATION_TUNING.characterClearance;
+      if (!transition || !/^[a-z][a-z0-9-]*$/.test(transition.id) || ids.has(transition.id) || !owner ||
+          !opening || !ground ||
+          ![opening.minX, opening.maxX, ground.minX, ground.maxX, ground.minZ, ground.maxZ].every(finite) ||
+          opening.minX < owner.bounds.minX || opening.maxX > owner.bounds.maxX ||
+          opening.maxX - opening.minX <= clearance * 2 || opening.minX < -room.halfWidth || opening.maxX > room.halfWidth ||
+          ground.minX < -room.halfWidth || ground.maxX > room.halfWidth ||
+          ground.minX > opening.minX || ground.maxX < opening.maxX ||
+          ground.maxZ !== room.back || ground.minZ >= room.back - clearance * 2 || ground.minZ < room.back - 10 ||
+          !isColor(transition.groundColor)) {
+        invalidEnvironmentContent("rearTransitions", `Environment ${environment.id} has an invalid rear transition.`);
+      }
+      ids.add(transition.id);
+      const intersects = (min: number, max: number) => min < opening.maxX && max > opening.minX;
+      const windowHalfWidth = Math.max(window.openingHalfWidth, window.sill.size[0] / 2,
+        window.header.size[0] / 2, window.skySize[0] / 2, window.foliageSize[0] / 2,
+        window.glassSize[0] / 2, ...window.mullions.offsets.map(offset => Math.abs(offset) + window.mullions.size[0] / 2));
+      if (wall.windowCenters.some(x => intersects(x - windowHalfWidth, x + windowHalfWidth))) {
+        invalidEnvironmentContent("rearTransitions", `Environment ${environment.id} rear transition conflicts with a window.`);
+      }
+      if (wall.structuralSeams.some(x => intersects(x - seam.size[0] / 2, x + seam.size[0] / 2)) ||
+          wall.sconceCenters.some(x => intersects(x - Math.max(sconce.wash.size[0], sconce.mount.size[0], sconce.bulb.size[0]) / 2,
+            x + Math.max(sconce.wash.size[0], sconce.mount.size[0], sconce.bulb.size[0]) / 2)) ||
+          (wall.structuralBlocks ?? []).some(item => intersects(item.position[0] - item.size[0] / 2, item.position[0] + item.size[0] / 2)) ||
+          wall.posters.some(item => intersects(item.position[0] - item.size[0] / 2, item.position[0] + item.size[0] / 2)) ||
+          wall.bookcases.some(item => intersects(item.position[0] - item.size[0] / 2, item.position[0] + item.size[0] / 2) ||
+            intersects(item.position[0] + item.frame!.offset[0] - item.size[0] / 2 - item.frame!.padding[0],
+            item.position[0] + item.frame!.offset[0] + item.size[0] / 2 + item.frame!.padding[0])) ||
+          (sign && (intersects(sign.position[0] - sign.size[0] / 2, sign.position[0] + sign.size[0] / 2) ||
+            intersects(sign.position[0] + sign.halo.offset[0] - sign.halo.size[0] / 2,
+              sign.position[0] + sign.halo.offset[0] + sign.halo.size[0] / 2) ||
+            (sign.position[0] + sign.light.offset[0] > opening.minX &&
+              sign.position[0] + sign.light.offset[0] < opening.maxX) ||
+            sign.frame.some(piece => intersects(sign.position[0] + piece.offset[0] - piece.size[0] / 2,
+              sign.position[0] + piece.offset[0] + piece.size[0] / 2))))) {
+        invalidEnvironmentContent("rearTransitions", `Environment ${environment.id} rear transition conflicts with a wall detail.`);
+      }
+    }
+    for (let i = 0; i < transitions.length; i++) for (let j = i + 1; j < transitions.length; j++) {
+      const a = transitions[i]!, b = transitions[j]!;
+      if (a.ground.minX < b.ground.maxX && b.ground.minX < a.ground.maxX ||
+          a.opening.minX < b.opening.maxX && b.opening.minX < a.opening.maxX) {
+        invalidEnvironmentContent("rearTransitions", `Environment ${environment.id} has overlapping rear transitions.`);
+      }
+    }
   }
   if (environment.coffee && (!environment.coffee.position || !pointListIsValid([environment.coffee.position]) ||
       !environment.coffee.counter ||

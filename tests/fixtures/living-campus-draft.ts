@@ -28,6 +28,7 @@ export function livingCampusDraft(): WorldEnvironmentDefinition {
   });
   return {
     ...source,
+    rearTransitions: undefined,
     room: { ...source.room, halfWidth: 11, back: -10, front: 10 },
     defaultDeskCount: 16,
     desks: source.desks.map((desk, index) => ({

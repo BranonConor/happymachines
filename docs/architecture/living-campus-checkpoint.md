@@ -6,7 +6,46 @@ golden-room approval request.
 
 ## Latest bounded pass
 
-### Partial-shell segmentation prerequisite
+### Rear-shell transition integration
+
+The opt-in campus now authors one engineering-owned, full-height rear-wall
+opening at x=5.7..7.45 and exterior ground at x=5.4..7.7,
+z=-9..-6.4. The live renderer clips the legacy rear wall sections, cap and
+trim to the solid ranges, and joins a separately colored ground slab to the
+existing floor. Separate solid wall footprints are used by navigation; the
+physical walkable region includes the authored exterior, without extending
+the whole room boundary. Existing spatial layouts and game-scene rendering
+do not use this feature.
+
+Validation checks ownership, bounds, clearance and overlap, and rejects
+openings that intersect mounted windows, seams, structural blocks, sconces,
+posters, bookcases or signs instead of silently removing them. The campus
+deliberately removes the engineering window at x=6.4 and moves its nearby
+plant from (6.6, -5.36) to (8.5, -4.65). Losing that window also removes
+its authored window beam; changed sunlight and shadows cannot be claimed
+pixel-identical to the former room. All other authored shared content,
+desks, zones and connectors are guarded by the baseline fingerprint.
+
+The production `createWorld` fixture captures baseline and changed occupied
+views at 1280x800 and 390x800, 08:00 and 20:00 in session
+`files/campus-transition-32/actual-{baseline,campus}-{8,20}-{1280,390}.png`.
+It also samples a synthetic worker at 0, 20 and 40 percent of one route
+from the extension toward slot 5 and picks that worker in each view/time
+combination; see `walking-0.2-8-1280.png` and
+`walking-0-20-390.png`. Navigation tests sample a route through the opening,
+check solid-wall blocking and find a route from all 16 workstation
+approaches to the extension. These checks do not prove continuous actor
+visibility, all camera angles or crowd behavior.
+
+This is a **technical prerequisite**, not a pavilion or approval-ready
+golden room: the new ground reads as a bare rectangular patch, the exterior
+has no complete courtyard composition, and the worker is small in narrow
+view. The current feature supports full-height rear openings, not arbitrary
+partial-height windows or mixed spatial layouts. Existing preview snapshots
+remain pinned to their earlier test-only commit. No candidate art was
+promoted and no generation was performed.
+
+### Earlier standalone segmentation prerequisite
 
 `segmentShellWall` is a standalone, typed box-subtraction primitive with
 bounded opening count and validation for owners, finite dimensions,

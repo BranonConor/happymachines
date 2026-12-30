@@ -2,6 +2,15 @@
   "id": "happymachines.campus",
   "version": 1,
   "name": "HappyMachines Campus",
+  "rearTransitions": [
+    {
+      "id": "engineering-courtyard",
+      "ownerZoneId": "engineering-studio",
+      "opening": { "minX": 5.7, "maxX": 7.45 },
+      "ground": { "minX": 5.4, "maxX": 7.7, "minZ": -9, "maxZ": -6.4 },
+      "groundColor": 12168593
+    }
+  ],
   "campus": {
     "zones": [
       {
@@ -674,8 +683,7 @@
     "windowCenters": [
       -6.4,
       -2.05,
-      2.05,
-      6.4
+      2.05
     ],
     "structuralSeams": [
       -5.2,
@@ -1477,8 +1485,8 @@
       "assetId": "catalog:office-monstera-01",
       "variant": 0,
       "position": {
-        "x": 6.6,
-        "z": -5.36
+        "x": 8.5,
+        "z": -4.65
       },
       "size": 1,
       "flipX": true

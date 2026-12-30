@@ -29,11 +29,17 @@ const parameters = new URLSearchParams(location.search);
 const clock = Number(parameters.get("hour") ?? "16") / 24;
 const proposal = parameters.get("proposal");
 if (proposal && proposal !== "garden-court" && proposal !== "lantern-court" && proposal !== "pavilion-slice" &&
-    proposal !== "actual-campus") throw new Error("Unknown spatial proposal");
+    proposal !== "actual-campus" && proposal !== "actual-baseline") throw new Error("Unknown spatial proposal");
 const draft = parameters.get("legacy") === "1" ? LIVE_OFFICE_ENVIRONMENT :
-  proposal === "actual-campus" ? loadEnvironmentDefinition(campusContent) :
+  proposal === "actual-campus" || proposal === "actual-baseline" ? loadEnvironmentDefinition(campusContent) :
     proposal === "pavilion-slice" ? engineeringPavilionSlice() :
     proposal === "garden-court" || proposal === "lantern-court" ? campusSpatialProposal(proposal) : livingCampusDraft();
+if (proposal === "actual-baseline") {
+  draft.rearTransitions = undefined;
+  draft.wall.windowCenters = [...draft.wall.windowCenters, 6.4];
+  draft.plants = draft.plants.map(plant => plant.id === "office-plant-window-right"
+    ? { ...plant, position: { x: 6.6, z: -5.36 } } : plant);
+}
 const environment = parameters.get("neutral") === "1" ? {
   ...draft,
   daylight: draft.daylight.map(frame => ({
@@ -48,7 +54,8 @@ const agent = scene.agents[slot]!;
 const workstation = environment.desks.find(desk => desk.slot === slot)!;
 const destination = workstationApproachPoint(workstation);
 const start = parameters.get("legacy") === "1" ? destination :
-  proposal === "actual-campus" ? environment.campus!.connectors[1]!.to : { x: 4.1, z: -1 };
+  parameters.get("transition-route") === "1" ? { x: 6.2, z: -7.3 } :
+    proposal === "actual-campus" || proposal === "actual-baseline" ? environment.campus!.connectors[1]!.to : { x: 4.1, z: -1 };
 const route = routeThroughEnvironment(start, destination, environment);
 if (!route) throw new Error("The synthetic actor has no route to the engineering workstation.");
 const points = [start, ...route, destination];

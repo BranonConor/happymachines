@@ -12,6 +12,7 @@ const chrome = process.platform === "darwin"
   : chromium.executablePath();
 const evidence = process.env.HM_CAMPUS_STAGE_DIRECTORY;
 const proposalEvidence = process.env.HM_CAMPUS_PROPOSAL_DIRECTORY;
+const transitionEvidence = process.env.HM_CAMPUS_TRANSITION_DIRECTORY;
 
 async function installRoutes(context: BrowserContext, output: string) {
   await context.route("**/*", async route => {
@@ -43,6 +44,70 @@ async function clickSyntheticWorker(page: Page) {
   }
   assert.fail("the visible worker could not be picked");
 }
+
+test("actual campus rear transition renders with synthetic occupied and walking views", {
+  skip: !transitionEvidence ? "Set HM_CAMPUS_TRANSITION_DIRECTORY to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+}, async () => {
+  assert.ok(transitionEvidence);
+  const output = await mkdtemp(join(tmpdir(), "happymachines-transition-"));
+  let browser: Browser | undefined;
+  try {
+    await build({
+      configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
+    });
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const width of [1280, 390]) for (const hour of [8, 20]) {
+      await page.setViewportSize({ width, height: 800 });
+      const pixels: number[][] = [];
+      for (const kind of ["actual-baseline", "actual-campus"]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=${kind}&view=engineering&hour=${hour}&motion=still&occupied=all`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        await page.waitForTimeout(600);
+        assert.equal(await page.locator("canvas").count(), 1);
+        const screenshot = await page.screenshot({ path: join(transitionEvidence, `${kind}-${hour}-${width}.png`) });
+        if (width === 1280 && hour === 8) {
+          const point = await page.evaluate(() => window.campusStage.projectPoint(6.4, 1.7, -6.4));
+          assert.ok(point);
+          pixels.push(await page.evaluate(async ({ image, point }) => {
+            const element = new Image();
+            element.src = `data:image/png;base64,${image}`;
+            await element.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = element.width;
+            canvas.height = element.height;
+            const context = canvas.getContext("2d");
+            if (!context) throw new Error("Cannot inspect renderer screenshot");
+            context.drawImage(element, 0, 0);
+            return Array.from(context.getImageData(Math.round(point.x), Math.round(point.y), 1, 1).data);
+          }, { image: screenshot.toString("base64"), point }));
+        }
+      }
+      if (pixels.length) assert.ok(pixels[0]!.slice(0, 3).some((value, index) =>
+        Math.abs(value - pixels[1]![index]!) > 20), `rear opening must visibly replace the window: ${JSON.stringify(pixels)}`);
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&view=engineering&hour=${hour}&transition-route=1&motion=still`);
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      for (const fraction of [0, .2, .4]) {
+        await page.evaluate(value => window.campusStage.sampleRoute(value), fraction);
+        await page.waitForTimeout(300);
+        assert.ok(await page.evaluate(() => window.campusStage.projectAgent()));
+        await page.screenshot({ path: join(transitionEvidence, `walking-${fraction}-${hour}-${width}.png`) });
+        await clickSyntheticWorker(page);
+      }
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
 
 test("isolated spatial proposals render occupied day and evening views", {
   skip: !proposalEvidence ? "Set HM_CAMPUS_PROPOSAL_DIRECTORY to an existing evidence directory" :

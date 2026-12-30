@@ -25,7 +25,7 @@ import { spatialOverviewFieldOfView, tiltedCameraPosition } from "./camera-tilt"
 import { createWorldLighting } from "./world-lighting";
 import { advanceVisualCommutes, isVisualHomeTime, visualCommuteEffects, type VisualCommute } from "./visual-commute";
 import {
-  DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
+  DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rearShellSolidBounds, rearTransitionGroundBounds, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
   validateEnvironmentWallProfile, workstationApproachPoint,
   workstationDefinitionFor, workstationFacing, workstationObject, workstationRotationRadians,
   type EnvironmentCharacterPlacement, type EnvironmentGeometryPlacement, type EnvironmentIdleMotion, type EnvironmentSurfacePalette, type FloorSurfaceRecipe, type SpriteInteractionDefinition, type WorkstationActivityPalette, type WorkstationAffordance, type WorkstationDefinition, type WorkstationObjectDefinition,
@@ -779,6 +779,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   }
   const room = isLive ? environment.room : gameRoom;
   const spatialLayout = isLive ? environment.spatialLayout : undefined;
+  const rearTransitions = isLive ? environment.rearTransitions : undefined;
+  const rearSolids = rearTransitions?.length ? rearShellSolidBounds(environment) : undefined;
   const wallProfile = isLive ? { ...environment.wall, surfaces: environment.surfaces,
     ...(spatialLayout ? { sections: [], windowCenters: [], structuralSeams: [], structuralBlocks: [],
       sconceCenters: [], bookcases: [], posters: [], trim: [] } : {}) } : gameWallProfile;
@@ -1248,6 +1250,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   floor.position.y = floorRecipe.planeY;
   floor.receiveShadow = true;
   scene.add(floor);
+  for (const transition of rearTransitions ?? []) {
+    const { minX, maxX, minZ, maxZ } = rearTransitionGroundBounds(environment, transition);
+    const ground = block(scene, (minX + maxX) / 2, floorRecipe.planeY - .024, (minZ + maxZ) / 2,
+      maxX - minX, .05, maxZ - minZ, transition.groundColor);
+    ground.receiveShadow = true;
+  }
   if (spatialLayout) {
     for (const [index, surface] of spatialLayout.surfaces.entries()) {
       const { minX, maxX, minZ, maxZ } = surface.bounds;
@@ -1344,12 +1352,19 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const wall = wallProfile.surfaces.wall;
   const trim = isLive ? environment.surfaces.trim : gameScene.surfaces.trim;
   const liveWallMeshes: THREE.Mesh[] = [];
+  const solidRanges = (x: number, width: number): [number, number][] => {
+    if (!rearSolids) return [[x, width]];
+    return rearSolids.flatMap(solid => {
+      const start = Math.max(x - width / 2, solid.minX), end = Math.min(x + width / 2, solid.maxX);
+      return end > start ? [[(start + end) / 2, end - start] as [number, number]] : [];
+    });
+  };
   const wallBlock = (x: number, y: number, width: number, height: number, depth = 0.2) => {
-    const section = block(scene, x, y, room.back, width, height, depth, wall);
-    section.material.emissive.setHex(wallProfile.surfaces.wallEmissive);
-    section.material.emissiveIntensity = wallProfile.surfaces.wallEmissiveIntensity;
-    if (isLive) {
-      liveWallMeshes.push(section);
+    for (const [center, length] of solidRanges(x, width)) {
+      const section = block(scene, center, y, room.back, length, height, depth, wall);
+      section.material.emissive.setHex(wallProfile.surfaces.wallEmissive);
+      section.material.emissiveIntensity = wallProfile.surfaces.wallEmissiveIntensity;
+      if (isLive) liveWallMeshes.push(section);
     }
   };
   for (const section of wallProfile.sections) {
@@ -1368,11 +1383,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       room.halfWidth - wallStart, section.height, section.depth);
   }
   if (!spatialLayout) {
-    const wallCap = block(scene, 0, wallProfile.cap.centerY,
-      room.back + wallProfile.cap.zOffset, room.halfWidth * 2,
-      wallProfile.cap.height, wallProfile.cap.depth,
-      wallProfile.surfaces.wallCap);
-    if (isLive) liveWallMeshes.push(wallCap);
+    for (const [center, length] of solidRanges(0, room.halfWidth * 2)) {
+      const wallCap = block(scene, center, wallProfile.cap.centerY,
+        room.back + wallProfile.cap.zOffset, length, wallProfile.cap.height, wallProfile.cap.depth,
+        wallProfile.surfaces.wallCap);
+      if (isLive) liveWallMeshes.push(wallCap);
+    }
   }
   for (const x of wallProfile.structuralSeams) {
     block(scene, x, wallSeam.centerY, room.back + wallSeam.zOffset,
@@ -1467,8 +1483,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   }
   }
   for (const trimPiece of wallProfile.trim) {
-    block(scene, 0, trimPiece.centerY, room.back + trimPiece.zOffset,
-      room.halfWidth * 2 - trimPiece.widthInset, trimPiece.height, trimPiece.depth, trimPiece.color);
+    for (const [center, length] of solidRanges(0, room.halfWidth * 2 - trimPiece.widthInset)) {
+      block(scene, center, trimPiece.centerY, room.back + trimPiece.zOffset,
+        length, trimPiece.height, trimPiece.depth, trimPiece.color);
+    }
   }
   const foliageMaterial = new THREE.MeshBasicMaterial({
     map: track(windowFoliageTexture(wallWindow.exterior.foliagePalette)), transparent: true, alphaTest: 0.03,

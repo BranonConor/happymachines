@@ -13,9 +13,19 @@ async function loadCampus() {
   return loadEnvironmentPacks([{ fileName: "happymachines.campus.json", content }])[0]!;
 }
 
-test("campus shared shell and non-engineering stations match the pre-pavilion baseline", async () => {
+test("campus shared content and non-engineering stations match the pre-pavilion baseline", async () => {
   const raw = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
-  const { desks, geometryPlacements, ...shared } = raw;
+  const { desks, geometryPlacements, rearTransitions, ...shared } = raw;
+  assert.deepEqual(rearTransitions, [{
+    id: "engineering-courtyard", ownerZoneId: "engineering-studio",
+    opening: { minX: 5.7, maxX: 7.45 },
+    ground: { minX: 5.4, maxX: 7.7, minZ: -9, maxZ: -6.4 }, groundColor: 12168593,
+  }]);
+  assert.deepEqual(shared.wall.windowCenters, [-6.4, -2.05, 2.05]);
+  shared.wall.windowCenters = [-6.4, -2.05, 2.05, 6.4];
+  const plant = shared.plants.find((item: { id: string }) => item.id === "office-plant-window-right");
+  assert.deepEqual(plant.position, { x: 8.5, z: -4.65 });
+  plant.position = { x: 6.6, z: -5.36 };
   const non = desks.filter((desk: { slot: number }) => ![5, 7, 9, 11, 13, 15].includes(desk.slot));
   const originalIds = ["campus-research-corridor-wall", "campus-engineering-corridor-wall"];
   const original = geometryPlacements.filter((item: { id: string }) => originalIds.includes(item.id));
@@ -23,6 +33,10 @@ test("campus shared shell and non-engineering stations match the pre-pavilion ba
     "475f9a83f98d3480ac3974dc4daa564a19fc270bf59fb22474fe5e96522d784a");
   assert.deepEqual(desks.map((desk: { id: string; slot: number }) => [desk.id, desk.slot]),
     Array.from({ length: 16 }, (_, index) => [`office-desk-${String(index + 1).padStart(2, "0")}`, index]));
+  assert.deepEqual(desks.filter((desk: { slot: number }) => [5, 7, 9, 11, 13, 15].includes(desk.slot))
+    .map((desk: { slot: number; position: { x: number; z: number } }) => [desk.slot, desk.position]),
+  [[5, { x: 4.55, z: 0 }], [7, { x: 6.35, z: 0 }], [9, { x: 8.15, z: 0 }],
+    [11, { x: 4.55, z: 2.3 }], [13, { x: 6.35, z: 2.3 }], [15, { x: 8.15, z: 2.3 }]]);
   const campus = await loadCampus();
   const zone = campus.campus!.zones.find(item => item.id === "engineering-studio")!.bounds;
   for (const item of campus.geometryPlacements.filter(item => !originalIds.includes(item.id))) {
