@@ -2407,3 +2407,64 @@ interception permits only synthetic local content; local reference images
 were viewed privately and never uploaded. No asset approval, provider
 connection, live state, production integration or golden-room completion is
 implied.
+
+#### Licensed 3D nature sample — orbit works, art direction does not match
+
+[Kenney Nature Kit](https://kenney.nl/assets/nature-kit) is a free,
+account-free coherent 3D set. The official page identifies it as CC0, and
+the downloaded archive's `License.txt` identifies Nature Kit 2.1, Kenney,
+and CC0; credit is appreciated but not required. The exact archive obtained
+2026-12-29 is `kenney_nature-kit.zip`, 10,537,521 bytes, SHA-256
+`fa7974a0d342bfe63c38664ba9f8ec1a4aab8ea25f099bdc56870e33588c4d9d`.
+It was acquired from Kenney's own download without an account, purchase,
+private image upload or generated images. The 3D assets are third-party
+reference-only, not an exception to the project's pxl/PixelLab production
+pixel policy and not approved production assets.
+
+Eight unmodified GLB files from that archive were extracted into session
+`files/kenney-nature-source/`; every selected mesh primitive has a UV
+attribute, but none contains an image: they use material colors rather than
+a detailed painted texture atlas. The selected GLBs total 82,724 bytes.
+They are placed with a synthetic actor in the isolated
+`tests/fixtures/cc0-nature-lab/` scene. The pixel toggle renders the **whole
+scene** at half the CSS dimensions with nearest-neighbor enlargement and
+shadows, while Native renders at full resolution; this is a sampling
+experiment, not a consistent authored sprite texel-density pipeline.
+
+Actual orbit and desktop/mobile day/evening screenshots are in
+`files/cc0-nature-lab-01/`; compare `pixel-*` with `native-*` and
+`orbit-day-1280.png`. The imported tree, rocks, flowers and cliff modules
+are genuinely 3D and react to lighting, unlike a fixed projected illustration.
+Against the locally viewed garden plate, however, the foliage is angular and
+sparse, the tree is a simple faceted ball, and the cliff pieces appear as
+flat brown walls. The selected stairs are partly obscured by their angle
+and placement, and both mobile and evening lose further detail. The pixel
+treatment changes sampling but does not create the concept's authored
+organic detail or make it a cohesive HD-2D style. This bounded sample is not
+a comprehensive evaluation of the entire kit, but it does not support a
+scene rollout. A technical artist's original, art-directed 3D/pxl family
+with deliberate scale, UV/material detail and camera-angle testing remains
+the recommended next route.
+
+The renderer reports 28 calls, 1,503 triangles, 17 geometries and two
+textures at the tested viewpoints in both modes. These include the scene,
+synthetic actor and shadow rendering, are not GPU timing or memory-byte
+measurements, and do not establish whole-app performance. The browser test
+verifies drag changes the rendered view, mode/light controls, and zero
+external page requests. The actor is static and not selectable; no live
+provider or production harness is connected.
+
+Selected asset SHA-256:
+`cliff_steps_rock` f290e67a836ec459efcedb013f67258c2043fec128f07d6a16454e8505b7530f;
+`cliff_top_rock` 8c3b4d37fad0bacf39d0315a51850dfe9c55eea03de74854e3d92ce4157bbebb;
+`flower_purpleA` f6fc34c96a03420a74fe36d4c2d0ec88f15204fcad99cd1416c3c4ecb22e48c4;
+`grass_leafsLarge` a68b9b3d9639afaeb4ace840d5a8e3f21ffc4e8afc1eab15566500fbb2bee3e3;
+`plant_bushDetailed` 2e0487020d68ccf664435db9d829c78ae00e6d2785ee3ec10b9f89cc70a10406;
+`rock_largeA` 6dd15390fd96501dcd1454765a17ba61dbbd8d47705dfe5149c8dd92b353ce25;
+`rock_largeD` e4fefd8d8d7deab42be61bd222bcd088330012f0025789146b81f25a46095ffd;
+`tree_oak` d7fd8773674928c50c11b66d12c636d49bdcc15a8b1c7fbb98e6f63a3439a3f3.
+The source archive, license and GLBs are session artifacts, not checked into
+production. Rebuild the test snapshot with `HM_NATURE_LAB_SOURCE` pointing
+at the extracted files and `HM_NATURE_LAB_OUTPUT` to an empty directory.
+No generation was used or paid for, no private reference was transmitted,
+and no asset, golden-room or production approval is implied.
