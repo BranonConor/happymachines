@@ -2535,3 +2535,57 @@ data, scheduling or production code. Recommended next step remains a
 technical artist-authored, coherent multi-layer 2.5D/3D asset package with
 measured anchors, scale, per-angle continuity and actual occlusion tests,
 rather than repeated text-only guesses or production promotion.
+
+## Layered planting comparison (review-only)
+
+The separate `tests/fixtures/layered-plant-lab/` compares the same
+PixelLab rock/plant card at 0.85 world units of visible height in both
+modes, with the same bank, two 3D rocks, synthetic actor, camera and
+lighting. Layered mode adds four existing independent foliage cards at
+different positions and heights (0.44–0.68 units). Alpha bounds are read
+without changing source pixels: their visible bottom-center is anchored
+to the bank and the eight generated views are each normalized to the
+same visible height. The generated view switches in 45-degree sectors,
+with five degrees of boundary hysteresis; the other plants are
+single-view billboards. Nearest sampling and alpha-tested shadows are
+used. This is a placement and picking study, not a reconstruction of
+the rocks painted on the generated sprite.
+
+Actual WebGL screenshots are in session `files/layered-plant-study-03/`:
+`baseline-*` and `layered-*` cover day/evening at 1280 and 390 widths,
+and `layered-orbit-1280.png` shows a changed azimuth. One consolidated
+correction tightened the narrow orthographic framing. The layered result
+adds some species and spatial separation compared with the matched single
+card, but **does not materially close the art-direction gap**: the plants
+still read as separate flat cutouts on a polygonal island; the painted
+orange rocks do not align with the faceted physical rocks, and the
+single-view plants rotate as cards. The mobile sample remains small and
+surrounded by empty space. The concept's interwoven foliage, nuanced
+terrain transitions and architectural context are absent. Orbit changes
+the generated frame and can still pop or change depicted anatomy;
+hysteresis does not prove continuity or correct cardinal orientation.
+No courtyard expansion was justified by this comparison.
+
+The focused browser run checked all eight actual frame bounds and anchors,
+tested real generated-image transparent/opaque texels and a solid
+blocker against the synthetic adapter, pointer selection at both
+viewport sizes, keyboard selection, orbit-induced view switching and
+blocked external requests. The browser test requires explicit local
+`HM_LAYERED_LAB_SOURCE` (the session-only rotations) and an empty
+`HM_LAYERED_LAB_OUTPUT`; otherwise it skips. Renderer counters were
+6 draw calls / 124 triangles for the baseline and 10 / 132 for layered,
+at both sizes and lighting states. These are isolated renderer counters,
+not frame-time, GPU-memory, production-budget or full-scene measurements.
+The targeted tests and project typecheck passed. A separately built
+loopback snapshot was served from session storage, with controls and no
+external browser requests verified; it is not a production app.
+
+No new generation, upload or spending occurred. Existing assets remain
+unapproved and outside production eligibility. The actionable next input
+is a technical artist-authored coherent multi-angle kit: separately
+layered plant and rock elements with consistent perspective, palette,
+ground anchors, depth/occlusion proxies and lighting designed together,
+plus matching terrain and architecture. This experiment establishes
+neither that all 2.5D workflows fail nor that the current generated kit
+is sufficient. No live state, provider, pathfinding or harness
+integration, asset approval, or golden-room approval is implied.
