@@ -2025,3 +2025,37 @@ requests; it does not demonstrate collision-aware paths, comprehensive
 visibility or application harness integration. An initial run exposed a
 scoping error in the new facade helper; it was corrected before the captured
 review. Prior intermittent browser lifecycle issues remain unresolved.
+
+#### Single-pavilion synthetic slice
+
+`tests/fixtures/engineering-slice/` is a separate standalone experiment, not
+a replacement for the previous campus or the production office. It assembles
+one raised stone workshop, a partial gable roof, exposed rafters, framed
+glazing, desks, shelving, a garden court, steps and raised planting from
+parameterized Three.js helpers. The scene uses the existing synthetic actor
+adapter and review-only landmark/landscape images; the pxl stone and roof
+materials are built only into its isolated snapshot. No new assets were
+generated and there was no new spend. The approved actor image is reused;
+the landmark and vegetation remain unapproved and production-ineligible.
+
+The local original hero and garden concept plates were viewed privately as
+direction, never used as textures or sent to a service. First and corrected
+actual-renderer batches are session `files/engineering-slice-01/` and
+`files/engineering-slice-02/`, including day/evening at 1280 and 390 and
+interior views. The correction moves an interior bench out of actor
+sightlines, adds low planting and makes the narrow initial view larger.
+Compared with the plates, the scene has a more focused, furnished building
+and garden, but remains a simple open cutaway: its roof covers only the rear,
+materials and ground are geometrically regular, planting repeats, one worker
+is obscured behind framing or foliage, and the narrow view crops the edge of
+the bed. It does not yet have the plates' architectural mass, organic
+terrain, density or natural atmosphere. This is not a golden-room approval
+request or production-ready art.
+
+The isolated browser test checks day/evening, view controls, selector focus
+and change, a sampled pointer pick, synthetic motion and zero external
+requests; separate adapter tests cover selection, alpha-aware occlusion and
+disposal. The walker is a fixed oscillating route; steps are visual geometry,
+not collision-aware pathfinding. The native select's arrow-key behavior and
+all-view visibility are not verified. No live harness, provider, persistence,
+production manifest or prior preview is connected.
