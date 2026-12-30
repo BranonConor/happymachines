@@ -29,6 +29,9 @@ test("isolated world renders and controls work without provider or production im
   for (const name of ["world-stone", "world-timber", "world-roof", "world-ground", "world-plant"]) {
     await copyFile(join(artRoot, "sprites", `${name}.png`), join(pageRoot, `${name}.png`));
   }
+  for (const index of [0, 1, 2, 3, 9, 13]) {
+    await copyFile(`tests/fixtures/campus-world-experiment/review-assets/landscape-${index}.png`, join(pageRoot, `landscape-${index}.png`));
+  }
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
   let testFailure: unknown;
   try {
@@ -52,6 +55,8 @@ test("isolated world renders and controls work without provider or production im
     await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
+      await page.getByRole("button", { name: "Reset view" }).click();
+      assert.equal(await page.locator("html").getAttribute("data-focus"), "campus");
       for (const mode of ["day", "golden", "evening"]) {
         await page.getByRole("button", { name: mode === "golden" ? "Golden hour" : mode === "day" ? "Day" : "Evening" }).click();
         assert.equal(await page.locator("html").getAttribute("data-light"), mode);

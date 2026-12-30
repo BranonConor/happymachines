@@ -26,8 +26,8 @@ controls.enablePan = false;
 const views = {
   campus: { target: [0, .8, 0], zoom: 1 },
   workshop: { target: [-6.1, 1, -3], zoom: 2.2 },
-  garden: { target: [-1.4, .8, 2.7], zoom: 1.8 },
-  studio: { target: [6.1, 1, -3], zoom: 2.2 },
+  garden: { target: [-1.0, .8, 2.1], zoom: 1.8 },
+  studio: { target: [6.1, 1, -1.5], zoom: 2.2 },
 } as const;
 function focus(view: keyof typeof views) {
   const selected = views[view];
@@ -75,47 +75,47 @@ function beamBetween(x1: number, z1: number, x2: number, z2: number, y: number, 
 }
 box(0, -.55, 0, 20, 1, 16, mats.edge);
 box(0, -.02, 0, 20, .1, 16, mats.grass);
-// Broad paved cross connects the three independent, open-front buildings.
-box(0, .04, 1.5, 4.1, .12, 12.5, mats.stone);
-box(0, .04, 1.6, 17.5, .12, 3.1, mats.stone);
-for (let x = -8; x <= 8; x += 1.1) for (let z = .35; z <= 2.8; z += 1.15) {
-  box(x, .12, z, 1.02, .035, 1.03, (Math.round(x * 10 + z * 10) % 3 === 0) ? mats.wall : mats.stone);
+// Irregular, layered garden islands sit alongside a broad winding promenade.
+function island(x: number, z: number, rx: number, rz: number, height: number, material: THREE.Material) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, height, 12), material);
+  mesh.scale.set(rx,1,rz); mesh.position.set(x,height/2,z); mesh.receiveShadow = true; mesh.castShadow = true; scene.add(mesh);
 }
-for (let z = -4; z <= 6.5; z += 1.12) for (let x = -1.5; x <= 1.5; x += 1.04) {
-  if (z < -.25 || z > 3.4) box(x, .12, z, .96, .035, 1.02, mats.stone);
+island(-5,3.8,4,2.4,.22,mats.moss);
+island(5,4.1,3.8,2.3,.22,mats.moss);
+island(-9,-.3,1.3,3,.18,mats.moss);
+island(9,-1,1.1,3,.18,mats.moss);
+for (const [x,z,r] of [[-2.8,5.9,1.25],[-1.4,4.7,1.35],[.1,3.4,1.4],[1.3,2,1.45],[2.5,.75,1.35],[4,-.2,1.2],[-1,-1.2,1.3],[-2.8,-1.5,1.3],[-4.5,-1.2,1.25]]) {
+  island(x!,z!,r!,r!*.8,.13,mats.stone);
 }
-function pavilion(cx: number, cz: number, w: number, d: number, floor: THREE.Material) {
-  box(cx, .18, cz, w, .36, d, mats.edge);
-  box(cx, .38, cz, w-.12, .08, d-.12, floor);
-  // Rear wall and a short side return leave the interiors visibly open.
-  box(cx, 1.65, cz-d/2+.1, w, 2.6, .2, mats.wall);
-  box(cx-w/2+.1, 1.65, cz-d/2+.75, .2, 2.6, 1.5, mats.wall);
-  for (const x of [cx-w/2+.12, cx+w/2-.12]) for (const z of [cz-d/2+.12, cz+d/2-.12]) box(x, 1.8, z, .16, 2.85, .16, mats.dark);
-  box(cx, 3.23, cz-d/2+.15, w+.35, .22, .45, mats.roof);
-  box(cx, 3.23, cz+d/2-.12, w+.35, .18, .2, mats.dark);
-  for (const x of [cx-w/2+.1, cx+w/2-.1]) box(x, 3.23, cz, .2, .18, d+.25, mats.dark);
-  // Roof at the back, with open rafters across the rest for visibility.
-  box(cx, 3.37, cz-d/2+.7, w+.5, .12, 1.55, mats.roof);
-  for (let x = cx-w/2+.7; x < cx+w/2; x += 1.05) box(x, 3.27, cz, .11, .13, d, mats.wood);
+function pavilion(cx: number, cz: number, w: number, d: number, h: number, floor: THREE.Material) {
+  box(cx, .25, cz, w, .5, d, mats.edge);
+  box(cx, .52, cz, w-.12, .08, d-.12, floor);
+  box(cx, .55+h/2, cz-d/2+.1, w, h, .2, mats.wall);
+  box(cx-w/2+.1, .55+h/2, cz-d/2+.85, .2, h, 1.7, mats.wall);
+  for (const x of [cx-w/2+.12, cx+w/2-.12]) for (const z of [cz-d/2+.12, cz+d/2-.12]) box(x, .55+h/2, z, .16, h, .16, mats.dark);
+  box(cx, .55+h, cz-d/2+.15, w+.35, .2, .4, mats.dark);
+  for (const x of [cx-w/2+.1, cx+w/2-.1]) box(x, .55+h, cz, .2, .18, d+.25, mats.dark);
   box(cx+w/2-.12, 1.65, cz-.6, .04, 1.9, d-1.6, mats.glass);
 }
-pavilion(-6.1, -3.1, 6.2, 5.3, mats.wood);
-pavilion(6.1, -3.1, 6.2, 5.3, mats.wood);
-pavilion(0, -6.05, 5.8, 3.4, mats.stone);
-// Different roof crowns keep the individual buildings legible in overview.
-const workshopRoof = box(-6.1, 3.55, -5.35, 6.8, .14, 1.9, mats.roof);
-workshopRoof.rotation.x = -.16;
-const studioRoof = box(6.1, 3.55, -5.3, 6.8, .14, 1.9, mats.roof);
-studioRoof.rotation.x = .18;
-box(0, 3.52, -7.24, 6.2, .15, 1.2, mats.roof);
+pavilion(-6.1, -3.1, 6.2, 5.3, 2.7, mats.wood);
+pavilion(6.1, -1.7, 5.4, 4.4, 2.2, mats.wood);
+pavilion(0, -6.05, 5.4, 3.4, 3.5, mats.stone);
+// Asymmetrical roof fragments preserve the cutaway view while giving each building a silhouette.
+const workshopRoof = box(-6.1, 3.4, -5.18, 7.0, .16, 1.85, mats.roof);
+workshopRoof.rotation.x = -.22;
+for (let x=-8.7;x<-3.4;x+=.95) box(x,3.22,-3.3,.1,.12,4.4,mats.wood);
+const studioRoof = box(6.1, 3.0, -3.3, 5.9, .16, 1.3, mats.roof);
+studioRoof.rotation.x = .28;
+for (let x=3.8;x<8.7;x+=1.05) box(x,2.8,-1.7,.1,.12,3.9,mats.wood);
+const libraryRoof = box(0,4.28,-7.2,5.9,.18,1.3,mats.roof);
+libraryRoof.rotation.x = -.3;
+box(-2.2,3.65,-7.05,.55,1.4,.55,mats.edge);
 for (const x of [-8.85,-7.95,-7.05,-6.15,-5.25,-4.35,-3.45]) box(x,2,-5.62,.06,2.1,.08,mats.dark);
-for (const x of [3.45,4.35,5.25,6.15,7.05,7.95,8.85]) box(x,2,-5.62,.06,2.1,.08,mats.dark);
-box(7.7,1.9,-5.48,1.45,.85,.08,mats.rug);
-box(4.5,1.7,-5.46,1.15,.85,.08,mats.wall);
-for (const x of [-6.1, 6.1]) {
-  box(x, .12, -.23, 2.8, .2, .5, mats.edge);
-  box(x, .19, -.3, 2.7, .07, .46, mats.stone);
-}
+for (const x of [3.55,4.55,5.55,6.55,7.55,8.55]) box(x,1.8,-3.85,.06,1.7,.08,mats.dark);
+box(7.7,1.9,-3.85,1.45,.85,.08,mats.rug);
+box(4.5,1.7,-3.85,1.15,.85,.08,mats.wall);
+for (let i=0;i<3;i++) box(-6.1, .12+i*.1, -.28-i*.25, 2.8, .2, .5, mats.edge);
+for (let i=0;i<3;i++) box(6.1, .12+i*.1, .82-i*.25, 2.4, .2, .5, mats.edge);
 function table(x: number, z: number, w = 1.45, d = .76) {
   box(x, .98, z, w, .13, d, mats.wood);
   for (const dx of [-w/2+.13, w/2-.13]) for (const dz of [-d/2+.13, d/2-.13]) box(x+dx, .68, z+dz, .1, .55, .1, mats.dark);
@@ -129,9 +129,9 @@ function desk(x: number, z: number) {
   box(x, .93, z+.91, .55, .6, .1, mats.dark);
 }
 desk(-7.3,-4.0); desk(-5.3,-4.0); desk(-7.3,-2.05); desk(-5.3,-2.05);
-box(6.2,.43,-3.0,3.8,.06,2.4,mats.rug);
-table(6.2,-3.0,2.5,1.05);
-for (const x of [5.05,7.35]) for (const z of [-3.8,-2.2]) box(x,.67,z,.52,.45,.52,mats.wood);
+box(6.2,.58,-1.7,3.8,.06,2.4,mats.rug);
+table(6.2,-1.7,2.5,1.05);
+for (const x of [5.05,7.35]) for (const z of [-2.5,-.9]) box(x,.67,z,.52,.45,.52,mats.wood);
 for (let x = -2; x <= 2; x += .7) {
   box(x,1.4,-7.55,.64,1.9,.26,mats.wood);
   for (let y = .8; y < 2.2; y += .45) box(x,y,-7.36,.55,.06,.22,mats.wall);
@@ -147,21 +147,12 @@ for (let x=-1.85; x<2; x+=.28) {
   box(x,1.08,-7.28,.19,.4,.18,Math.round((x+2)*10)%3 ? mats.rug : mats.dark);
   box(x,1.54,-7.28,.19,.36,.18,Math.round((x+2)*10)%2 ? mats.wood : mats.screen);
 }
-for (let x=4.05;x<5.05;x+=.35) for (let y=1.5;y<2.1;y+=.35) box(x,y,-5.4,.28,.25,.03,mats.stone);
-// Courtyard planting beds and an open timber pergola.
-for (const [x,z,w,d] of [[-3.1,3.8,2.8,2.2],[3.3,4,2.5,2.2],[-8,4.7,2.2,2.1],[8,4.7,2.2,2.1]]) {
-  box(x!, .16, z!, w!, .32, d!, mats.edge);
-  box(x!, .34, z!, w!-.15, .1, d!-.15, mats.moss);
-  for (let i=0;i<7;i++) {
-    const ox = Math.sin(i*4.4)*w!*.37, oz = Math.cos(i*3.1)*d!*.32;
-    const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(.25+(i%3)*.07, 0), i%3 === 0 ? mats.flower : mats.leaf);
-    shrub.position.set(x!+ox,.56,z!+oz); shrub.castShadow = true; scene.add(shrub);
-  }
-}
-for (const x of [4.6,8.5]) for (const z of [1.0,3.4]) box(x,1.4,z,.15,2.7,.15,mats.wood);
-for (const z of [1.0,3.4]) box(6.55,2.75,z,4.1,.16,.17,mats.wood);
-for (let x=4.7;x<=8.4;x+=.55) box(x,2.84,2.2,.12,.12,2.7,mats.wood);
-table(6.55,2.2,2.2,.9);
+for (let x=4.05;x<5.05;x+=.35) for (let y=1.5;y<2.1;y+=.35) box(x,y,-3.76,.28,.25,.03,mats.stone);
+// A small garden shelter and low stone edging do not occupy the studio sightline.
+for (const x of [4.6,8.2]) for (const z of [3.4,5.4]) box(x,1.3,z,.14,2.5,.14,mats.wood);
+for (const z of [3.4,5.4]) box(6.4,2.58,z,3.8,.16,.17,mats.wood);
+for (let x=4.7;x<=8.1;x+=.55) box(x,2.67,4.4,.12,.12,2.2,mats.wood);
+table(6.4,4.4,2.2,.9);
 const lanterns: THREE.PointLight[] = [];
 for (const [x,z] of [[-2.5,1.5],[2.5,1.5],[-8,-1],[8,-1],[0,-5]]) {
   box(x!, .48, z!, .18, .88, .18, mats.dark);
@@ -184,15 +175,19 @@ async function sprite(file: string, x: number, y: number, z: number, width: numb
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, alphaTest: .5 }));
   sprite.scale.set(width,height,1); sprite.position.set(x,y+height/2,z); scene.add(sprite); return sprite;
 }
-const actors = [[-7.3,-1.05],[-5.3,-1.05],[-7.3,-3.05],[-5.3,-3.05],[5.3,-1.8],[7.1,-2.0],[0,-4.75]];
-const assets = [sprite("tree.png",-3.1,.4,3.8,4.4,4.4),
-  ...actors.map(([x,z]) => sprite("actor.png",x!, .42,z!, .9,1.15)),
+const actors = [[-7.3,-1.05],[-5.3,-1.05],[-7.3,-3.05],[-5.3,-3.05],[5.3,-.6],[7.1,-.6],[0,-4.75]];
+const assets = [sprite("tree.png",-8.1,.2,4.2,4.4,4.4),
+  ...actors.map(([x,z]) => sprite("actor.png",x!, .56,z!, .9,1.15)),
   sprite("actor.png",0,.14,4.5,.9,1.15),
-  ...[[-8,4.7],[-7.5,4.6],[-3.9,3.9],[-2.2,3.8],[2.5,4.1],[3.6,4.0],[7.5,4.8],[8.4,4.6],
-    [-9,-.3],[-8.3,.1],[8.5,.1],[9,-.3]].map(([x,z]) => sprite("world-plant.png",x!, .35,z!,1.1,1.1))];
+  ...([
+    [-9, 4.9, 0], [-8.1, 5.3, 1], [-7.1, 5.5, 3], [-6.0, 5.2, 9], [-5.0, 5.4, 13],
+    [-6.6, 3.2, 2], [-5.4, 3.1, 0], [-4.3, 3.2, 1], [-3.1, 3.8, 3],
+    [2.4, 5.4, 0], [3.4, 5.9, 3], [4.6, 6.3, 13], [5.9, 6.3, 9], [7, 6.2, 1], [8.2, 6.0, 3],
+    [3.5, 3.8, 2], [4.5, 3.2, 0], [7.6, 3.0, 9], [8.8, 3.4, 1],
+    [-9, -.3, 9], [-8.7, .8, 1], [8.9, -.4, 0], [8.7, 1.0, 13],
+  ] as const).map(([x,z,index]) => sprite(`landscape-${index}.png`,x, .22,z,1.2,1.2))];
 const walkerIndex = actors.length + 1;
-const textures = [surface("world-stone",mats.wall,1), surface("world-timber",mats.wood,1),
-  surface("world-roof",mats.roof,1), surface("world-ground",mats.grass,2)];
+const textures = [surface("world-stone",mats.wall,1)];
 const modes = {
   day: { sky: 0x536e68, sun: 0xffedc4, sunPower: 3.2, ambient: 2, lamps: 0, emission: .5 },
   golden: { sky: 0x756d62, sun: 0xffbe77, sunPower: 2.6, ambient: 1.55, lamps: 4, emission: 1.3 },

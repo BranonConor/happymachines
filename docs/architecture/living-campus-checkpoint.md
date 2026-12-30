@@ -4,6 +4,69 @@ Status: **unapproved spatial draft, 2026-12-29**. CAMP-1 is not visually
 accepted and CAMP-2 is not an exceptional golden room. This is not a
 golden-room approval request.
 
+## Independent replacement-world study: landscaped massing
+
+The standalone experiment now staggers a larger workshop, a raised taller
+library and a smaller studio around irregular planted islands and a winding
+path. It relocates the existing review tree away from the workshop's default
+sightline and adds a garden shelter. The six new plant images live only in
+`tests/fixtures/campus-world-experiment/review-assets/`; the standalone test
+copies them to its dedicated snapshot. They are **unapproved review-only
+candidates**, not production manifest entries or room assets. The existing
+tree remains ineligible. Neither the old office nor application harness was
+changed by this experiment.
+
+The actual Three.js renders are in session `files/campus-world-experiment-11/`:
+`day-1280.png`, `evening-1280.png`, `day-390.png`, `evening-390.png`, and
+the workshop/garden/studio focus views. The default 390 overview is necessarily
+small; focus controls expose the subjects but crop the surroundings. The
+scene has better planting and varied massing than iteration 08, and its
+default desktop view exposes the workshop figures. It still falls short of
+the concept's inhabited, lush architecture: buildings remain open boxes,
+landscape edges and paths are geometric, vegetation billboards are repeated
+and do not respond naturally to dusk, and interiors are schematic. The
+controls overlay obscures some views. Views from arbitrary orbit angles and
+all worker sightlines are not verified. Synthetic figures include a simple
+oscillating walker, not real navigation, picking, identities or scheduling.
+There is no production integration or golden-room approval.
+
+Plant provenance: PixelLab `create_1_direction_object`, object
+`1ad61ee9-bc67-446e-8470-041c24c60ada`, 64px, sidescroller view,
+16 candidates, **10 subscription generations** charged. Text-only; no image
+or private reference was uploaded. Shared prompt: "Original modular
+landscaped courtyard plants, isolated single ground-rooted foliage cluster,
+low-oblique HD-2D pixel art, clear readable shape, warm highlights, cool
+green shadows, chunky coherent pixel clusters, transparent background, no
+pot, no paving, no scene, no characters, no text, no cast shadow, no glow."
+The four item descriptions requested an airy fern, pale-blossomed shrub,
+low olive-green shrub and lavender flower cluster; their exact text is not
+retained here. Other slots were generic variations. No vendor selection or
+asset promotion was performed. The source PNGs were preserved unchanged:
+
+| Frame | SHA-256 | Nontransparent bounds, exclusive max |
+|---|---|---|
+| 0 | `01eb73fc522a881661e54b9420ce6a1f8db70cedb26434846a8a82c352aaa434` | (2,3)-(62,62) |
+| 1 | `9c3391688c5b7d0f80b1a30115a9864474d093f06e90cf5bc80a78abc525b6b8` | (2,6)-(62,62) |
+| 2 | `34ec431780259762a54b740fcdea578167b63c2363f988161022daf9cb7606f3` | (2,20)-(63,62) |
+| 3 | `c37f2fc3fde296b917943c3636630a3c72393e23cea82e31f109121cf4c8f530` | (1,5)-(63,62) |
+| 9 | `e31da9db40feb501b38312104c82c827fef7447466e0d9ba62bcaa75ea6e0342` | (1,6)-(63,63) |
+| 13 | `73717c38a6c2a323ba708d0e47e267b8371bdca915b44c4d407a491346e6e8c1` | (1,6)-(62,62) |
+
+All six 64×64 images have binary alpha. The sandbox uses a provisional
+bottom-center billboard anchor at y=0.22 and 1.2 world-unit width and height;
+it has not established final ground contact, palette adherence, density,
+lint, or production-renderer compatibility. They are not presented as
+ready for individual approval. Production catalog and eligibility remain
+unchanged; the build contained no references to these candidate filenames.
+
+The isolated renderer test passed on a fresh run, including browser cleanup,
+and checked all light/focus controls and blocked non-fixture requests. Earlier
+blank-browser shutdown and launch timeouts were reproducible in that earlier
+environment; their root cause remains unknown, and a passing run does not
+establish a fix. Typecheck, world validation, production build and focused
+campus tests passed. No provider, real user state or existing preview was
+accessed. No performance or integration claim follows from these checks.
+
 ## Latest bounded pass
 
 ### Open-sky courtyard trial (not transferred)
