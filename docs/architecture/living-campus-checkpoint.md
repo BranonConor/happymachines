@@ -1321,3 +1321,31 @@ current captures constitute either approval.
 
 No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
+# Engineering courtyard study (unapproved, synthetic)
+
+The actual campus can be loaded into a non-selectable `createWorld` study with
+a deeper owned rear ground, a full-width engineering opening, separated side
+structures, two light sources and six staggered workstations. This changes
+neither the selectable campus pack nor neighboring zones. The side structures
+are grounded obstacles, not clearance exemptions; the window, sconce, seam and
+right bookcase displaced by the wider opening are removed in the study.
+
+Renderer captures at `files/campus-court-study-37/` show occupied and sampled
+walking views at 1280 and 390 pixels, at 08:00, 18:00 and 20:00. Sampled
+walking worker picking succeeds at three route fractions; the six engineering
+approaches have routes from the transition. These are synthetic Copper clones,
+not the user's saved identities or activity. The wide view exposes more of the
+exterior and the narrow view fits the transition and desk group, but the result
+still reads as rows of desks next to an empty slab, not the intended garden
+pavilion. The small green strips and rear seat do not substitute for a garden
+landmark, and the lamps do not make the far end of the courtyard legible at
+night. The narrower camera necessarily makes workers smaller. It is not a
+golden-room approval candidate and has not been transferred to the real pack.
+
+No asset generation or spending occurred in this study. The earlier tree and
+architecture candidates remain individually unapproved and ineligible for
+rooms; the earlier tree's lint warnings and occlusion concerns remain open.
+There is no new performance evidence, and the reported drawer freeze remains
+unconfirmed. The next design step is a credible exterior landscape and
+architecture at actor scale, with an explicit eligible-art/placement solution,
+followed by occupied renderer review before any real-room rollout.

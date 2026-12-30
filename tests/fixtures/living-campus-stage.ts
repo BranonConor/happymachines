@@ -10,6 +10,7 @@ import { withGroundedTransitionMarkers } from "./grounded-transition-markers";
 import { characterDefinitionById } from "../../agent-inc/game/character-content";
 import { loadAuthoredCharacterArt } from "../../agent-inc/game/authored-character-art";
 import { openCourtTrial } from "./open-court-trial";
+import { engineeringCourtStudy } from "./engineering-court-study";
 
 declare global {
   interface Window {
@@ -52,7 +53,8 @@ if (proposal === "actual-ground-before") {
 if (parameters.get("view") === "exterior") {
   draft.camera.position = [0, 18, -26];
 }
-const selectedDraft = parameters.get("open-court-trial") === "1" ? openCourtTrial(draft) :
+const selectedDraft = parameters.get("court-study") === "1" ? engineeringCourtStudy(draft) :
+  parameters.get("open-court-trial") === "1" ? openCourtTrial(draft) :
   parameters.get("grounded-markers") === "1" ? withGroundedTransitionMarkers(draft) : draft;
 const environment = parameters.get("neutral") === "1" ? {
   ...selectedDraft,
@@ -170,6 +172,8 @@ async function startStage() {
     }
   } else if (parameters.get("view") === "exterior") {
     world.focusZone({ x: 6.3, z: -7.5 }, { minX: 3.8, maxX: 8.8, minZ: -9, maxZ: -6.4 });
+  } else if (parameters.get("view") === "court") {
+    world.focusZone({ x: 6.2, z: -3 }, { minX: 3.8, maxX: 8.8, minZ: -10.4, maxZ: 4.5 });
   } else if (parameters.get("view") === "engineering") window.campusStage.focusEngineering();
   else world.fitCampus();
   document.documentElement.dataset.ready = "true";
