@@ -2208,3 +2208,56 @@ The walker follows an authored oscillation, not navigation or collision.
 No live harness, providers, user state or production asset approvals are
 connected. Browser shutdown succeeded in these runs, but the earlier
 intermittent shutdown failure remains undiagnosed.
+
+#### Bounded terrain representation comparison — no scene rollout
+
+The `tests/fixtures/terrain-material-lab/` synthetic fixture compares an
+even grid of extruded paving against original, deterministic jittered
+quadrilateral flags. Both use the same camera, lighting, palette, 0.6-world-
+unit cells, actor and existing review-only vegetation; switching methods
+does not touch the previous scenes. Adjacent jittered cells share their
+underlying corners, then each cell is inset by 0.025 world units to create a
+joint. The geometry test checks determinism, shared pre-inset corners, inset,
+thickness and invalid inputs. This tests geometry topology, not seamless
+texture maps, lighting quality or large-scene performance.
+
+The target for this comparison is the approximately 60–80 screen-pixel-tall
+worker in the prior mobile and desktop scene, with paving joints and stone
+variation readable without dominating the worker. The lab deliberately
+offers both a larger desktop view and a roughly 60-pixel mobile actor to
+expose detail loss. Existing pxl maps provide reproducible palette and
+material studies but have obvious repeated courses; the prior PixelLab
+seamless-texture trial showed stretched walls and noisy small surfaces when
+used with the old shared material/UV mapping. That is not evidence that
+PixelLab or texture mapping cannot work with a purpose-built atlas and UVs.
+This lab tests a different approach: physically extruded, irregular stones
+with real light and shadow, without inventing image pixels.
+
+Actual renders are in session `files/terrain-material-lab-02/`, named
+`grid-<day|evening>-<1280|390>.png` and
+`jitter-<day|evening>-<1280|390>.png`. A single correction fixed the
+comparison controls' mobile overflow. The jittered method gives stones
+individual silhouettes and thinner joints, but the row/column topology
+remains conspicuous, the surfaces are flat, and the planting is still a row
+of repeated camera-facing sprites on a hard rectangular bed. At mobile size
+the irregularity is modest. This is **not a demonstrated material or
+landscape-quality leap**, nor a coherent asset family, so it was not rolled
+into another full scene. The lab is a comparison fixture, not a production
+pipeline or approval candidate.
+
+Realistic next approaches include an art-directed, multi-scale flagstone
+atlas or mesh set with shared-edge constraints and surface wear; a small
+authored family of interlocking bank, wall and ground-transition modules;
+and varied foliage clusters with depth-aware cards and authored placement.
+Each needs independent pixel-density, seam, camera-angle and runtime-budget
+validation before production or scene integration. A human technical artist
+or a tool capable of controlled multi-view asset authoring may be needed to
+reach the illustrated finish; this experiment does not establish a hard
+renderer or provider limitation.
+
+The lab's two focused tests and project typecheck passed. A separate loopback
+preview was checked for mobile controls and external request attempts.
+Existing vegetation and character art are reused only inside the synthetic
+fixture; no new generation, expenditure, production promotion, live state,
+provider connection or approval occurred. Browser closure succeeded here;
+the previous intermittent shutdown issue remains undiagnosed.
