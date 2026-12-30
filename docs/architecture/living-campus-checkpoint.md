@@ -6,6 +6,43 @@ golden-room approval request.
 
 ## Independent replacement-world study: landscaped massing
 
+### Architectural section and synthetic route
+
+The experiment replaces the shared pavilion shell with separate workshop,
+library and studio sections: stone end bays, differently pitched partial
+roofs, a glazed side wall and link, and distinct furnishings. The tree sits
+in a longer planted terrace, with added tiered edges and a small stone
+junction. Existing review-only plant and tree pixels and the pxl stone study
+were reused; no generation was performed or billed.
+
+The moving synthetic worker now follows a fixed polyline along the drawn
+promenade and reverses at the ends. `synthetic-route.ts` tests interpolation,
+reversal and invalid segments; the browser check observes movement. This is
+an authored demonstration, not collision detection, pathfinding, steps or
+integration with the application simulation. Alpha-aware selection and the
+stable synthetic identity adapter remain isolated. One real pointer selection
+and selected alpha/obstacle cases are tested, not all camera angles or routes.
+
+Desktop and narrow day/evening/focus images from the initial batch and one
+correction are in session `files/campus-world-experiment-23/` and `-24/`.
+The glazed workshop side and layered tree terrace are more apparent, but this
+is **not** the requested mature hillside campus: broad flat patches and
+repetitive low foliage remain; buildings still read as open cutaway rooms with
+thin roof fragments rather than substantial enclosed architecture; two
+workshop occupants disappear behind the tree in the overview and the
+narrow overview remains tiny. This pass does not justify asking for visual or
+individual asset approval. The image pack's original plates were not extracted
+or uploaded for this pass; the direction relied on the prior in-session
+review and the user's concrete comparison. A further substantial architectural
+and environmental kit is needed, rather than describing these changes as
+completion.
+
+The isolated browser test, 26 selected tests, typecheck, world validation and
+build passed. These checks do not establish sandbox walkability or visual
+quality. The narrow keyboard selector remains a native control; headless
+native arrow-key selection was not demonstrated. Earlier intermittent browser
+cleanup failures remain unexplained.
+
 ### Hillside foundations and connected roof study
 
 The experimental scene replaces its rectangular base with an irregular

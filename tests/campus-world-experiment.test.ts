@@ -53,6 +53,9 @@ test("isolated world renders and controls work without provider or production im
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("http://experiment.test/tests/fixtures/campus-world-experiment/index.html");
     await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+    await page.waitForFunction(() => !!document.documentElement.dataset.walkerPosition);
+    const initialWalkerPosition = await page.locator("html").getAttribute("data-walker-position");
+    await page.waitForFunction(initial => document.documentElement.dataset.walkerPosition !== initial, initialWalkerPosition);
     await page.mouse.click(876, 305);
     assert.match(await page.locator("#selection").innerText(), /worker-7/);
     await page.getByLabel("Select worker").focus();

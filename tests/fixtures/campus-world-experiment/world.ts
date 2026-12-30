@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SyntheticActorAdapter } from "./actor-adapter";
+import { courtyardRoute, routePosition } from "./synthetic-route";
 
 // Standalone visual experiment: no app, provider, persistence, or production scene imports.
 const stage = document.querySelector<HTMLElement>("#stage");
@@ -115,6 +116,10 @@ terrain([[-9.8,4.25],[-8.6,3.1],[-7.6,3.35],[-6.6,4.45],[-4.8,5.45],
   [-4.05,6.75],[-6.5,7.15],[-8.3,6.4],[-9.0,5.0]], .04, .13, mats.moss, mats.soil);
 terrain([[2.5,5.0],[3.6,3.7],[5.6,3.25],[7.9,3.1],[9.2,3.9],
   [8.35,6.35],[6.4,6.95],[4.2,6.85],[3.15,6.1]], .04, .12, mats.moss, mats.soil);
+terrain([[-9.5,4.0],[-8.75,3.45],[-7.6,3.9],[-6.7,4.8],[-5.7,5.65],
+  [-5.4,6.5],[-6.8,6.95],[-8.3,6.25],[-9.0,5.2]], .04,.25,mats.soil,mats.cliff);
+terrain([[4.3,5.0],[5.25,4.1],[7.0,3.85],[8.65,4.1],[8.4,5.25],
+  [7.6,6.1],[6.15,6.65],[4.9,6.2]], .04,.2,mats.soil,mats.edge);
 // Irregular, layered garden islands sit alongside a broad winding promenade.
 function island(x: number, z: number, rx: number, rz: number, height: number, material: THREE.Material) {
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, height, 12), material);
@@ -125,14 +130,13 @@ for (const [x,z,rx,rz] of [[-6.4,4.4,2.8,1.8],[-3.7,3.9,2.7,1.9],
   [5,4.1,2.8,1.7],[7,4.8,2.2,1.4],[3.6,5.1,1.8,1.2],[-9,-.3,1.3,2.5],[9,-1,1,2.5]]) {
   island(x!,z!,rx!,rz!,.045,mats.moss);
 }
-// A raised garden shelf gives the landmark a grounded middle terrace.
-island(-3.7, 2.65, 3.05, 2.05, .42, mats.edge);
-const raisedGarden = new THREE.Mesh(new THREE.CylinderGeometry(1,1,.08,24), mats.moss);
-raisedGarden.scale.set(2.98,1,1.98); raisedGarden.position.set(-3.7,.45,2.65);
-raisedGarden.receiveShadow = true; scene.add(raisedGarden);
-for (const [x,z,w] of [[-6.15,3.55,1],[-5.35,4.15,1],[-4.45,4.42,1],
-  [-3.45,4.52,1],[-2.45,4.35,1],[-1.55,3.95,.8]]) {
-  box(x!, .25, z!, w!, .42, .20, mats.edge);
+// The tree rises from a long asymmetric terrace, integrated into the hillside.
+terrain([[-7.55,1.25],[-6.85,.65],[-5.7,.45],[-4.65,.8],[-3.4,.62],
+  [-2.15,1.0],[-1.45,1.8],[-1.55,2.8],[-2.0,3.55],[-3.25,4.15],
+  [-4.75,4.4],[-6.0,4.05],[-7.05,3.35],[-7.5,2.35]], .04,.43,mats.moss,mats.edge);
+for (const [x1,z1,x2,z2] of [[-7.15,3.3,-6.05,4],[-6.05,4,-4.75,4.35],
+  [-4.75,4.35,-3.3,4.1],[-3.3,4.1,-2.05,3.5]]) {
+  beamBetween(x1!,z1!,x2!,z2!,.36,.19,mats.wall);
 }
 for (let i=0;i<3;i++) box(-.8, .09 + i*.075, 2.45 - i*.23, 1.7, .15, .46, mats.stone);
 for (const [x1,z1,x2,z2] of [[-9.2,4.35,-8.4,5.3],[-8.4,5.3,-7.2,5.95],
@@ -162,124 +166,87 @@ walkway([[-6.0,-.2],[-3.8,.4],[-1.4,1.2],[0,4.0]], .8);
 walkway([[1.1,2.9],[2.5,2.1],[3.8,1.4],[5.8,.7]], 1.05);
 walkway([[-5.7,-.12],[-4.7,.45],[-3.4,.65],[-1.4,1.15],[.1,3.1]], .68);
 walkway([[.1,-3.95],[.6,-2.5],[1.35,-1.0],[1.8,.6],[2.0,1.9]], .72);
+terrain([[-.6,2.7],[.15,2.15],[1.0,2.25],[1.65,2.85],[1.55,3.6],
+  [.65,4.1],[-.2,3.7]], .045,.035,mats.stone,mats.edge);
+// A secondary terrace and the steps leading to it are offset from the main route.
+terrain([[-9.65,1.2],[-8.75,.65],[-7.7,.8],[-7.2,1.8],[-7.4,2.95],
+  [-8.35,3.5],[-9.5,3.0]], .04,.24,mats.soil,mats.edge);
+for (let i=0;i<3;i++) box(-7.15,.12+i*.07,.45-i*.22,1.55,.14,.42,mats.stone);
 for (const [x,z,w,d] of [[-5,-.35,2.4,.85],[-3.4,.1,1.5,.8],[-1.9,.45,1.5,.75],
   [0,-4.1,2.8,.7],[1.8,-3.3,1.2,.7],[3.3,-1.8,1.1,.8]]) {
   island(x!,z!,w!/2,d!/2,.065,mats.stone);
 }
-function pavilion(cx: number, cz: number, w: number, d: number, h: number, floor: THREE.Material) {
-  box(cx, .25, cz, w, .5, d, mats.edge);
-  box(cx, .52, cz, w-.12, .08, d-.12, floor);
-  box(cx, .55+h/2, cz-d/2+.1, w, h, .2, mats.wall);
-  box(cx-w/2+.1, .55+h/2, cz-d/2+.85, .2, h, 1.7, mats.wall);
-  for (const x of [cx-w/2+.12, cx+w/2-.12]) for (const z of [cz-d/2+.12, cz+d/2-.12]) box(x, .55+h/2, z, .16, h, .16, mats.dark);
-  box(cx, .55+h, cz-d/2+.15, w+.35, .2, .4, mats.dark);
-  for (const x of [cx-w/2+.1, cx+w/2-.1]) box(x, .55+h, cz, .2, .18, d+.25, mats.dark);
-  box(cx+w/2-.12, 1.65, cz-.6, .04, 1.9, d-1.6, mats.glass);
+// The three volumes share stone foundations but deliberately use different sections.
+function foundation(x: number, z: number, w: number, d: number, floor: THREE.Material) {
+  box(x,.25,z,w,.5,d,mats.edge);
+  box(x,.52,z,w-.1,.08,d-.1,floor);
 }
-pavilion(-6.1, -3.1, 6.2, 5.3, 2.7, mats.wood);
-pavilion(6.1, -1.7, 5.4, 4.4, 2.2, mats.wood);
-pavilion(0, -6.05, 5.4, 3.4, 3.5, mats.stone);
-// A connected stone plinth and taller enclosed rear volumes establish a hillside section.
-box(-2.95,.31,-4.65,.42,.62,3.1,mats.edge);
-box(2.85,.3,-4.05,.42,.60,2.4,mats.edge);
-box(0,.29,-4.25,5.4,.58,.35,mats.edge);
-box(-6.1,.3,-.42,6.0,.6,.3,mats.edge);
-box(6.1,.28,.52,5.2,.56,.3,mats.edge);
-// The back-of-house tower and studio end bay create distinct inhabited silhouettes.
-box(-8.35,2.4,-5.55,1.55,3.75,.48,mats.wall);
-box(-8.35,4.35,-5.5,1.9,.19,1.25,mats.roof);
-box(-8.35,4.63,-5.78,1.5,.4,.7,mats.dark);
-box(2.25,2.55,-7.45,.8,4.0,.48,mats.wall);
-box(2.25,4.65,-7.25,1.05,.18,1.2,mats.roof);
-box(8.35,1.85,-3.4,.45,2.7,1.1,mats.wall);
-box(8.35,3.28,-3.2,1.15,.18,1.65,mats.roof);
-// Glazed cutaway end facades retain open sightlines into the rooms.
-for (const x of [-8.65,-7.65,-6.65,-5.65,-4.65,-3.65]) {
-  box(x,2.0,-5.7,.86,1.9,.035,mats.glass);
-  box(x-.46,2.0,-5.66,.08,2.0,.08,mats.dark);
+function roof(x: number, y: number, z: number, w: number, d: number, pitch: number) {
+  const slab = box(x,y,z,w,.18,d,mats.roof);
+  slab.rotation.x = pitch;
+  const fascia = box(x,y-.07,z+d*.47,w+.08,.22,.13,mats.dark);
+  fascia.rotation.x = pitch;
 }
-for (const z of [-3.35,-2.55,-1.75,-.95]) {
-  box(8.78,1.72,z,.04,1.8,.68,mats.glass);
-  box(8.75,1.72,z-.38,.08,1.9,.08,mats.dark);
+function glazedSide(x: number, z: number, length: number, height: number) {
+  box(x,.55+height/2,z,.06,height,length,mats.glass);
+  for (let dz=-length/2; dz<=length/2+.01; dz+=.9) box(x,.55+height/2,z+dz,.12,height+.08,.1,mats.dark);
+  for (const y of [.65,1.65,.55+height]) box(x,y,z,.12,.1,length+.1,mats.dark);
 }
-box(-2.95,2.95,-5.9,.13,.14,3.0,mats.dark);
-box(2.9,2.85,-5.8,.13,.14,2.5,mats.dark);
-box(0,2.85,-4.58,5.8,.14,.14,mats.dark);
-// A covered rear gallery links the workshop and library rooflines.
-box(-2.95,2.6,-5.45,.32,4.15,.42,mats.wall);
-box(-2.95,4.32,-5.55,.72,.18,2.2,mats.roof);
-const galleryRoof = box(-1.85,3.3,-5.95,2.1,.16,1.55,mats.roof);
-galleryRoof.rotation.x = -.24;
-for (const x of [-2.7,-1.9,-1.1]) {
-  box(x,2.55,-5.2,.65,.95,.04,mats.glass);
-  box(x-.36,2.55,-5.16,.08,1.05,.08,mats.dark);
+function stonePier(x: number, z: number, height: number) {
+  box(x,.55+height/2,z,.46,height,.46,mats.wall);
+  box(x,.58+height,z,.62,.16,.62,mats.dark);
 }
-// Deep roof edges and stone end bays provide silhouette without roofing over the work areas.
-const pitchedWorkshop = box(-7.35,3.69,-5.0,2.3,.16,2.0,mats.roof);
-pitchedWorkshop.rotation.x = -.32;
-const pitchedStudio = box(7.7,3.15,-3.05,2.15,.16,1.75,mats.roof);
-pitchedStudio.rotation.x = .27;
-box(-9.0,1.55,-4.95,.34,1.9,1.2,mats.wall);
-box(8.7,1.55,-3.25,.32,1.9,1.1,mats.wall);
-for (const x of [-8.65,-7.65,-6.65,-5.65,-4.65,-3.65]) {
-  box(x,2.8,-5.71,.73,.11,.08,mats.dark);
+// Workshop: a deep masonry gable wing attached to a tall, glazed working hall.
+foundation(-6.1,-3.1,6.2,5.3,mats.wood);
+foundation(-8.55,-5.15,1.8,2.35,mats.stone);
+box(-6.05,2.0,-5.67,6.1,2.9,.24,mats.wall);
+box(-8.95,2.0,-4.45,.24,2.9,2.5,mats.wall);
+stonePier(-8.92,-5.7,3.3); stonePier(-3.18,-5.7,3.3);
+stonePier(-8.95,-2.75,2.9);
+glazedSide(-3.18,-3.72,3.65,2.75);
+box(-6.1,3.44,-5.6,6.5,.2,.35,mats.dark);
+roof(-6.05,3.7,-5.25,6.8,1.75,-.28);
+roof(-8.55,4.05,-4.95,2.15,2.6,-.35);
+roof(-5.6,3.82,-4.85,3.4,2.0,-.35);
+for (let x=-8.3;x<=-3.6;x+=1.15) {
+  box(x,3.2,-3.55,.13,.16,3.7,mats.wood);
+  box(x,2.0,-5.51,.74,1.6,.05,mats.glass);
 }
-// Asymmetrical roof fragments preserve the cutaway view while giving each building a silhouette.
-const workshopRoof = box(-6.1, 3.4, -5.18, 7.0, .16, 1.85, mats.roof);
-workshopRoof.rotation.x = -.22;
-for (let x=-8.7;x<-3.4;x+=.95) box(x,3.22,-3.3,.1,.12,4.4,mats.wood);
-const studioRoof = box(6.1, 3.0, -3.3, 5.9, .16, 1.3, mats.roof);
-studioRoof.rotation.x = .28;
-for (let x=3.8;x<8.7;x+=1.05) box(x,2.8,-1.7,.1,.12,3.9,mats.wood);
-const libraryRoof = box(0,4.28,-7.2,5.9,.18,1.3,mats.roof);
-libraryRoof.rotation.x = -.3;
-// Three different roof profiles and end walls imply enclosed depth behind the cutaway.
-const workshopWing = box(-8.9,2.05,-4.7,.32,3,2.1,mats.wall);
-workshopWing.castShadow = true;
-const wingRoof = box(-8.8,3.68,-4.65,1.35,.17,2.5,mats.roof);
-wingRoof.rotation.z = -.36;
-box(-8.72,2.2,-3.62,.12,1.6,.1,mats.dark);
-box(-8.72,2.2,-4.12,.12,1.6,.1,mats.dark);
-box(2.55,2.0,-6.55,.22,2.9,2.15,mats.wall);
-const libraryUpper = box(-.1,4.62,-7.05,4.6,.16,1.6,mats.roof);
-libraryUpper.rotation.x = .18;
-box(-1.85,3.65,-7.0,.12,1.2,.12,mats.wood);
-box(1.7,3.65,-7.0,.12,1.2,.12,mats.wood);
-box(8.65,1.65,-2.8,.22,2.25,2.0,mats.wall);
-const studioAwning = box(7.7,2.55,-.05,2.0,.12,1.2,mats.roof);
-studioAwning.rotation.x = .22;
-box(8.55,1.55,.35,.14,1.95,.14,mats.dark);
-// Grounded masonry piers, framed side glazing, and overhangs give depth without closing the front.
-for (const [x,z,h] of [[-9.05,-5.55,3.2],[-3.18,-5.55,3.2],[2.55,-7.55,3.6],[8.65,-3.78,2.65]]) {
-  box(x!, .55+h!/2, z!, .42,h!,.42,mats.wall);
+box(-8.52,4.42,-5.75,.65,.8,.65,mats.wall);
+roof(-8.52,4.86,-5.65,.95,1.0,-.12);
+// Library: a taller stone lantern with clerestory and glazed link to the workshop.
+foundation(0,-6.05,5.4,3.4,mats.stone);
+box(0,2.15,-7.64,5.4,3.2,.3,mats.wall);
+box(-2.55,2.15,-6.8,.3,3.2,1.7,mats.wall);
+box(2.55,2.15,-6.8,.3,3.2,1.7,mats.wall);
+stonePier(-2.55,-7.6,3.65); stonePier(2.55,-7.6,3.65);
+roof(0,4.35,-7.0,5.95,1.8,-.25);
+box(0,4.35,-7.45,3.2,.65,.25,mats.wall);
+roof(0,4.85,-7.0,3.65,1.85,-.35);
+box(0,4.46,-6.98,3.0,.38,.06,mats.glass);
+for (const x of [-1.4,-.7,0,.7,1.4]) box(x,4.46,-6.94,.09,.43,.09,mats.dark);
+for (const x of [-1.9,-1.1,-.3,.5,1.3,2.1]) {
+  box(x,3.75,-7.38,.64,.65,.05,mats.glass);
+  box(x-.35,3.75,-7.32,.08,.72,.08,mats.dark);
 }
-for (const z of [-4.7,-3.7,-2.7]) {
-  box(-9.0,1.75,z,.055,2.1,.82,mats.glass);
-  box(-8.98,1.75,z-.45,.11,2.15,.10,mats.dark);
+box(-3.0,2.05,-5.1,.13,2.8,2.15,mats.dark);
+box(-2.95,2.0,-5.1,.05,2.4,1.85,mats.glass);
+roof(-2.8,3.57,-5.15,1.0,2.45,-.08);
+// Studio: low, broad roof and transparent side wall around a communal table.
+foundation(6.1,-1.7,5.4,4.4,mats.wood);
+box(6.1,1.85,-3.85,5.4,2.55,.25,mats.wall);
+box(8.65,1.85,-3.0,.25,2.55,1.7,mats.wall);
+stonePier(8.65,-3.8,2.8); stonePier(3.55,-3.8,2.8);
+glazedSide(8.65,-1.7,3.5,2.3);
+roof(6.1,3.25,-3.05,6.0,1.8,.18);
+roof(7.5,3.43,-2.9,2.8,2.25,.25);
+for (let x=3.85;x<=8.4;x+=1.15) box(x,2.83,-1.7,.14,.15,3.8,mats.wood);
+box(7.7,1.9,-3.7,1.45,.85,.08,mats.rug);
+box(4.5,1.7,-3.7,1.15,.85,.08,mats.wall);
+for (const [x,z,w,d] of [[-3.0,-4.6,.4,2.6],[2.9,-4.3,.4,2.5],
+  [0,-4.25,5.2,.3],[-6.1,-.42,6.0,.3],[6.1,.52,5.2,.3]]) {
+  box(x!, .28, z!, w!, .56, d!, mats.edge);
 }
-for (const z of [-3.3,-2.4,-1.5]) {
-  box(8.65,1.55,z,.055,1.8,.75,mats.glass);
-  box(8.62,1.55,z-.43,.1,1.85,.1,mats.dark);
-}
-box(-6.1,3.36,-5.55,7.3,.16,.28,mats.dark);
-box(6.1,2.78,-3.8,6.1,.16,.28,mats.dark);
-// Open-front silhouettes: a workshop sawtooth, library clerestory and studio porch.
-for (const x of [-7.8,-5.7]) {
-  const plane = box(x,3.53,-4.35,1.65,.12,1.55,mats.roof);
-  plane.rotation.x = -.35;
-  box(x,3.4,-3.68,1.6,.24,.08,mats.glass);
-}
-for (let x=-1.9;x<=1.9;x+=.8) {
-  box(x,3.68,-7.12,.58,.5,.08,mats.glass);
-  box(x-.32,3.68,-7.04,.06,.55,.08,mats.dark);
-}
-box(5.6,1.1,.2,1.4,.1,.75,mats.wood);
-for (const x of [5,6.2]) box(x,.8,.2,.1,.6,.1,mats.dark);
-box(-2.2,3.65,-7.05,.55,1.4,.55,mats.edge);
-for (const x of [-8.85,-7.95,-7.05,-6.15,-5.25,-4.35,-3.45]) box(x,2,-5.62,.06,2.1,.08,mats.dark);
-for (const x of [3.55,4.55,5.55,6.55,7.55,8.55]) box(x,1.8,-3.85,.06,1.7,.08,mats.dark);
-box(7.7,1.9,-3.85,1.45,.85,.08,mats.rug);
-box(4.5,1.7,-3.85,1.15,.85,.08,mats.wall);
 for (let i=0;i<3;i++) box(-6.1, .12+i*.1, -.28-i*.25, 2.8, .2, .5, mats.edge);
 for (let i=0;i<3;i++) box(6.1, .12+i*.1, .82-i*.25, 2.4, .2, .5, mats.edge);
 function table(x: number, z: number, w = 1.45, d = .76) {
@@ -294,7 +261,11 @@ function desk(x: number, z: number) {
   box(x, .64, z+.68, .55, .16, .55, mats.dark);
   box(x, .93, z+.91, .55, .6, .1, mats.dark);
 }
-desk(-7.3,-4.0); desk(-5.3,-4.0); desk(-7.3,-2.05); desk(-5.3,-2.05);
+desk(-7.3,-4.0); desk(-5.3,-4.0); desk(-7.3,-2.05);
+table(-5.3,-2.05,1.7,.9);
+box(-5.65,1.12,-2.05,.42,.18,.3,mats.edge);
+box(-5.0,1.1,-2.1,.38,.12,.28,mats.rug);
+box(-5.3,.65,-1.35,.55,.18,.55,mats.dark);
 table(-3.9,-4.75,1.0,.65);
 box(-3.9,1.15,-4.75,.4,.25,.3,mats.rug);
 box(-8.3,1.08,-2.05,.25,.18,.25,mats.lamp);
@@ -319,6 +290,12 @@ for (let x=-1.85; x<2; x+=.28) {
 for (let x=4.05;x<5.05;x+=.35) for (let y=1.5;y<2.1;y+=.35) box(x,y,-3.76,.28,.25,.03,mats.stone);
 box(8.0,1.1,-2.9,.8,1.05,.48,mats.wood);
 for (const y of [.83,1.14,1.45]) box(8, y, -2.63, .67,.05,.1,mats.wall);
+for (const x of [3.8,4.35,4.9]) {
+  box(x,1.55,-3.65,.42,.8,.24,mats.wood);
+  box(x,1.85,-3.49,.33,.2,.08,mats.stone);
+}
+box(6.4,.62,-.65,1.65,.12,.3,mats.wood);
+for (const x of [5.75,7.05]) box(x,.42,-.65,.12,.35,.23,mats.dark);
 box(1.6,.82,-4.8,1.0,.38,.55,mats.rug);
 for (const x of [1.2,2.0]) box(x,.6,-4.8,.1,.25,.1,mats.dark);
 // A small garden shelter and low stone edging do not occupy the studio sightline.
@@ -331,6 +308,11 @@ for (const [x,z] of [[-2.5,1.5],[2.5,1.5],[-8,-1],[8,-1],[0,-5]]) {
   box(x!, .48, z!, .18, .88, .18, mats.dark);
   box(x!, .9, z!, .29, .3, .29, mats.lamp);
   const light = new THREE.PointLight(0xffc777, 0, 5, 2); light.position.set(x!,1,z!); scene.add(light); lanterns.push(light);
+}
+for (const [x,z] of [[-6.3,-3.6],[6.0,-2.0]]) {
+  box(x!,2.65,z!, .3,.16,.3,mats.lamp);
+  const light = new THREE.PointLight(0xffd49a,0,6,2);
+  light.position.set(x!,2.55,z!); scene.add(light); lanterns.push(light);
 }
 const textureLoader = new THREE.TextureLoader();
 const foliage: THREE.Mesh[] = [];
@@ -357,8 +339,7 @@ async function plant(file: string, x: number, y: number, z: number, width: numbe
 const actors = [[-7.3,-1.05],[-5.3,-1.05],[-7.3,-3.05],[-5.3,-3.05],[5.3,-.6],[7.1,-.6],[0,-4.75]];
 const assets = [plant("tree.png",-5.1,.49,2.4,4.8,4.8),
   ...([
-    [-9, 4.9, 0], [-8.1, 5.3, 1], [-7.1, 5.5, 3], [-6.0, 5.2, 9], [-5.0, 5.4, 13],
-    [2.4, 5.4, 0], [3.4, 5.9, 3], [4.6, 6.3, 13], [5.9, 6.3, 9], [7, 6.2, 1], [8.2, 6.0, 3],
+    [2.4, 5.4, 0], [3.4, 5.9, 3], [8.2, 6.0, 3],
     [3.5, 3.8, 2], [4.5, 3.2, 0], [7.6, 3.0, 9], [8.8, 3.4, 1],
     [-9, -.3, 9], [-8.7, .8, 1], [8.9, -.4, 0], [8.7, 1.0, 13],
   ] as const).map(([x,z,index]) => plant(`landscape-${index}.png`,x, .05,z,1.2,1.2)),
@@ -366,12 +347,20 @@ const assets = [plant("tree.png",-5.1,.49,2.4,4.8,4.8),
     [-6.0,2.2,0,1.3],[-5.8,3.1,9,1.5],[-5.2,3.8,1,1.15],[-4.4,3.9,3,1.25],
     [-3.6,3.8,13,1.1],[-2.8,3.5,0,1.35],[-2.0,3.0,1,1.1],[-1.8,2.0,2,1.3],
     [-5.2,1.1,2,1.3],[-4.4,1.0,3,1.15],[-3.1,1.0,9,1.3],[-2.2,1.3,13,1.1],
-  ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.49,z,size,size))];
+    [-6.9,1.4,1,1.4],[-6.7,2.8,2,1.5],[-3.0,2.0,3,.9],[-4.0,2.8,13,1.0],
+  ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.49,z,size,size)),
+  ...([
+    [-9.15,1.4,9,1.4],[-8.7,2.6,3,1.3],[-8.1,3.0,0,1.4],
+  ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.28,z,size,size)),
+  ...([
+    [-9,4.9,0,1.2],[-8.1,5.3,1,1.35],[-7.1,5.5,3,1.2],[-6.0,5.2,9,1.25],[-5.0,5.4,13,1.15],
+    [4.3,5.85,1,1.45],[5.3,6.1,2,1.3],[6.5,6.0,13,1.4],[7.6,5.7,0,1.3],[8.25,4.7,3,1.3],
+  ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.29,z,size,size))];
 const textures = [surface("world-stone",mats.wall,1), surface("world-stone",mats.paving,1)];
 const modes = {
   day: { sky: 0x536e68, sun: 0xffedc4, sunPower: 3.2, ambient: 2, foliage: 1.15, lamps: 0, emission: .5 },
   golden: { sky: 0x756d62, sun: 0xffbe77, sunPower: 2.6, ambient: 1.55, foliage: .95, lamps: 4, emission: 1.3 },
-  evening: { sky: 0x334b5b, sun: 0x899fcb, sunPower: .8, ambient: .95, foliage: .7, lamps: 8, emission: 2.2 },
+  evening: { sky: 0x334b5b, sun: 0x9caed0, sunPower: 1.0, ambient: 1.15, foliage: .78, lamps: 5, emission: 1.8 },
 };
 function setLight(mode: keyof typeof modes) {
   const m = modes[mode]; scene.background = new THREE.Color(m.sky); sun.color.setHex(m.sun); sun.intensity = m.sunPower;
@@ -409,7 +398,7 @@ Promise.all([Promise.all(assets), Promise.all(textures), textureLoader.loadAsync
   actorTexture.magFilter = THREE.NearestFilter; actorTexture.minFilter = THREE.NearestFilter;
   adapter = new SyntheticActorAdapter(scene, actorTexture);
   actors.forEach(([x,z], index) => adapter!.upsert(`worker-${index + 1}`, { x: x!, y: .56, z: z! }));
-  adapter.upsert("walker", { x: 0, y: .14, z: 4.5 });
+  adapter.upsert("walker", routePosition(courtyardRoute, 0));
   const chooser = document.querySelector<HTMLSelectElement>("#worker-select");
   function showSelection(selected: string | null) {
     if (chooser) chooser.value = selected ?? "";
@@ -432,7 +421,9 @@ Promise.all([Promise.all(assets), Promise.all(textures), textureLoader.loadAsync
   renderer.setAnimationLoop(time => {
     if (time - lastFrame < 50) return;
     lastFrame = time;
-    adapter!.upsert("walker", { x: Math.sin(time/3000)*1.25, y: .14, z: 4.5 });
+    const walker = routePosition(courtyardRoute, time * .00055);
+    adapter!.upsert("walker", walker);
+    document.documentElement.dataset.walkerPosition = `${walker.x.toFixed(3)},${walker.z.toFixed(3)}`;
     for (const mesh of foliage) mesh.rotation.y = Math.atan2(camera.position.x - mesh.position.x, camera.position.z - mesh.position.z);
     controls.update(); renderer.render(scene,camera);
   });
