@@ -2059,3 +2059,38 @@ disposal. The walker is a fixed oscillating route; steps are visual geometry,
 not collision-aware pathfinding. The native select's arrow-key behavior and
 all-view visibility are not verified. No live harness, provider, persistence,
 production manifest or prior preview is connected.
+
+#### Enveloping courtyard experiment
+
+`tests/fixtures/garden-courtyard/` is a separate, synthetic scene built from
+the preceding slice's interaction seam, without changing that prototype. It
+replaces the floating perimeter with continuous ground and a broad court,
+uses individually shaped stone flags and a lower, closer camera, adds an
+architectural return and a pergola, and furnishes a human-scale outdoor
+workspace. The existing pixel-art tree and plants remain review-only. The
+user's original hero and garden plates were viewed locally in full; their
+pixels were neither extracted nor sent to a service. Geometry is original
+Three.js; stone and roof maps are the existing reproducible pxl studies. No
+generation or expenditure occurred.
+
+The first actual-renderer batch is session `files/garden-courtyard-01/`.
+One consolidated correction reframed the scene, moved synthetic actors clear
+of furniture and added a paving substrate. A subsequent technical fix lowered
+the substrate to eliminate depth fighting introduced by that correction.
+Final captured views are `files/garden-courtyard-04/` (day and evening,
+1280 and 390 pixels, plus interior). The garden fills more of the view and
+the floating outline is gone, but the result is still visibly a cutaway:
+the roof is partial, the planted areas are discrete and repetitive, the
+ground beyond the court is flat, flagstones are regular and the concept's
+immersive layered architecture and natural detail are not achieved. The
+narrow view crops the surroundings; actor visibility outside the sampled
+viewpoints is not guaranteed. This is not a golden-room or asset approval.
+
+The isolated browser test covers desktop and mobile light/view controls, a
+sampled pointer selection, selector focus/change, orbit and synthetic motion,
+while blocking external traffic. Adapter tests cover alpha-aware picking and
+disposal. The walking path is authored oscillation, not navigation or
+collision detection; the steps are visual only. No live harness, provider,
+user state, production loader or prior preview is connected. Typecheck,
+world validation and build passed. Previous intermittent browser shutdown
+issues remain unverified as fixed.
