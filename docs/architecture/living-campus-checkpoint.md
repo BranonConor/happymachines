@@ -2625,3 +2625,25 @@ remains unconfirmed. A concurrent regression run observed longer startup
 tasks and a 50 ms desktop RAF p95, underscoring that these measurements
 are variable, not a performance guarantee. No generation, spending, asset promotion or user
 visual approval is implied.
+
+## 2026-12-30: Company courtyard sprite correction
+
+The synthetic preview originally omitted `characterDefinitionId`, so its
+workers followed the legacy Coworker identity rather than the 16 selectable
+authored styles. The fixture now assigns each approved identity explicitly;
+real saved identities and their existing legacy mapping are not reassigned.
+The company room also was outside the renderer's office/campus guard for
+approved studio desk and chair replacements. Its workstations now use those
+same replacements and the same working-chair composition, without changing
+other residential-office behavior.
+
+The existing `modern-sleek-monitor-01` was already selected and fetched
+successfully. It is scene-eligible but its manifest status remains **proposed**,
+not approved; this correction does not change its status or pixels. The
+focused browser regression verifies all 16 authored idle sheets and company
+workstation loads. Actual-app synthetic screenshots and the resource audit
+are in session `files/company-campus-sprite-review/` and
+`files/company-campus-sprite-network.json`. When an asset is unavailable,
+the existing procedural desk fallback remains; the existing authored
+character failure behavior logs a warning and hides that sprite rather than
+substituting another identity. No art was generated or promoted.

@@ -9,6 +9,9 @@ import { build } from "vite";
 import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-keys";
+import { approvedSpriteAssetById, approvedSpriteUrl } from "../agent-inc/game/asset-registry";
+import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
+import characterIds from "./fixtures/company-campus-character-ids.json";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
@@ -24,6 +27,19 @@ test("company campus maps real identities through picking, focus and streamed ch
   const names = ["Avery", "Blair", "Casey", "Drew", "Ellis", "Finley", "Gray", "Harper",
     "Indigo", "Jules", "Kai", "Lane", "Morgan", "Noel", "Oakley", "Parker"];
   const departments = ["executive", "research", "design", "engineering", "quality", "operations"];
+  assert.deepEqual(characterIds, [...SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS]);
+  const expectedCharacterImages = await Promise.all(characterIds.map(async id => {
+    const pack = JSON.parse(await readFile(new URL(`../agent-inc/game/characters/${id}.json`, import.meta.url), "utf8")) as {
+      characters: { spriteArt: { idle: { assetId: string } } }[];
+    };
+    const asset = approvedSpriteAssetById(pack.characters[0]!.spriteArt.idle.assetId);
+    assert.ok(asset?.sceneEligible && asset.status?.startsWith("approved"), `${id} must use approved scene art`);
+    return approvedSpriteUrl(asset);
+  }));
+  for (const id of ["studio-oak-desk-review-02", "studio-task-chair-review-01"]) {
+    const asset = approvedSpriteAssetById(id);
+    assert.ok(asset?.sceneEligible && asset.status?.startsWith("approved"), `${id} must be approved`);
+  }
   const now = Date.now();
   const fixture = {
     schemaVersion: 44, revision: 1, workspace: "/synthetic", connected: true, error: null,
@@ -34,20 +50,41 @@ test("company campus maps real identities through picking, focus and streamed ch
       workspaceKind: "scratch", createdAt: now, updatedAt: now, idleSince: now, phase: "idle", activity: "Available", messages: [],
     })),
     personas: names.map((name, index) => ({
-      id: `persona-${index}`, name, artId: index, homeDepartmentId: departments[index % departments.length],
+      id: `persona-${index}`, name, artId: index, characterDefinitionId: characterIds[index],
+      homeDepartmentId: departments[index % departments.length],
       capabilities: [], createdAt: now, updatedAt: now, setupCompleted: true,
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
     })),
     assignments: [], progression: [], projects: [], worktrees: [], meetings: [], tasks: [],
   };
-  await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+  let instrumented = false;
+  await build({ logLevel: "silent", plugins: [{ name: "trace-campus-sprite-loads", enforce: "pre",
+    transform(code, id) {
+      if (!id.endsWith("/agent-inc/game/world.ts")) return;
+      const needle = "  const loadCatalogSprite = (id: string) => {";
+      assert.equal(code.split(needle).length, 2);
+      instrumented = true;
+      return code.replace(needle, `${needle}
+        ((globalThis as typeof globalThis & { __campusSpriteLoads?: { environment: string; id: string }[] })
+          .__campusSpriteLoads ??= []).push({ environment: environment.id, id });`);
+    },
+  }], build: { outDir: output, emptyOutDir: true } });
+  assert.ok(instrumented);
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
       const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
       const errors: string[] = [], external: string[] = [];
+      const images = new Set<string>();
       const mutations: { path: string; body: unknown }[] = [];
       page.on("pageerror", error => errors.push(error.message));
+      page.on("console", message => {
+        if (message.type() === "warning" && message.text().includes("Could not load")) errors.push(message.text());
+      });
+      page.on("response", response => {
+        if (response.url().endsWith(".png") && response.ok()) images.add(new URL(response.url()).pathname);
+        else if (response.url().endsWith(".png") && !response.ok()) errors.push(`${response.status()} ${response.url()}`);
+      });
       await page.addInitScript(`
         localStorage.setItem(${JSON.stringify(ACTIVE_ENVIRONMENT_KEY)}, ${JSON.stringify(campus.id)});
         if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
@@ -92,6 +129,15 @@ test("company campus maps real identities through picking, focus and streamed ch
       const navigation = page.getByRole("navigation", { name: "Campus zones" });
       await navigation.waitFor({ timeout: 45_000 });
       await page.locator("canvas.world-canvas").waitFor();
+      await page.waitForFunction(() => {
+        const loads = (globalThis as unknown as { __campusSpriteLoads?: { environment: string; id: string }[] }).__campusSpriteLoads ?? [];
+        return ["studio-oak-desk-review-02", "studio-task-chair-review-01", "modern-sleek-monitor-01"]
+          .every(id => loads.some(load => load.environment === "happymachines.company-campus" && load.id === id));
+      }, null, { timeout: 15_000 });
+      await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType("resource")
+        .some(entry => new URL(entry.name).pathname === path)), expectedCharacterImages, { timeout: 45_000 });
+      assert.deepEqual(expectedCharacterImages.filter(path => !images.has(path)), []);
+      assert.ok([...images].some(path => path.endsWith("/computers/modern-sleek-monitor.png")));
       await page.getByRole("button", { name: "Close conversation" }).click();
       assert.equal(await navigation.getByRole("button").count(), 8);
       await navigation.getByRole("button", { name: /Focus Engineering/ }).click();

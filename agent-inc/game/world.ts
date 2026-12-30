@@ -854,8 +854,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const studioOffice = isLive && environment.id === "happymachines.office";
   const campusHomes = isLive && environment.id === "happymachines.campus";
   const residentialOffice = studioOffice || campusHomes;
-  const replaceOfficeSprite = (mesh: THREE.Mesh, assetId: string, fit: "width" | "height", onReady?: () => void) => {
-    if (!residentialOffice) return;
+  const studioWorkstations = residentialOffice || (isLive && environment.id === "happymachines.company-campus");
+  const replaceOfficeSprite = (mesh: THREE.Mesh, assetId: string, fit: "width" | "height",
+    onReady?: () => void, enabled = residentialOffice) => {
+    if (!enabled) return;
     const material = mesh.material as THREE.MeshStandardMaterial;
     const legacyMap = material.map?.image as HTMLCanvasElement | undefined;
     const old = (mesh.geometry as THREE.PlaneGeometry).parameters;
@@ -2042,9 +2044,9 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     chairs.push(furniture.chair);
     chairBySlot.set(stationPlacements[index].slot, furniture.chair);
     if (deskArtReview?.slot !== stationPlacements[index].slot) {
-      replaceOfficeSprite(furniture.desk, "studio-oak-desk-review-02", "height");
+      replaceOfficeSprite(furniture.desk, "studio-oak-desk-review-02", "height", undefined, studioWorkstations);
     }
-    replaceOfficeSprite(furniture.chair, "studio-task-chair-review-01", "height");
+    replaceOfficeSprite(furniture.chair, "studio-task-chair-review-01", "height", undefined, studioWorkstations);
     for (const object of workstation.objects) {
       const shadow = object.groundingShadow;
       if (shadow) contact(equipment, shadow.offset[0], shadow.offset[1] + (object.id === "computer" ? monitorDepth : 0),
@@ -3376,7 +3378,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const chair = chairBySlot.get(index);
         const deskPosition = agentDeskPositions[index];
         if (chair) chair.visible = workstationChairVisible({
-          office: residentialOffice, active: isSlotActive(index), atDesk,
+          office: studioWorkstations, active: isSlotActive(index), atDesk,
           nearDesk: !!deskPosition && Math.hypot(position.x - deskPosition.x, position.z - deskPosition.z) < 0.2,
           artLoaded: !!authored?.poseClips.working?.[model.facing]?.frames.length,
           art: model.characterDefinition.spriteArt, pose, facing: model.facing, motionState,
