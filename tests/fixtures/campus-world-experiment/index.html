@@ -16,6 +16,8 @@
     button[aria-pressed="true"] { background: #e5c27e; border-color: #e5c27e; color: #26332c; }
     button:focus-visible, select:focus-visible { outline: 3px solid #f7eed7; outline-offset: 2px; }
     #selection { margin: 8px 0 0; }
+    summary { cursor: pointer; font-weight: 650; }
+    summary:focus-visible { outline: 3px solid #f7eed7; outline-offset: 3px; }
     @media (max-width: 500px) { .panel { top: 8px; left: 8px; max-width: calc(100vw - 16px); padding: 8px 10px; font-size: 12px; } h1 { font-size: 14px; } p { margin-bottom: 4px; } button { padding: 5px 8px; } }
   </style>
 </head>
@@ -26,7 +28,10 @@ FORM: a three-quarter architectural model around a courtyard; concept pack direc
 <main id="stage" aria-label="Interactive experimental campus scene"></main>
 <section class="panel" aria-label="Experiment controls">
   <h1>Living Campus · world experiment</h1>
-  <p>Synthetic scene · review-only art · not approved. Drag to orbit; scroll to zoom; click a worker to select.</p>
+  <p>Synthetic · review-only · not approved</p>
+  <details id="settings">
+  <summary>View and worker controls</summary>
+  <p>Drag to orbit; scroll to zoom; click a worker to select.</p>
   <div class="controls">
     <button type="button" data-light="day" aria-pressed="true">Day</button>
     <button type="button" data-light="golden" aria-pressed="false">Golden hour</button>
@@ -49,6 +54,7 @@ FORM: a three-quarter architectural model around a courtyard; concept pack direc
     </select>
   </div>
   <p id="selection" role="status">No worker selected</p>
+  </details>
 </section>
 <script type="module" src="./world.ts"></script>
 </body>

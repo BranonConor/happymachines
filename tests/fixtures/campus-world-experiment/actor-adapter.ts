@@ -2,6 +2,46 @@ import * as THREE from "three";
 
 export type SyntheticPose = { x: number; y: number; z: number };
 
+type AlphaPixels = { data: Uint8Array | Uint8ClampedArray; width: number; height: number };
+const alphaCache = new WeakMap<THREE.Texture, AlphaPixels>();
+
+function pixelsFor(texture: THREE.Texture): AlphaPixels | null {
+  const cached = alphaCache.get(texture);
+  if (cached) return cached;
+  const image = texture.image as { data?: Uint8Array; width?: number; height?: number } | undefined;
+  if (!image?.width || !image.height) return null;
+  let data: Uint8Array | Uint8ClampedArray;
+  if (image.data instanceof Uint8Array) {
+    if (texture.format !== THREE.RGBAFormat) throw new Error("Unsupported alpha texture format");
+    data = image.data;
+  } else {
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Cannot read texture alpha for picking");
+    context.drawImage(texture.image as CanvasImageSource, 0, 0);
+    data = context.getImageData(0, 0, image.width, image.height).data;
+  }
+  const pixels = { data, width: image.width, height: image.height };
+  alphaCache.set(texture, pixels);
+  return pixels;
+}
+
+function isVisibleHit(hit: THREE.Intersection): boolean {
+  const material = (hit.object as THREE.Mesh).material;
+  if (!(material instanceof THREE.Material)) return true;
+  if (material.transparent && material.opacity < .5) return false;
+  if (material.alphaTest <= 0 || !hit.uv || !("map" in material) || !(material.map instanceof THREE.Texture)) return true;
+  const texture = material.map;
+  const pixels = pixelsFor(texture);
+  if (!pixels) return true;
+  if (texture.matrixAutoUpdate) texture.updateMatrix();
+  const uv = texture.transformUv(hit.uv.clone());
+  const x = Math.min(pixels.width - 1, Math.max(0, Math.floor(uv.x * pixels.width)));
+  const y = Math.min(pixels.height - 1, Math.max(0, Math.floor(uv.y * pixels.height)));
+  return pixels.data[(y * pixels.width + x) * 4 + 3]! / 255 * material.opacity >= material.alphaTest;
+}
+
 // A local visual seam only: callers own identity, movement and the shared texture.
 export class SyntheticActorAdapter {
   private readonly actors = new Map<string, THREE.Sprite>();
@@ -34,10 +74,7 @@ export class SyntheticActorAdapter {
   pick(raycaster: THREE.Raycaster) {
     if (this.disposed) throw new Error("Actor adapter is disposed");
     const hits = raycaster.intersectObjects(this.scene.children, true);
-    const first = hits.find(hit => {
-      const material = (hit.object as THREE.Mesh).material;
-      return !(material instanceof THREE.Material && material.transparent && material.opacity < .5);
-    });
+    const first = hits.find(isVisibleHit);
     const id = first ? [...this.actors].find(([, actor]) => actor === first.object)?.[0] ?? null : null;
     return this.select(id);
   }

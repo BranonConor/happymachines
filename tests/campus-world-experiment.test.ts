@@ -60,18 +60,26 @@ test("isolated world renders and controls work without provider or production im
     await page.getByLabel("Select worker").selectOption("");
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
+      if (!await page.locator("#settings").evaluate(node => (node as HTMLDetailsElement).open)) {
+        await page.getByText("View and worker controls").click();
+      }
       await page.getByRole("button", { name: "Reset view" }).click();
       assert.equal(await page.locator("html").getAttribute("data-focus"), "campus");
       for (const mode of ["day", "golden", "evening"]) {
+        if (!await page.locator("#settings").evaluate(node => (node as HTMLDetailsElement).open)) await page.getByText("View and worker controls").click();
         await page.getByRole("button", { name: mode === "golden" ? "Golden hour" : mode === "day" ? "Day" : "Evening" }).click();
         assert.equal(await page.locator("html").getAttribute("data-light"), mode);
+        if (width === 390) await page.getByText("View and worker controls").click();
         await page.waitForTimeout(300);
         await page.screenshot({ path: join(root, `${mode}-${width}.png`) });
       }
+      if (width === 390) await page.getByText("View and worker controls").click();
       await page.getByRole("button", { name: "Reset view" }).click();
       for (const focus of ["Workshop", "Garden", "Studio"]) {
+        if (!await page.locator("#settings").evaluate(node => (node as HTMLDetailsElement).open)) await page.getByText("View and worker controls").click();
         await page.getByRole("button", { name: focus }).click();
         assert.equal(await page.locator("html").getAttribute("data-focus"), focus.toLowerCase());
+        if (width === 390) await page.getByText("View and worker controls").click();
         await page.waitForTimeout(500);
         await page.screenshot({ path: join(root, `${focus.toLowerCase()}-${width}.png`) });
       }

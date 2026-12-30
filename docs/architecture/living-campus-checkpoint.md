@@ -6,6 +6,50 @@ golden-room approval request.
 
 ## Independent replacement-world study: landscaped massing
 
+### Alpha-aware selection and compact controls
+
+The independent study now samples the texture alpha at raycast UVs for
+alpha-tested sprites and foliage, continuing past transparent texels but
+stopping at opaque texels or scene geometry. Images are read on demand
+into a texture-keyed weak cache; unreadable images surface an error rather
+than silently permitting selection. Binary-alpha test textures cover both
+halves and an intervening solid wall, and the actual browser check samples
+one worker click and the keyboard-accessible selector. This does not prove
+every orbit, pixel, texture transform, or production renderer behavior;
+low-opacity glass remains intentionally click-through. Disposal preserves
+caller ownership of shared textures.
+
+Controls collapse initially on narrow screens, with focus choices retained
+in the expandable panel. A slightly closer overview and less aggressive
+focus zoom improve navigation, although the overview remains small and
+clips the terrain edges. Curved ground ribbons connect parts of the
+courtyard; roof glazing, a studio porch and interior details add depth.
+The rendered study is still not the requested concept: paths look
+untextured, planting is sparse and repetitive, structures still read as
+open boxes, and the desktop panel covers a worker. Day, evening and focus
+views at 1280 and 390 are in session `files/campus-world-experiment-16/`.
+No new assets or paid generations were used. All review candidates remain
+unapproved and outside the production manifest and loader.
+
+**Real-harness seam, documented only:** `WorldSceneState` in
+`agent-inc/game/scene-state.ts` supplies render-only `SceneAgent` x/z and
+state, with active live slots; `createWorld` in `agent-inc/game/world.ts`
+interpolates positions by slot and reports `onAgentSelect(index)`. The live
+`office.tsx` maps that index through `actorsRef` to a stable actor key.
+Before a future opt-in read-only bridge, it must explicitly map stable
+keys to current slots, reconcile removals and active/commuting visibility,
+convert scene coordinates and elevation, respect interpolation and motion
+preferences, and return selections through that existing key mapping.
+Those semantics, lifecycle, authorization and accessibility require
+integration tests with synthetic snapshots; none is wired here. The
+standalone adapter's IDs and simple sinusoidal walker are not the harness.
+
+The compact controls use intentionally close type sizes so the world remains
+primary; the design hook's flat-type-hierarchy finding was reviewed in that
+context. Renderer selection and controls, 25 focused tests, typecheck,
+world validation and build passed. Previous intermittent browser shutdown
+failures remain unexplained.
+
 ### Enclosure and synthetic actor seam
 
 The next standalone snapshot adds side-wall depth, distinct roof extensions,

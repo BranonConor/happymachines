@@ -43,3 +43,33 @@ test("synthetic adapter preserves identity, updates poses, selects visible actor
   wall.material.dispose();
   texture.dispose();
 });
+
+test("transparent plant texels pass through while opaque texels and background obstacles block", () => {
+  const scene = new THREE.Scene();
+  const texture = new THREE.Texture();
+  const adapter = new SyntheticActorAdapter(scene, texture);
+  adapter.upsert("worker", { x: 0, y: 0, z: 0 });
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 20);
+  camera.position.set(0, .575, 5);
+  camera.lookAt(0, .575, 0);
+  camera.updateMatrixWorld();
+  const ray = new THREE.Raycaster();
+  const plantTexture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 255]), 2, 1);
+  const plant = new THREE.Mesh(new THREE.PlaneGeometry(1, 1.15), new THREE.MeshBasicMaterial({ map: plantTexture, alphaTest: .5, side: THREE.DoubleSide }));
+  plant.position.set(0, .575, 2);
+  scene.add(plant);
+  scene.updateMatrixWorld(true);
+  ray.setFromCamera(new THREE.Vector2(-.2, 0), camera);
+  assert.equal(adapter.pick(ray), "worker");
+  ray.setFromCamera(new THREE.Vector2(.2, 0), camera);
+  assert.equal(adapter.pick(ray), null);
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(1, 1, .1), new THREE.MeshBasicMaterial());
+  wall.position.set(0, .575, 1);
+  scene.add(wall);
+  scene.updateMatrixWorld(true);
+  ray.setFromCamera(new THREE.Vector2(-.2, 0), camera);
+  assert.equal(adapter.pick(ray), null);
+  adapter.dispose();
+  plant.geometry.dispose(); plant.material.dispose(); plantTexture.dispose();
+  wall.geometry.dispose(); wall.material.dispose(); texture.dispose();
+});

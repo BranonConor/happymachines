@@ -18,6 +18,8 @@ scene.background = new THREE.Color(0x536e68);
 const camera = new THREE.OrthographicCamera(-12, 12, 9, -9, .1, 150);
 camera.layers.enable(1);
 const controls = new OrbitControls(camera, renderer.domElement);
+const settings = document.querySelector<HTMLDetailsElement>("#settings");
+if (settings) settings.open = window.innerWidth > 500;
 controls.target.set(0, .8, 0);
 controls.enableDamping = true;
 controls.minPolarAngle = .45;
@@ -35,7 +37,7 @@ function focus(view: keyof typeof views) {
   const selected = views[view];
   controls.target.set(selected.target[0], selected.target[1], selected.target[2]);
   camera.position.copy(controls.target).add(new THREE.Vector3(19, 21, 28));
-  camera.zoom = selected.zoom * (window.innerWidth < 600 && view !== "campus" ? 1.15 : 1);
+  camera.zoom = selected.zoom * (window.innerWidth < 600 && view === "campus" ? 1.1 : 1);
   controls.update(); camera.updateProjectionMatrix();
   document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.focus === view)));
   document.documentElement.dataset.focus = view;
@@ -91,8 +93,26 @@ for (const [x,z,rx,rz] of [[-5,3.8,3.2,1.8],[-7,4.2,2.2,1.5],[-3.4,4.4,2,1.3],
   [5,4.1,2.8,1.7],[7,4.8,2.2,1.4],[3.6,5.1,1.8,1.2],[-9,-.3,1.3,2.5],[9,-1,1,2.5]]) {
   island(x!,z!,rx!,rz!,.045,mats.moss);
 }
-for (const [x,z,r] of [[-2.8,5.9,1.25],[-1.4,4.7,1.35],[.1,3.4,1.4],[1.3,2,1.45],[2.5,.75,1.35],[4,-.2,1.2],[-1,-1.2,1.3],[-2.8,-1.5,1.3],[-4.5,-1.2,1.25]]) {
-  island(x!,z!,r!,r!*.8,.06,mats.stone);
+function walkway(points: [number, number][], width: number) {
+  const curve = new THREE.CatmullRomCurve3(points.map(([x,z]) => new THREE.Vector3(x, .07, z)));
+  const vertices: number[] = [], indices: number[] = [];
+  for (let i=0;i<=40;i++) {
+    const p = curve.getPoint(i/40), tangent = curve.getTangent(i/40);
+    const nx = -tangent.z * width / 2, nz = tangent.x * width / 2;
+    vertices.push(p.x+nx,p.y,p.z+nz,p.x-nx,p.y,p.z-nz);
+    if (i<40) { const j=i*2; indices.push(j,j+2,j+1,j+1,j+2,j+3); }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices); geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, mats.stone);
+  mesh.receiveShadow = true; scene.add(mesh);
+}
+walkway([[-3.4,7.3],[-1.8,5.6],[0,4.0],[1.7,2.1],[4.4,.15]], 1.55);
+walkway([[-6.0,-.2],[-3.8,.4],[-1.4,1.2],[0,4.0]], .8);
+for (const [x,z,w,d] of [[-5,-.35,2.4,.85],[-3.4,.1,1.5,.8],[-1.9,.45,1.5,.75],
+  [0,-4.1,2.8,.7],[1.8,-3.3,1.2,.7],[3.3,-1.8,1.1,.8]]) {
+  island(x!,z!,w!/2,d!/2,.065,mats.stone);
 }
 function pavilion(cx: number, cz: number, w: number, d: number, h: number, floor: THREE.Material) {
   box(cx, .25, cz, w, .5, d, mats.edge);
@@ -132,6 +152,18 @@ box(8.65,1.65,-2.8,.22,2.25,2.0,mats.wall);
 const studioAwning = box(7.7,2.55,-.05,2.0,.12,1.2,mats.roof);
 studioAwning.rotation.x = .22;
 box(8.55,1.55,.35,.14,1.95,.14,mats.dark);
+// Open-front silhouettes: a workshop sawtooth, library clerestory and studio porch.
+for (const x of [-7.8,-5.7]) {
+  const plane = box(x,3.53,-4.35,1.65,.12,1.55,mats.roof);
+  plane.rotation.x = -.35;
+  box(x,3.4,-3.68,1.6,.24,.08,mats.glass);
+}
+for (let x=-1.9;x<=1.9;x+=.8) {
+  box(x,3.68,-7.12,.58,.5,.08,mats.glass);
+  box(x-.32,3.68,-7.04,.06,.55,.08,mats.dark);
+}
+box(5.6,1.1,.2,1.4,.1,.75,mats.wood);
+for (const x of [5,6.2]) box(x,.8,.2,.1,.6,.1,mats.dark);
 box(-2.2,3.65,-7.05,.55,1.4,.55,mats.edge);
 for (const x of [-8.85,-7.95,-7.05,-6.15,-5.25,-4.35,-3.45]) box(x,2,-5.62,.06,2.1,.08,mats.dark);
 for (const x of [3.55,4.55,5.55,6.55,7.55,8.55]) box(x,1.8,-3.85,.06,1.7,.08,mats.dark);
@@ -174,6 +206,10 @@ for (let x=-1.85; x<2; x+=.28) {
   box(x,1.54,-7.28,.19,.36,.18,Math.round((x+2)*10)%2 ? mats.wood : mats.screen);
 }
 for (let x=4.05;x<5.05;x+=.35) for (let y=1.5;y<2.1;y+=.35) box(x,y,-3.76,.28,.25,.03,mats.stone);
+box(8.0,1.1,-2.9,.8,1.05,.48,mats.wood);
+for (const y of [.83,1.14,1.45]) box(8, y, -2.63, .67,.05,.1,mats.wall);
+box(1.6,.82,-4.8,1.0,.38,.55,mats.rug);
+for (const x of [1.2,2.0]) box(x,.6,-4.8,.1,.25,.1,mats.dark);
 // A small garden shelter and low stone edging do not occupy the studio sightline.
 for (const x of [4.6,8.2]) for (const z of [3.4,5.4]) box(x,1.3,z,.14,2.5,.14,mats.wood);
 for (const z of [3.4,5.4]) box(6.4,2.58,z,3.8,.16,.17,mats.wood);
