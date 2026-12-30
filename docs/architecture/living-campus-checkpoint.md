@@ -6,6 +6,47 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Two spatial proposal studies
+
+Two **test-only**, non-selectable environment variants in
+`tests/fixtures/campus-spatial-proposals.ts` use the draft's real
+coordinates and eligible assets. They are original massing experiments,
+not extracted concept images, asset approvals, or finished rooms.
+
+| Study | Courtyard and engineering hypothesis | Renderer finding | Implementation cost if pursued |
+| --- | --- | --- | --- |
+| Garden court | A low central planted island at `[-1.5, 0]`, two perimeter approaches, and a continuous workshop veranda and canopy. The six engineering workstations remain grouped together. | Occupants are not hidden by a tall courtyard object, but the planter is largely lost behind the front canopy. The workshop still reads as identical desk rows. | Lower layout/routing cost because workstation coordinates are unchanged; substantial landscape, focal-point and architectural design still needed. |
+| Lantern court | A narrow central beacon at `[-1.5, 0]`, existing plant offset west, and two differently elevated workshop canopy wings around a central aisle. Six engineering slots form two groups of three. | The opening and aisle differentiate the workshop somewhat and keep six synthetic workers visible in the selected front view. The beacon reads as a small post, not a landscape-scale landmark; the other two pavilions still look like detached office floors. | Higher: six slot-bound placements, surfaces and roof structure change, requiring interaction/picking, route, transition, occupancy and visual validation before any real integration. |
+
+Neither is a supported final direction: both preserve too much of the
+existing platform layout to achieve the concept's distinctive architecture,
+and neither supplies a convincing central focal point. The split-wing
+organization is the more promising *hypothesis* for a subsequent design
+study, not a selected or approved composition. Both use the same inherited
+daylight and local lighting; at 20:00 the engineering work area is lit but
+the courtyard features are weak. At 390px overview scale the entire campus
+and workers are very small; the zone view improves detail but cannot fix
+the weak landmark. No art was generated or promoted.
+
+Each prototype retains the 16 slot/id pairs and the test checks environment
+and asset validation, both connector routes, and a route from every desk
+approach to the engineering connector endpoint. On each proposal the
+executive-to-research route is 5.80 units and the executive-to-engineering
+route 13.20 units; sampled route midpoints lie on authored surfaces
+(58/58 and 132/132 at 0.1-unit intervals). This is not a continuous
+clearance, crowd-flow or pavement-width guarantee. Only the two designated
+connectors and one per-desk destination were checked.
+
+The actual `createWorld` captures use 16 stationary copies of Copper, not
+real staff or activity. Six engineering workers can be distinguished in
+the desktop front captures; projected positions do not prove visibility or
+pickability and no walking or alternate-angle occlusion was measured.
+Evidence is in session `files/campus-proposals-26/` with names
+`{garden-court,lantern-court}-{overview,engineering}-{8,20}-{1280,390}.png`.
+Images are isolated prototype evidence, not an interactive preview or a
+golden-room approval request. A convincing landmark and materially distinct
+pavilion massing remain creative blockers before that gate.
+
 ### Bounded zone camera fit
 
 Campus navigation now supplies authored zone bounds to `focusZone`. For a

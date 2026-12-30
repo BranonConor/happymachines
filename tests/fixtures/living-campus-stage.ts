@@ -3,6 +3,7 @@ import { LIVE_OFFICE_ENVIRONMENT, workstationApproachPoint } from "../../agent-i
 import { routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { createWorld } from "../../agent-inc/game/world";
 import { livingCampusDraft } from "./living-campus-draft";
+import { campusSpatialProposal } from "./campus-spatial-proposals";
 
 declare global {
   interface Window {
@@ -21,7 +22,10 @@ declare global {
 
 const parameters = new URLSearchParams(location.search);
 const clock = Number(parameters.get("hour") ?? "16") / 24;
-const draft = parameters.get("legacy") === "1" ? LIVE_OFFICE_ENVIRONMENT : livingCampusDraft();
+const proposal = parameters.get("proposal");
+if (proposal && proposal !== "garden-court" && proposal !== "lantern-court") throw new Error("Unknown spatial proposal");
+const draft = parameters.get("legacy") === "1" ? LIVE_OFFICE_ENVIRONMENT :
+  proposal === "garden-court" || proposal === "lantern-court" ? campusSpatialProposal(proposal) : livingCampusDraft();
 const environment = parameters.get("neutral") === "1" ? {
   ...draft,
   daylight: draft.daylight.map(frame => ({
@@ -44,7 +48,8 @@ const stationary = parameters.get("motion") === "still";
 const empty = parameters.get("empty") === "1";
 Object.assign(agent, { ...start, state: stationary ? "working" : "walking", activity: "working", target: destination });
 if (stationary) Object.assign(agent, destination);
-const occupiedSlots = parameters.get("occupied") === "1" ? [5, 7, 9, 11, 13, 15] : [slot];
+const occupiedSlots = parameters.get("occupied") === "all" ? environment.desks.map(desk => desk.slot) :
+  parameters.get("occupied") === "1" ? [5, 7, 9, 11, 13, 15] : [slot];
 for (const index of occupiedSlots) {
   const worker = scene.agents[index]!;
   const desk = environment.desks.find(item => item.slot === index)!;

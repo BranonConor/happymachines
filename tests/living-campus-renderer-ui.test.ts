@@ -11,6 +11,7 @@ const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   : chromium.executablePath();
 const evidence = process.env.HM_CAMPUS_STAGE_DIRECTORY;
+const proposalEvidence = process.env.HM_CAMPUS_PROPOSAL_DIRECTORY;
 
 async function installRoutes(context: BrowserContext, output: string) {
   await context.route("**/*", async route => {
@@ -42,6 +43,43 @@ async function clickSyntheticWorker(page: Page) {
   }
   assert.fail("the visible worker could not be picked");
 }
+
+test("isolated spatial proposals render occupied day and evening views", {
+  skip: !proposalEvidence ? "Set HM_CAMPUS_PROPOSAL_DIRECTORY to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+}, async () => {
+  assert.ok(proposalEvidence);
+  const output = await mkdtemp(join(tmpdir(), "happymachines-spatial-proposals-"));
+  let browser: Browser | undefined;
+  try {
+    await build({
+      configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
+    });
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const kind of ["garden-court", "lantern-court"]) for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const view of ["overview", "engineering"]) for (const hour of [8, 20]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=${kind}&view=${view}&hour=${hour}&motion=still&occupied=all`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        await page.waitForTimeout(600);
+        const points = await page.evaluate(() => Array.from({ length: 16 }, (_, slot) => window.campusStage.projectAgent(slot)));
+        assert.ok(points.every(Boolean), `${kind}: all synthetic slots must project`);
+        await page.screenshot({ path: join(proposalEvidence, `${kind}-${view}-${hour}-${width}.png`) });
+      }
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
 
 test("engineering zone focus fits occupied desk anchors across resize without changing worker focus", {
   skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
