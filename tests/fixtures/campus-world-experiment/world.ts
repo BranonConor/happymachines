@@ -75,6 +75,8 @@ const mats = {
   glass: new THREE.MeshStandardMaterial({ color: 0x98c6ba, transparent: true, opacity: .25, roughness: .3, depthWrite: false }),
   leaf: new THREE.MeshStandardMaterial({ color: 0x718c4a, roughness: 1 }),
   flower: new THREE.MeshStandardMaterial({ color: 0xcda1a1, roughness: 1 }),
+  water: new THREE.MeshStandardMaterial({ color: 0x426e70, roughness: .48, metalness: .08 }),
+  rock: new THREE.MeshStandardMaterial({ color: 0x998e76, roughness: 1 }),
   rug: new THREE.MeshStandardMaterial({ color: 0xa96050, roughness: 1 }),
   screen: new THREE.MeshStandardMaterial({ color: 0x354f52, emissive: 0x253d3b, emissiveIntensity: .4 }),
   lamp: new THREE.MeshStandardMaterial({ color: 0xffdc91, emissive: 0xffb55c, emissiveIntensity: .5 }),
@@ -106,6 +108,26 @@ terrain([[-10,-7.7],[-7.6,-8.25],[-3.3,-7.95],[-1.2,-8.45],[3.1,-8.0],
   [8.6,4.7],[8.55,6.6],[6.5,7.35],[4.4,7.1],[2.5,7.75],[.5,7.3],
   [-1.4,7.85],[-3.8,7.45],[-6.3,7.7],[-8.35,6.7],[-8.7,5.25],[-10,4.0],
   [-9.55,1.9],[-10.3,-.4],[-9.65,-2.8]], -.9, .94, mats.grass, mats.cliff);
+// The exposed coast sits below the navigable upper terrace, not on it.
+terrain([[-11.6,2.1],[-10.25,-1.7],[-9.65,-2.8],[-9.55,1.9],[-10,4],
+  [-8.7,5.25],[-8.35,6.7],[-6.3,7.7],[-3.8,7.45],[-1.4,7.85],
+  [.5,7.3],[2.5,7.75],[4.4,7.1],[6.5,7.35],[8.55,6.6],[9.7,3.8],
+  [10.8,4.2],[10.5,6.4],[8.9,8.0],[6.1,8.65],[3.5,8.4],[1.2,9.1],
+  [-1.4,8.65],[-4.5,9.0],[-7.5,8.35],[-9.6,7.15],[-11.2,5.3]],
+  -1.65,.68,mats.soil,mats.cliff);
+const sea = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), mats.water);
+sea.rotation.x = -Math.PI / 2; sea.position.set(0,-1.72,1.8);
+scene.add(sea);
+for (const [x,z,s,angle] of [
+  [-10.7,5.0,.95,.2],[-9.7,6.55,1.05,.8],[-8.0,7.85,.78,.3],
+  [-6.0,8.25,1.05,1.2],[-3.6,8.55,.65,.1],[-1.0,8.55,.9,.7],
+  [1.8,8.75,.7,.5],[4.7,8.2,1.1,.4],[7.3,7.7,.8,.9],[9.5,6.6,.9,.2],
+  [10.25,4.8,.72,.7],[-11.2,3.0,.7,.4],
+] as const) {
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), mats.rock);
+  rock.position.set(x,-1.2,z); rock.scale.set(1.3,.55,.72); rock.rotation.set(.16,angle,.12);
+  rock.castShadow = true; rock.receiveShadow = true; scene.add(rock);
+}
 // Connected retaining shelves meet the pavilion foundations rather than floating planters.
 terrain([[-9.9,-6.8],[-8.6,-7.7],[-3.0,-7.65],[-2.65,-6.25],[2.8,-6.6],
   [3.15,-4.5],[1.8,-3.95],[-2.55,-4.15],[-3.0,-.8],[-5.0,-.55],
@@ -166,6 +188,9 @@ walkway([[-6.0,-.2],[-3.8,.4],[-1.4,1.2],[0,4.0]], .8);
 walkway([[1.1,2.9],[2.5,2.1],[3.8,1.4],[5.8,.7]], 1.05);
 walkway([[-5.7,-.12],[-4.7,.45],[-3.4,.65],[-1.4,1.15],[.1,3.1]], .68);
 walkway([[.1,-3.95],[.6,-2.5],[1.35,-1.0],[1.8,.6],[2.0,1.9]], .72);
+// A continuous court makes the paths a place to gather, with inset garden edges.
+terrain([[-1.5,1.35],[-.65,.8],[.8,.8],[2.3,.25],[3.5,.45],[4.3,1.2],
+  [3.8,2.3],[2.75,3.2],[1.2,4.15],[.1,4.3],[-.85,3.35]], .05,.045,mats.paving,mats.edge);
 terrain([[-.6,2.7],[.15,2.15],[1.0,2.25],[1.65,2.85],[1.55,3.6],
   [.65,4.1],[-.2,3.7]], .045,.035,mats.stone,mats.edge);
 // A secondary terrace and the steps leading to it are offset from the main route.
@@ -220,6 +245,26 @@ function stoneRetainingRun(points: readonly (readonly [number, number])[], base:
     beamBetween(x1,z1,x2,z2,base+height,.16,mats.edge);
   }
 }
+function glazedFront(x: number, z: number, width: number, height: number, doorCenter: number) {
+    const bottom = .55;
+    for (let offset = -width/2; offset < width/2-.01; offset += .75) {
+      const span = Math.min(.75, width/2-offset);
+      const center = x + offset + span/2;
+      if (Math.abs(center-doorCenter) < .48) continue;
+      box(center,bottom+height/2,z,span-.08,height,.055,mats.glass);
+      box(x+offset,bottom+height/2,z,.09,height,.1,mats.dark);
+    }
+    box(x+width/2,bottom+height/2,z,.1,height,.1,mats.dark);
+    box(x,bottom+height,z,width+.15,.14,.16,mats.dark);
+    box(x,bottom+.12,z,width+.15,.12,.16,mats.dark);
+    // Open double doors expose the entrance while retaining a real framed edge.
+    for (const sign of [-1,1]) {
+      const door = box(doorCenter+sign*.55,bottom+height*.43,z+.26,.08,height*.86,.62,mats.dark);
+      door.rotation.y = sign*.55;
+      const glass = box(doorCenter+sign*.55,bottom+height*.48,z+.26,.035,height*.64,.48,mats.glass);
+      glass.rotation.y = sign*.55;
+  }
+}
 // Workshop: a deep masonry gable wing attached to a tall, glazed working hall.
 foundation(-6.1,-3.1,6.2,5.3,mats.wood);
 foundation(-8.55,-5.15,1.8,2.35,mats.stone);
@@ -228,6 +273,12 @@ box(-8.95,2.0,-4.45,.24,2.9,2.5,mats.wall);
 stonePier(-8.92,-5.7,3.3); stonePier(-3.18,-5.7,3.3);
 stonePier(-8.95,-2.75,2.9);
 glazedSide(-3.18,-3.72,3.65,2.75);
+// Enclosed stone work wing and a recessed, glazed garden-facing entrance.
+box(-8.88,2.0,-3.65,.24,2.9,2.25,mats.wall);
+glazedFront(-4.15,-.82,1.9,2.5,-4.7);
+box(-3.2,1.9,-.85,.28,2.7,.3,mats.wall);
+box(-4.15,3.08,-1.17,2.15,.18,1.05,mats.dark);
+box(-4.15,2.96,-1.15,2.0,.09,.85,mats.wood);
 box(-6.1,3.44,-5.6,6.5,.2,.35,mats.dark);
 gableRoof(-6.05,-5.15,6.45,1.65,3.55,.7);
 for (let x=-8.3;x<=-3.6;x+=1.15) {
@@ -243,6 +294,8 @@ box(-2.55,2.15,-6.8,.3,3.2,1.7,mats.wall);
 box(2.55,2.15,-6.8,.3,3.2,1.7,mats.wall);
 stonePier(-2.55,-7.6,3.65); stonePier(2.55,-7.6,3.65);
 gableRoof(0,-7.05,5.95,1.7,4.05,.8);
+// Exposed rafters retain the library's open cutaway sightline.
+for (const x of [-2.4,-1.2,0,1.2,2.4]) box(x,3.53,-6.35,.1,.16,2.4,mats.dark);
 for (const x of [-1.9,-1.1,-.3,.5,1.3,2.1]) {
   box(x,3.75,-7.38,.64,.65,.05,mats.glass);
   box(x-.35,3.75,-7.32,.08,.72,.08,mats.dark);
@@ -302,6 +355,17 @@ for (let x = -2; x <= 2; x += .7) {
   for (let y = .8; y < 2.2; y += .45) box(x,y,-7.36,.55,.06,.22,mats.wall);
 }
 table(0,-5.7,2.3,.8);
+// An outdoor commons occupies the court, away from the authored walking line.
+table(.1,-1.75,1.7,.75);
+for (const x of [-.6,.8]) for (const z of [-2.32,-1.18]) {
+  box(x,.49,z,.48,.12,.45,mats.wood);
+  box(x,.75,z + (z < -1.75 ? -.22 : .22),.48,.48,.09,mats.dark);
+  for (const dx of [-.17,.17]) box(x+dx,.26,z,.08,.45,.08,mats.dark);
+}
+for (const [x,z] of [[-.95,1.9],[3.45,2.4],[.65,-.3]]) {
+  box(x!, .25, z!, .85,.38,.7,mats.wall);
+  box(x!, .47, z!, .72,.08,.57,mats.soil);
+}
 // Workbench shelves, library volumes and a studio pin-up distinguish the interiors.
 for (let x=-8.5; x<-3.5; x+=.65) {
   box(x,2.0,-5.46,.06,1.2,.18,mats.dark);
@@ -380,7 +444,12 @@ const assets = [plant("tree.png",-5.1,.49,2.4,4.8,4.8),
   ...([
     [-9,4.9,0,1.2],[-8.1,5.3,1,1.35],[-7.1,5.5,3,1.2],[-6.0,5.2,9,1.25],[-5.0,5.4,13,1.15],
     [4.3,5.85,1,1.45],[5.3,6.1,2,1.3],[6.5,6.0,13,1.4],[7.6,5.7,0,1.3],[8.25,4.7,3,1.3],
-  ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.29,z,size,size))];
+  ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.29,z,size,size)),
+  ...([
+    [-9.6,4.5,2,1.25],[-8.9,6.15,9,1.3],[-7.5,6.75,0,1.2],[-6.2,7.05,13,1.1],
+    [4.0,6.8,9,1.15],[5.35,6.8,0,1.15],[7.0,6.4,2,1.3],[8.7,5.6,13,1.25],
+    [-.95,1.9,3,.8],[3.45,2.4,1,.8],[.65,-.3,9,.8],
+  ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.47,z,size,size))];
 const textures = [surface("world-stone",mats.wall,1), surface("world-stone",mats.paving,1),
   surface("world-roof",mats.roof,1)];
 const modes = {

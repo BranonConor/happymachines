@@ -1995,3 +1995,33 @@ collision-aware navigation, all-view occlusion, native-select arrow-key
 behavior, real-harness integration or a fix for prior intermittent browser
 cleanup failures. No production manifest, provider, real user state or
 legacy office was changed.
+
+#### Coastal 3D study
+
+The original hero and garden plates were viewed locally in full, without
+reusing their pixels. Their architectural weight, layered cliff plantings,
+irregular stone circulation, extensive glazing and mature central tree remain
+the benchmark. This sandbox pass adds an original lower coastal shelf, sea,
+faceted rocks, a paved court with outdoor furniture, and a parametric framed
+glass entry to the workshop, using only existing review vegetation and
+procedural Three.js geometry. No generation or spending occurred. The first
+render batch is `files/campus-world-experiment-28/`; one correction removed
+an obstructive full-width facade and visible sea-disc boundary. The
+confirmation batch is `files/campus-world-experiment-29/`.
+
+Compared directly with the plates, this is **still not the requested
+composed golden slice**: the coast is a smooth solid-color plane bordered by
+geometric rocks; the ground remains a layered slab, with an empty lawn; the
+buildings are open-backed cutaways without convincing roof depth, rich
+glazing or believable levels. The mature-tree silhouette is comparatively
+small and some workers are hidden in the overview. Focused workshop view
+shows its actors but crops context; the narrow overview remains tiny. This
+work is a review-only intermediate, not a basis for approval or rollout.
+
+The isolated renderer test and 25 related checks passed, as did typecheck,
+world validation and build. The check covers a sampled pointer selection,
+synthetic selector and movement, light/focus controls, and blocked external
+requests; it does not demonstrate collision-aware paths, comprehensive
+visibility or application harness integration. An initial run exposed a
+scoping error in the new facade helper; it was corrected before the captured
+review. Prior intermittent browser lifecycle issues remain unresolved.
