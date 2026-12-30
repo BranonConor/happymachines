@@ -6,6 +6,65 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Landmark placement and evening mitigation study
+
+The non-room study in `tests/fixtures/campus-landmark-study.ts` compares
+the unchanged tree at center `[-1.5, 0]`, west `[-8.7, 0]`, and east
+`[8.7, 0]`, using the draft's surface, wall, geometry and desk coordinates,
+actual overview camera and FOV calculation, connector routes and lighting
+rig. It is intentionally schematic: wall windows are solid, desks are
+boxes, and eligible sprite props and plants are not rendered. The reverse
+view reflects the camera position for diagnostics; it is not a claim that
+the app exposes a reverse orbit. The tree height 4.3 and anchor `[64,115]`
+are still provisional.
+
+The west position is the only promising option of these three for further
+review, not an accepted room composition. The center intersects the existing
+arbor footprint. The east stem is only 0.5 units from an existing plant
+center and is within 0.6 units of a floor obstacle. The west stem clears
+all existing floor-obstacle bounds at an **assumed**, not approved,
+0.6-unit root radius. Its canopy is close to the west garden walk and room
+edge, and being at the perimeter weakens the central courtyard focal point.
+It has not been added as a navigation obstacle; routes do not account for
+the hypothetical tree.
+
+For each placement and desktop/narrow front and reverse views, the study
+independently samples one actor at each of 16 desk positions and nine
+positions along each of the two existing connector routes, with walk and
+working sprite frames. It compares changed rendered pixels with and without
+the tree, keeping the other schematic geometry in both images. At 20:00,
+the center/front case drops below 85% of the tree-absent pixel count for six
+of 34 samples; one engineering connector sample falls from 320 to zero
+pixels at 1280px. West has no samples below 85% among the 34 measurable
+front and desktop reverse samples, or 31 measurable narrow reverse samples.
+The three excluded narrow reverse samples had fewer than 10 baseline pixels.
+This threshold is a diagnostic, not a usability guarantee: proxy desks can
+already obscure actors, frame/light differences affect pixel counts, only
+two routes are sampled, and no real picking, collision, routing changes or
+continuous animation are exercised. `walk-sampled.gif` stitches nine
+separate route snapshots with different walking frames; `work-sampled.gif`
+stitches four working frames at one desk. Neither is the runtime animation.
+
+An isolated warm point light at `[treeX + 0.8, 1.8, treeZ + 0.9]`, range 4,
+decay 2 and intensity `7 * night`, makes the west canopy and trunk more
+readable from the front at 20:00 without changing global or legacy light.
+The reverse face is still dark and the light lacks an authored visible
+fixture, so this is not a production-ready lighting design. No room,
+environment pack, production lighting or eligible-asset geometry was
+changed.
+
+Evidence: `files/campus-landmark-23/placement-light-comparison.png`,
+`west-front-390-20-light1.png`, `west-back-390-20-light1.png`, the two GIFs,
+and `metrics.json` in the same directory. The overview becomes very small
+at 390px. A true production-room fit, light source, actor visibility across
+other routes and focused camera views, density and final anchor remain
+unverified. The PixelLab trace/lint's 91 isolated-color and six corner
+warnings remain documented, not waived or represented as clean. These open
+visual/scale checks prevent an asset approval request under the art QA
+gate. The tree remains ineligible and the separate CAMP-2 golden-room
+approval remains ungranted; no generation, spending or preview access
+occurred.
+
 ### Four-tree comparison and isolated occlusion
 
 The four original PixelLab frames were compared at native and nearest 3x
