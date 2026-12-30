@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" data-mode="jitter" data-light="day">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Review-only paving comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#243a31;color:#f6eedc;font:14px system-ui;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px}
+header strong{margin-right:8px}button{background:#40594b;color:inherit;border:1px solid #b5c5a5;border-radius:4px;padding:8px;cursor:pointer}
+button[aria-pressed=true]{background:#f2d18a;color:#243a31}button:focus-visible{outline:2px solid white;outline-offset:2px}
+#stage{width:100%;flex:1;min-height:0}canvas{display:block}
+</style></head>
+<body><header><strong>Review-only paving comparison</strong>
+<button data-mode="jitter" aria-pressed="true">Jittered geometry</button>
+<button data-mode="pbr" aria-pressed="false">CC0 PBR</button>
+<button data-light="day" aria-pressed="true">Day</button>
+<button data-light="evening" aria-pressed="false">Evening</button>
+<span>ambientCG PavingStones036 · CC0 · synthetic experiment</span></header>
+<main id="stage"></main><script type="module" src="./lab.ts"></script></body></html>

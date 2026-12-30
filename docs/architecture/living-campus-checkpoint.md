@@ -2318,3 +2318,92 @@ viewed only; their pixels were neither extracted nor uploaded. SHA-256:
 This batch spent zero generations and zero credits. All are experimental,
 unapproved and ineligible for production; no live data or providers were
 used. The comparison is not a golden-room approval request.
+
+#### Alternative asset workflows — one CC0 material benchmark
+
+The art-production investigation did not establish a workflow ready for
+courtyard rollout. A separately built, review-only synthetic benchmark
+compares the prior jittered mesh with an unmodified photographic PBR
+material, [ambientCG PavingStones036](https://ambientcg.com/a/PavingStones036),
+under the same camera, worker, lighting and vegetation. The PBR variant is
+a single 6×4.2-world-unit horizontal plane with 2×1.4 repeats (3 world
+units per map repetition, an experimental choice: the source metadata
+does not specify physical dimensions). It uses the 1024×1024 color,
+OpenGL normal and roughness JPG maps with standard filtered sampling. It
+has no displacement or actual stone edges and is **not pixel art**.
+The benchmark exists to evaluate a different source/material workflow, not
+to introduce third-party photographic pixels into production, where the
+project's pxl/PixelLab source policy still applies.
+
+Compared with the local original garden and campus plates, the benchmark
+has richer surface variation and responds to evening light, but its small
+uniform rectangular blocks, green seams, smooth photographic texture and
+repeated pattern do not match the concept's broad irregular warm stones or
+the pixel-art actor. Mobile reduces it to a fine repetitive pattern. It does
+not address the concept's multi-level geometry, architecture, landscape or
+organic transitions. This is a material test, not a demonstration that all
+CC0 textures or PBR methods fail. No standalone courtyard integration is
+justified by this result.
+
+Matched 1280×800 and 390×800 day/evening captures are in session
+`files/cc0-paving-lab-02/{jitter,pbr}-{day,evening}-{1280,390}.png`.
+The original mesh's desktop `renderer.info.render` reports 82 calls/884
+triangles versus 13/46 for the plane, including common objects and shadow
+passes. They do not measure texture-memory cost, GPU time or whole-scene
+performance, and a flat material is not geometrically equivalent to
+extruded stones. Orbit and lighting are available in the synthetic preview;
+the actor is a fixed sprite, not a selectable worker or harness.
+
+Workflow findings:
+
+- The pinned [pxl](https://github.com/uilianks/pxl) provides reproducible
+  authored sprites, palettes, lint and compositing. It does not itself
+  solve art direction, non-repeating surfaces or matching 3D views; a
+  skilled artist still has to design the assets and scale contract.
+- PixelLab's documented texture tool gives one seamless 2D material, costing
+  10 generations up to 48px or 15 at 64px. Its 18-piece path set offers
+  connected 2D configurations: crisp is 10 generations, and pro costs
+  10–25 depending on size/view. Fixed-angle/isometric outputs bake projection
+  and cannot become orbitable geometry merely by UV mapping; top-down maps
+  can texture 3D ground but need independent geometry for steps, edge
+  silhouette, shadows and navigation. The previous building-kit pilot
+  demonstrated that its illustrated pieces were not reusable 3D modules.
+  No new PixelLab request was made; $0 and zero generations were spent.
+  [Provider terms](https://www.pixellab.ai/termsofservice) describe commercial
+  output use and prohibit training other models without permission; rights
+  still require checking inputs and applicable law.
+- [ambientCG](https://docs.ambientcg.com/license/) publishes CC0 1.0 PBR
+  materials, while [Poly Haven](https://docs.polyhaven.com/en/faq) publishes
+  CC0 models and materials; [Kenney Nature Kit](https://kenney.nl/assets/nature-kit)
+  is a CC0 low-poly 3D option. These are credible sources for benchmark
+  geometry, materials and workflows, not evidence that any particular kit
+  matches the project's style. Verify each asset's license and attribution,
+  record origin/hash and retain project review/eligibility gates. External
+  raster art is not automatically eligible under the current source policy.
+
+Recommended next step is a deliberately authored reference-matched 3D
+sample from a technical artist: a real irregular stone patch and adjoining
+bank with a controlled pixel-scale material and compatible plant clusters,
+exported as meshes with UVs and tested from multiple camera angles and
+lighting conditions. Alternatively, constrain the camera and commission a
+coherent projected tile/prop set, explicitly accepting loss of free orbit
+and view-consistent occlusion. Neither route is proven by this benchmark.
+The concrete blocker is that neither the existing authored/generative tests
+nor this photographic sample has shown a cohesive, style-matched,
+orbit-compatible family at the target scale; this is not proof of a
+fundamental renderer or vendor limitation.
+
+Provenance: ambientCG Paving Stones 036, 1K JPG archive downloaded 2026-12-29,
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); no attribution
+required, credited here. Original archive SHA-256
+`91223aa46aa4275bb30df310fba788d8bfb740f2b1e9796ac0eb9a14f367e9ce`;
+color `065dad4ad95ee74992a6d3cbeb0efb107d3b18a0a3425487bf41452dce12c533`;
+normal GL `7e86034b299d5628bb072c74ed30364dbab5da21f55e17c675ccbef15b209543`;
+roughness `d97ddc1b344edf9e799d5a63b497c5bafabf3afe189bca565bbd155c79f269a1`.
+Files remain in session artifacts, not the asset manifest or production
+tree. `tests/cc0-paving-lab.test.ts` builds the isolated snapshot when given
+`HM_CC0_LAB_SOURCE` and an empty `HM_CC0_LAB_OUTPUT`. Browser request
+interception permits only synthetic local content; local reference images
+were viewed privately and never uploaded. No asset approval, provider
+connection, live state, production integration or golden-room completion is
+implied.
