@@ -12,10 +12,11 @@
     h1 { margin: 0 0 4px; font-size: 18px; }
     p { margin: 0 0 10px; }
     .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-    button { border: 1px solid #c9caa9; border-radius: 3px; padding: 6px 10px; color: #f7eed7; background: #374c3d; font: inherit; cursor: pointer; }
+    button, select { border: 1px solid #c9caa9; border-radius: 3px; padding: 6px 10px; color: #f7eed7; background: #374c3d; font: inherit; cursor: pointer; }
     button[aria-pressed="true"] { background: #e5c27e; border-color: #e5c27e; color: #26332c; }
-    button:focus-visible { outline: 3px solid #f7eed7; outline-offset: 2px; }
-    @media (max-width: 500px) { .panel { top: 8px; left: 8px; max-width: calc(100vw - 16px); padding: 9px 11px; font-size: 12px; } h1 { font-size: 14px; } p { margin-bottom: 6px; } }
+    button:focus-visible, select:focus-visible { outline: 3px solid #f7eed7; outline-offset: 2px; }
+    #selection { margin: 8px 0 0; }
+    @media (max-width: 500px) { .panel { top: 8px; left: 8px; max-width: calc(100vw - 16px); padding: 8px 10px; font-size: 12px; } h1 { font-size: 14px; } p { margin-bottom: 4px; } button { padding: 5px 8px; } }
   </style>
 </head>
 <body>
@@ -25,7 +26,7 @@ FORM: a three-quarter architectural model around a courtyard; concept pack direc
 <main id="stage" aria-label="Interactive experimental campus scene"></main>
 <section class="panel" aria-label="Experiment controls">
   <h1>Living Campus · world experiment</h1>
-  <p>Synthetic scene · review-only art · not approved. Drag to orbit; scroll to zoom.</p>
+  <p>Synthetic scene · review-only art · not approved. Drag to orbit; scroll to zoom; click a worker to select.</p>
   <div class="controls">
     <button type="button" data-light="day" aria-pressed="true">Day</button>
     <button type="button" data-light="golden" aria-pressed="false">Golden hour</button>
@@ -38,6 +39,16 @@ FORM: a three-quarter architectural model around a courtyard; concept pack direc
     <button type="button" data-focus="garden" aria-pressed="false">Garden</button>
     <button type="button" data-focus="studio" aria-pressed="false">Studio</button>
   </div>
+  <div class="controls"><label for="worker-select">Select worker</label>
+    <select id="worker-select">
+      <option value="">None</option>
+      <option value="worker-1">Worker 1</option><option value="worker-2">Worker 2</option>
+      <option value="worker-3">Worker 3</option><option value="worker-4">Worker 4</option>
+      <option value="worker-5">Worker 5</option><option value="worker-6">Worker 6</option>
+      <option value="worker-7">Worker 7</option><option value="walker">Walker</option>
+    </select>
+  </div>
+  <p id="selection" role="status">No worker selected</p>
 </section>
 <script type="module" src="./world.ts"></script>
 </body>

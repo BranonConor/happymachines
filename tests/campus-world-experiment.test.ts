@@ -53,6 +53,11 @@ test("isolated world renders and controls work without provider or production im
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("http://experiment.test/tests/fixtures/campus-world-experiment/index.html");
     await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+    await page.mouse.click(760, 285);
+    assert.match(await page.locator("#selection").innerText(), /worker-7/);
+    await page.getByLabel("Select worker").selectOption("worker-1");
+    assert.match(await page.locator("#selection").innerText(), /worker-1/);
+    await page.getByLabel("Select worker").selectOption("");
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await page.getByRole("button", { name: "Reset view" }).click();

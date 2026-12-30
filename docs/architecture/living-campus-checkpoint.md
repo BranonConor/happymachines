@@ -6,6 +6,42 @@ golden-room approval request.
 
 ## Independent replacement-world study: landscaped massing
 
+### Enclosure and synthetic actor seam
+
+The next standalone snapshot adds side-wall depth, distinct roof extensions,
+an awning and workshop details, and replaces raised planting islands with
+overlapping low patches. Foliage uses upright camera-facing, alpha-tested
+standard-material planes with cutout shadow maps and changes under scene
+lighting; an additional time-dependent ambient fill affects the whole scene,
+not only plants. Tree and plants are the same unapproved candidates, with no
+new generation or spending. On the sampled front view the actors remain
+visible, though the controls obscure part of the workshop; the narrow overview
+is still small and focus views crop surroundings. Despite these changes, roofs,
+path patches and interiors remain simplified and the result is not yet the
+concept's rich, enclosed landscape. The billboard plants still repeat, have
+limited angle fidelity and their shadows require further visual assessment.
+
+The isolated `SyntheticActorAdapter` maps stable caller-supplied IDs to
+sprites, updates poses without replacing identity, supports selecting with a
+raycast or keyboard-accessible selector, and disposes its sprites and
+materials. Its caller owns the texture and synthetic motion. Picking uses the
+nearest scene intersection, not alpha-aware sprite pixels; transparent
+foliage rectangles can therefore interfere, and visibility and picking are
+not guaranteed from every orbit angle. The moving figure follows a simple
+sinusoid, not a route. Tests cover identity, validation, pose, selection,
+opaque occlusion, disposal, one actual-renderer click and the selector. This
+is an experiment-local adapter, **not** connected to real identities,
+simulation, persistence, providers or the application harness.
+
+Desktop/narrow day, golden, evening and focus renders are in session
+`files/campus-world-experiment-14/`. The isolated browser test blocked
+non-fixture network access, and typecheck, world validation, build and the
+24 selected tests passed. Earlier intermittent browser shutdown failures are
+not diagnosed by the current successful run. No asset or golden-room approval
+is implied. The compact experiment controls deliberately use close type
+sizes so the model, not the control panel, remains primary; the automated
+flat-type-hierarchy warning is not a request for display typography here.
+
 The standalone experiment now staggers a larger workshop, a raised taller
 library and a smaller studio around irregular planted islands and a winding
 path. It relocates the existing review tree away from the workshop's default

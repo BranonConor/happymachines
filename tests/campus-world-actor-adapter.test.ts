@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "three";
+import { SyntheticActorAdapter } from "./fixtures/campus-world-experiment/actor-adapter";
+
+test("synthetic adapter preserves identity, updates poses, selects visible actors and disposes", () => {
+  const scene = new THREE.Scene();
+  const texture = new THREE.Texture();
+  const adapter = new SyntheticActorAdapter(scene, texture);
+  const worker = adapter.upsert("worker", { x: 0, y: 0, z: 0 });
+  let materialDisposed = 0;
+  let textureDisposed = 0;
+  worker.material.addEventListener("dispose", () => { materialDisposed++; });
+  texture.addEventListener("dispose", () => { textureDisposed++; });
+  assert.equal(adapter.upsert("worker", { x: 1, y: 0, z: 0 }), worker);
+  assert.equal(worker.position.x, 1);
+  assert.throws(() => adapter.upsert("", { x: 0, y: 0, z: 0 }));
+  assert.throws(() => adapter.upsert("worker", { x: NaN, y: 0, z: 0 }));
+  assert.throws(() => adapter.select("missing"));
+
+  const camera = new THREE.PerspectiveCamera(60, 1, .1, 100);
+  camera.position.set(1, .575, 5);
+  camera.lookAt(1, .575, 0);
+  camera.updateMatrixWorld();
+  scene.updateMatrixWorld(true);
+  const raycaster = new THREE.Raycaster();
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  assert.equal(adapter.pick(raycaster), "worker");
+  assert.equal(adapter.getSelected(), "worker");
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(2, 2, .2), new THREE.MeshBasicMaterial());
+  wall.position.set(1, .575, 2);
+  scene.add(wall);
+  scene.updateMatrixWorld(true);
+  assert.equal(adapter.pick(raycaster), null);
+  adapter.dispose();
+  adapter.dispose();
+  assert.equal(materialDisposed, 1);
+  assert.equal(textureDisposed, 0);
+  assert.equal(scene.children.includes(worker), false);
+  assert.equal(adapter.getSelected(), null);
+  assert.throws(() => adapter.upsert("worker", { x: 0, y: 0, z: 0 }), /disposed/);
+  wall.geometry.dispose();
+  wall.material.dispose();
+  texture.dispose();
+});

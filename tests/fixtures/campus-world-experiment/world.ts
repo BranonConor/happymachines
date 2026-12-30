@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { SyntheticActorAdapter } from "./actor-adapter";
 
 // Standalone visual experiment: no app, provider, persistence, or production scene imports.
 const stage = document.querySelector<HTMLElement>("#stage");
@@ -15,6 +16,7 @@ stage.append(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x536e68);
 const camera = new THREE.OrthographicCamera(-12, 12, 9, -9, .1, 150);
+camera.layers.enable(1);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, .8, 0);
 controls.enableDamping = true;
@@ -33,7 +35,7 @@ function focus(view: keyof typeof views) {
   const selected = views[view];
   controls.target.set(selected.target[0], selected.target[1], selected.target[2]);
   camera.position.copy(controls.target).add(new THREE.Vector3(19, 21, 28));
-  camera.zoom = selected.zoom * (window.innerWidth < 600 && view !== "campus" ? 1.5 : 1);
+  camera.zoom = selected.zoom * (window.innerWidth < 600 && view !== "campus" ? 1.15 : 1);
   controls.update(); camera.updateProjectionMatrix();
   document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.focus === view)));
   document.documentElement.dataset.focus = view;
@@ -42,6 +44,10 @@ function resetCamera() { focus("campus"); }
 resetCamera();
 const hemi = new THREE.HemisphereLight(0xd6e8df, 0x4c5541, 2.0);
 scene.add(hemi);
+// Three.js collects visible lights scene-wide; this is a global fill, not a foliage-only light.
+const foliageFill = new THREE.AmbientLight(0xc0d5aa, 1.15);
+foliageFill.layers.set(1);
+scene.add(foliageFill);
 const sun = new THREE.DirectionalLight(0xffedc4, 3.2);
 sun.position.set(-12, 22, 12);
 sun.castShadow = true;
@@ -80,12 +86,13 @@ function island(x: number, z: number, rx: number, rz: number, height: number, ma
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, height, 12), material);
   mesh.scale.set(rx,1,rz); mesh.position.set(x,height/2,z); mesh.receiveShadow = true; mesh.castShadow = true; scene.add(mesh);
 }
-island(-5,3.8,4,2.4,.22,mats.moss);
-island(5,4.1,3.8,2.3,.22,mats.moss);
-island(-9,-.3,1.3,3,.18,mats.moss);
-island(9,-1,1.1,3,.18,mats.moss);
+// Low, overlapping ground patches replace raised planter-like silhouettes.
+for (const [x,z,rx,rz] of [[-5,3.8,3.2,1.8],[-7,4.2,2.2,1.5],[-3.4,4.4,2,1.3],
+  [5,4.1,2.8,1.7],[7,4.8,2.2,1.4],[3.6,5.1,1.8,1.2],[-9,-.3,1.3,2.5],[9,-1,1,2.5]]) {
+  island(x!,z!,rx!,rz!,.045,mats.moss);
+}
 for (const [x,z,r] of [[-2.8,5.9,1.25],[-1.4,4.7,1.35],[.1,3.4,1.4],[1.3,2,1.45],[2.5,.75,1.35],[4,-.2,1.2],[-1,-1.2,1.3],[-2.8,-1.5,1.3],[-4.5,-1.2,1.25]]) {
-  island(x!,z!,r!,r!*.8,.13,mats.stone);
+  island(x!,z!,r!,r!*.8,.06,mats.stone);
 }
 function pavilion(cx: number, cz: number, w: number, d: number, h: number, floor: THREE.Material) {
   box(cx, .25, cz, w, .5, d, mats.edge);
@@ -109,6 +116,22 @@ studioRoof.rotation.x = .28;
 for (let x=3.8;x<8.7;x+=1.05) box(x,2.8,-1.7,.1,.12,3.9,mats.wood);
 const libraryRoof = box(0,4.28,-7.2,5.9,.18,1.3,mats.roof);
 libraryRoof.rotation.x = -.3;
+// Three different roof profiles and end walls imply enclosed depth behind the cutaway.
+const workshopWing = box(-8.9,2.05,-4.7,.32,3,2.1,mats.wall);
+workshopWing.castShadow = true;
+const wingRoof = box(-8.8,3.68,-4.65,1.35,.17,2.5,mats.roof);
+wingRoof.rotation.z = -.36;
+box(-8.72,2.2,-3.62,.12,1.6,.1,mats.dark);
+box(-8.72,2.2,-4.12,.12,1.6,.1,mats.dark);
+box(2.55,2.0,-6.55,.22,2.9,2.15,mats.wall);
+const libraryUpper = box(-.1,4.62,-7.05,4.6,.16,1.6,mats.roof);
+libraryUpper.rotation.x = .18;
+box(-1.85,3.65,-7.0,.12,1.2,.12,mats.wood);
+box(1.7,3.65,-7.0,.12,1.2,.12,mats.wood);
+box(8.65,1.65,-2.8,.22,2.25,2.0,mats.wall);
+const studioAwning = box(7.7,2.55,-.05,2.0,.12,1.2,mats.roof);
+studioAwning.rotation.x = .22;
+box(8.55,1.55,.35,.14,1.95,.14,mats.dark);
 box(-2.2,3.65,-7.05,.55,1.4,.55,mats.edge);
 for (const x of [-8.85,-7.95,-7.05,-6.15,-5.25,-4.35,-3.45]) box(x,2,-5.62,.06,2.1,.08,mats.dark);
 for (const x of [3.55,4.55,5.55,6.55,7.55,8.55]) box(x,1.8,-3.85,.06,1.7,.08,mats.dark);
@@ -129,6 +152,9 @@ function desk(x: number, z: number) {
   box(x, .93, z+.91, .55, .6, .1, mats.dark);
 }
 desk(-7.3,-4.0); desk(-5.3,-4.0); desk(-7.3,-2.05); desk(-5.3,-2.05);
+table(-3.9,-4.75,1.0,.65);
+box(-3.9,1.15,-4.75,.4,.25,.3,mats.rug);
+box(-8.3,1.08,-2.05,.25,.18,.25,mats.lamp);
 box(6.2,.58,-1.7,3.8,.06,2.4,mats.rug);
 table(6.2,-1.7,2.5,1.05);
 for (const x of [5.05,7.35]) for (const z of [-2.5,-.9]) box(x,.67,z,.52,.45,.52,mats.wood);
@@ -160,6 +186,7 @@ for (const [x,z] of [[-2.5,1.5],[2.5,1.5],[-8,-1],[8,-1],[0,-5]]) {
   const light = new THREE.PointLight(0xffc777, 0, 5, 2); light.position.set(x!,1,z!); scene.add(light); lanterns.push(light);
 }
 const textureLoader = new THREE.TextureLoader();
+const foliage: THREE.Mesh[] = [];
 async function surface(name: string, material: THREE.MeshStandardMaterial, repeat: number) {
   const texture = await textureLoader.loadAsync(new URL(`${name}.png`, document.baseURI).href);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -168,34 +195,37 @@ async function surface(name: string, material: THREE.MeshStandardMaterial, repea
   texture.repeat.set(repeat,repeat);
   material.map = texture; material.color.setHex(0xffffff); material.needsUpdate = true;
 }
-async function sprite(file: string, x: number, y: number, z: number, width: number, height: number) {
+async function plant(file: string, x: number, y: number, z: number, width: number, height: number) {
   const texture = await textureLoader.loadAsync(new URL(file, document.baseURI).href);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter; texture.minFilter = THREE.NearestFilter;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, alphaTest: .5 }));
-  sprite.scale.set(width,height,1); sprite.position.set(x,y+height/2,z); scene.add(sprite); return sprite;
+  const material = new THREE.MeshStandardMaterial({ map: texture, alphaTest: .5, side: THREE.DoubleSide, roughness: 1 });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+  mesh.position.set(x, y + height / 2, z);
+  mesh.layers.enable(1);
+  mesh.castShadow = true;
+  mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: texture, alphaTest: .5, side: THREE.DoubleSide });
+  foliage.push(mesh); scene.add(mesh); return mesh;
 }
 const actors = [[-7.3,-1.05],[-5.3,-1.05],[-7.3,-3.05],[-5.3,-3.05],[5.3,-.6],[7.1,-.6],[0,-4.75]];
-const assets = [sprite("tree.png",-8.1,.2,4.2,4.4,4.4),
-  ...actors.map(([x,z]) => sprite("actor.png",x!, .56,z!, .9,1.15)),
-  sprite("actor.png",0,.14,4.5,.9,1.15),
+const assets = [plant("tree.png",-8.1,.05,4.2,4.4,4.4),
   ...([
     [-9, 4.9, 0], [-8.1, 5.3, 1], [-7.1, 5.5, 3], [-6.0, 5.2, 9], [-5.0, 5.4, 13],
     [-6.6, 3.2, 2], [-5.4, 3.1, 0], [-4.3, 3.2, 1], [-3.1, 3.8, 3],
     [2.4, 5.4, 0], [3.4, 5.9, 3], [4.6, 6.3, 13], [5.9, 6.3, 9], [7, 6.2, 1], [8.2, 6.0, 3],
     [3.5, 3.8, 2], [4.5, 3.2, 0], [7.6, 3.0, 9], [8.8, 3.4, 1],
     [-9, -.3, 9], [-8.7, .8, 1], [8.9, -.4, 0], [8.7, 1.0, 13],
-  ] as const).map(([x,z,index]) => sprite(`landscape-${index}.png`,x, .22,z,1.2,1.2))];
-const walkerIndex = actors.length + 1;
+  ] as const).map(([x,z,index]) => plant(`landscape-${index}.png`,x, .05,z,1.2,1.2))];
 const textures = [surface("world-stone",mats.wall,1)];
 const modes = {
-  day: { sky: 0x536e68, sun: 0xffedc4, sunPower: 3.2, ambient: 2, lamps: 0, emission: .5 },
-  golden: { sky: 0x756d62, sun: 0xffbe77, sunPower: 2.6, ambient: 1.55, lamps: 4, emission: 1.3 },
-  evening: { sky: 0x334b5b, sun: 0x899fcb, sunPower: .8, ambient: .95, lamps: 8, emission: 2.2 },
+  day: { sky: 0x536e68, sun: 0xffedc4, sunPower: 3.2, ambient: 2, foliage: 1.15, lamps: 0, emission: .5 },
+  golden: { sky: 0x756d62, sun: 0xffbe77, sunPower: 2.6, ambient: 1.55, foliage: .95, lamps: 4, emission: 1.3 },
+  evening: { sky: 0x334b5b, sun: 0x899fcb, sunPower: .8, ambient: .95, foliage: .7, lamps: 8, emission: 2.2 },
 };
 function setLight(mode: keyof typeof modes) {
   const m = modes[mode]; scene.background = new THREE.Color(m.sky); sun.color.setHex(m.sun); sun.intensity = m.sunPower;
   hemi.intensity = m.ambient; mats.lamp.emissiveIntensity = m.emission;
+  foliageFill.intensity = m.foliage;
   lanterns.forEach(light => { light.intensity = m.lamps; });
   document.querySelectorAll<HTMLButtonElement>("[data-light]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.light === mode)));
   document.documentElement.dataset.light = mode;
@@ -217,15 +247,40 @@ function resize() {
   camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth,window.innerHeight);
 }
 window.addEventListener("resize", resize); resize(); setLight("day");
-window.addEventListener("pagehide", () => { renderer.setAnimationLoop(null); controls.dispose(); renderer.dispose(); });
-Promise.all([Promise.all(assets), ...textures]).then(([loaded]) => {
-  const walker = loaded[walkerIndex]!;
+let adapter: SyntheticActorAdapter | undefined;
+let sharedActorTexture: THREE.Texture | undefined;
+window.addEventListener("pagehide", () => { renderer.setAnimationLoop(null); adapter?.dispose(); sharedActorTexture?.dispose(); controls.dispose(); renderer.dispose(); });
+Promise.all([Promise.all(assets), Promise.all(textures), textureLoader.loadAsync(new URL("actor.png", document.baseURI).href)]).then(([, , actorTexture]) => {
+  sharedActorTexture = actorTexture;
+  actorTexture.colorSpace = THREE.SRGBColorSpace;
+  actorTexture.magFilter = THREE.NearestFilter; actorTexture.minFilter = THREE.NearestFilter;
+  adapter = new SyntheticActorAdapter(scene, actorTexture);
+  actors.forEach(([x,z], index) => adapter!.upsert(`worker-${index + 1}`, { x: x!, y: .56, z: z! }));
+  adapter.upsert("walker", { x: 0, y: .14, z: 4.5 });
+  const chooser = document.querySelector<HTMLSelectElement>("#worker-select");
+  function showSelection(selected: string | null) {
+    if (chooser) chooser.value = selected ?? "";
+    const status = document.querySelector("#selection");
+    if (status) status.textContent = selected ? `Selected: ${selected} (synthetic)` : "No worker selected";
+  }
+  chooser?.addEventListener("change", () => showSelection(adapter!.select(chooser.value || null)));
+  const raycaster = new THREE.Raycaster();
+  let down: { x: number; y: number } | undefined;
+  renderer.domElement.addEventListener("pointerdown", event => { down = { x: event.clientX, y: event.clientY }; });
+  renderer.domElement.addEventListener("pointerup", event => {
+    if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) { down = undefined; return; }
+    down = undefined;
+    const rect = renderer.domElement.getBoundingClientRect();
+    raycaster.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
+    showSelection(adapter!.pick(raycaster));
+  });
   document.documentElement.dataset.ready = "true";
   let lastFrame = 0;
   renderer.setAnimationLoop(time => {
     if (time - lastFrame < 50) return;
     lastFrame = time;
-    walker.position.x = Math.sin(time/3000)*1.25;
+    adapter!.upsert("walker", { x: Math.sin(time/3000)*1.25, y: .14, z: 4.5 });
+    for (const mesh of foliage) mesh.rotation.y = Math.atan2(camera.position.x - mesh.position.x, camera.position.z - mesh.position.z);
     controls.update(); renderer.render(scene,camera);
   });
 }).catch(error => {
