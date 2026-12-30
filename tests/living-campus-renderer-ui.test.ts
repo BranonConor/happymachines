@@ -13,6 +13,7 @@ const chrome = process.platform === "darwin"
 const evidence = process.env.HM_CAMPUS_STAGE_DIRECTORY;
 const proposalEvidence = process.env.HM_CAMPUS_PROPOSAL_DIRECTORY;
 const transitionEvidence = process.env.HM_CAMPUS_TRANSITION_DIRECTORY;
+const groundedEvidence = process.env.HM_CAMPUS_GROUNDED_DIRECTORY;
 
 async function installRoutes(context: BrowserContext, output: string) {
   await context.route("**/*", async route => {
@@ -44,6 +45,47 @@ async function clickSyntheticWorker(page: Page) {
   }
   assert.fail("the visible worker could not be picked");
 }
+
+test("grounded marker alternative renders and picks a synthetic actor after art replacement", {
+  skip: !groundedEvidence ? "Set HM_CAMPUS_GROUNDED_DIRECTORY to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+}, async () => {
+  assert.ok(groundedEvidence);
+  const output = await mkdtemp(join(tmpdir(), "happymachines-grounded-markers-"));
+  let browser: Browser | undefined;
+  try {
+    await build({
+      configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
+    });
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&grounded-markers=1&view=engineering&hour=8&transition-route=1&motion=still");
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      for (const fraction of [0, .5, 1]) {
+        await page.evaluate(value => window.campusStage.sampleMarkerPass(value), fraction);
+        await page.waitForTimeout(300);
+        await clickSyntheticWorker(page);
+        await page.screenshot({ path: join(groundedEvidence, `markers-${width}-${fraction}.png`) });
+      }
+      assert.equal(await page.evaluate(() => window.campusStage.replaceWithTallArt()), true);
+      await page.waitForTimeout(300);
+      await clickSyntheticWorker(page);
+      await page.screenshot({ path: join(groundedEvidence, `markers-${width}-tall-replacement.png`) });
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
 
 test("actual campus rear transition renders with synthetic occupied and walking views", {
   skip: !transitionEvidence ? "Set HM_CAMPUS_TRANSITION_DIRECTORY to an existing evidence directory" :

@@ -6,6 +6,48 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Grounded-marker alternative to headroom
+
+The renderer and router do not share an actor-height contract. Character
+definition and authored-art validators accept any positive finite height
+and finite vertical offset, and the renderer can replace art directly
+with `setAgentCharacterArt`. Definition changes load asynchronously.
+The live simulation computes routes from the environment and destination,
+not the active renderer art; it does not invalidate an in-flight route
+when art changes. Existing motion can add bob and tilt. A fixed headroom
+threshold would therefore either permit clipping or reject previously
+valid art. No clamp, height exemption, route change or new clearance
+contract was introduced.
+
+An isolated `createWorld` fixture instead places two separate solid
+multi-piece markers beside the opening. The clear passage between them
+requires no overhead at any height. Validation and navigation treat each
+marker as its own conservative footprint; combining the pieces in a single
+fixture closes the route with its enclosing footprint. Unit tests cover
+solid markers, rotated multi-piece bounding, heights at and above an
+example character height, permitted oversized definitions and art,
+unchanged legacy routes, and existing room/connector checks. These are
+tests of current conservative behavior, not red/green evidence of a
+height-aware implementation.
+
+In the isolated actual-campus renderer, a synthetic worker was sampled at
+three positions between the markers and picked at desktop and narrow
+widths. Direct replacement with a three-unit-tall synthetic art instance
+was also picked, with a freshly calculated route unchanged. This does not
+test live route invalidation or prove every actor, angle or occlusion.
+See `files/campus-markers-35/markers-1280-0.5.png` and
+`files/campus-markers-35/markers-390-tall-replacement.png`. These markers
+are **test-only**, not a production composition or approval request.
+
+The concrete safe route to a real-room draft is an open-sky composition
+using separate grounded objects outside navigable paths, with actual-room
+layout, visibility, navigation and visual review; these placeholder markers
+are not themselves a pavilion design. Supporting walkable overheads later
+requires synchronizing character/art extents and motion with routing,
+including asynchronous replacement and rerouting occupied paths, without
+silently rejecting or resizing existing characters. Exterior geometry
+placement remains bounded by the original room.
+
 ### Wider ground and collision investigation
 
 The actual opt-in engineering transition now extends from x=3.8..8.8,

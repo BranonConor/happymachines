@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { environmentFloorObstacleBounds, LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, rearTransitionGroundBounds,
+import { environmentFloorObstacleBounds, geometryPlacementBounds, LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, rearTransitionGroundBounds,
   validateEnvironmentDefinition, workstationApproachPoint, type WorldEnvironmentDefinition } from "../agent-inc/game/environment-content.js";
 import { environmentNavigationIssues, routeThroughEnvironment } from "../agent-inc/game/live-layout.js";
+import { withGroundedTransitionMarkers } from "./fixtures/grounded-transition-markers.js";
+import { characterDefinitionById, LIVE_COWORKER_CHARACTER, validateCharacterDefinition } from "../agent-inc/game/character-content.js";
+import { validateAuthoredCharacterArt } from "../agent-inc/game/authored-character-art.js";
 
 async function fixture(): Promise<WorldEnvironmentDefinition> {
   const content = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
@@ -148,4 +151,58 @@ test("composed ground and overhead pieces currently retain conservative collisio
   ]) assert.ok(obstacles.some(obstacle => JSON.stringify(obstacle) === JSON.stringify(expected)));
   const route = routeThroughEnvironment({ x: .3, z: -4.7 }, { x: 1.7, z: -3.3 }, environment);
   assert.ok(route === null || route.length > 0, "ground-level obstacle cannot be crossed directly");
+});
+
+test("separately grounded markers keep a route open without a headroom exemption", async () => {
+  const source = await fixture();
+  const environment = withGroundedTransitionMarkers(source);
+  const from = { x: 6.3, z: -5.7 }, to = { x: 6.3, z: -4.8 };
+  assert.deepEqual(routeThroughEnvironment(from, to, environment), []);
+  const blockers = environmentFloorObstacleBounds(environment);
+  for (const x of [5.25, 7.85]) {
+    assert.ok(blockers.some(rect => x > rect.minX && x < rect.maxX && -5.25 > rect.minZ && -5.25 < rect.maxZ));
+    const across = routeThroughEnvironment({ x, z: -5.7 }, { x, z: -4.8 }, environment);
+    assert.ok(across === null || across.length > 0, `marker at ${x} must block the direct segment`);
+  }
+  assert.deepEqual(environmentNavigationIssues(environment), []);
+  const joined = structuredClone(environment);
+  const markers = joined.geometryPlacements.filter(item => item.id.startsWith("test-transition-marker-"));
+  joined.geometryPlacements = [...joined.geometryPlacements.filter(item => !item.id.startsWith("test-transition-marker-")), {
+    id: "joined-markers", position: [6.55, 0, -5.25], pieces: markers.flatMap(marker => marker.pieces.map(piece => ({
+      ...piece, offset: [marker.position[0] - 6.55 + piece.offset[0], piece.offset[1], piece.offset[2]] as const,
+    }))),
+  }];
+  const joinedRoute = routeThroughEnvironment(from, to, joined);
+  assert.ok(joinedRoute === null || joinedRoute.length > 0, "joining pieces in one fixture closes the passage conservatively");
+  assert.equal(source.geometryPlacements.some(item => item.id.startsWith("test-transition-marker-")), false);
+});
+
+test("existing character validation allows taller cutouts without changing conservative routes", async () => {
+  const tall = structuredClone(LIVE_COWORKER_CHARACTER);
+  tall.render.height = 10;
+  tall.render.y = 5;
+  assert.doesNotThrow(() => validateCharacterDefinition(tall));
+  const art = structuredClone(characterDefinitionById("happymachines.studio-copper").spriteArt!);
+  art.render.height = 10;
+  art.render.y = 5;
+  assert.doesNotThrow(() => validateAuthoredCharacterArt(art));
+  const environment = withGroundedTransitionMarkers(await fixture());
+  const from = { x: 6.3, z: -5.7 }, to = { x: 6.3, z: -4.8 };
+  assert.deepEqual(routeThroughEnvironment(from, to, environment), []);
+});
+
+test("rotated multi-piece fixtures remain solid at and above character-height boundaries", async () => {
+  const environment = await fixture();
+  for (const bottom of [1.32, 1.33, 100]) {
+    const placement = { id: "boundary-fixture", position: [1, 0, -4] as const, rotationDegrees: 90 as const,
+      pieces: [
+        { offset: [-1, bottom + .1, 0] as const, size: [.4, .2, .4] as const, color: 0 },
+        { offset: [1, .5, 0] as const, size: [.4, 1, .4] as const, color: 0 },
+      ] };
+    environment.geometryPlacements = [placement];
+    const bounds = geometryPlacementBounds(placement);
+    assert.ok(bounds.minZ < -4.9 && bounds.maxZ > -3.1);
+    assert.ok(environmentFloorObstacleBounds(environment).some(item =>
+      item.minX === bounds.minX && item.maxX === bounds.maxX && item.minZ === bounds.minZ && item.maxZ === bounds.maxZ));
+  }
 });

@@ -6,6 +6,9 @@ import { livingCampusDraft } from "./living-campus-draft";
 import { campusSpatialProposal } from "./campus-spatial-proposals";
 import { engineeringPavilionSlice } from "./engineering-pavilion-slice";
 import campusContent from "../../agent-inc/game/environments/happymachines.campus.json";
+import { withGroundedTransitionMarkers } from "./grounded-transition-markers";
+import { characterDefinitionById } from "../../agent-inc/game/character-content";
+import { loadAuthoredCharacterArt } from "../../agent-inc/game/authored-character-art";
 
 declare global {
   interface Window {
@@ -19,8 +22,10 @@ declare global {
       setTilt: (amount: number) => void;
       fitCampus: () => void;
       sampleRoute: (fraction: number) => void;
+      sampleMarkerPass: (fraction: number) => void;
       sampleWorker: (index: number) => void;
       showSample: (show: boolean) => void;
+      replaceWithTallArt: () => Promise<boolean>;
     };
   }
 }
@@ -46,13 +51,14 @@ if (proposal === "actual-ground-before") {
 if (parameters.get("view") === "exterior") {
   draft.camera.position = [0, 18, -26];
 }
+const selectedDraft = parameters.get("grounded-markers") === "1" ? withGroundedTransitionMarkers(draft) : draft;
 const environment = parameters.get("neutral") === "1" ? {
-  ...draft,
-  daylight: draft.daylight.map(frame => ({
+  ...selectedDraft,
+  daylight: selectedDraft.daylight.map(frame => ({
     ...frame, sun: 1.2, ambient: 1.2, lamp: 0.25, warmth: 0.15,
     sunColor: 0xffffff, skyColor: 0xffffff, bounceColor: 0xffffff,
   })),
-} : draft;
+} : selectedDraft;
 if (proposal === "pavilion-slice" && parameters.get("roof") === "none") environment.spatialLayout!.overheads = [];
 const scene = createLiveWorldScene(environment, clock);
 const slot = 5;
@@ -130,8 +136,25 @@ window.campusStage = {
   setTilt: amount => world.setCameraTilt(amount),
   fitCampus: () => world.fitCampus(),
   sampleRoute,
+  sampleMarkerPass: fraction => {
+    if (parameters.get("grounded-markers") !== "1" || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) {
+      throw new RangeError("Marker passage sample requires a fraction between zero and one");
+    }
+    Object.assign(agent, { x: 6.3, z: -5.7 + fraction * .9, state: "walking", target: { x: 6.3, z: -4.8 } });
+    sampleSlot = slot;
+    scene.activeAgentSlots = [slot];
+    world.capturePositions();
+  },
   sampleWorker,
   showSample: show => { scene.activeAgentSlots = show ? [sampleSlot] : []; },
+  replaceWithTallArt: async () => {
+    const definition = characterDefinitionById("happymachines.studio-copper").spriteArt;
+    if (!definition) throw new Error("Synthetic character art is missing");
+    const replacement = await loadAuthoredCharacterArt(definition);
+    replacement.render = { ...replacement.render, height: 3, y: 1.5 };
+    world.setAgentCharacterArt(slot, replacement);
+    return JSON.stringify(routeThroughEnvironment(start, destination, environment)) === JSON.stringify(route);
+  },
 };
 async function startStage() {
   if (!empty) await Promise.all(occupiedSlots.map(index => world.setAgentCharacterDefinition(index, "happymachines.studio-copper")));
