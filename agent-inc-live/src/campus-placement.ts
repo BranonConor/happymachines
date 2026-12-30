@@ -1,4 +1,7 @@
 import { inferredOrganizationProfile, isDepartmentId, type CompanyCapability, type DepartmentId } from "../../shared/company-organization";
+import type { WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
+
+export const COMPANY_CAMPUS_ID = "happymachines.company-campus";
 
 /** Presentation destinations, not saved desk assignments or execution permissions. */
 export type CampusSeat = {
@@ -40,6 +43,29 @@ export function campusResidentsFromRoom(room: CampusRoomSnapshot): CampusResiden
       homeDepartmentId: persona ? inferredOrganizationProfile(persona).departmentId : undefined,
     }];
   });
+}
+
+/** Translate durable agent slots to physical scene slots for this campus only. */
+export function companyCampusSlots(room: CampusRoomSnapshot, environment: WorldEnvironmentDefinition): Map<string, number> {
+  if (environment.id !== COMPANY_CAMPUS_ID || !environment.campus) {
+    throw new Error("Company campus seat mapping requires the company campus environment.");
+  }
+  const zoneByDesk = new Map(environment.campus.zones.flatMap(zone =>
+    zone.workstationIds.map(id => [id, zone] as const)));
+  const seats: CampusSeat[] = environment.desks.map(desk => {
+    const zone = zoneByDesk.get(desk.id);
+    if (!zone) throw new Error(`Campus desk ${desk.id} has no zone.`);
+    return { id: desk.id, ceoOnly: zone.id === "ceo-office",
+      departmentId: zone.id === "ceo-office" ? undefined : zone.departmentIds[0] };
+  });
+  const result = placeCampusResidents(campusResidentsFromRoom(room), seats, room.ceoAgentId);
+  if (result.unplaced.length) throw new Error(`Company campus has no seat for ${result.unplaced.length} active agent(s).`);
+  const slotBySeat = new Map(environment.desks.map(desk => [desk.id, desk.slot]));
+  return new Map(result.placed.map(item => {
+    const slot = slotBySeat.get(item.seatId);
+    if (slot === undefined) throw new Error(`Campus seat ${item.seatId} has no scene slot.`);
+    return [item.agentId, slot];
+  }));
 }
 
 /**

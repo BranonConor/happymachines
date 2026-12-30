@@ -41,6 +41,18 @@
 .campus-zone strong, .campus-zone small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .campus-zone strong { font-size: .72rem; }
 .campus-zone small { color: var(--muted-foreground); font-size: .62rem; font-weight: 450; }
+.company-campus-navigation .campus-zone-list {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 5px;
+}
+.company-campus-navigation .campus-zone { flex: 0 0 136px; }
+.company-campus-world .keyboard-agent-target { width: 32px; height: 40px; }
+.company-campus-world .keyboard-agent-target:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
 .live-shell .world-host.context-lost::after { content: none; }
 .live-shell .identity, .live-shell .top-stats {
   box-sizing: border-box;

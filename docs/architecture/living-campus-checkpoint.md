@@ -2589,3 +2589,39 @@ plus matching terrain and architecture. This experiment establishes
 neither that all 2.5D workflows fail nor that the current generated kit
 is sufficient. No live state, provider, pathfinding or harness
 integration, asset approval, or golden-room approval is implied.
+
+## 2026-12-30: Company courtyard integration draft
+
+The opt-in Company courtyard expands the earlier frontal courtyard
+direction into six department suites and a separate CEO office. It uses
+existing eligible assets and authored geometry, not the earlier fixture's
+review-only furniture. The office remains the default. This is a functional
+draft, not a golden-room or art approval; its buildings and landscaping are
+simple, and the complete overview is small on a narrow screen.
+
+The live app projects the designated `ceoAgentId` to the CEO workspace
+and other active agents to their inferred home department, without
+changing saved desk indices or using capabilities as access rights. Stable
+ID ordering resolves competition for a suite; overflow uses another
+available non-CEO station. Seventeen physical stations leave capacity for
+all sixteen supported agents even when the CEO seat is empty. The extra
+station does not raise the harness agent limit. Saved desk changes and
+department-driven visual placement are distinct and the workspace popover
+explains that distinction. No scene operation schedules work or grants
+access.
+
+`tests/company-campus.test.ts` checks zone connectivity, capacity and
+mapping, while `tests/company-campus-ui.test.ts` exercises the built app
+with synthetic room updates, CEO reassignment, reconnect, pointer picking,
+keyboard selection, saved-desk mutation payloads and zone focus at desktop
+and narrow widths. Session
+`files/company-campus-review/` contains actual-app day/evening screenshots.
+The independently served preview is read-only and uses synthetic data;
+no provider or live user state was accessed. Headless measurements are not
+a supported-machine benchmark: startup long tasks reached 493 ms at
+1280×800 and 441 ms at 390×740, while the subsequent sampled RAF p95 was
+16.8 ms in each case with reduced motion. The prior drawer-freeze report
+remains unconfirmed. A concurrent regression run observed longer startup
+tasks and a 50 ms desktop RAF p95, underscoring that these measurements
+are variable, not a performance guarantee. No generation, spending, asset promotion or user
+visual approval is implied.
