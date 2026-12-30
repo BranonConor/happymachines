@@ -751,6 +751,25 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "campus-courtyard-grass-pilot-01",
+    "file": "candidates/plants/campus-courtyard-grass-pilot-01.png",
+    "width": 128,
+    "height": 128,
+    "category": "plants",
+    "status": "review candidate; not approved for scene use",
+    "source": "Pixel Lab",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "a70063b2994a77c190cd1ee20e9092b83a61d51a9646b9a783f0cfe73ade6145",
+    "provenance": {
+      "tool": "Pixel Lab",
+      "parameters": "object 4beba699-369a-4b5f-86a8-864bba9da3e9; frame 0 of 4; 128x128; sidescroller; 10 generations; text-only, no reference images; palette #153428 #1c412c #234d31 #526052 #4fa03b #7ba965 #393537 #5b462f #6f483a #917051 #af967d #d4be9d #f3e6c2; item: Low asymmetrical tuft of olive and sage ornamental grasses with a few pale seedheads, isolated transparent background, no pot, no floor or shadow.",
+      "jobId": "13ddf1f0-df15-4b36-97a5-5639a7bbab33",
+      "prompt": "Original HD-2D garden prop, a single low airy planting clump for a coastal modern studio courtyard. Low oblique front view, neutral daylight, chunky deliberate pixel clusters, selective tinted outline, restrained shading. Transparent background, one isolated object only, no floor, cast shadow, text, people, pots, lights, buildings, or full scene. The clump must be lower than a 48px coworker's waist so staff remain visible. Use muted olive, sage and warm stone palette.",
+      "createdAt": "2026-12-30T02:39:11.639Z"
+    }
+  },
+  {
     "id": "campus-courtyard-grove-review-01",
     "file": "candidates/plants/campus-courtyard-grove-review-01.png",
     "width": 128,

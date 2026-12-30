@@ -1323,6 +1323,34 @@ No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
 # Engineering courtyard study (unapproved, synthetic)
 
+### Low planting pilot and revised study
+
+The previous wider study remains the baseline in `files/campus-court-study-37/`;
+the revised eligible-geometry-only study is `files/campus-court-study-38/`.
+The six desks are staggered, the rear planter is wider, and the two existing
+visible entrance sources have greater reach. Sampled routes and picking were
+checked at desktop/narrow and 08:00, 18:00 and 20:00. The view still reads as
+desk rows with a mostly empty slab; the far court remains dark. The shared
+validator currently requires local light positions inside the original room,
+so exterior light placement was rejected rather than bypassing that boundary.
+This synthetic layout is not transferred to the selectable room.
+
+One text-only PixelLab request cost 10 subscription generations and returned
+four 128x128 planting variants. Frame 0 is staged as
+`campus-courtyard-grass-pilot-01`, **not scene-eligible**. Its exact prompts,
+palette, IDs, SHA-256, provisional anchor and unresolved QA appear in
+`public/assets/hd2d/happymachines-assets/prompts.md` and the manifest.
+The raw four frames are in `files/courtyard-plant-pilot-38/`; comparisons
+using shared sprite materials and lighting are in `files/campus-asset-fit-38/`.
+That comparison is not `createWorld`, and the candidate is not in the real
+room or the synthetic room. It is visibly very small at the tested scale and
+dark at night; 150 lint color warnings and two detached alpha components
+remain. It is not ready for an asset approval request. The existing room
+loader rejects review-only sprites; no guard was weakened to force a preview.
+The remaining work is a legitimate isolated actual-renderer review interface
+with explicit candidate boundaries and a validated exterior-light model, then
+an integrated landscape composition with tested sightlines and routes.
+
 The actual campus can be loaded into a non-selectable `createWorld` study with
 a deeper owned rear ground, a full-width engineering opening, separated side
 structures, two light sources and six staggered workstations. This changes

@@ -114,8 +114,9 @@ test("isolated asset fit evidence uses the shared world lighting and camera", {
       const contentType = ({ ".html": "text/html", ".js": "text/javascript", ".png": "image/png" } as Record<string, string>)[extname(file)];
       return route.fulfill({ contentType: contentType ?? "application/octet-stream", body: await readFile(file) });
     });
-    for (const set of ["tree", "architecture"]) {
+    for (const set of ["tree", "architecture", "grass"]) {
       for (const view of ["overview", "close"]) {
+        await page.setViewportSize({ width: 1280, height: 800 });
         for (const hour of [8, 16, 20]) {
           await page.goto(`http://campus.test/tests/fixtures/campus-asset-fit.html?set=${set}&view=${view}&hour=${hour}`);
           await page.waitForFunction(() => document.documentElement.dataset.ready === "true" || !!document.documentElement.dataset.error,
@@ -140,6 +141,14 @@ test("isolated asset fit evidence uses the shared world lighting and camera", {
               `review-frame bounding spans or depths do not meet: ${JSON.stringify(joins)}`);
             await page.screenshot({ path: join(evidence, `composition-${hour}-${width}.png`) });
           }
+        }
+        await page.setViewportSize({ width: 390, height: 800 });
+        for (const hour of [8, 20]) {
+          await page.goto(`http://campus.test/tests/fixtures/campus-asset-fit.html?set=grass&view=close&hour=${hour}`);
+          await page.waitForFunction(() => document.documentElement.dataset.ready === "true" || !!document.documentElement.dataset.error,
+            undefined, { timeout: 30_000 });
+          assert.equal(await page.locator("html").getAttribute("data-error"), null);
+          await page.screenshot({ path: join(evidence, `grass-close-${hour}-390.png`) });
         }
       }
     }

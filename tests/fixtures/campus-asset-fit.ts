@@ -11,12 +11,13 @@ const params = new URLSearchParams(location.search);
 const hour = Number(params.get("hour") ?? "16");
 const close = params.get("view") === "close";
 const architecture = params.get("set") === "architecture";
+const grass = params.get("set") === "grass";
 const composition = params.get("set") === "composition";
 const treeReview = params.get("set") === "tree-motion";
-if (architecture || composition || treeReview) {
+if (architecture || composition || treeReview || grass) {
   const header = document.querySelector("header");
   if (!header) throw new Error("Missing review label.");
-  header.textContent = composition || treeReview
+  header.textContent = grass ? "ISOLATED ASSET REVIEW · grass candidate · not a room or approval" : composition || treeReview
     ? "ISOLATED CONCEPT STUDY · review-only assets · not a room or approval"
     : "ISOLATED REVIEW · not a room or approval | Left to right: screen, pier, window, planter · approved character and desk";
 }
@@ -155,7 +156,9 @@ const assets = composition || treeReview ? [
   sprite("candidates/architecture/campus-architecture-window-pilot-01.png", 128, 128, [64, 114], 2.2, 1.6),
   sprite("candidates/architecture/campus-architecture-planter-pilot-01.png", 128, 128, [64, 114], 2.2, 4.3),
 ] : [
-  sprite("candidates/plants/campus-pixellab-landmark-tree-review-01.png", 128, 128, [64, 115], 3.2, -2.3),
+  grass
+    ? sprite("candidates/plants/campus-courtyard-grass-pilot-01.png", 128, 128, [64, 117], 1.2, -2.3)
+    : sprite("candidates/plants/campus-pixellab-landmark-tree-review-01.png", 128, 128, [64, 115], 3.2, -2.3),
   sprite("plants/office-monstera-01.png", 109, 117, [54.5, 114], 1.52, 2.3),
 ];
 void Promise.all([

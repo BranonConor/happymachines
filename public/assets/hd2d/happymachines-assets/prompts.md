@@ -1,5 +1,28 @@
 # Prompt set
 
+## PixelLab courtyard grass — review candidate, not scene-eligible
+
+Generated 2026-12-29 in a text-only request, with no reference image or
+private data. The manifest contains the exact prompt, item prompt and
+palette. Object `4beba699-369a-4b5f-86a8-864bba9da3e9`, job
+`13ddf1f0-df15-4b36-97a5-5639a7bbab33`, returned four 128x128 candidates
+for 10 subscription generations. Frame 0 is unchanged, SHA-256
+`a70063b2994a77c190cd1ee20e9092b83a61d51a9646b9a783f0cfe73ade6145`.
+Its requested 13-color palette is the same palette sampled from approved
+Copper art, completion cue and Studio oak desk for the tree pilot below.
+The user's explicit environmental-art exception permits this PixelLab trial;
+it does not approve any candidate.
+
+The alpha bounds are `[10,40,119,117]` (exclusive right/bottom), with binary
+alpha and zero opaque off-palette pixels. The isolated review uses a
+provisional `[64,117]` ground anchor and 1.2-unit canvas height; neither is
+approved or room-validated. There are three 8-connected alpha components,
+of 4,458, 6 and 2 pixels. pxl trace measured 100% fidelity but lint flagged
+150 isolated low-contrast color pixels. No automated pixel changes were made;
+the detached alpha and lint warnings remain unresolved. The isolated
+shared-material comparison is not `createWorld`, and real placement,
+continuous visibility and picking are not established. Do not promote.
+
 ## PixelLab campus landmark tree — review candidate, not scene-eligible
 
 The manifest records the exact prompt, job and parameters. Generated on

@@ -11,8 +11,8 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition): World
     !item.id.startsWith("open-court-pier-") && item.id !== "open-court-lantern");
   environment.localLights = environment.localLights.filter(item => item.id !== "open-court-lantern-light");
   const deskPositions = new Map<number, [number, number]>([
-    [5, [4.65, -.55]], [7, [6.45, -.25]], [9, [8.2, -.55]],
-    [11, [4.65, 2.15]], [13, [6.45, 2.45]], [15, [8.2, 2.15]],
+    [5, [4.65, -.8]], [7, [6.45, -.25]], [9, [8.2, -.8]],
+    [11, [4.65, 1.9]], [13, [6.45, 2.45]], [15, [8.2, 1.9]],
   ]);
   environment.desks = environment.desks.map(desk => {
     const position = deskPositions.get(desk.slot);
@@ -23,7 +23,7 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition): World
       id: `court-study-side-${index}`, groundOwnerId: transition.id, position: [x, 0, -8.6] as const,
       pieces: [
         { offset: [0, .13, 0] as const, size: [.5, .26, 2.5] as const, color: 0xb6a78f },
-        { offset: [0, .4, 0] as const, size: [.42, .3, 2.38] as const, color: 0x77836d },
+        { offset: [0, .4, 0] as const, size: [.42, .3, 2.38] as const, color: 0x536d59 },
         { offset: [0, .88, -.95] as const, size: [.2, 1.7, .2] as const, color: 0x3e4945 },
         { offset: [0, .88, .95] as const, size: [.2, 1.7, .2] as const, color: 0x3e4945 },
         { offset: [0, 1.78, 0] as const, size: [.34, .12, 2.1] as const, color: 0x57483c },
@@ -32,9 +32,9 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition): World
     {
       id: "court-study-garden-seat", groundOwnerId: transition.id, position: [6.25, 0, -9.83],
       pieces: [
-        { offset: [0, .25, 0], size: [1.45, .5, .62], color: 0xa6977f },
-        { offset: [0, .53, 0], size: [1.52, .08, .68], color: 0xd0bea0 },
-        { offset: [0, .64, 0], size: [.8, .14, .4], color: 0x718475 },
+        { offset: [0, .25, 0], size: [2.4, .5, .62], color: 0xa6977f },
+        { offset: [0, .53, 0], size: [2.48, .08, .68], color: 0xd0bea0 },
+        { offset: [0, .64, 0], size: [1.9, .14, .4], color: 0x718475 },
       ],
     },
     ...[4.65, 8].map((x, index) => ({
@@ -48,7 +48,7 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition): World
   ];
   environment.localLights = [...environment.localLights, ...[4.65, 8].map((x, index) => ({
     id: `court-study-light-${index}`, position: [x, .78, -6.25] as const,
-    color: 0xffc885, intensity: 1, distance: 4, decay: 2, nightBoost: 2,
+    color: 0xffc885, intensity: 1.4, distance: 6, decay: 2, nightBoost: 2,
   }))];
   validateEnvironmentDefinition(environment);
   return environment;
