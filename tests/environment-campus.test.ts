@@ -19,7 +19,7 @@ test("campus shared content and non-engineering stations match the pre-pavilion 
   assert.deepEqual(rearTransitions, [{
     id: "engineering-courtyard", ownerZoneId: "engineering-studio",
     opening: { minX: 5.7, maxX: 7.45 },
-    ground: { minX: 5.4, maxX: 7.7, minZ: -9, maxZ: -6.4 }, groundColor: 12168593,
+    ground: { minX: 3.8, maxX: 8.8, minZ: -9, maxZ: -6.4 }, groundColor: 12168593,
   }]);
   assert.deepEqual(shared.wall.windowCenters, [-6.4, -2.05, 2.05]);
   shared.wall.windowCenters = [-6.4, -2.05, 2.05, 6.4];

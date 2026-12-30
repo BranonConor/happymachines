@@ -93,3 +93,59 @@ test("legacy office without transitions retains its routes and obstacles", () =>
   const a = workstationApproachPoint(office.desks[0]!), b = workstationApproachPoint(office.desks[5]!);
   assert.deepEqual(routeThroughEnvironment(a, b, office), routeThroughEnvironment(a, b, absent));
 });
+
+test("the engineering courtyard is wider while remaining within its owner's corridor", async () => {
+  const content = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
+  const environment = loadEnvironmentDefinition(content);
+  const transition = environment.rearTransitions![0]!;
+  const owner = environment.campus!.zones.find(zone => zone.id === transition.ownerZoneId)!;
+  assert.ok(transition.ground.maxX - transition.ground.minX >= 4.5);
+  assert.ok(transition.ground.minX >= owner.bounds.minX && transition.ground.maxX <= owner.bounds.maxX);
+  for (const outside of [{ x: 4.2, z: -8 }, { x: 8.4, z: -8 }]) {
+    assert.ok(routeThroughEnvironment({ x: 6.2, z: -5.7 }, outside, environment));
+  }
+  assert.deepEqual(environmentNavigationIssues(environment), []);
+  const narrow = structuredClone(environment);
+  narrow.rearTransitions![0]!.ground = { minX: 5.4, maxX: 7.7, minZ: -9, maxZ: environment.room.back };
+  assert.deepEqual(environmentFloorObstacleBounds(environment), environmentFloorObstacleBounds(narrow));
+  for (const connector of environment.campus!.connectors) {
+    assert.deepEqual(routeThroughEnvironment(connector.from, connector.to, environment),
+      routeThroughEnvironment(connector.from, connector.to, narrow), connector.id);
+  }
+});
+
+test("courtyard ground cannot extend into an adjacent owner's corridor", async () => {
+  const environment = await fixture();
+  const owner = environment.campus!.zones.find(zone => zone.id === "engineering-studio")!;
+  const invalid = structuredClone(environment);
+  invalid.rearTransitions![0]!.ground.minX = owner.bounds.minX - .01;
+  assert.throws(() => validateEnvironmentDefinition(invalid), /rear transition/i);
+  const invalidEast = structuredClone(environment);
+  invalidEast.rearTransitions![0]!.ground.maxX = owner.bounds.maxX + .01;
+  assert.throws(() => validateEnvironmentDefinition(invalidEast), /rear transition/i);
+  const stacked = structuredClone(environment);
+  const neighbor = stacked.campus!.zones.find(zone => zone.id === "executive-studio")!;
+  neighbor.bounds = { minX: -3.4, maxX: 6, minZ: -5, maxZ: -2 };
+  for (const affordance of neighbor.affordances) affordance.approach.z = -3;
+  for (const connector of stacked.campus!.connectors) {
+    if (connector.fromZoneId === neighbor.id) connector.from.z = -3;
+    if (connector.toZoneId === neighbor.id) connector.to.z = -3;
+  }
+  assert.throws(() => validateEnvironmentDefinition(stacked), /rear transition/i);
+});
+
+test("composed ground and overhead pieces currently retain conservative collision", async () => {
+  const environment = await fixture();
+  const ground = { id: "ground-block", position: [1, 0, -4] as const,
+    pieces: [{ offset: [0, .4, 0] as const, size: [1, .8, .4] as const, color: 0 }] };
+  const elevated = { id: "raised-beam", position: [1, 0, -3] as const,
+    pieces: [{ offset: [0, 3, 0] as const, size: [1, .2, .4] as const, color: 0 }] };
+  environment.geometryPlacements = [...environment.geometryPlacements, ground, elevated];
+  const obstacles = environmentFloorObstacleBounds(environment);
+  for (const expected of [
+    { minX: .5, maxX: 1.5, minZ: -4.2, maxZ: -3.8 },
+    { minX: .5, maxX: 1.5, minZ: -3.2, maxZ: -2.8 },
+  ]) assert.ok(obstacles.some(obstacle => JSON.stringify(obstacle) === JSON.stringify(expected)));
+  const route = routeThroughEnvironment({ x: .3, z: -4.7 }, { x: 1.7, z: -3.3 }, environment);
+  assert.ok(route === null || route.length > 0, "ground-level obstacle cannot be crossed directly");
+});

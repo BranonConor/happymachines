@@ -6,6 +6,38 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Wider ground and collision investigation
+
+The actual opt-in engineering transition now extends from x=3.8..8.8,
+z=-9..-6.4 (previously x=5.4..7.7). Validation confines each transition
+to its owner's rearward x corridor and rejects projections into another
+zone's corridor; this conservative rule does not support stacked owners.
+The opening and solid rear wall are unchanged. Existing ground unions and
+route logic serve the extension; tests cover both new outer destinations,
+solid wall blocking, existing connector paths and legacy behavior.
+
+The route from x=4.2, z=-8 is sampled with picking in isolated actual
+`createWorld` at desktop/narrow, morning/evening. The supported front
+camera hides most added ground behind the rear wall; passing a picking test
+does not establish that the actor is visually legible. Diagnostic
+rear-facing fixture screenshots compare the narrow and wider ground at
+`files/campus-ground-34/actual-ground-before-exterior-8-1280.png` and
+`files/campus-ground-34/actual-campus-exterior-8-1280.png`; that camera is
+test-only and is not a supported room view. No courtyard design or preview
+is implied by this technical extension.
+
+**Height-aware composed collision remains blocked.** Navigation accepts
+only 2D footprints, and runtime `setAgentCharacterArt` may replace an
+actor with art whose render height has no maximum in character validation.
+It cannot establish a safe headroom for every actor. The existing
+`spatialLayout.overheads` has no such clearance contract either. Composed
+ground-level and elevated pieces therefore remain conservatively colliding;
+tests record this behavior rather than claiming passable beams. Ordinary
+geometry placement is still restricted to the original room bounds.
+A safe follow-up requires a shared, enforced actor clearance contract
+covering runtime art changes and a height-aware navigation/placement model,
+then route and visual regression tests. No candidate asset was promoted.
+
 ### Engineering composition trial (not retained)
 
 A single actual-campus trial framed the new opening with two separate
@@ -27,8 +59,8 @@ passed the selected worker-picking and all-desk route tests, but these
 sampled checks do not prove continuous actor visibility or crowd behavior.
 The renderer test now includes the 18:00 time in future transition captures.
 
-The specific remaining architectural limitation is that the authored
-extension has room for passage but not a meaningful courtyard; ordinary
+At the time of this trial the authored extension had room for passage but
+not a meaningful courtyard; ordinary
 geometry placements are validated against the original room bounds and
 cannot be placed on that exterior slab. Ground-level geometry is also
 treated as an enclosing obstacle even for elevated crossbeams. A credible
@@ -41,7 +73,7 @@ changed, and no new asset was generated or promoted.
 
 ### Rear-shell transition integration
 
-The opt-in campus now authors one engineering-owned, full-height rear-wall
+The earlier integration authored one engineering-owned, full-height rear-wall
 opening at x=5.7..7.45 and exterior ground at x=5.4..7.7,
 z=-9..-6.4. The live renderer clips the legacy rear wall sections, cap and
 trim to the solid ranges, and joins a separately colored ground slab to the

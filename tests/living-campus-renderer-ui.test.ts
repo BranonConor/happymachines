@@ -47,7 +47,7 @@ async function clickSyntheticWorker(page: Page) {
 
 test("actual campus rear transition renders with synthetic occupied and walking views", {
   skip: !transitionEvidence ? "Set HM_CAMPUS_TRANSITION_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 240_000,
 }, async () => {
   assert.ok(transitionEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-transition-"));
@@ -66,13 +66,13 @@ test("actual campus rear transition renders with synthetic occupied and walking 
     for (const width of [1280, 390]) for (const hour of [8, 18, 20]) {
       await page.setViewportSize({ width, height: 800 });
       const pixels: number[][] = [];
-      for (const kind of ["actual-baseline", "actual-campus"]) {
+      for (const kind of ["actual-baseline", "actual-ground-before", "actual-campus"]) {
         await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=${kind}&view=engineering&hour=${hour}&motion=still&occupied=all`);
         await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
         await page.waitForTimeout(600);
         assert.equal(await page.locator("canvas").count(), 1);
         const screenshot = await page.screenshot({ path: join(transitionEvidence, `${kind}-${hour}-${width}.png`) });
-        if (width === 1280 && hour === 8) {
+        if (width === 1280 && hour === 8 && kind !== "actual-ground-before") {
           const point = await page.evaluate(() => window.campusStage.projectPoint(6.4, 1.7, -6.4));
           assert.ok(point);
           pixels.push(await page.evaluate(async ({ image, point }) => {
@@ -100,6 +100,21 @@ test("actual campus rear transition renders with synthetic occupied and walking 
         await page.screenshot({ path: join(transitionEvidence, `walking-${fraction}-${hour}-${width}.png`) });
         await clickSyntheticWorker(page);
       }
+      if (hour === 8 || hour === 20) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&view=engineering&hour=${hour}&wide-route=1&motion=still`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        await page.evaluate(() => window.campusStage.sampleRoute(0));
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(transitionEvidence, `wide-route-${hour}-${width}.png`) });
+        await clickSyntheticWorker(page);
+      }
+    }
+    for (const kind of ["actual-ground-before", "actual-campus"]) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=${kind}&view=exterior&hour=8&motion=still&occupied=all`);
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(transitionEvidence, `${kind}-exterior-8-1280.png`) });
     }
     assert.deepEqual(errors, []);
     await context.close();

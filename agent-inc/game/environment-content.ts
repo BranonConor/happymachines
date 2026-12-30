@@ -2501,6 +2501,11 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
           opening.minX < owner.bounds.minX || opening.maxX > owner.bounds.maxX ||
           opening.maxX - opening.minX <= clearance * 2 || opening.minX < -room.halfWidth || opening.maxX > room.halfWidth ||
           ground.minX < -room.halfWidth || ground.maxX > room.halfWidth ||
+          // Reserve only the owner's unshared rearward corridor; stacked zones
+          // need an explicit physical ownership model before extending there.
+          ground.minX < owner.bounds.minX || ground.maxX > owner.bounds.maxX ||
+          environment.campus!.zones.some(zone => zone.id !== owner.id &&
+            ground.minX < zone.bounds.maxX && ground.maxX > zone.bounds.minX) ||
           ground.minX > opening.minX || ground.maxX < opening.maxX ||
           ground.maxZ !== room.back || ground.minZ >= room.back - clearance * 2 || ground.minZ < room.back - 10 ||
           !isColor(transition.groundColor)) {

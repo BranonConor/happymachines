@@ -7,7 +7,7 @@
       "id": "engineering-courtyard",
       "ownerZoneId": "engineering-studio",
       "opening": { "minX": 5.7, "maxX": 7.45 },
-      "ground": { "minX": 5.4, "maxX": 7.7, "minZ": -9, "maxZ": -6.4 },
+      "ground": { "minX": 3.8, "maxX": 8.8, "minZ": -9, "maxZ": -6.4 },
       "groundColor": 12168593
     }
   ],
