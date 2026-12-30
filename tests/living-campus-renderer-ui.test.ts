@@ -62,17 +62,31 @@ test("isolated spatial proposals render occupied day and evening views", {
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
-    for (const kind of ["garden-court", "lantern-court"]) for (const width of [1280, 390]) {
+    for (const kind of ["garden-court", "lantern-court", "pavilion-slice"]) for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
-      for (const view of ["overview", "engineering"]) for (const hour of [8, 20]) {
+      for (const view of ["overview", "engineering"]) for (const hour of [8, 18, 20]) {
         await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=${kind}&view=${view}&hour=${hour}&motion=still&occupied=all`);
         await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
         await page.waitForTimeout(600);
         const points = await page.evaluate(() => Array.from({ length: 16 }, (_, slot) => window.campusStage.projectAgent(slot)));
         assert.ok(points.every(Boolean), `${kind}: all synthetic slots must project`);
         await page.screenshot({ path: join(proposalEvidence, `${kind}-${view}-${hour}-${width}.png`) });
+        if (kind === "pavilion-slice" && view === "engineering" && hour === 18) await clickSyntheticWorker(page);
       }
     }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?proposal=pavilion-slice&view=engineering&hour=18");
+    await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+    await page.waitForTimeout(1000);
+    const start = await page.evaluate(() => window.campusStage.projectAgent());
+    await page.waitForTimeout(3000);
+    const middle = await page.evaluate(() => window.campusStage.projectAgent());
+    await page.screenshot({ path: join(proposalEvidence, "pavilion-slice-walking-18-1280.png") });
+    await page.waitForTimeout(5000);
+    const end = await page.evaluate(() => window.campusStage.projectAgent());
+    assert.ok(start && middle && end && Math.hypot(start.x - middle.x, start.y - middle.y) > 5 &&
+      Math.hypot(middle.x - end.x, middle.y - end.y) > 5, "the synthetic worker must traverse the sampled route");
+    await clickSyntheticWorker(page);
     assert.deepEqual(errors, []);
     await context.close();
   } finally {

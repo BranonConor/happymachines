@@ -5,6 +5,7 @@ import { validateEnvironmentAssetReferences, validateEnvironmentDefinition, work
 import { environmentNavigationIssues, routeThroughEnvironment } from "../agent-inc/game/live-layout";
 import { livingCampusDraft } from "./fixtures/living-campus-draft";
 import { campusSpatialProposal } from "./fixtures/campus-spatial-proposals";
+import { engineeringPavilionSlice } from "./fixtures/engineering-pavilion-slice";
 
 test("isolated spatial proposals retain capacity and validate their actual routes", () => {
   const baseline = livingCampusDraft();
@@ -38,5 +39,16 @@ test("isolated spatial proposals retain capacity and validate their actual route
       }
       console.log(`${kind} ${connector.id}: ${length.toFixed(2)} units, ${paved}/${total} samples on authored surfaces`);
     }
+  }
+});
+
+test("isolated engineering slice preserves workstation identity and navigability", () => {
+  const slice = engineeringPavilionSlice();
+  validateEnvironmentDefinition(slice);
+  validateEnvironmentAssetReferences(slice, ENVIRONMENT_ASSET_REGISTRY);
+  assert.deepEqual(slice.desks.map(desk => [desk.slot, desk.id]), livingCampusDraft().desks.map(desk => [desk.slot, desk.id]));
+  assert.deepEqual(environmentNavigationIssues(slice), []);
+  for (const desk of slice.desks) {
+    assert.notEqual(routeThroughEnvironment(workstationApproachPoint(desk), slice.campus!.connectors[1]!.to, slice), null, desk.id);
   }
 });

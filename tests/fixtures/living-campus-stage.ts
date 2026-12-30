@@ -4,6 +4,7 @@ import { routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { createWorld } from "../../agent-inc/game/world";
 import { livingCampusDraft } from "./living-campus-draft";
 import { campusSpatialProposal } from "./campus-spatial-proposals";
+import { engineeringPavilionSlice } from "./engineering-pavilion-slice";
 
 declare global {
   interface Window {
@@ -23,9 +24,10 @@ declare global {
 const parameters = new URLSearchParams(location.search);
 const clock = Number(parameters.get("hour") ?? "16") / 24;
 const proposal = parameters.get("proposal");
-if (proposal && proposal !== "garden-court" && proposal !== "lantern-court") throw new Error("Unknown spatial proposal");
+if (proposal && proposal !== "garden-court" && proposal !== "lantern-court" && proposal !== "pavilion-slice") throw new Error("Unknown spatial proposal");
 const draft = parameters.get("legacy") === "1" ? LIVE_OFFICE_ENVIRONMENT :
-  proposal === "garden-court" || proposal === "lantern-court" ? campusSpatialProposal(proposal) : livingCampusDraft();
+  proposal === "pavilion-slice" ? engineeringPavilionSlice() :
+    proposal === "garden-court" || proposal === "lantern-court" ? campusSpatialProposal(proposal) : livingCampusDraft();
 const environment = parameters.get("neutral") === "1" ? {
   ...draft,
   daylight: draft.daylight.map(frame => ({

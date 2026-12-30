@@ -6,6 +6,43 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Split-wing engineering slice
+
+The concept's biggest gaps versus the prior fixture are a cohesive
+architectural roofline, connected garden with a landscape-scale focal
+point, and an engineering space composed around more than identical desks.
+`tests/fixtures/engineering-pavilion-slice.ts` advances the split-wing
+study in an isolated `createWorld` environment: two desk groups flank a
+central aisle, stepped eaves and individual posts frame the open cutaway,
+and a planted courtyard frame and visible lanterns pair with local point
+lights. It uses existing eligible assets and geometry only; no selectable
+pack, existing office, art eligibility or user state changes.
+
+One consolidated correction moved the existing eligible plant into the
+empty central bed and reduced the initially harsh local lamps. The result
+is a useful **unapproved draft**, not a finished golden room: the two work
+groups and lantern sources read more clearly, but roof fragments still
+look like flat bars, the central frame and small plant are not a convincing
+landscape-scale landmark, and the same desk sprites remain repetitive.
+At 390px zone fit shows the full room but workers are small. The selected
+walking snapshot shows the worker partially hidden behind an eave, so
+continuous route visibility is not established; a production-ready
+cutaway/occlusion solution and an eligible landscape landmark remain open.
+
+Evidence from the actual isolated renderer is in session
+`files/campus-pavilion-27-final/pavilion-slice-{overview,engineering}-{8,18,20}-{1280,390}.png`,
+plus `pavilion-slice-walking-18-1280.png`. The earlier uncorrected views
+are in `files/campus-pavilion-27/`. Occupied captures use 16 stationary
+Copper clones, not real activity. The sampled worker traverses a fixture
+route and is pickable after arriving; the occupied 18:00 engineering
+fixture also picks that worker at desktop and narrow width. Projection is
+not proof that every actor or route remains visible or pickable.
+Validation checks 16 unchanged slot/id pairs, asset eligibility,
+environment navigation, both connector routes via navigation validation,
+and all 16 desk approaches to one engineering connector endpoint. It does
+not establish simultaneous crowd flow or all possible interactions.
+No asset or golden-room approval is implied.
+
 ### Two spatial proposal studies
 
 Two **test-only**, non-selectable environment variants in
