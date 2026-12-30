@@ -1831,3 +1831,39 @@ timeouts with no scene, and a later isolated browser launch also timed out.
 Both system Chrome and cached Chromium showed the original close failure.
 No unrelated processes were stopped. Production typecheck, world validation,
 and build passed, but the screenshot test does not pass.
+
+#### Terraced sandbox composition
+
+The standalone experiment now has a raised garden shelf and retaining edge,
+steps, stone-textured curved circulation, a larger central landmark, denser
+layered review vegetation, and additional masonry and glazed side framing.
+Controls occupy a separate rail; narrow screens start at a workshop-focused
+camera and can switch to the full-campus view. The workshop view approaches
+from the opposite side to reveal its occupants. The synthetic adapter and
+alpha-aware picking remain independent of the production harness; the walking
+figure oscillates and does not navigate the new terrain.
+
+The first batch and its one sightline correction are recorded in session
+`files/campus-world-experiment-17/` and `files/campus-world-experiment-20/`.
+Actual desktop day/evening and narrow overview/focus captures show a stronger
+tree and readable people in the selected workshop view, but the overall scene
+still resembles a cutaway diorama: the broad terrain slab, similar open
+buildings, spotlighted planting and repeated paving fall short of the concept's
+layered landscape and substantial architecture. The tree still obscures some
+workers in the overview and arbitrary orbit angles are not validated. The
+narrow full-campus view is necessarily small; focus views intentionally crop
+the surroundings. No artistic, asset or golden-room approval is implied.
+
+The final isolated check passed 25 focused tests, including a sampled real
+pointer selection, synthetic mapping and alpha/obstacle occlusion, and
+production campus/legacy regression tests. It captures three lighting modes
+and focus views at 1280 and 390 pixels, blocks non-fixture network traffic, and
+completed browser cleanup. The native worker selector receives keyboard focus
+and its change handler is tested, but macOS headless Chrome did not change a
+native select with automated arrow keys even in a blank-page reproduction, so
+that interaction is not claimed as browser-verified keyboard selection.
+Typecheck, world validation and build passed. Previous intermittent browser
+lifecycle failures are not diagnosed as fixed. No PixelLab request or new
+spend occurred; the original unapproved tree and vegetation remain
+test-snapshot-only. No production loader, manifest, provider, or room was
+changed. Real harness integration and individual asset approvals remain open.

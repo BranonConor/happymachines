@@ -19,7 +19,7 @@ const camera = new THREE.OrthographicCamera(-12, 12, 9, -9, .1, 150);
 camera.layers.enable(1);
 const controls = new OrbitControls(camera, renderer.domElement);
 const settings = document.querySelector<HTMLDetailsElement>("#settings");
-if (settings) settings.open = window.innerWidth > 500;
+if (settings) settings.open = window.innerWidth > 600;
 controls.target.set(0, .8, 0);
 controls.enableDamping = true;
 controls.minPolarAngle = .45;
@@ -30,20 +30,22 @@ controls.enablePan = false;
 const views = {
   campus: { target: [0, .8, 0], zoom: 1 },
   workshop: { target: [-6.1, 1, -3], zoom: 2.2 },
-  garden: { target: [-1.0, .8, 2.1], zoom: 1.8 },
+  garden: { target: [-2.2, 1.1, 2.1], zoom: 1.65 },
   studio: { target: [6.1, 1, -1.5], zoom: 2.2 },
 } as const;
 function focus(view: keyof typeof views) {
   const selected = views[view];
   controls.target.set(selected.target[0], selected.target[1], selected.target[2]);
-  camera.position.copy(controls.target).add(new THREE.Vector3(19, 21, 28));
-  camera.zoom = selected.zoom * (window.innerWidth < 600 && view === "campus" ? 1.1 : 1);
+  camera.position.copy(controls.target).add(view === "workshop"
+    ? new THREE.Vector3(-19, 21, 28)
+    : new THREE.Vector3(19, 21, 28));
+  camera.zoom = selected.zoom;
   controls.update(); camera.updateProjectionMatrix();
   document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.focus === view)));
   document.documentElement.dataset.focus = view;
 }
 function resetCamera() { focus("campus"); }
-resetCamera();
+focus(window.innerWidth <= 600 ? "workshop" : "campus");
 const hemi = new THREE.HemisphereLight(0xd6e8df, 0x4c5541, 2.0);
 scene.add(hemi);
 // Three.js collects visible lights scene-wide; this is a global fill, not a foliage-only light.
@@ -61,6 +63,7 @@ const mats = {
   grass: new THREE.MeshStandardMaterial({ color: 0x6d8250, roughness: 1 }),
   moss: new THREE.MeshStandardMaterial({ color: 0x516a42, roughness: 1 }),
   stone: new THREE.MeshStandardMaterial({ color: 0xc3b69a, roughness: 1 }),
+  paving: new THREE.MeshStandardMaterial({ color: 0xc3b69a, roughness: 1, side: THREE.DoubleSide }),
   edge: new THREE.MeshStandardMaterial({ color: 0x8e816b, roughness: 1 }),
   wood: new THREE.MeshStandardMaterial({ color: 0x967047, roughness: 1 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x39443d, roughness: 1 }),
@@ -89,27 +92,40 @@ function island(x: number, z: number, rx: number, rz: number, height: number, ma
   mesh.scale.set(rx,1,rz); mesh.position.set(x,height/2,z); mesh.receiveShadow = true; mesh.castShadow = true; scene.add(mesh);
 }
 // Low, overlapping ground patches replace raised planter-like silhouettes.
-for (const [x,z,rx,rz] of [[-5,3.8,3.2,1.8],[-7,4.2,2.2,1.5],[-3.4,4.4,2,1.3],
+for (const [x,z,rx,rz] of [[-6.4,4.4,2.8,1.8],[-3.7,3.9,2.7,1.9],
   [5,4.1,2.8,1.7],[7,4.8,2.2,1.4],[3.6,5.1,1.8,1.2],[-9,-.3,1.3,2.5],[9,-1,1,2.5]]) {
   island(x!,z!,rx!,rz!,.045,mats.moss);
 }
+// A raised garden shelf gives the landmark a grounded middle terrace.
+island(-3.7, 2.65, 3.05, 2.05, .42, mats.edge);
+const raisedGarden = new THREE.Mesh(new THREE.CylinderGeometry(1,1,.08,24), mats.moss);
+raisedGarden.scale.set(2.98,1,1.98); raisedGarden.position.set(-3.7,.45,2.65);
+raisedGarden.receiveShadow = true; scene.add(raisedGarden);
+for (const [x,z,w] of [[-6.15,3.55,1],[-5.35,4.15,1],[-4.45,4.42,1],
+  [-3.45,4.52,1],[-2.45,4.35,1],[-1.55,3.95,.8]]) {
+  box(x!, .25, z!, w!, .42, .20, mats.edge);
+}
+for (let i=0;i<3;i++) box(-.8, .09 + i*.075, 2.45 - i*.23, 1.7, .15, .46, mats.stone);
 function walkway(points: [number, number][], width: number) {
   const curve = new THREE.CatmullRomCurve3(points.map(([x,z]) => new THREE.Vector3(x, .07, z)));
-  const vertices: number[] = [], indices: number[] = [];
+  const vertices: number[] = [], indices: number[] = [], uvs: number[] = [];
   for (let i=0;i<=40;i++) {
     const p = curve.getPoint(i/40), tangent = curve.getTangent(i/40);
     const nx = -tangent.z * width / 2, nz = tangent.x * width / 2;
     vertices.push(p.x+nx,p.y,p.z+nz,p.x-nx,p.y,p.z-nz);
+    uvs.push(0,i/8,1,i/8);
     if (i<40) { const j=i*2; indices.push(j,j+2,j+1,j+1,j+2,j+3); }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices); geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, mats.stone);
+  const mesh = new THREE.Mesh(geometry, mats.paving);
   mesh.receiveShadow = true; scene.add(mesh);
 }
 walkway([[-3.4,7.3],[-1.8,5.6],[0,4.0],[1.7,2.1],[4.4,.15]], 1.55);
 walkway([[-6.0,-.2],[-3.8,.4],[-1.4,1.2],[0,4.0]], .8);
+walkway([[1.1,2.9],[2.5,2.1],[3.8,1.4],[5.8,.7]], 1.05);
 for (const [x,z,w,d] of [[-5,-.35,2.4,.85],[-3.4,.1,1.5,.8],[-1.9,.45,1.5,.75],
   [0,-4.1,2.8,.7],[1.8,-3.3,1.2,.7],[3.3,-1.8,1.1,.8]]) {
   island(x!,z!,w!/2,d!/2,.065,mats.stone);
@@ -152,6 +168,20 @@ box(8.65,1.65,-2.8,.22,2.25,2.0,mats.wall);
 const studioAwning = box(7.7,2.55,-.05,2.0,.12,1.2,mats.roof);
 studioAwning.rotation.x = .22;
 box(8.55,1.55,.35,.14,1.95,.14,mats.dark);
+// Grounded masonry piers, framed side glazing, and overhangs give depth without closing the front.
+for (const [x,z,h] of [[-9.05,-5.55,3.2],[-3.18,-5.55,3.2],[2.55,-7.55,3.6],[8.65,-3.78,2.65]]) {
+  box(x!, .55+h!/2, z!, .42,h!,.42,mats.wall);
+}
+for (const z of [-4.7,-3.7,-2.7]) {
+  box(-9.0,1.75,z,.055,2.1,.82,mats.glass);
+  box(-8.98,1.75,z-.45,.11,2.15,.10,mats.dark);
+}
+for (const z of [-3.3,-2.4,-1.5]) {
+  box(8.65,1.55,z,.055,1.8,.75,mats.glass);
+  box(8.62,1.55,z-.43,.1,1.85,.1,mats.dark);
+}
+box(-6.1,3.36,-5.55,7.3,.16,.28,mats.dark);
+box(6.1,2.78,-3.8,6.1,.16,.28,mats.dark);
 // Open-front silhouettes: a workshop sawtooth, library clerestory and studio porch.
 for (const x of [-7.8,-5.7]) {
   const plane = box(x,3.53,-4.35,1.65,.12,1.55,mats.roof);
@@ -244,15 +274,19 @@ async function plant(file: string, x: number, y: number, z: number, width: numbe
   foliage.push(mesh); scene.add(mesh); return mesh;
 }
 const actors = [[-7.3,-1.05],[-5.3,-1.05],[-7.3,-3.05],[-5.3,-3.05],[5.3,-.6],[7.1,-.6],[0,-4.75]];
-const assets = [plant("tree.png",-8.1,.05,4.2,4.4,4.4),
+const assets = [plant("tree.png",-5.1,.49,2.4,4.8,4.8),
   ...([
     [-9, 4.9, 0], [-8.1, 5.3, 1], [-7.1, 5.5, 3], [-6.0, 5.2, 9], [-5.0, 5.4, 13],
-    [-6.6, 3.2, 2], [-5.4, 3.1, 0], [-4.3, 3.2, 1], [-3.1, 3.8, 3],
     [2.4, 5.4, 0], [3.4, 5.9, 3], [4.6, 6.3, 13], [5.9, 6.3, 9], [7, 6.2, 1], [8.2, 6.0, 3],
     [3.5, 3.8, 2], [4.5, 3.2, 0], [7.6, 3.0, 9], [8.8, 3.4, 1],
     [-9, -.3, 9], [-8.7, .8, 1], [8.9, -.4, 0], [8.7, 1.0, 13],
-  ] as const).map(([x,z,index]) => plant(`landscape-${index}.png`,x, .05,z,1.2,1.2))];
-const textures = [surface("world-stone",mats.wall,1)];
+  ] as const).map(([x,z,index]) => plant(`landscape-${index}.png`,x, .05,z,1.2,1.2)),
+  ...([
+    [-6.0,2.2,0,1.3],[-5.8,3.1,9,1.5],[-5.2,3.8,1,1.15],[-4.4,3.9,3,1.25],
+    [-3.6,3.8,13,1.1],[-2.8,3.5,0,1.35],[-2.0,3.0,1,1.1],[-1.8,2.0,2,1.3],
+    [-5.2,1.1,2,1.3],[-4.4,1.0,3,1.15],[-3.1,1.0,9,1.3],[-2.2,1.3,13,1.1],
+  ] as const).map(([x,z,index,size]) => plant(`landscape-${index}.png`,x,.49,z,size,size))];
+const textures = [surface("world-stone",mats.wall,1), surface("world-stone",mats.paving,1)];
 const modes = {
   day: { sky: 0x536e68, sun: 0xffedc4, sunPower: 3.2, ambient: 2, foliage: 1.15, lamps: 0, emission: .5 },
   golden: { sky: 0x756d62, sun: 0xffbe77, sunPower: 2.6, ambient: 1.55, foliage: .95, lamps: 4, emission: 1.3 },
@@ -276,16 +310,18 @@ document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(button => b
   if (view === "campus" || view === "workshop" || view === "garden" || view === "studio") focus(view);
 }));
 function resize() {
-  const aspect = window.innerWidth/window.innerHeight;
+  const aspect = stage!.clientWidth/stage!.clientHeight;
   const vertical = Math.max(17, 26/aspect);
   camera.left = -vertical*aspect/2; camera.right = vertical*aspect/2;
   camera.top = vertical/2; camera.bottom = -vertical/2;
-  camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth,window.innerHeight);
+  camera.updateProjectionMatrix(); renderer.setSize(stage!.clientWidth,stage!.clientHeight);
 }
 window.addEventListener("resize", resize); resize(); setLight("day");
+const stageObserver = new ResizeObserver(resize);
+stageObserver.observe(stage);
 let adapter: SyntheticActorAdapter | undefined;
 let sharedActorTexture: THREE.Texture | undefined;
-window.addEventListener("pagehide", () => { renderer.setAnimationLoop(null); adapter?.dispose(); sharedActorTexture?.dispose(); controls.dispose(); renderer.dispose(); });
+window.addEventListener("pagehide", () => { renderer.setAnimationLoop(null); stageObserver.disconnect(); adapter?.dispose(); sharedActorTexture?.dispose(); controls.dispose(); renderer.dispose(); });
 Promise.all([Promise.all(assets), Promise.all(textures), textureLoader.loadAsync(new URL("actor.png", document.baseURI).href)]).then(([, , actorTexture]) => {
   sharedActorTexture = actorTexture;
   actorTexture.colorSpace = THREE.SRGBColorSpace;

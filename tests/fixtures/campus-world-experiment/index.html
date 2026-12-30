@@ -7,9 +7,11 @@
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #202a28; }
+    body { display: grid; grid-template-columns: 276px minmax(0, 1fr); }
+    #stage { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; }
     canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-    .panel { position: absolute; z-index: 1; top: 16px; left: 16px; max-width: min(390px, calc(100vw - 32px)); padding: 14px 16px; color: #f7eed7; background: #24352eec; border: 1px solid #aeb99b; border-radius: 6px; font: 14px/1.4 system-ui, sans-serif; }
-    h1 { margin: 0 0 4px; font-size: 18px; }
+    .panel { grid-column: 1; grid-row: 1; z-index: 1; padding: 20px 16px; color: #f7eed7; background: #24352e; border-right: 1px solid #aeb99b; font: 14px/1.4 system-ui, sans-serif; overflow: auto; }
+    h1 { margin: 0 0 4px; font-size: 19px; line-height: 1.2; }
     p { margin: 0 0 10px; }
     .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     button, select { border: 1px solid #c9caa9; border-radius: 3px; padding: 6px 10px; color: #f7eed7; background: #374c3d; font: inherit; cursor: pointer; }
@@ -18,7 +20,12 @@
     #selection { margin: 8px 0 0; }
     summary { cursor: pointer; font-weight: 650; }
     summary:focus-visible { outline: 3px solid #f7eed7; outline-offset: 3px; }
-    @media (max-width: 500px) { .panel { top: 8px; left: 8px; max-width: calc(100vw - 16px); padding: 8px 10px; font-size: 12px; } h1 { font-size: 14px; } p { margin-bottom: 4px; } button { padding: 5px 8px; } }
+    @media (max-width: 600px) {
+      body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+      .panel { grid-column: 1; grid-row: 1; max-height: 45vh; padding: 8px 12px; font-size: 12px; border-right: 0; border-bottom: 1px solid #aeb99b; }
+      #stage { grid-column: 1; grid-row: 2; }
+      h1 { font-size: 17px; } p { margin-bottom: 4px; } button { padding: 6px 8px; }
+    }
   </style>
 </head>
 <body>
