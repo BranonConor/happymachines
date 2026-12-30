@@ -2261,3 +2261,60 @@ Existing vegetation and character art are reused only inside the synthetic
 fixture; no new generation, expenditure, production promotion, live state,
 provider connection or approval occurred. Browser closure succeeded here;
 the previous intermittent shutdown issue remains undiagnosed.
+
+#### Asset-family comparison — not suitable for scene integration
+
+The review-only `terrain-material-lab` now includes a first original family:
+merged and split stone polygons with authored surface marks, a simple bank
+cross-section and retaining strip, and three pxl foliage cards arranged at
+different angles. `art-src/courtyard-family.px.js` is the reproducible source;
+the six generated PNGs are isolated in the fixture's `review-assets`, not the
+production manifest. Paving uses 64-pixel maps over 1.5 world units, nearest
+sampling, and world-projected top UVs. The cards use 64 pixels over 0.8 by
+1.0 world units, so they **do not yet satisfy a common density contract**.
+The wall uses ordinary box UVs and the bank is a simple repeated extrusion,
+not a validated interlocking landscape system.
+
+At seed 11, 68 stones cover 25.2 square world units before inset and
+23.1745 after inset (about 91.96% of the field). Across four seeds the test
+samples 26,441 points per seed and finds exactly one pre-inset polygon at
+each sampled point; it also checks equal bank end profiles. These are
+sampled coverage and end-profile checks, not a proof of inset joint width,
+bank-to-wall watertightness, texture seams or every possible seed.
+In matched 1280-wide views, Three.js reports 105 draw calls and 1,204
+triangles for the family versus 82 and 884 for jittered paving. At width
+390 the family reports 104 and 1,202. These are renderer counters for this
+small test, including its enabled shadows, not frame-time or production
+performance measurements.
+
+Compare `family-<day|evening>-<1280|390>.png` with `jitter-*` in session
+`files/asset-family-lab-02/`; the camera, light, ground and actor are shared.
+The family adds varied stone sizes and visible surface marks, but still reads
+as rows of rectangular flags with repeating stripes. Its foliage is darker,
+coarser and less convincing than the existing vegetation, the bank remains
+a straight rectangular strip, and the wall texture is miniature and visibly
+repetitive. Narrow rendering loses much of the detail. Relative to the
+locally viewed garden reference, the experiment does not demonstrate the
+requested rich, natural landscape or an improvement sufficient to justify
+another courtyard rollout. The renderer is not established to be the
+limiting technology: the concrete limit here is the quality and scale
+consistency of the authored materials, silhouettes and transition geometry.
+A realistic next step is a deliberately art-directed set of non-grid stones
+with manually designed shared boundaries and edge wear, truly adjoining
+bank/wall/ground modules, and independently authored multi-view plant
+clusters, evaluated by a technical artist at actual display scale before
+scene integration. These are alternatives, not validated results.
+
+Provenance: original code-authored pxl assets on 2026-12-29, no prompt or external input;
+pxl pinned commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`, 64×64,
+palette based on existing project material studies. Local source plates were
+viewed only; their pixels were neither extracted nor uploaded. SHA-256:
+`family-stone-a` bd2b58bbd40d43654027abad994d4949402c7621e311e959b387de5bb498a7fa;
+`family-stone-b` 83800861cc8c2d5f0c3dadfdd55d6f13907a5c1e48113181c24cdfffb614b75b;
+`family-wall` b92ff5ad621b9eb4c7975dbee540c3389023146224502ba62eae02f755122241;
+`family-fern` 3868d81d4dd155b6bd24182eb906e363c6e67ea0fa05d2bd1c38563633142222;
+`family-flower` f583e092b83d9de248ceb573e0a42db5e313511fd0cd7ee5ea544f5a2fdc5481;
+`family-shrub` dfd580bef4d403a964061f392bfeb9e66f6a599a28a1a159c62b5d35b44d89a2.
+This batch spent zero generations and zero credits. All are experimental,
+unapproved and ineligible for production; no live data or providers were
+used. The comparison is not a golden-room approval request.
