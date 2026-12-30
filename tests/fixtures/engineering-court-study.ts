@@ -1,8 +1,9 @@
 import { validateEnvironmentDefinition, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 import { openCourtTrial } from "./open-court-trial";
+import { candidateCourtLayout } from "./campus-review-layout";
 
 /** Unapproved, non-selectable study of the real campus and its owned transition. */
-export function engineeringCourtStudy(source: WorldEnvironmentDefinition): WorldEnvironmentDefinition {
+export function engineeringCourtStudy(source: WorldEnvironmentDefinition, reviewFootprints = false): WorldEnvironmentDefinition {
   const environment = openCourtTrial(source);
   const transition = environment.rearTransitions![0]!;
   transition.ground.minZ = -10.4;
@@ -29,16 +30,22 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition): World
         { offset: [0, 1.78, 0] as const, size: [.34, .12, 2.1] as const, color: 0x57483c },
       ],
     })),
-    {
-      id: "court-study-garden-seat", groundOwnerId: transition.id, position: [6.25, 0, -9.83],
+    ...(!reviewFootprints ? [{
+      id: "court-study-garden-seat", groundOwnerId: transition.id,
       pieces: [
-        { offset: [0, .25, 0], size: [2.4, .5, .62], color: 0xa6977f },
-        { offset: [0, .53, 0], size: [2.48, .08, .68], color: 0xd0bea0 },
-        { offset: [0, .64, 0], size: [1.9, .14, .4], color: 0x718475 },
+        { offset: [0, .25, 0] as const, size: [2.4, .5, .62] as const, color: 0xa6977f },
+        { offset: [0, .53, 0] as const, size: [2.48, .08, .68] as const, color: 0xd0bea0 },
+        { offset: [0, .64, 0] as const, size: [1.9, .14, .4] as const, color: 0x718475 },
       ],
-    },
-    ...[4.9, 7.65].map((x, index) => ({
-      id: `court-study-rear-light-${index}`, groundOwnerId: transition.id, position: [x, 0, -9.75] as const,
+      position: [6.25, 0, -9.83] as const,
+    }] : (["tree", "screen"] as const).map(kind => ({
+      id: `review-${kind}-footprint`, groundOwnerId: transition.id,
+      position: [candidateCourtLayout[kind].x, 0, candidateCourtLayout[kind].z] as const,
+      pieces: [{ offset: [0, .08, 0] as const,
+        size: [candidateCourtLayout[kind].width, .16, candidateCourtLayout[kind].depth] as const, color: 0x807d69 }],
+    }))),
+    ...[4.75, 8.15].map((x, index) => ({
+      id: `court-study-rear-light-${index}`, groundOwnerId: transition.id, position: [x, 0, -8.1] as const,
       pieces: [
         { offset: [0, .45, 0] as const, size: [.24, .9, .24] as const, color: 0x424943 },
         { offset: [0, 1.05, 0] as const, size: [.33, .3, .33] as const, color: 0xffc987, emissive: 0xffaa52, intensity: .65 },
@@ -57,9 +64,9 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition): World
   environment.localLights = [...environment.localLights, ...[4.65, 8].map((x, index) => ({
     id: `court-study-light-${index}`, position: [x, .78, -6.25] as const,
     color: 0xffc885, intensity: 1.4, distance: 6, decay: 2, nightBoost: 2,
-  })), ...[4.9, 7.65].map((x, index) => ({
-    id: `court-study-rear-glow-${index}`, groundOwnerId: transition.id, position: [x, 1.05, -9.45] as const,
-    color: 0xffc885, intensity: 1.1, distance: 4, decay: 2, nightBoost: 2,
+  })), ...[4.75, 8.15].map((x, index) => ({
+    id: `court-study-rear-glow-${index}`, groundOwnerId: transition.id, position: [x, 1.05, -8.1] as const,
+    color: 0xffd49b, intensity: .65, distance: 5, decay: 2, nightBoost: 2,
   }))];
   validateEnvironmentDefinition(environment);
   return environment;

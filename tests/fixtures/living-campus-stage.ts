@@ -53,7 +53,7 @@ if (proposal === "actual-ground-before") {
 if (parameters.get("view") === "exterior") {
   draft.camera.position = [0, 18, -26];
 }
-const selectedDraft = parameters.get("court-study") === "1" ? engineeringCourtStudy(draft) :
+const selectedDraft = parameters.get("court-study") === "1" ? engineeringCourtStudy(draft, parameters.get("review-footprints") === "1") :
   parameters.get("open-court-trial") === "1" ? openCourtTrial(draft) :
   parameters.get("grounded-markers") === "1" ? withGroundedTransitionMarkers(draft) : draft;
 if (parameters.get("court-study") === "1" && parameters.get("exterior-lights") === "0") {
@@ -71,8 +71,13 @@ const scene = createLiveWorldScene(environment, clock);
 const slot = 5;
 const agent = scene.agents[slot]!;
 const workstation = environment.desks.find(desk => desk.slot === slot)!;
-const destination = workstationApproachPoint(workstation);
+const routeCase = parameters.get("candidate-route");
+if (routeCase && routeCase !== "tree" && routeCase !== "screen") throw new Error("Unknown candidate route");
+const destination = routeCase === "tree" ? { x: 7.65, z: -10 } :
+  routeCase === "screen" ? { x: 5.2, z: -10.17 } : workstationApproachPoint(workstation);
 const start = parameters.get("legacy") === "1" ? destination :
+  routeCase === "tree" ? { x: 7.65, z: -8.7 } :
+  routeCase === "screen" ? { x: 5.2, z: -9.27 } :
   parameters.get("wide-route") === "1" ? { x: 4.2, z: -8 } :
   parameters.get("transition-route") === "1" ? { x: 6.2, z: -7.3 } :
     proposal === "actual-campus" || proposal === "actual-baseline" || proposal === "actual-ground-before" ? environment.campus!.connectors[1]!.to : { x: 4.1, z: -1 };

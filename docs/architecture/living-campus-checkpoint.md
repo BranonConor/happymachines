@@ -1323,6 +1323,48 @@ No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
 # Engineering courtyard study (unapproved, synthetic)
 
+### Candidate footprint and sightline diagnostic
+
+The test-only study now gives the tree a 1 by 0.8 grounded base and the
+screen a 1.25 by 0.32 base, each on the owned transition. These are conservative
+diagnostic assumptions for the trunk/base and screen, not an approved physical
+model of the canopy. Both are normal solid geometry in the study, not
+passable-overhead exceptions. Direct crossings require detours and all six
+engineering desk approaches remain reachable from the sampled court start.
+The candidate-on and candidate-off captures use identical bases, lighting,
+camera and routes; only the injected review meshes differ.
+
+Evidence: `files/campus-candidate-40/`, including `review-{0,1}-8-1280.png`,
+`review-{0,1}-20-390.png`, `tree-{0,1}-0.5-8-1280.png` and
+`tree-{0,1}-1-20-1280.png`. The test samples central, tree-base and
+screen-base detours in day/evening at desktop and narrow width. The worker
+was pickable at the sampled positions in both versions, but picking does
+**not** prove visibility: the tree canopy substantially obscures the worker
+at the tree-route midpoint and hides it at the far endpoint in the pictured
+view, while the matched candidate-off worker is visible. This is a genuine
+placement/sightline blocker. The screen no longer overlaps the rear post as
+before, but the grass remains mostly hidden by the left light and is too
+small to read. The softened sources remove the earlier isolated tree hotspot,
+but the evening working area is still dark and the desk rows still dominate.
+This is diagnostic progress, not an asset or golden-room approval request.
+
+The original tree variant remains unchanged. Its trace succeeded at 100%
+fidelity, so the pixel-art skill's clean-lint QA prerequisite applies:
+91 isolated-color and six corner warnings remain unresolved. They occur in
+connected canopy and bark; automatically erasing them would alter intentional
+texture without a demonstrated correction. No derivative is claimed clean.
+The provisional anchor, scale and occlusion need resolution as well. The
+earlier variant comparison is `files/campus-tree-qa-22/variant-comparison.png`.
+No further generation, spending, promotion or production placement occurred.
+
+The existing `/design` showcase intentionally displays review-only candidate
+files and the ordinary Vite build copies `public/` to `dist/`; the documented
+contract is scene eligibility, not confidentiality or exclusion from shipped
+bytes. No separate confidentiality or release restriction was identified in
+the inspected repository documentation. No packaging change was made; such a
+restriction, if required, needs an explicit showcase/release design rather
+than silently removing those files.
+
 ### Owned exterior light and isolated candidate-in-world experiment
 
 Local point lights can now explicitly name a `groundOwnerId` referring to a

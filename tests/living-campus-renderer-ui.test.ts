@@ -51,7 +51,7 @@ async function clickSyntheticWorker(page: Page) {
 
 test("isolated instrumented createWorld compares review candidates without changing room content", {
   skip: !candidateCourtEvidence ? "Set HM_CAMPUS_CANDIDATE_COURT_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 300_000,
 }, async () => {
   assert.ok(candidateCourtEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-review-only-world-"));
@@ -78,7 +78,7 @@ test("isolated instrumented createWorld compares review candidates without chang
     for (const width of [1280, 390]) for (const hour of [8, 20]) {
       await page.setViewportSize({ width, height: 800 });
       for (const review of [0, 1]) {
-        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-candidates=${review}&view=court&hour=${hour}&motion=still&occupied=all`);
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-footprints=1&review-candidates=${review}&view=court&hour=${hour}&motion=still&occupied=all`);
         await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
         if (review) {
           await page.waitForFunction(() => document.documentElement.dataset.reviewReady || document.documentElement.dataset.reviewError);
@@ -87,13 +87,27 @@ test("isolated instrumented createWorld compares review candidates without chang
         await page.waitForTimeout(500);
         await page.screenshot({ path: join(candidateCourtEvidence, `review-${review}-${hour}-${width}.png`) });
       }
-      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-candidates=1&view=court&hour=${hour}&transition-route=1&motion=still`);
-      await page.locator("html[data-review-ready='true'][data-ready='true']").waitFor({ timeout: 45_000 });
-      for (const fraction of [0, .35, .7]) {
-        await page.evaluate(value => window.campusStage.sampleRoute(value), fraction);
-        await page.waitForTimeout(250);
-        await clickSyntheticWorker(page);
-        await page.screenshot({ path: join(candidateCourtEvidence, `walking-${fraction}-${hour}-${width}.png`) });
+      for (const review of [0, 1]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-footprints=1&review-candidates=${review}&view=court&hour=${hour}&transition-route=1&motion=still`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        if (review) await page.locator("html[data-review-ready='true']").waitFor({ timeout: 45_000 });
+        for (const fraction of [0, .35, .7]) {
+          await page.evaluate(value => window.campusStage.sampleRoute(value), fraction);
+          await page.waitForTimeout(250);
+          await clickSyntheticWorker(page);
+          await page.screenshot({ path: join(candidateCourtEvidence, `walking-${review}-${fraction}-${hour}-${width}.png`) });
+        }
+      }
+      for (const kind of ["tree", "screen"]) for (const review of [0, 1]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-footprints=1&review-candidates=${review}&candidate-route=${kind}&view=court&hour=${hour}&motion=still`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        if (review) await page.locator("html[data-review-ready='true']").waitFor({ timeout: 45_000 });
+        for (const fraction of [0, .5, 1]) {
+          await page.evaluate(value => window.campusStage.sampleRoute(value), fraction);
+          await page.waitForTimeout(250);
+          await page.screenshot({ path: join(candidateCourtEvidence, `${kind}-${review}-${fraction}-${hour}-${width}.png`) });
+          await clickSyntheticWorker(page);
+        }
       }
     }
     await page.setViewportSize({ width: 1280, height: 800 });
