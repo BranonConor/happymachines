@@ -6,6 +6,48 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Eave occlusion correction
+
+The test-only engineering slice now uses short side-return eaves instead of
+the two front crosswise bars. In the actual `createWorld` fixture the old
+bar hid most of the synthetic worker near the courtyard approach. Compare
+session `files/campus-occlusion-28-baseline/present-1280-8-route1.png`
+with `files/campus-occlusion-28-after/present-1280-8-route1.png`; the
+corresponding 390px evening captures are in those same directories. The
+new eaves still frame the sides but do not solve the broader architectural
+and landmark design gaps. The narrow actor remains very small.
+
+An opt-in renderer regression samples nine positions on one computed
+courtyard-to-slot-5-workstation route at 1280x800 and 390x800, at 08:00
+and 20:00. Before the correction its first desktop morning sample changed
+537 pixels against 1,183 in a no-eave control and failed the 80% threshold;
+afterward all nine samples cleared that threshold. At desktop the measured
+counts matched the no-eave control; narrow framing differs slightly when
+overheads are removed, so the ratios are not exact visible-sprite
+percentages. These are actor-associated image differences, including
+shadows and lighting, not a silhouette or continuous-visibility guarantee.
+Six desk samples also appear in `metrics.json`, but toggling an active
+worker changes desk effects; those numbers cannot establish working-actor
+visibility. The test picks the courtyard worker at one sampled position in
+each of the four view/time combinations.
+
+Fresh occupied synthetic captures at 08:00, 18:00 and 20:00 are in
+`files/campus-occlusion-28-occupied/pavilion-slice-{overview,engineering}-{8,18,20}-{1280,390}.png`;
+the 18:00 desktop walking capture is alongside them. The 18:00 occupied
+engineering view picks slot 5 at both widths, and the moving worker is
+picked after reaching the workstation. These checks do not establish
+visibility or picking for every actor, other routes, continuous movement,
+alternate tilts or crowds. A separate comparison verifies identical floor
+obstacle bounds, both connector routes, and all 16 desk-approach routes to
+the selected engineering connector endpoint before and after the eave
+change. Capacity, interaction and camera checks remain bounded to their
+respective synthetic tests.
+
+This is fit to show as **draft progress**, not golden-room approval. The
+fixture is non-selectable; no candidate asset was placed or promoted and
+no generation or spending occurred. A convincing eligible landmark and
+cohesive pavilion remain creative blockers before the explicit visual gate.
+
 ### Split-wing engineering slice
 
 The concept's biggest gaps versus the prior fixture are a cohesive
@@ -25,9 +67,9 @@ groups and lantern sources read more clearly, but roof fragments still
 look like flat bars, the central frame and small plant are not a convincing
 landscape-scale landmark, and the same desk sprites remain repetitive.
 At 390px zone fit shows the full room but workers are small. The selected
-walking snapshot shows the worker partially hidden behind an eave, so
-continuous route visibility is not established; a production-ready
-cutaway/occlusion solution and an eligible landscape landmark remain open.
+walking snapshot from that pass showed the worker partially hidden behind
+an eave; the later correction and its limits are described above. A
+production-ready cutaway and an eligible landscape landmark remain open.
 
 Evidence from the actual isolated renderer is in session
 `files/campus-pavilion-27-final/pavilion-slice-{overview,engineering}-{8,18,20}-{1280,390}.png`,

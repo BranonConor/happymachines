@@ -17,6 +17,9 @@ declare global {
       focusEngineeringPoint: () => void;
       setTilt: (amount: number) => void;
       fitCampus: () => void;
+      sampleRoute: (fraction: number) => void;
+      sampleWorker: (index: number) => void;
+      showSample: (show: boolean) => void;
     };
   }
 }
@@ -35,6 +38,7 @@ const environment = parameters.get("neutral") === "1" ? {
     sunColor: 0xffffff, skyColor: 0xffffff, bounceColor: 0xffffff,
   })),
 } : draft;
+if (proposal === "pavilion-slice" && parameters.get("roof") === "none") environment.spatialLayout!.overheads = [];
 const scene = createLiveWorldScene(environment, clock);
 const slot = 5;
 const agent = scene.agents[slot]!;
@@ -66,6 +70,33 @@ const world = createWorld(host, scene, environment, {
   onAgentSelect(index) { document.documentElement.dataset.selectedAgent = String(index); },
   noticeActivityForStation: () => null,
 });
+let sampleSlot = slot;
+function sampleRoute(fraction: number) {
+  let remaining = Math.max(0, Math.min(1, fraction)) * totalLength;
+  for (let index = 0; index < lengths.length; index++) {
+    const length = lengths[index]!;
+    if (remaining <= length || index === lengths.length - 1) {
+      const ratio = length ? Math.min(1, remaining / length) : 1;
+      const from = points[index]!, to = points[index + 1]!;
+      Object.assign(agent, { x: from.x + (to.x - from.x) * ratio, z: from.z + (to.z - from.z) * ratio,
+        state: "walking", target: to });
+      break;
+    }
+    remaining -= length;
+  }
+  sampleSlot = slot;
+  scene.activeAgentSlots = [slot];
+  world.capturePositions();
+}
+function sampleWorker(index: number) {
+  if (!occupiedSlots.includes(index)) throw new RangeError("Sample worker was not loaded");
+  const desk = environment.desks.find(item => item.slot === index)!;
+  const point = workstationApproachPoint(desk);
+  Object.assign(scene.agents[index]!, point, { state: "working", activity: "working", target: point });
+  sampleSlot = index;
+  scene.activeAgentSlots = [index];
+  world.capturePositions();
+}
 window.campusStage = {
   projectAgent: index => world.projectAgent(index ?? slot),
   projectDesk: index => world.projectDesk(index ?? slot),
@@ -75,6 +106,9 @@ window.campusStage = {
   focusEngineeringPoint: () => world.focusZone({ x: 0, z: 6 }),
   setTilt: amount => world.setCameraTilt(amount),
   fitCampus: () => world.fitCampus(),
+  sampleRoute,
+  sampleWorker,
+  showSample: show => { scene.activeAgentSlots = show ? [sampleSlot] : []; },
 };
 async function startStage() {
   if (!empty) await Promise.all(occupiedSlots.map(index => world.setAgentCharacterDefinition(index, "happymachines.studio-copper")));

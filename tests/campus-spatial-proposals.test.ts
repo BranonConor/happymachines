@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry";
-import { validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content";
+import { environmentFloorObstacleBounds, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content";
 import { environmentNavigationIssues, routeThroughEnvironment } from "../agent-inc/game/live-layout";
 import { livingCampusDraft } from "./fixtures/living-campus-draft";
 import { campusSpatialProposal } from "./fixtures/campus-spatial-proposals";
@@ -48,7 +48,16 @@ test("isolated engineering slice preserves workstation identity and navigability
   validateEnvironmentAssetReferences(slice, ENVIRONMENT_ASSET_REGISTRY);
   assert.deepEqual(slice.desks.map(desk => [desk.slot, desk.id]), livingCampusDraft().desks.map(desk => [desk.slot, desk.id]));
   assert.deepEqual(environmentNavigationIssues(slice), []);
+  const baseline = engineeringPavilionSlice();
+  baseline.spatialLayout!.overheads = campusSpatialProposal("lantern-court").spatialLayout!.overheads;
+  assert.deepEqual(environmentFloorObstacleBounds(slice), environmentFloorObstacleBounds(baseline));
+  for (const connector of slice.campus!.connectors) {
+    assert.deepEqual(routeThroughEnvironment(connector.from, connector.to, slice),
+      routeThroughEnvironment(connector.from, connector.to, baseline), connector.id);
+  }
   for (const desk of slice.desks) {
     assert.notEqual(routeThroughEnvironment(workstationApproachPoint(desk), slice.campus!.connectors[1]!.to, slice), null, desk.id);
+    assert.deepEqual(routeThroughEnvironment(workstationApproachPoint(desk), slice.campus!.connectors[1]!.to, slice),
+      routeThroughEnvironment(workstationApproachPoint(desk), baseline.campus!.connectors[1]!.to, baseline), desk.id);
   }
 });

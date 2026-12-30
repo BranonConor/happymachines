@@ -4,6 +4,12 @@ import type { WorldEnvironmentDefinition } from "../../agent-inc/game/environmen
 /** Unapproved isolated CAMP-2 study; never loaded by a selectable environment. */
 export function engineeringPavilionSlice(): WorldEnvironmentDefinition {
   const draft = campusSpatialProposal("lantern-court");
+  draft.spatialLayout!.overheads = [
+    { id: "slice-west-return-eave", bounds: { minX: -7, maxX: -6.75, minZ: 3.2, maxZ: 7.2 },
+      bottom: 2.35, height: .2, color: 0x39413f },
+    { id: "slice-east-return-eave", bounds: { minX: 6.75, maxX: 7, minZ: 3.2, maxZ: 7.2 },
+      bottom: 2.7, height: .2, color: 0x76553b },
+  ];
   draft.geometryPlacements = draft.geometryPlacements.filter(item =>
     (item.id !== "study-court-beacon" && !item.id.startsWith("engineering-")) || item.id === "engineering-shared-table");
   draft.plants = draft.plants.map((plant, index) => index === 0 ? { ...plant, position: { x: -1.5, z: -.2 } } : plant);
