@@ -43,6 +43,125 @@ async function clickSyntheticWorker(page: Page) {
   assert.fail("the visible worker could not be picked");
 }
 
+test("engineering zone focus fits occupied desk anchors across resize without changing worker focus", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+}, async () => {
+  const output = await mkdtemp(join(tmpdir(), "happymachines-zone-focus-"));
+  let browser: Browser | undefined;
+  try {
+    await build({
+      configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
+    });
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?motion=still&occupied=1");
+    await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+    await page.evaluate(() => window.campusStage.focusAgent(5));
+    await page.waitForTimeout(300);
+    const workerBefore = await page.evaluate(() => window.campusStage.projectDesk(7));
+    assert.ok(workerBefore);
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.evaluate(() => window.campusStage.focusEngineeringPoint());
+    await page.waitForTimeout(300);
+    const baselineScale = await page.evaluate(() => [0, 1.15].map(y => window.campusStage.projectPoint(-4.1, y, 5)));
+    assert.ok(baselineScale[0] && baselineScale[1]);
+    const baselineSpan = Math.hypot(baselineScale[0].x - baselineScale[1].x, baselineScale[0].y - baselineScale[1].y);
+    await page.evaluate(() => window.campusStage.focusEngineering());
+    const metrics: Record<string, number> = {};
+    for (const width of [1280, 390, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(300);
+      const points = await page.evaluate(() => [5, 7, 9, 11, 13, 15].map(slot => window.campusStage.projectDesk(slot)));
+      assert.ok(points.every(point => point && point.x >= width * .05 && point.x <= width * .95 &&
+        point.y >= 40 && point.y <= 760), `zone desk anchors must fit at ${width}px: ${JSON.stringify(points)}`);
+      const corners = await page.evaluate(() => [-7, 7].flatMap(x => [3, 9].flatMap(z =>
+        [0, 2.2].map(y => window.campusStage.projectPoint(x, y, z)))));
+      assert.ok(corners.every(point => point && point.x >= width * .02 && point.x <= width * .98 &&
+        point.y >= 16 && point.y <= 784), `zone bounds must fit at ${width}px: ${JSON.stringify(corners)}`);
+      const actorScale = await page.evaluate(() => [0, 1.15].map(y => window.campusStage.projectPoint(-4.1, y, 5)));
+      assert.ok(actorScale[0] && actorScale[1]);
+      metrics[String(width)] = Math.hypot(actorScale[0].x - actorScale[1].x, actorScale[0].y - actorScale[1].y);
+      if (evidence) await page.screenshot({ path: join(evidence, `zone-fit-${width}.png`) });
+      if (width === 390) await clickSyntheticWorker(page);
+    }
+    console.log("projected 1.15-unit vertical span in pixels:", { baselineNarrow: baselineSpan, bounded: metrics });
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.evaluate(() => window.campusStage.setTilt(.5));
+    await page.waitForTimeout(300);
+    const tiltedCorners = await page.evaluate(() => [-7, 7].flatMap(x => [3, 9].flatMap(z =>
+      [0, 2.2].map(y => window.campusStage.projectPoint(x, y, z)))));
+    assert.ok(tiltedCorners.every(point => point && point.x >= 0 && point.x <= 390 && point.y >= 0 && point.y <= 800),
+      `zone fit must update after tilt: ${JSON.stringify(tiltedCorners)}`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(() => window.campusStage.setTilt(0));
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.campusStage.focusAgent(5));
+    await page.waitForTimeout(300);
+    const workerAfter = await page.evaluate(() => window.campusStage.projectDesk(7));
+    assert.ok(workerAfter && Math.hypot(workerAfter.x - workerBefore.x, workerAfter.y - workerBefore.y) < 2,
+      `zone fit must not change worker focus: ${JSON.stringify({ workerBefore, workerAfter })}`);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
+
+test("manual input interrupts a spatial zone transition without camera drift", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+}, async () => {
+  const output = await mkdtemp(join(tmpdir(), "happymachines-zone-interrupt-"));
+  let browser: Browser | undefined;
+  try {
+    await build({
+      configFile: false, logLevel: "silent", publicDir: "public",
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
+    });
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    for (const input of ["wheel", "drag"] as const) {
+      await page.goto("http://campus.test/tests/fixtures/living-campus-stage.html?motion=still");
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      await page.waitForTimeout(600);
+      const overview = await page.evaluate(() => window.campusStage.projectDesk(0));
+      await page.evaluate(() => window.campusStage.focusEngineering());
+      await page.waitForTimeout(150);
+      const beforeInput = await page.evaluate(() => window.campusStage.projectDesk(0));
+      if (input === "wheel") {
+        await page.evaluate(() => document.querySelector("canvas")!.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: -1, cancelable: true })));
+      } else {
+        await page.mouse.move(195, 400);
+        await page.mouse.down();
+        await page.mouse.move(225, 430);
+        await page.mouse.up();
+      }
+      await page.waitForTimeout(100);
+      const adjusted = await page.evaluate(() => window.campusStage.projectDesk(0));
+      assert.ok(beforeInput && adjusted && Math.hypot(beforeInput.x - adjusted.x, beforeInput.y - adjusted.y) > 2,
+        `${input} must actually change the view`);
+      await page.waitForTimeout(800);
+      const settled = await page.evaluate(() => window.campusStage.projectDesk(0));
+      assert.ok(adjusted && settled && Math.hypot(adjusted.x - settled.x, adjusted.y - settled.y) < 2,
+        `${input} must interrupt both zone motion and FOV easing: ${JSON.stringify({ adjusted, settled })}`);
+      await page.evaluate(() => window.campusStage.fitCampus());
+      await page.waitForTimeout(1200);
+      const restored = await page.evaluate(() => window.campusStage.projectDesk(0));
+      assert.ok(overview && restored && Math.hypot(overview.x - restored.x, overview.y - restored.y) < 2,
+        "overview must remain recoverable after zone interruption");
+    }
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
+
 test("isolated production renderer captures a synthetic actor and fixed lighting views", {
   skip: !evidence ? "Set HM_CAMPUS_STAGE_DIRECTORY to an existing evidence directory" :
     !existsSync(chrome) && "A local Chromium installation is required",

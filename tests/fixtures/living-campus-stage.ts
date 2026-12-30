@@ -9,7 +9,11 @@ declare global {
     campusStage: {
       projectAgent: (index?: number) => { x: number; y: number } | null;
       projectDesk: (index?: number) => { x: number; y: number } | null;
+      projectPoint: (x: number, y: number, z: number) => { x: number; y: number } | null;
       focusAgent: (index: number | null) => void;
+      focusEngineering: () => void;
+      focusEngineeringPoint: () => void;
+      setTilt: (amount: number) => void;
       fitCampus: () => void;
     };
   }
@@ -58,7 +62,11 @@ const world = createWorld(host, scene, environment, {
 window.campusStage = {
   projectAgent: index => world.projectAgent(index ?? slot),
   projectDesk: index => world.projectDesk(index ?? slot),
+  projectPoint: (x, y, z) => world.projectWorldPoint(x, y, z),
   focusAgent: index => world.focusAgent(index),
+  focusEngineering: () => world.focusZone({ x: 0, z: 6 }, environment.campus!.zones.find(zone => zone.id === "engineering-studio")!.bounds),
+  focusEngineeringPoint: () => world.focusZone({ x: 0, z: 6 }),
+  setTilt: amount => world.setCameraTilt(amount),
   fitCampus: () => world.fitCampus(),
 };
 async function startStage() {
@@ -71,7 +79,7 @@ async function startStage() {
     for (let index = 0; index < 12; index++) {
       canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, cancelable: true }));
     }
-  } else if (parameters.get("view") === "engineering") world.focusZone({ x: 0, z: 6 });
+  } else if (parameters.get("view") === "engineering") window.campusStage.focusEngineering();
   else world.fitCampus();
   document.documentElement.dataset.ready = "true";
   const started = performance.now();

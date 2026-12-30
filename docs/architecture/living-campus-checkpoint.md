@@ -6,6 +6,36 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Bounded zone camera fit
+
+Campus navigation now supplies authored zone bounds to `focusZone`. For a
+spatial layout the camera computes a zone-only zoom from the projected
+floor bounds and overlapping wall/overhead heights at the current aspect
+ratio and tilt, capped by the existing focused zoom and minimum zoom. It
+recalculates on resize and tilt; point-only callers and non-spatial worlds
+retain their previous behavior. Worker focus and overview settings are
+unchanged. Manual wheel and drag interruption preserve the current spatial
+FOV instead of letting the cancelled zone transition continue easing.
+
+At 390x800 the old point focus projected the engineering bounding-box
+corners as far as x=-110 and x=500; the bounded focus fits the measured
+corners inside a 2% screen margin at the default tilt. The test's projected
+1.15-world-unit vertical span at a workstation changes from 36.72px to
+21.53px at 390px, versus 64.69px in the 1280px bounded view. This is a
+geometry proxy, not a measured visible sprite height or a guarantee of
+legibility: the narrow occupied capture makes individual actors small,
+although the sampled worker remains pickable. Floor bounds do not guarantee
+visibility of objects outside them, and the configured minimum zoom can
+limit fit for more extreme aspect ratios or tilted geometry behind the
+camera. The camera fit does not resolve the room's composition or landmark.
+
+Isolated production-renderer captures, including occupied day/evening
+views, are in the session's `files/campus-zone-fit-25/`; compare
+`engineering-occupied-18-390.png` with the previous
+`files/campus-composition-24-final/engineering-occupied-18-390.png`.
+No preview, user state or asset eligibility was changed; this is not a
+golden-room approval request.
+
 ### Engineering composition trial
 
 A bounded occupied-room trial tested staggered engineering workstations,

@@ -29,7 +29,7 @@ import {
   validateEnvironmentWallProfile, workstationApproachPoint,
   workstationDefinitionFor, workstationFacing, workstationObject, workstationRotationRadians,
   type EnvironmentCharacterPlacement, type EnvironmentGeometryPlacement, type EnvironmentIdleMotion, type EnvironmentSurfacePalette, type FloorSurfaceRecipe, type SpriteInteractionDefinition, type WorkstationActivityPalette, type WorkstationAffordance, type WorkstationDefinition, type WorkstationObjectDefinition,
-  type WorkstationTargetKind, type WorldEnvironmentDefinition,
+  type EnvironmentFloorBounds, type WorkstationTargetKind, type WorldEnvironmentDefinition,
 } from "./environment-content";
 import { characterAppearanceById, characterCelebrationMotionFor, characterDefinitionById, characterPoseFor, DEFAULT_CHARACTER_ACTIVITY_MOTION,
   DEFAULT_CHARACTER_DEFINITION_ID, DEFAULT_CLASSIC_BOB_AMPLITUDE, DEFAULT_SEATED_BOB_AMPLITUDE,
@@ -716,7 +716,7 @@ export type World = {
   setUpgrades: (ids: readonly string[]) => void;
   render: (elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme?: boolean) => void;
   focusAgent: (index: number | null) => void;
-  focusZone: (point: Point) => void;
+  focusZone: (point: Point, bounds?: EnvironmentFloorBounds) => void;
   fitCampus: () => void;
   setCameraTilt: (amount: number) => void;
   setAgentPersona: (index: number, persona: CharacterAppearanceRef) => void;
@@ -724,6 +724,7 @@ export type World = {
   setAgentCharacterDefinition: (index: number, characterId: string) => Promise<void>;
   projectDesk: (index: number) => { x: number; y: number } | null;
   projectAgent: (index: number) => { x: number; y: number } | null;
+  projectWorldPoint: (x: number, y: number, z: number) => { x: number; y: number } | null;
   dispose: () => void;
 };
 
@@ -2529,6 +2530,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let selectedAgent: number | null = null;
   let focusIndex: number | null = null;
   let zoneFocus: Point | null = null;
+  let zoneBounds: EnvironmentFloorBounds | null = null;
+  let cachedZoneFitZoom: number | null = null;
   let focusCameraPanned = false;
   let focusBlend = 0;
   let focusedZoom = cameraInteraction.zoom.focused;
@@ -2725,6 +2728,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     interruptViewReturn();
     if (focusIndex !== null || zoneFocus) {
       focusCameraPanned = true;
+      if (zoneFocus && spatialLayout) spatialFocusOverride = spatialFocusBlend;
       zoneFocus = null;
     }
     interaction?.onAgentHover(null, event.clientX, event.clientY);
@@ -2772,6 +2776,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const current = focusIndex !== null ? focusedZoom : zoom;
     const next = THREE.MathUtils.clamp(current * (event.deltaY > 0 ? 0.9 : 1.1),
       cameraInteraction.zoom.minimum, cameraInteraction.zoom.maximum);
+    if (zoneFocus && spatialLayout) spatialFocusOverride = spatialFocusBlend;
     zoneFocus = null;
     if (focusIndex !== null) focusedZoom = next;
     else zoom = next;
@@ -2800,6 +2805,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     camera.updateProjectionMatrix();
   };
   const resize = () => {
+    cachedZoneFitZoom = null;
     const width = Math.max(1, host.clientWidth);
     const height = Math.max(1, host.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, width < 700 ? 1.25 : 1.5));
@@ -2861,6 +2867,29 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     if (projected.z < -1 || projected.z > 1) return null;
     return { x: (projected.x + 1) * host.clientWidth / 2, y: (1 - projected.y) * host.clientHeight / 2 };
   };
+  const zoneFitZoom = () => {
+    if (!spatialLayout || !zoneFocus || !zoneBounds) return focusedZoom;
+    if (cachedZoneFitZoom !== null) return cachedZoneFitZoom;
+    const position = tiltedCameraPosition(environment.camera.position, environment.camera.target, cameraTilt);
+    const fitCamera = new THREE.PerspectiveCamera(spatialFocusFov, camera.aspect, camera.near, camera.far);
+    fitCamera.position.set(position[0] + zoneFocus.x, position[1], position[2] + zoneFocus.z);
+    fitCamera.lookAt(cameraTarget.x + zoneFocus.x, cameraTarget.y, cameraTarget.z + zoneFocus.z);
+    fitCamera.updateMatrixWorld();
+    const overlaps = (other: EnvironmentFloorBounds) => other.minX <= zoneBounds!.maxX && other.maxX >= zoneBounds!.minX &&
+      other.minZ <= zoneBounds!.maxZ && other.maxZ >= zoneBounds!.minZ;
+    const height = Math.max(0, ...spatialLayout.walls.filter(wall => overlaps(wall.bounds)).map(wall => wall.height),
+      ...(spatialLayout.overheads ?? []).filter(item => overlaps(item.bounds)).map(item => item.bottom + item.height));
+    let extent = 0;
+    for (const x of [zoneBounds.minX, zoneBounds.maxX]) for (const z of [zoneBounds.minZ, zoneBounds.maxZ]) {
+      for (const y of [0, height]) {
+        const point = new THREE.Vector3(x, y, z).applyMatrix4(fitCamera.matrixWorldInverse);
+        if (point.z >= -fitCamera.near) return cachedZoneFitZoom = cameraInteraction.zoom.minimum;
+        extent = Math.max(extent, Math.abs(point.y / point.z), Math.abs(point.x / point.z) / camera.aspect);
+      }
+    }
+    return cachedZoneFitZoom = THREE.MathUtils.clamp(.92 * Math.tan(THREE.MathUtils.degToRad(spatialFocusFov / 2)) / extent,
+      cameraInteraction.zoom.minimum, focusedZoom);
+  };
 
   return {
     setAgentPersona,
@@ -2869,6 +2898,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     setCameraTilt(amount) {
       if (Number.isFinite(amount)) {
         cameraTilt = THREE.MathUtils.clamp(amount, 0, 1);
+        cachedZoneFitZoom = null;
         fitSpatialCamera();
       }
     },
@@ -2897,9 +2927,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       selectedAgent = next;
       focusIndex = selectedAgent;
     },
-    focusZone(point) {
+    focusZone(point, bounds) {
       if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) {
         throw new RangeError("Campus focus requires finite world coordinates.");
+      }
+      if (bounds && (![bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].every(Number.isFinite) ||
+        bounds.minX >= bounds.maxX || bounds.minZ >= bounds.maxZ)) {
+        throw new RangeError("Campus focus bounds must be finite and nonempty.");
       }
       if (!zoneFocus && selectedAgent === null && !viewBeforeFocus) {
         viewBeforeFocus = { panX, panZ, zoom, spatialFocusBlend };
@@ -2908,6 +2942,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         x: THREE.MathUtils.clamp(point.x, -cameraInteraction.focus.panBounds[0], cameraInteraction.focus.panBounds[0]),
         z: THREE.MathUtils.clamp(point.z, -cameraInteraction.focus.panBounds[1], cameraInteraction.focus.panBounds[1]),
       };
+      zoneBounds = bounds ? { ...bounds } : null;
+      cachedZoneFitZoom = null;
       spatialFocusOverride = null;
       focusIndex = null;
       selectedAgent = null;
@@ -2939,6 +2975,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       return agent && model?.group.visible && agent.x < 50 ?
         projectPoint(model.group.position.x, 1.15, model.group.position.z) : null;
     },
+    projectWorldPoint: projectPoint,
     render(elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme = false) {
       const now = performance.now() / 1000;
       const frameDelta = Math.max(0, Math.min(0.05, now - lastRenderTime));
@@ -3349,7 +3386,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);
         panX = THREE.MathUtils.lerp(panX, zoneFocus.x, easing);
         panZ = THREE.MathUtils.lerp(panZ, zoneFocus.z, easing);
-        zoom = THREE.MathUtils.lerp(zoom, focusedZoom, easing);
+        zoom = THREE.MathUtils.lerp(zoom, zoneFitZoom(), easing);
       } else if (focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) && !focusCameraPanned) {
         const agent = agentMeshes[focusIndex].group.position;
         const easing = reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 7);

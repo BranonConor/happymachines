@@ -4485,7 +4485,7 @@ function LiveOffice() {
                   <Button key={zone.id} type="button" size="sm" variant="ghost" className="campus-zone"
                     aria-label={`Focus ${zone.label}, ${activeCount} active ${activeCount === 1 ? "coworker" : "coworkers"}. Departments: ${departments}.`}
                     onClick={() => {
-                      try { worldRef.current?.focusZone(center); }
+                      try { worldRef.current?.focusZone(center, zone.bounds); }
                       catch (error) { reportSceneFailure.current?.(error); }
                     }}>
                     <span><strong>{zone.label}</strong><small>{activeCount} active · {departments}</small></span>
