@@ -37,6 +37,14 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition): World
         { offset: [0, .64, 0], size: [1.9, .14, .4], color: 0x718475 },
       ],
     },
+    ...[4.9, 7.65].map((x, index) => ({
+      id: `court-study-rear-light-${index}`, groundOwnerId: transition.id, position: [x, 0, -9.75] as const,
+      pieces: [
+        { offset: [0, .45, 0] as const, size: [.24, .9, .24] as const, color: 0x424943 },
+        { offset: [0, 1.05, 0] as const, size: [.33, .3, .33] as const, color: 0xffc987, emissive: 0xffaa52, intensity: .65 },
+        { offset: [0, 1.23, 0] as const, size: [.39, .08, .39] as const, color: 0x424943 },
+      ],
+    })),
     ...[4.65, 8].map((x, index) => ({
       id: `court-study-lamp-${index}`, position: [x, 0, -5.95] as const,
       pieces: [
@@ -49,6 +57,9 @@ export function engineeringCourtStudy(source: WorldEnvironmentDefinition): World
   environment.localLights = [...environment.localLights, ...[4.65, 8].map((x, index) => ({
     id: `court-study-light-${index}`, position: [x, .78, -6.25] as const,
     color: 0xffc885, intensity: 1.4, distance: 6, decay: 2, nightBoost: 2,
+  })), ...[4.9, 7.65].map((x, index) => ({
+    id: `court-study-rear-glow-${index}`, groundOwnerId: transition.id, position: [x, 1.05, -9.45] as const,
+    color: 0xffc885, intensity: 1.1, distance: 4, decay: 2, nightBoost: 2,
   }))];
   validateEnvironmentDefinition(environment);
   return environment;

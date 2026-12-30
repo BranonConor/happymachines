@@ -16,6 +16,7 @@ const transitionEvidence = process.env.HM_CAMPUS_TRANSITION_DIRECTORY;
 const groundedEvidence = process.env.HM_CAMPUS_GROUNDED_DIRECTORY;
 const openCourtEvidence = process.env.HM_CAMPUS_OPEN_COURT_DIRECTORY;
 const courtStudyEvidence = process.env.HM_CAMPUS_COURT_STUDY_DIRECTORY;
+const candidateCourtEvidence = process.env.HM_CAMPUS_CANDIDATE_COURT_DIRECTORY;
 
 async function installRoutes(context: BrowserContext, output: string) {
   await context.route("**/*", async route => {
@@ -47,6 +48,85 @@ async function clickSyntheticWorker(page: Page) {
   }
   assert.fail("the visible worker could not be picked");
 }
+
+test("isolated instrumented createWorld compares review candidates without changing room content", {
+  skip: !candidateCourtEvidence ? "Set HM_CAMPUS_CANDIDATE_COURT_DIRECTORY to an existing evidence directory" :
+    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+}, async () => {
+  assert.ok(candidateCourtEvidence);
+  const output = await mkdtemp(join(tmpdir(), "happymachines-review-only-world-"));
+  let browser: Browser | undefined;
+  try {
+    let injected = false;
+    await build({ configFile: false, logLevel: "silent", publicDir: "public",
+      plugins: [{ name: "test-only-candidate-injection", enforce: "pre", transform(code, id) {
+        if (!id.endsWith("/agent-inc/game/world.ts")) return;
+        const needle = "  const scene = new THREE.Scene();";
+        assert.equal(code.split(needle).length, 2, "review injection must match exactly one world scene");
+        injected = true;
+        return `import { attachReviewCandidates } from "/tests/fixtures/campus-review-injection.ts";\n` +
+          code.replace(needle, `${needle}\n  attachReviewCandidates(scene);`);
+      } }],
+      build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
+    assert.ok(injected);
+    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await installRoutes(context, output);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const width of [1280, 390]) for (const hour of [8, 20]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const review of [0, 1]) {
+        await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-candidates=${review}&view=court&hour=${hour}&motion=still&occupied=all`);
+        await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+        if (review) {
+          await page.waitForFunction(() => document.documentElement.dataset.reviewReady || document.documentElement.dataset.reviewError);
+          assert.equal(await page.locator("html").getAttribute("data-review-error"), null);
+        }
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(candidateCourtEvidence, `review-${review}-${hour}-${width}.png`) });
+      }
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&review-candidates=1&view=court&hour=${hour}&transition-route=1&motion=still`);
+      await page.locator("html[data-review-ready='true'][data-ready='true']").waitFor({ timeout: 45_000 });
+      for (const fraction of [0, .35, .7]) {
+        await page.evaluate(value => window.campusStage.sampleRoute(value), fraction);
+        await page.waitForTimeout(250);
+        await clickSyntheticWorker(page);
+        await page.screenshot({ path: join(candidateCourtEvidence, `walking-${fraction}-${hour}-${width}.png`) });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const lightingSamples: number[] = [];
+    for (const enabled of [0, 1]) {
+      await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=actual-campus&court-study=1&exterior-lights=${enabled}&view=court&hour=20&motion=still&empty=1`);
+      await page.locator("html[data-ready='true']").waitFor({ timeout: 45_000 });
+      await page.waitForTimeout(500);
+      const point = await page.evaluate(() => window.campusStage.projectPoint(6.3, .03, -8.8));
+      assert.ok(point);
+      const image = await page.screenshot({ path: join(candidateCourtEvidence, `exterior-lights-${enabled}-20-1280.png`) });
+      lightingSamples.push(await page.evaluate(async ({ image, point }) => {
+        const element = new Image();
+        element.src = `data:image/png;base64,${image}`;
+        await element.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = element.width; canvas.height = element.height;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Cannot inspect exterior lighting");
+        context.drawImage(element, 0, 0);
+        const pixel = context.getImageData(Math.round(point.x), Math.round(point.y), 1, 1).data;
+        return pixel[0]! + pixel[1]! + pixel[2]!;
+      }, { image: image.toString("base64"), point }));
+    }
+    assert.ok(lightingSamples[1]! > lightingSamples[0]! + 15,
+      `owned exterior sources should illuminate the court: ${lightingSamples}`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});
 
 test("engineering court study renders occupied and walking synthetic views", {
   skip: !courtStudyEvidence ? "Set HM_CAMPUS_COURT_STUDY_DIRECTORY to an existing evidence directory" :

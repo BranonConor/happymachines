@@ -1050,7 +1050,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const deskGlow = new THREE.PointLight(workstationFill.color, 1.1 * workstationFill.intensityScale,
     workstationFill.distance, workstationFill.decay);
   deskGlow.position.set(...workstationFill.position);
-  const authoredLocalLights = environment.localLights.map(definition => {
+  const authoredLocalLights = environment.localLights.filter(definition => isLive || definition.groundOwnerId === undefined).map(definition => {
     const light = new THREE.PointLight(definition.color, definition.intensity, definition.distance, definition.decay);
     light.position.set(...definition.position);
     scene.add(light);

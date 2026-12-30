@@ -98,6 +98,32 @@ test("legacy office without transitions retains its routes and obstacles", () =>
   assert.deepEqual(routeThroughEnvironment(a, b, office), routeThroughEnvironment(a, b, absent));
 });
 
+test("exterior lights require a matching owned ground and preserve legacy light validation", async () => {
+  const environment = await fixture();
+  const light = { id: "courtyard-test-light", groundOwnerId: "engineering-courtyard",
+    position: [6.2, 1, -8] as const, color: 0xffc885, intensity: 1, distance: 4, decay: 2, nightBoost: 2 };
+  const withLight = { ...environment, localLights: [...environment.localLights, light] };
+  assert.doesNotThrow(() => validateEnvironmentDefinition(withLight));
+  assert.equal(loadEnvironmentDefinition(JSON.parse(JSON.stringify(withLight))).localLights.at(-1)?.groundOwnerId, light.groundOwnerId);
+  for (const [x, z] of [[5.4, -9], [7.7, -6.4]] as const) {
+    assert.doesNotThrow(() => validateEnvironmentDefinition({ ...environment, localLights: [
+      { ...light, position: [x, 1, z] },
+    ] }));
+  }
+  for (const invalid of [
+    { ...light, groundOwnerId: "unknown" },
+    { ...light, groundOwnerId: "" },
+    { ...light, position: [5.39, 1, -8] as const },
+    { ...light, position: [6.2, 1, -9.01] as const },
+    { ...light, position: [6.2, 1, -6.3] as const },
+    { ...light, position: [6.2, -1, -8] as const },
+    { ...light, groundOwnerId: undefined },
+  ]) assert.throws(() => validateEnvironmentDefinition({ ...environment, localLights: [invalid] }), /local point-light/i);
+  const legacy = structuredClone(LIVE_OFFICE_ENVIRONMENT);
+  assert.doesNotThrow(() => validateEnvironmentDefinition(legacy));
+  assert.throws(() => validateEnvironmentDefinition({ ...legacy, localLights: [light] }), /local point-light/i);
+});
+
 test("the engineering courtyard is wider while remaining within its owner's corridor", async () => {
   const content = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
   const environment = loadEnvironmentDefinition(content);

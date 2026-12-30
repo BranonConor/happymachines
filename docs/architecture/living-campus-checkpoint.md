@@ -1323,6 +1323,45 @@ No supported-device performance regression, long-running memory, real-provider
 or live-state assessment was performed here.
 # Engineering courtyard study (unapproved, synthetic)
 
+### Owned exterior light and isolated candidate-in-world experiment
+
+Local point lights can now explicitly name a `groundOwnerId` referring to a
+validated rear transition. Their source position must lie within that owned
+ground, including the boundary; unowned light validation remains unchanged.
+Their reach is not clipped to the ground. Owned lights only render in live
+scenes and use the existing daylight update and world disposal lifecycle. The
+selectable campus content itself is unchanged.
+
+The test-only review build injects a helper into `createWorld` at build time;
+no production module imports it and the world API and asset registry remain
+unchanged. It adds the existing tree, screen and grass as review-only meshes
+after scene construction. Candidate assets are not room placements and have
+**no navigation footprints or picking targets**: the sampled synthetic worker
+route and picks check existing geometry only, not physically valid placement
+of these candidates. Screenshots are explicitly labeled. The tests exercise
+production-loader and serialized-room asset-reference rejection separately.
+This temporary build is not a production bundle, export, or selectable room.
+Important existing distribution limitation: the ordinary Vite production
+build copies the repository's `public/` tree, including candidate PNGs, into
+`dist/`. The experiment adds no candidate files to that build and its
+injection code is absent from production JavaScript, but this is not proof
+that review PNG bytes are absent from a production distribution. Production
+scene eligibility remains enforced by the asset registry and room validation.
+Removing candidate files from the build would affect existing showcase flows
+and requires a separately designed packaging boundary.
+
+Evidence in `files/campus-owned-light-39/` includes candidates on/off at
+1280/390 and 08:00/20:00, walking samples, and matched light on/off 20:00
+captures; a sampled ground pixel brightens with the exterior lights enabled.
+The experimental tree adds a recognizable silhouette and far-side lighting,
+but the grass is nearly hidden behind the rear planter and the screen overlaps
+its adjacent post. The six desks remain essentially two rows. The candidates
+are visual overlays without physical footprints, and the still images and
+three sampled route picks do not establish continuous actor visibility or
+collision safety. Tree/grass lint and all individual-asset gates remain open;
+this is not a coherent golden-room approval candidate. No candidate was
+promoted, and no new generation or spending occurred in this pass.
+
 ### Low planting pilot and revised study
 
 The previous wider study remains the baseline in `files/campus-court-study-37/`;

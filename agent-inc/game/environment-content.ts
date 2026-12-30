@@ -181,6 +181,7 @@ export type EnvironmentLightingRig = {
 /** Reusable, room-authored point lights; the shared renderer applies their night boost. */
 export type EnvironmentPointLight = {
   id: string;
+  groundOwnerId?: string;
   position: readonly [number, number, number];
   color: number;
   intensity: number;
@@ -1898,10 +1899,20 @@ export function validateEnvironmentDefinition(environment: WorldEnvironmentDefin
     invalidEnvironmentContent("lightingRig", `Environment ${environment.id} has an invalid static lighting rig.`);
   }
   const localLights = environment.localLights;
+  const validLocalLightGround = (light: EnvironmentPointLight) => {
+    const [x, , z] = light.position;
+    if (light.groundOwnerId === undefined) {
+      return Math.abs(x) <= environment.room.halfWidth && z >= environment.room.back && z <= environment.room.front;
+    }
+    if (typeof light.groundOwnerId !== "string" || !light.groundOwnerId.trim() ||
+        !Array.isArray(environment.rearTransitions)) return false;
+    const owner = environment.rearTransitions.find(transition => transition?.id === light.groundOwnerId);
+    return !!owner?.ground && x >= owner.ground.minX && x <= owner.ground.maxX &&
+      z >= owner.ground.minZ && z <= owner.ground.maxZ;
+  };
   if (!Array.isArray(localLights) || localLights.length > 32 ||
       localLights.some(light => !light || typeof light.id !== "string" || !light.id.trim() || light.id.length > 100 ||
-        !validLightPosition(light.position) || Math.abs(light.position[0]) > environment.room.halfWidth ||
-        light.position[2] < environment.room.back || light.position[2] > environment.room.front ||
+        !validLightPosition(light.position) || !validLocalLightGround(light) ||
         light.position[1] < 0 || light.position[1] > 30 || !isColor(light.color) ||
         !finite(light.intensity) || light.intensity < 0 || light.intensity > 20 ||
         !finite(light.distance) || light.distance <= 0 || light.distance > 80 ||

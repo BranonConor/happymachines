@@ -56,6 +56,9 @@ if (parameters.get("view") === "exterior") {
 const selectedDraft = parameters.get("court-study") === "1" ? engineeringCourtStudy(draft) :
   parameters.get("open-court-trial") === "1" ? openCourtTrial(draft) :
   parameters.get("grounded-markers") === "1" ? withGroundedTransitionMarkers(draft) : draft;
+if (parameters.get("court-study") === "1" && parameters.get("exterior-lights") === "0") {
+  selectedDraft.localLights = selectedDraft.localLights.filter(light => light.groundOwnerId === undefined);
+}
 const environment = parameters.get("neutral") === "1" ? {
   ...selectedDraft,
   daylight: selectedDraft.daylight.map(frame => ({
