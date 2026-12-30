@@ -62,7 +62,7 @@ test("isolated spatial proposals render occupied day and evening views", {
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
-    for (const kind of ["garden-court", "lantern-court", "pavilion-slice"]) for (const width of [1280, 390]) {
+    for (const kind of ["actual-campus", "garden-court", "lantern-court", "pavilion-slice"]) for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
       for (const view of ["overview", "engineering"]) for (const hour of [8, 18, 20]) {
         await page.goto(`http://campus.test/tests/fixtures/living-campus-stage.html?proposal=${kind}&view=${view}&hour=${hour}&motion=still&occupied=all`);
@@ -71,7 +71,8 @@ test("isolated spatial proposals render occupied day and evening views", {
         const points = await page.evaluate(() => Array.from({ length: 16 }, (_, slot) => window.campusStage.projectAgent(slot)));
         assert.ok(points.every(Boolean), `${kind}: all synthetic slots must project`);
         await page.screenshot({ path: join(proposalEvidence, `${kind}-${view}-${hour}-${width}.png`) });
-        if (kind === "pavilion-slice" && view === "engineering" && hour === 18) await clickSyntheticWorker(page);
+        if ((kind === "actual-campus" || kind === "pavilion-slice") &&
+            view === "engineering" && hour === 18) await clickSyntheticWorker(page);
       }
     }
     await page.setViewportSize({ width: 1280, height: 800 });

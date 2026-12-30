@@ -6,6 +6,43 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Actual campus transfer assessment
+
+The selectable `happymachines.campus` remains unchanged; the pavilion is
+still a non-selectable fixture, not an actual-room golden draft. A direct
+transfer is not scoped to engineering: the study moves all ten
+non-engineering workstations, changes all three zone bounds and connectors,
+replaces the full-room shell and changes the shared daylight. Its engineering
+zone reaches z=9 while the current room ends at z=7.2. Applying its spatial
+layout to the current room fails environment validation. `world.ts` treats
+`spatialLayout` as a whole-room choice: it suppresses the legacy wall
+profile and replaces the floor, rather than composing a local pavilion
+with the existing shell. Therefore copying the prototype into the
+selectable campus would change the other studios before the CAMP-2 gate.
+A safe real-room transfer needs a bounded mixed-shell/ground approach or
+an engineering composition designed for the existing shell, plus its own
+route, camera and occupied-scene validation. Neither has been established
+in this pass; small decorative edits would not deliver the requested
+pavilion. This is a technical and creative blocker, not an approval.
+
+The actual campus and the pavilion study were both rendered by `createWorld`
+with 16 stationary synthetic Copper actors at 1280x800 and 390x800,
+overview and engineering focus, and 08:00, 18:00 and 20:00. Compare session
+`files/campus-transfer-29/actual-campus-engineering-18-1280.png` with
+`pavilion-slice-engineering-18-1280.png`, and the corresponding 390px
+20:00 images. The study has an open courtyard and more distinct pavilion
+framing, but narrow occupants are considerably smaller. Slot 5 is pickable
+in both occupied 18:00 engineering views at each width. These are isolated
+renderer comparisons, not evidence that the actual app is displaying the
+study, nor proof of all actors' visibility and picking.
+
+The selectable campus's existing queue and transit tests cover all 16
+desks; this pass also verifies those routes for the pavilion fixture. Both
+sets of connector and desk-approach checks pass, but not continuous crowd
+flow. The existing camera interruption/resize tests exercise the spatial
+fixture and legacy focus path, not a hybrid transfer. No candidate art was
+promoted or loaded into a room, and no existing preview was changed.
+
 ### Eave occlusion correction
 
 The test-only engineering slice now uses short side-return eaves instead of

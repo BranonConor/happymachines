@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry";
-import { environmentFloorObstacleBounds, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content";
-import { environmentNavigationIssues, routeThroughEnvironment } from "../agent-inc/game/live-layout";
+import { environmentFloorObstacleBounds, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content";
+import { environmentNavigationIssues, routeThroughEnvironment, visualCommuteQueuePoints } from "../agent-inc/game/live-layout";
 import { livingCampusDraft } from "./fixtures/living-campus-draft";
 import { campusSpatialProposal } from "./fixtures/campus-spatial-proposals";
 import { engineeringPavilionSlice } from "./fixtures/engineering-pavilion-slice";
+import campusContent from "../agent-inc/game/environments/happymachines.campus.json";
 
 test("isolated spatial proposals retain capacity and validate their actual routes", () => {
   const baseline = livingCampusDraft();
@@ -60,4 +61,26 @@ test("isolated engineering slice preserves workstation identity and navigability
     assert.deepEqual(routeThroughEnvironment(workstationApproachPoint(desk), slice.campus!.connectors[1]!.to, slice),
       routeThroughEnvironment(workstationApproachPoint(desk), baseline.campus!.connectors[1]!.to, baseline), desk.id);
   }
+  const queues = visualCommuteQueuePoints(slice, slice.desks.length);
+  assert.equal(queues.length, slice.desks.length);
+  const transit = { x: -slice.room.halfWidth + .15, z: slice.room.back + 1.9 };
+  for (const desk of slice.desks) {
+    assert.ok(routeThroughEnvironment(workstationApproachPoint(desk), queues[desk.slot]!, slice), `queue from ${desk.id}`);
+    assert.ok(routeThroughEnvironment(queues[desk.slot]!, transit, slice), `transit from ${desk.id}`);
+  }
+});
+
+test("pavilion study cannot be transplanted into the current campus shell unchanged", () => {
+  const actual = loadEnvironmentDefinition(campusContent);
+  const slice = engineeringPavilionSlice();
+  const engineering = new Set(actual.campus!.zones.find(zone => zone.id === "engineering-studio")!.workstationIds);
+  const otherMoves = actual.desks.filter(desk =>
+    !engineering.has(desk.id) &&
+    JSON.stringify(desk.position) !== JSON.stringify(slice.desks.find(item => item.id === desk.id)!.position));
+  assert.equal(otherMoves.length, 10, "the current study moves all ten non-engineering workstations");
+  assert.ok(slice.campus!.zones.find(zone => zone.id === "engineering-studio")!.bounds.maxZ > actual.room.front,
+    "the study's engineering floor extends beyond the existing room");
+  const directTransfer = structuredClone(actual);
+  directTransfer.spatialLayout = structuredClone(slice.spatialLayout);
+  assert.throws(() => validateEnvironmentDefinition(directTransfer), /spatial layout/i);
 });

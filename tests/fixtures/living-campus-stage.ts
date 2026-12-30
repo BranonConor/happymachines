@@ -1,10 +1,11 @@
 import { createLiveWorldScene } from "../../agent-inc-live/src/live-world-simulation";
-import { LIVE_OFFICE_ENVIRONMENT, workstationApproachPoint } from "../../agent-inc/game/environment-content";
+import { LIVE_OFFICE_ENVIRONMENT, loadEnvironmentDefinition, workstationApproachPoint } from "../../agent-inc/game/environment-content";
 import { routeThroughEnvironment } from "../../agent-inc/game/live-layout";
 import { createWorld } from "../../agent-inc/game/world";
 import { livingCampusDraft } from "./living-campus-draft";
 import { campusSpatialProposal } from "./campus-spatial-proposals";
 import { engineeringPavilionSlice } from "./engineering-pavilion-slice";
+import campusContent from "../../agent-inc/game/environments/happymachines.campus.json";
 
 declare global {
   interface Window {
@@ -27,9 +28,11 @@ declare global {
 const parameters = new URLSearchParams(location.search);
 const clock = Number(parameters.get("hour") ?? "16") / 24;
 const proposal = parameters.get("proposal");
-if (proposal && proposal !== "garden-court" && proposal !== "lantern-court" && proposal !== "pavilion-slice") throw new Error("Unknown spatial proposal");
+if (proposal && proposal !== "garden-court" && proposal !== "lantern-court" && proposal !== "pavilion-slice" &&
+    proposal !== "actual-campus") throw new Error("Unknown spatial proposal");
 const draft = parameters.get("legacy") === "1" ? LIVE_OFFICE_ENVIRONMENT :
-  proposal === "pavilion-slice" ? engineeringPavilionSlice() :
+  proposal === "actual-campus" ? loadEnvironmentDefinition(campusContent) :
+    proposal === "pavilion-slice" ? engineeringPavilionSlice() :
     proposal === "garden-court" || proposal === "lantern-court" ? campusSpatialProposal(proposal) : livingCampusDraft();
 const environment = parameters.get("neutral") === "1" ? {
   ...draft,
@@ -44,7 +47,8 @@ const slot = 5;
 const agent = scene.agents[slot]!;
 const workstation = environment.desks.find(desk => desk.slot === slot)!;
 const destination = workstationApproachPoint(workstation);
-const start = parameters.get("legacy") === "1" ? destination : { x: 4.1, z: -1 };
+const start = parameters.get("legacy") === "1" ? destination :
+  proposal === "actual-campus" ? environment.campus!.connectors[1]!.to : { x: 4.1, z: -1 };
 const route = routeThroughEnvironment(start, destination, environment);
 if (!route) throw new Error("The synthetic actor has no route to the engineering workstation.");
 const points = [start, ...route, destination];
@@ -97,13 +101,18 @@ function sampleWorker(index: number) {
   scene.activeAgentSlots = [index];
   world.capturePositions();
 }
+const engineeringBounds = environment.campus?.zones.find(zone => zone.id === "engineering-studio")?.bounds;
+const engineeringCenter = engineeringBounds ? {
+  x: (engineeringBounds.minX + engineeringBounds.maxX) / 2,
+  z: (engineeringBounds.minZ + engineeringBounds.maxZ) / 2,
+} : { x: 0, z: 6 };
 window.campusStage = {
   projectAgent: index => world.projectAgent(index ?? slot),
   projectDesk: index => world.projectDesk(index ?? slot),
   projectPoint: (x, y, z) => world.projectWorldPoint(x, y, z),
   focusAgent: index => world.focusAgent(index),
-  focusEngineering: () => world.focusZone({ x: 0, z: 6 }, environment.campus!.zones.find(zone => zone.id === "engineering-studio")!.bounds),
-  focusEngineeringPoint: () => world.focusZone({ x: 0, z: 6 }),
+  focusEngineering: () => world.focusZone(engineeringCenter, engineeringBounds),
+  focusEngineeringPoint: () => world.focusZone(engineeringCenter),
   setTilt: amount => world.setCameraTilt(amount),
   fitCampus: () => world.fitCampus(),
   sampleRoute,
