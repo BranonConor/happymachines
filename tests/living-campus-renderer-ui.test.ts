@@ -63,7 +63,7 @@ test("actual campus rear transition renders with synthetic occupied and walking 
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
-    for (const width of [1280, 390]) for (const hour of [8, 20]) {
+    for (const width of [1280, 390]) for (const hour of [8, 18, 20]) {
       await page.setViewportSize({ width, height: 800 });
       const pixels: number[][] = [];
       for (const kind of ["actual-baseline", "actual-campus"]) {

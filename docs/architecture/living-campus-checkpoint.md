@@ -6,6 +6,39 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Engineering composition trial (not retained)
+
+A single actual-campus trial framed the new opening with two separate
+eligible-geometry side returns and added a short lantern with two local
+warm lights. All six existing engineering workstations stayed in place.
+The trial was removed after renderer inspection: it still read as the
+same enclosed office with two posts, and the 2.3-unit-wide exterior slab
+did not establish a courtyard, architectural massing, or a convincing
+landmark. The visible evening lantern did not compensate for those gaps.
+No golden-room approval or separate preview is warranted.
+
+The isolated production renderer captured occupied and one sampled walking
+route at 1280x800 and 390x800, 08:00, 18:00 and 20:00. Compare the
+retained transition at
+`files/campus-transition-32/actual-campus-8-1280.png` with the removed
+trial at `files/campus-composition-33/actual-campus-8-1280.png`; the
+trial walking and evening captures are in the same directory. The trial
+passed the selected worker-picking and all-desk route tests, but these
+sampled checks do not prove continuous actor visibility or crowd behavior.
+The renderer test now includes the 18:00 time in future transition captures.
+
+The specific remaining architectural limitation is that the authored
+extension has room for passage but not a meaningful courtyard; ordinary
+geometry placements are validated against the original room bounds and
+cannot be placed on that exterior slab. Ground-level geometry is also
+treated as an enclosing obstacle even for elevated crossbeams. A credible
+larger outdoor composition requires a coordinated physical-ground,
+placement/obstacle and camera design, rather than relabeling these posts
+or bypassing validation. This is not a proof that such a design is
+impossible. The retained room remains the previous functional opening,
+including removal of the window and its beam. Existing previews were not
+changed, and no new asset was generated or promoted.
+
 ### Rear-shell transition integration
 
 The opt-in campus now authors one engineering-owned, full-height rear-wall
