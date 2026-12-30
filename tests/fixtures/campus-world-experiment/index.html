@@ -11,7 +11,7 @@
     .panel { position: absolute; z-index: 1; top: 16px; left: 16px; max-width: min(390px, calc(100vw - 32px)); padding: 14px 16px; color: #f7eed7; background: #24352eec; border: 1px solid #aeb99b; border-radius: 6px; font: 14px/1.4 system-ui, sans-serif; }
     h1 { margin: 0 0 4px; font-size: 18px; }
     p { margin: 0 0 10px; }
-    .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     button { border: 1px solid #c9caa9; border-radius: 3px; padding: 6px 10px; color: #f7eed7; background: #374c3d; font: inherit; cursor: pointer; }
     button[aria-pressed="true"] { background: #e5c27e; border-color: #e5c27e; color: #26332c; }
     button:focus-visible { outline: 3px solid #f7eed7; outline-offset: 2px; }
@@ -25,12 +25,18 @@ FORM: a three-quarter architectural model around a courtyard; concept pack direc
 <main id="stage" aria-label="Interactive experimental campus scene"></main>
 <section class="panel" aria-label="Experiment controls">
   <h1>Living Campus · world experiment</h1>
-  <p>Synthetic scene. Tree is review-only and not approved. Drag to orbit; scroll to zoom.</p>
+  <p>Synthetic scene · review-only art · not approved. Drag to orbit; scroll to zoom.</p>
   <div class="controls">
     <button type="button" data-light="day" aria-pressed="true">Day</button>
     <button type="button" data-light="golden" aria-pressed="false">Golden hour</button>
     <button type="button" data-light="evening" aria-pressed="false">Evening</button>
     <button type="button" id="reset">Reset view</button>
+  </div>
+  <div class="controls" aria-label="Focus view">
+    <button type="button" data-focus="campus" aria-pressed="true">Campus</button>
+    <button type="button" data-focus="workshop" aria-pressed="false">Workshop</button>
+    <button type="button" data-focus="garden" aria-pressed="false">Garden</button>
+    <button type="button" data-focus="studio" aria-pressed="false">Studio</button>
   </div>
 </section>
 <script type="module" src="./world.ts"></script>

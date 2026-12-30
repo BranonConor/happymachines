@@ -1651,3 +1651,40 @@ Playwright's `browser.close()` hung. A minimal browser-only reproduction also
 hung with both system Chrome and an existing cached headless Chromium; this is
 not evidence of an experiment-specific shutdown defect. Do not treat the
 renderer test as passing until the browser lifecycle issue is resolved.
+
+#### Material and focus iteration
+
+The next standalone snapshot adds pxl-authored stone courses, timber, roof,
+ground and shrub studies; differentiated roof crowns and interior furnishings;
+and workshop/garden/studio focus controls. These remain review-only in a
+test-built snapshot, not an asset-manifest or production-loader change. Source:
+`art-src/campus-world-materials.px.js`; pxl commit
+`c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`; palette sampled from existing
+Studio art; build via the test's `pxl build --no-preview` invocation. No
+PixelLab request was made and this iteration cost zero credits. `pxl lint`
+reported zero findings on all five studies; this is not visual approval.
+
+SHA-256: ground `0fc5e0c5c94ea5ce61fd051c2dd2418d8fb5b46c4b769f39d505ef14ae58e11f`,
+plant `c7de11a11e473f126c36b2c47761015f6be4bae681da0534999c41bb9de2ffd6`,
+roof `2f9b0b6c8c87b1c41278bf8b3b85e88251ce3647172e85c7343e08076218a1c7`,
+stone `9100bd7bb9c83110b96b4a2180038c34f06460e439e3d9f49a937017cf4787d0`,
+timber `315a874be9b2b06acd3fe49f86a615431b0100fb5efa77682606304191f78f41`.
+The original review tree is unchanged, SHA-256
+`7a54caab18839cf77400b107905a2501fc1952c03243556455f9697c4a26dc23`.
+
+The single correction round is in `files/campus-world-experiment-08/` with
+1280/390 day, golden, evening and focus views. The close narrow views are
+larger than the overview, but the tree still obscures a workshop actor and the
+control panel obscures some top-of-frame content. Materials repeat visibly,
+vegetation remains sparse and billboard-like, and the pavilions share a
+similar rectangular silhouette. Compared with the concept's rich organic
+terrain and distinct inhabitable architecture this is still a study, not a
+compelling finished direction. Picking, navigation, identity mapping and
+harness integration remain absent. No approval is implied.
+
+The new test produced the views and verified control state, then failed on
+`browser.close()`. An independent blank-page Playwright probe reproduced
+timeouts with no scene, and a later isolated browser launch also timed out.
+Both system Chrome and cached Chromium showed the original close failure.
+No unrelated processes were stopped. Production typecheck, world validation,
+and build passed, but the screenshot test does not pass.

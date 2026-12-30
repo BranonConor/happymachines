@@ -21,9 +21,24 @@ controls.enableDamping = true;
 controls.minPolarAngle = .45;
 controls.maxPolarAngle = 1.17;
 controls.minZoom = .7;
-controls.maxZoom = 2.5;
+controls.maxZoom = 5;
 controls.enablePan = false;
-function resetCamera() { camera.position.set(19, 21, 28); camera.zoom = 1; controls.target.set(0, .8, 0); controls.update(); camera.updateProjectionMatrix(); }
+const views = {
+  campus: { target: [0, .8, 0], zoom: 1 },
+  workshop: { target: [-6.1, 1, -3], zoom: 2.2 },
+  garden: { target: [-1.4, .8, 2.7], zoom: 1.8 },
+  studio: { target: [6.1, 1, -3], zoom: 2.2 },
+} as const;
+function focus(view: keyof typeof views) {
+  const selected = views[view];
+  controls.target.set(selected.target[0], selected.target[1], selected.target[2]);
+  camera.position.copy(controls.target).add(new THREE.Vector3(19, 21, 28));
+  camera.zoom = selected.zoom * (window.innerWidth < 600 && view !== "campus" ? 1.5 : 1);
+  controls.update(); camera.updateProjectionMatrix();
+  document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.focus === view)));
+  document.documentElement.dataset.focus = view;
+}
+function resetCamera() { focus("campus"); }
 resetCamera();
 const hemi = new THREE.HemisphereLight(0xd6e8df, 0x4c5541, 2.0);
 scene.add(hemi);
@@ -87,6 +102,16 @@ function pavilion(cx: number, cz: number, w: number, d: number, floor: THREE.Mat
 pavilion(-6.1, -3.1, 6.2, 5.3, mats.wood);
 pavilion(6.1, -3.1, 6.2, 5.3, mats.wood);
 pavilion(0, -6.05, 5.8, 3.4, mats.stone);
+// Different roof crowns keep the individual buildings legible in overview.
+const workshopRoof = box(-6.1, 3.55, -5.35, 6.8, .14, 1.9, mats.roof);
+workshopRoof.rotation.x = -.16;
+const studioRoof = box(6.1, 3.55, -5.3, 6.8, .14, 1.9, mats.roof);
+studioRoof.rotation.x = .18;
+box(0, 3.52, -7.24, 6.2, .15, 1.2, mats.roof);
+for (const x of [-8.85,-7.95,-7.05,-6.15,-5.25,-4.35,-3.45]) box(x,2,-5.62,.06,2.1,.08,mats.dark);
+for (const x of [3.45,4.35,5.25,6.15,7.05,7.95,8.85]) box(x,2,-5.62,.06,2.1,.08,mats.dark);
+box(7.7,1.9,-5.48,1.45,.85,.08,mats.rug);
+box(4.5,1.7,-5.46,1.15,.85,.08,mats.wall);
 for (const x of [-6.1, 6.1]) {
   box(x, .12, -.23, 2.8, .2, .5, mats.edge);
   box(x, .19, -.3, 2.7, .07, .46, mats.stone);
@@ -112,6 +137,17 @@ for (let x = -2; x <= 2; x += .7) {
   for (let y = .8; y < 2.2; y += .45) box(x,y,-7.36,.55,.06,.22,mats.wall);
 }
 table(0,-5.7,2.3,.8);
+// Workbench shelves, library volumes and a studio pin-up distinguish the interiors.
+for (let x=-8.5; x<-3.5; x+=.65) {
+  box(x,2.0,-5.46,.06,1.2,.18,mats.dark);
+  box(x,1.55,-5.3,.48,.08,.28,mats.wood);
+  box(x,2.15,-5.3,.48,.08,.28,mats.wood);
+}
+for (let x=-1.85; x<2; x+=.28) {
+  box(x,1.08,-7.28,.19,.4,.18,Math.round((x+2)*10)%3 ? mats.rug : mats.dark);
+  box(x,1.54,-7.28,.19,.36,.18,Math.round((x+2)*10)%2 ? mats.wood : mats.screen);
+}
+for (let x=4.05;x<5.05;x+=.35) for (let y=1.5;y<2.1;y+=.35) box(x,y,-5.4,.28,.25,.03,mats.stone);
 // Courtyard planting beds and an open timber pergola.
 for (const [x,z,w,d] of [[-3.1,3.8,2.8,2.2],[3.3,4,2.5,2.2],[-8,4.7,2.2,2.1],[8,4.7,2.2,2.1]]) {
   box(x!, .16, z!, w!, .32, d!, mats.edge);
@@ -133,6 +169,14 @@ for (const [x,z] of [[-2.5,1.5],[2.5,1.5],[-8,-1],[8,-1],[0,-5]]) {
   const light = new THREE.PointLight(0xffc777, 0, 5, 2); light.position.set(x!,1,z!); scene.add(light); lanterns.push(light);
 }
 const textureLoader = new THREE.TextureLoader();
+async function surface(name: string, material: THREE.MeshStandardMaterial, repeat: number) {
+  const texture = await textureLoader.loadAsync(new URL(`${name}.png`, document.baseURI).href);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter; texture.minFilter = THREE.NearestFilter;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeat,repeat);
+  material.map = texture; material.color.setHex(0xffffff); material.needsUpdate = true;
+}
 async function sprite(file: string, x: number, y: number, z: number, width: number, height: number) {
   const texture = await textureLoader.loadAsync(new URL(file, document.baseURI).href);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -140,10 +184,15 @@ async function sprite(file: string, x: number, y: number, z: number, width: numb
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, alphaTest: .5 }));
   sprite.scale.set(width,height,1); sprite.position.set(x,y+height/2,z); scene.add(sprite); return sprite;
 }
-const actors = [[-7.3,-1.4],[-5.3,-1.4],[-7.3,-3.35],[-5.3,-3.35],[5.3,-2.0],[7.1,-3.6],[0,-5.1]];
+const actors = [[-7.3,-1.05],[-5.3,-1.05],[-7.3,-3.05],[-5.3,-3.05],[5.3,-1.8],[7.1,-2.0],[0,-4.75]];
 const assets = [sprite("tree.png",-3.1,.4,3.8,4.4,4.4),
   ...actors.map(([x,z]) => sprite("actor.png",x!, .42,z!, .9,1.15)),
-  sprite("actor.png",0,.14,4.5,.9,1.15)];
+  sprite("actor.png",0,.14,4.5,.9,1.15),
+  ...[[-8,4.7],[-7.5,4.6],[-3.9,3.9],[-2.2,3.8],[2.5,4.1],[3.6,4.0],[7.5,4.8],[8.4,4.6],
+    [-9,-.3],[-8.3,.1],[8.5,.1],[9,-.3]].map(([x,z]) => sprite("world-plant.png",x!, .35,z!,1.1,1.1))];
+const walkerIndex = actors.length + 1;
+const textures = [surface("world-stone",mats.wall,1), surface("world-timber",mats.wood,1),
+  surface("world-roof",mats.roof,1), surface("world-ground",mats.grass,2)];
 const modes = {
   day: { sky: 0x536e68, sun: 0xffedc4, sunPower: 3.2, ambient: 2, lamps: 0, emission: .5 },
   golden: { sky: 0x756d62, sun: 0xffbe77, sunPower: 2.6, ambient: 1.55, lamps: 4, emission: 1.3 },
@@ -161,6 +210,10 @@ document.querySelectorAll<HTMLButtonElement>("[data-light]").forEach(button => b
   if (mode === "day" || mode === "golden" || mode === "evening") setLight(mode);
 }));
 document.querySelector("#reset")?.addEventListener("click", resetCamera);
+document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(button => button.addEventListener("click", () => {
+  const view = button.dataset.focus;
+  if (view === "campus" || view === "workshop" || view === "garden" || view === "studio") focus(view);
+}));
 function resize() {
   const aspect = window.innerWidth/window.innerHeight;
   const vertical = Math.max(17, 26/aspect);
@@ -170,8 +223,8 @@ function resize() {
 }
 window.addEventListener("resize", resize); resize(); setLight("day");
 window.addEventListener("pagehide", () => { renderer.setAnimationLoop(null); controls.dispose(); renderer.dispose(); });
-Promise.all(assets).then(loaded => {
-  const walker = loaded.at(-1)!;
+Promise.all([Promise.all(assets), ...textures]).then(([loaded]) => {
+  const walker = loaded[walkerIndex]!;
   document.documentElement.dataset.ready = "true";
   let lastFrame = 0;
   renderer.setAnimationLoop(time => {
