@@ -6,6 +6,28 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Partial-shell segmentation prerequisite
+
+`segmentShellWall` is a standalone, typed box-subtraction primitive with
+bounded opening count and validation for owners, finite dimensions,
+out-of-bounds openings, duplicate ids and intersecting openings. It returns
+separate solid boxes, including headers; its unit test checks a door opening
+and solid material on both sides. It is not connected to an environment
+schema, renderer, collision or a room. In particular, it does not validate
+against room bounds or identify wall-mounted details. It is not a completed
+partial-shell facility or evidence of a walkable transition.
+
+The current rear wall lies at `room.back`, and the navigation safe-point
+check constrains destinations to the inside of that boundary. Cutting the
+wall there alone would not produce a supported traversable exterior. A
+complete integration must explicitly model the extension's physical ground
+and walkable bounds, clip the legacy wall/cap/trim consistently, validate or
+explicitly relocate intersecting windows and mounted details, and derive
+collision only from appropriate ground-level solids. It must preserve
+neighbor lighting and floor rendering and be checked through actual
+`createWorld` and route tests. These are outstanding implementation tasks,
+not evidence that they cannot be solved. The opt-in campus is unchanged.
+
 ### Engineering-courtyard transition mapping (design only)
 
 The selectable room is still unchanged. A potential engineering-owned
