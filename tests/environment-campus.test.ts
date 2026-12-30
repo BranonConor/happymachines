@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { geometryPlacementBounds, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint } from "../agent-inc/game/environment-content.js";
 import { ENVIRONMENT_ASSET_REGISTRY } from "../agent-inc/game/asset-registry.js";
@@ -11,6 +12,25 @@ async function loadCampus() {
   const content = await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8");
   return loadEnvironmentPacks([{ fileName: "happymachines.campus.json", content }])[0]!;
 }
+
+test("campus shared shell and non-engineering stations match the pre-pavilion baseline", async () => {
+  const raw = JSON.parse(await readFile(new URL("../agent-inc/game/environments/happymachines.campus.json", import.meta.url), "utf8"));
+  const { desks, geometryPlacements, ...shared } = raw;
+  const non = desks.filter((desk: { slot: number }) => ![5, 7, 9, 11, 13, 15].includes(desk.slot));
+  const originalIds = ["campus-research-corridor-wall", "campus-engineering-corridor-wall"];
+  const original = geometryPlacements.filter((item: { id: string }) => originalIds.includes(item.id));
+  assert.equal(createHash("sha256").update(JSON.stringify({ shared, non, geometryPlacements: original })).digest("hex"),
+    "475f9a83f98d3480ac3974dc4daa564a19fc270bf59fb22474fe5e96522d784a");
+  assert.deepEqual(desks.map((desk: { id: string; slot: number }) => [desk.id, desk.slot]),
+    Array.from({ length: 16 }, (_, index) => [`office-desk-${String(index + 1).padStart(2, "0")}`, index]));
+  const campus = await loadCampus();
+  const zone = campus.campus!.zones.find(item => item.id === "engineering-studio")!.bounds;
+  for (const item of campus.geometryPlacements.filter(item => !originalIds.includes(item.id))) {
+    const bounds = geometryPlacementBounds(item);
+    assert.ok(bounds.minX >= zone.minX && bounds.maxX <= zone.maxX &&
+      bounds.minZ >= zone.minZ && bounds.maxZ <= zone.maxZ, `${item.id} must stay in the engineering zone`);
+  }
+});
 
 test("campus draft maps all workstations to three connected functional zones", async () => {
   const campus = await loadCampus();

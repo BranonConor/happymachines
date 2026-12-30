@@ -6,6 +6,38 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Bounded engineering-only transfer trial
+
+The selectable campus is **unchanged** after a trial within its existing
+engineering bounds. The trial retained the whole legacy floor, shell,
+lighting, other ten desks, zone definitions and connectors. It placed the
+six engineering workstations in two columns of three and added a narrow
+authored frame behind them. Schema validation, sampled connector/commute
+routes and a slot-5 occupied picking check passed, but the result still
+reads as a single enclosed office with a crossbar: it provides no courtyard
+or distinct pavilion massing, and the mirrored desk columns resemble the
+research studio. It was rejected, not integrated.
+
+Compare the pre-trial actual campus at
+`files/campus-transfer-29/actual-campus-engineering-18-1280.png` with the
+trial at `files/campus-local-30/actual-campus-engineering-18-1280.png`.
+Both folders also contain actual-renderer 08:00, 18:00 and 20:00 captures
+for overview and engineering focus at 1280x800 and 390x800. The trial
+used synthetic actors; selected picking and navigation do not establish all
+actor visibility, continuous clearance or interaction behavior.
+
+The concrete constraint remains the existing room's shared continuous
+wall/floor and the 5.55 by 5.9 unit engineering zone: a frame and reordered
+desks cannot expose an exterior courtyard without changing the enclosing
+shell and adjacent space. A local shell transition and circulation design,
+with proof that neighboring studios and their lighting remain unchanged,
+is needed before a convincing actual-room draft. No mixed-shell mechanism
+was implemented in this pass. A regression now fingerprints the shared
+room, connector/zone definitions, existing geometry and ten
+non-engineering desks, preserves slot identity, and confines new geometry
+to engineering. The user-facing preview remains pinned to the earlier
+test-only slice; it does not show this rejected trial.
+
 ### Actual campus transfer assessment
 
 The selectable `happymachines.campus` remains unchanged; the pavilion is
