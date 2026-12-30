@@ -6,6 +6,39 @@ golden-room approval request.
 
 ## Latest bounded pass
 
+### Scoped shell experiment (not retained)
+
+An experimental regional surface/wall/overhead facility was tested against
+the actual campus and then removed along with the trial room changes. It
+retained the legacy shell and rendered a local windowed wall, but the result
+was an interior partition rather than a pavilion opening to a courtyard.
+The existing rug obscured most of the new ground surface. Compare
+`files/campus-transfer-29/actual-campus-engineering-18-1280.png` with
+`files/campus-regional-31/actual-campus-engineering-18-1280.png`; the
+regional directory contains actual-campus captures at both widths and
+08:00, 18:00 and 20:00. They are experimental, not current room content.
+
+The engineering bounds are separated from the current room's outer
+boundaries by 0.4 units east, 2.7 south, 5 north and 12.85 west; its
+legacy rear wall is full-width at the northern boundary. An overlay confined
+to the existing zone therefore cannot open that rear wall or reach an
+exterior without treating space outside the zone. This does not prove that
+every possible interior courtyard design is impossible; it identifies why
+the trial could not establish the requested outdoor pavilion while keeping
+the shared floor, shell and neighboring appearance unchanged. A future
+solution needs an explicitly bounded transition beyond the current semantic
+zone or a genuinely convincing contained composition, with routing and
+neighbor visual proof. No such solution was established here.
+
+The experiment's actual-campus screenshots and the selected occupied
+slot-5 picking checks completed. The wider renderer test then timed out
+because the old three-pavilion fixture inherited the new regional data
+while replacing the campus zones and whole shell; its combination failed
+validation before stage readiness. The experimental facility was not
+retained, so that compatibility issue remains a design requirement rather
+than a fixed regression. The selectable campus, renderer and pinned preview
+remain unchanged; no golden-room approval is implied.
+
 ### Bounded engineering-only transfer trial
 
 The selectable campus is **unchanged** after a trial within its existing

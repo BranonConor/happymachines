@@ -32,6 +32,23 @@ test("campus shared shell and non-engineering stations match the pre-pavilion ba
   }
 });
 
+test("the engineering zone is separated from every outer room boundary", async () => {
+  const campus = await loadCampus();
+  const zone = campus.campus!.zones.find(item => item.id === "engineering-studio")!.bounds;
+  const gaps = {
+    west: zone.minX + campus.room.halfWidth,
+    east: campus.room.halfWidth - zone.maxX,
+    north: zone.minZ - campus.room.back,
+    south: campus.room.front - zone.maxZ,
+  };
+  for (const [direction, expected] of Object.entries({ west: 12.85, east: .4, north: 5, south: 2.7 })) {
+    assert.ok(Math.abs(gaps[direction as keyof typeof gaps] - expected) < 1e-9, `${direction} boundary gap`);
+  }
+  assert.equal(campus.spatialLayout, undefined, "the current campus uses the continuous legacy shell");
+  assert.ok(campus.wall.sections.some(section => section.region === "full-width"),
+    "the legacy rear wall crosses the whole room, outside the engineering zone");
+});
+
 test("campus draft maps all workstations to three connected functional zones", async () => {
   const campus = await loadCampus();
   const zones = campus.campus?.zones ?? [];
