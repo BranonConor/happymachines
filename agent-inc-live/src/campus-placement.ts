@@ -1,0 +1,103 @@
+import { inferredOrganizationProfile, isDepartmentId, type CompanyCapability, type DepartmentId } from "../../shared/company-organization";
+
+/** Presentation destinations, not saved desk assignments or execution permissions. */
+export type CampusSeat = {
+  id: string;
+  departmentId?: DepartmentId;
+  ceoOnly?: boolean;
+};
+
+export type CampusResident = {
+  id: string;
+  sessionId: string;
+  logicalSlot: number;
+  homeDepartmentId?: DepartmentId;
+};
+
+export type CampusPlacement = {
+  agentId: string;
+  sessionId: string;
+  logicalSlot: number;
+  seatId: string;
+  reason: "ceo" | "home" | "overflow";
+};
+
+export type CampusRoomSnapshot = {
+  ceoAgentId?: string;
+  agents: readonly { id: string; sessionId: string; personaId?: string; deskIndex: number | null; archived: boolean }[];
+  personas?: readonly { id: string; homeDepartmentId?: DepartmentId; capabilities?: CompanyCapability[];
+    profile: { specialties: readonly string[] } }[];
+};
+
+/** Project actual agent and persona records without treating capability as department ownership. */
+export function campusResidentsFromRoom(room: CampusRoomSnapshot): CampusResident[] {
+  const personas = new Map((room.personas ?? []).map(persona => [persona.id, persona]));
+  return room.agents.flatMap(agent => {
+    if (agent.archived || agent.deskIndex === null) return [];
+    const persona = agent.personaId ? personas.get(agent.personaId) : undefined;
+    return [{
+      id: agent.id, sessionId: agent.sessionId, logicalSlot: agent.deskIndex,
+      homeDepartmentId: persona ? inferredOrganizationProfile(persona).departmentId : undefined,
+    }];
+  });
+}
+
+/**
+ * Assign presentation seats without mutating saved desk slots.
+ * Seat shortage is explicit; an unplaced resident is never dropped silently.
+ */
+export function placeCampusResidents(
+  residents: readonly CampusResident[],
+  seats: readonly CampusSeat[],
+  ceoAgentId: string | undefined,
+  previous: readonly CampusPlacement[] = [],
+): { placed: CampusPlacement[]; unplaced: CampusResident[] } {
+  if (new Set(seats.map(seat => seat.id)).size !== seats.length ||
+      seats.some(seat => !seat.id || (seat.departmentId !== undefined && !isDepartmentId(seat.departmentId)))) {
+    throw new Error("Campus seats require unique IDs and valid departments.");
+  }
+  if (new Set(residents.map(resident => resident.id)).size !== residents.length ||
+      new Set(residents.map(resident => resident.sessionId)).size !== residents.length ||
+      new Set(residents.map(resident => resident.logicalSlot)).size !== residents.length ||
+      residents.some(resident => !resident.id || !resident.sessionId ||
+        !Number.isSafeInteger(resident.logicalSlot) || resident.logicalSlot < 0 ||
+        (resident.homeDepartmentId !== undefined && !isDepartmentId(resident.homeDepartmentId)))) {
+    throw new Error("Campus residents require unique identities, sessions, valid departments and logical slots.");
+  }
+  if (seats.filter(seat => seat.ceoOnly).length > 1) throw new Error("Only one CEO seat may be reserved.");
+  const compareIds = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
+  const sortedResidents = [...residents].sort((a, b) => compareIds(a.id, b.id));
+  const sortedSeats = [...seats].sort((a, b) => compareIds(a.id, b.id));
+  const free = new Map(sortedSeats.map(seat => [seat.id, seat]));
+  const previousById = new Map(previous.map(item => [item.agentId, item.seatId]));
+  const placed: CampusPlacement[] = [];
+  const remaining = new Map(sortedResidents.map(resident => [resident.id, resident]));
+  const assign = (resident: CampusResident, seat: CampusSeat, reason: CampusPlacement["reason"]) => {
+    placed.push({ agentId: resident.id, sessionId: resident.sessionId, logicalSlot: resident.logicalSlot, seatId: seat.id, reason });
+    remaining.delete(resident.id);
+    free.delete(seat.id);
+  };
+  const ceo = ceoAgentId ? remaining.get(ceoAgentId) : undefined;
+  const ceoSeat = sortedSeats.find(seat => seat.ceoOnly);
+  if (ceo && ceoSeat) assign(ceo, ceoSeat, "ceo");
+  // Give all matching homes priority over overflow, retaining compatible
+  // previous seats to avoid visual reshuffling on reordered snapshots.
+  for (const retain of [true, false]) {
+    for (const resident of sortedResidents) {
+      if (!remaining.has(resident.id) || !resident.homeDepartmentId) continue;
+      const compatible = (seat: CampusSeat) => !seat.ceoOnly && seat.departmentId === resident.homeDepartmentId;
+      const old = free.get(previousById.get(resident.id) ?? "");
+      const seat = retain ? (old && compatible(old) ? old : undefined) : [...free.values()].find(compatible);
+      if (seat) assign(resident, seat, "home");
+    }
+  }
+  for (const retain of [true, false]) {
+    for (const resident of sortedResidents) {
+      if (!remaining.has(resident.id)) continue;
+      const old = free.get(previousById.get(resident.id) ?? "");
+      const seat = retain ? (old && !old.ceoOnly ? old : undefined) : [...free.values()].find(candidate => !candidate.ceoOnly);
+      if (seat) assign(resident, seat, "overflow");
+    }
+  }
+  return { placed: placed.sort((a, b) => a.logicalSlot - b.logicalSlot), unplaced: [...remaining.values()] };
+}
