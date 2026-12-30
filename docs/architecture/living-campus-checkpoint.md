@@ -2094,3 +2094,44 @@ collision detection; the steps are visual only. No live harness, provider,
 user state, production loader or prior preview is connected. Typecheck,
 world validation and build passed. Previous intermittent browser shutdown
 issues remain unverified as fixed.
+
+#### Stone material pilot — not a new visual slice
+
+On 2026-12-30 a single text-only PixelLab `create_texture` experiment tested
+whether a seamless wall map would improve the existing courtyard renderer.
+The 48×48, maximum-16-color prompt was: "Original pixel-art neutral material:
+weathered warm sandstone rubble masonry, irregular hand-cut blocks and subtle
+pale mortar, varied small stones, restrained earth and moss accents, flat
+orthographic surface, no cast shadows, no objects, designed as a seamless
+architectural wall texture." No image or project data was supplied. Job
+`1b1c235d-5e9a-44a8-8e6c-e97e7fc93644`, gallery asset
+`0e722b3a-5376-4b1d-98df-2181c681d2c0`; raw PNG SHA-256
+`178072d5c2ce5cbcb83b7d248ef3b9ed820bba4ed401e0cf4c6140e68818f8b2`.
+The job cost 10 subscription generations and $0 credits; the reported
+balance went from 1,732.20 to 1,722.20 generations. The raw candidate is
+staged locally and in the isolated session preview, not in the production
+manifest. It is not approved; licensing and production eligibility have not
+been established by this experiment.
+
+The candidate was substituted for the existing pxl stone map in the same
+isolated rendered scene, with no geometry changes. Session
+`files/material-pilot-01/` contains the pxl baseline and `pixellab-` candidate
+at 1280 and 390 pixels, day and evening. The direct substitution is unsuitable:
+the shared material is applied to walls, paving and steps with different
+dimensions and default UVs, so the blocks stretch on walls and become noisy
+on small surfaces. The generated tile has stronger internal outlines and a
+warmer palette than the existing material. It does not resolve the missing
+landscape depth, architectural enclosure or mobile composition. This comparison
+does not establish that the texture would fail with properly scaled UVs, nor
+does it establish a complete material pipeline. The existing pxl baseline is
+the safer choice for the unchanged prototype, not an endorsement of its art
+quality.
+
+The focused adapter, route and baseline browser tests passed (four tests);
+the candidate browser capture and a separate loopback preview check also
+completed, blocking external requests. The browser closed in these runs; the
+earlier intermittent shutdown issue is not diagnosed. The requested cohesive
+new technical-art build was **not delivered**. The material trial exposes a
+specific surface-mapping problem but is not a substitute for the needed
+world-scale material/geometry design or for a sufficiently art-directed
+landscape and pavilion. No approval or harness integration is implied.
