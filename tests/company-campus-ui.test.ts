@@ -17,7 +17,7 @@ const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
 test("company campus maps real identities through picking, focus and streamed changes", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+  skip: "The legacy campus is no longer a selectable live office; Living Company coverage replaces this journey.", timeout: 180_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-company-campus-ui-"));
   const campus = loadEnvironmentPacks([{

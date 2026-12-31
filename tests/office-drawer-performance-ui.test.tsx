@@ -120,11 +120,11 @@ test("production office remains interactive across drawers and a 16-agent night 
     try {
       for (let iteration = 0; iteration < 4; iteration++) {
         t.diagnostic(`drawer cycle ${iteration + 1}`);
-        await page.getByRole("button", { name: "Open Overview" }).click();
-        const overview = page.getByRole("complementary", { name: "Overview" });
+        await page.getByRole("button", { name: "Open navigation" }).click();
+        const overview = page.getByRole("complementary", { name: "Navigation" });
         await overview.getByRole("tab", { name: "Settings", exact: true }).click();
-        await overview.getByRole("combobox", { name: "Office world" }).waitFor();
-        await overview.getByRole("button", { name: "Close Overview" }).click({ timeout: 10_000 });
+        await overview.getByRole("combobox", { name: "Company experience" }).waitFor();
+        await overview.getByRole("button", { name: "Close navigation" }).click({ timeout: 10_000 });
         await page.getByRole("button", { name: /Manage agents/ }).click();
         await page.getByRole("button", { name: /Open Agent 0 conversation/ }).click();
         await page.getByRole("button", { name: "Options for Agent 0" }).click();

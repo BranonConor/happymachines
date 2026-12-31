@@ -99,7 +99,7 @@ test("ChatGPT profile selection recovers per account without stale models or cre
         });
         try {
           await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-          await page.getByRole("button", { name: "Open Overview" }).click();
+          await page.getByRole("button", { name: "Open navigation" }).click();
           const panel = page.locator("#workspace-navigation");
           await panel.getByRole("tab", { name: "Profile", exact: true }).click();
           assert.doesNotMatch(await panel.innerText(), /unencrypted|plaintext|storage consent/i);
@@ -143,7 +143,7 @@ test("ChatGPT profile selection recovers per account without stale models or cre
           await page.evaluate(() => sessionStorage.setItem("happymachines.chatgpt.attempt", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
           serverForgotAttempt = true;
           await page.reload({ waitUntil: "domcontentloaded" });
-          await page.getByRole("button", { name: "Open Overview" }).click();
+          await page.getByRole("button", { name: "Open navigation" }).click();
           await panel.getByRole("tab", { name: "Profile", exact: true }).click();
           await panel.getByText(/sign-in outcome is unknown because the server no longer has this attempt/i).waitFor();
           assert.equal(await panel.getByText("Account A", { exact: true }).count(), 2);

@@ -19,7 +19,7 @@ import { COWORKER_APPEARANCES, DEFAULT_CHARACTER_DEFINITION_ID } from "../../age
 import { createBlankEnvironmentDefinition, DEFAULT_ENVIRONMENT_NAVIGATION_TUNING, DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LIVE_MONITOR_SCREEN, DEFAULT_WORKSTATION_ACTIVITY_KEYWORDS, DEFAULT_WORKSTATION_ACTIVITY_PALETTE, DEFAULT_WORKSTATION_PRESENTATION, EnvironmentContentValidationError, LIVE_OFFICE_ENVIRONMENT, MAX_WALL_STRUCTURAL_PARTS, MAX_WORKSTATION_SLOT, WALL_STRUCTURAL_SHAPES, WORKSTATION_ACTIONS, WORKSTATION_ROTATION_FIXTURE, environmentFloorObstacleBounds, geometryPlacementBounds, loadEnvironmentDefinition, normalizeEnvironmentLightingRig, plantFootprintBounds, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint, workstationFootprintBounds, type EnvironmentCharacterPlacement, type EnvironmentDaylightKeyframe, type EnvironmentGeometryPlacement, type EnvironmentLightingPalette, type EnvironmentLightingRig, type EnvironmentNavigationObstacle, type EnvironmentPointLight, type EnvironmentSpritePlacement, type EnvironmentNavigationTuning, type WallStructuralBlockDefinition, type WallStructuralShape, type WorkstationIdleContent, type WorkstationPresentationDefinition, type WorkstationRecoveryCue, type WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 import type { LiveNoticeActivity } from "../../agent-inc/game/sprite-art";
 import { environmentNavigationIssues } from "../../agent-inc/game/live-layout";
-import { ACTIVE_ENVIRONMENT_KEY, ACTIVATE_ENVIRONMENT_KEY, CUSTOM_ENVIRONMENT_INDEX_KEY, ENVIRONMENT_ACTIVATION_EVENT, ENVIRONMENT_ACTIVATION_RESULT_EVENT, ENVIRONMENT_ACTIVATION_RESULT_KEY, customEnvironmentDraftKey, loadWorldEnvironmentCatalog, refreshWorldEnvironmentCatalog } from "../../agent-inc/game/environment-catalog";
+import { CUSTOM_ENVIRONMENT_INDEX_KEY, customEnvironmentDraftKey, loadWorldEnvironmentCatalog, refreshWorldEnvironmentCatalog } from "../../agent-inc/game/environment-catalog";
 import { createWorld } from "../../agent-inc/game/world";
 import { simulationSecondsForClockTime } from "../../agent-inc/game/lighting";
 import { initialProgress, Simulation } from "../../agent-inc/game/simulation";
@@ -515,7 +515,6 @@ function EnvironmentOverview() {
   const [workstationIssue, setWorkstationIssue] = useState<string | null>(null);
   const [placementIssue, setPlacementIssue] = useState<string | null>(null);
   const [importedFileName, setImportedFileName] = useState<string | null>(null);
-  const [activationNotice, setActivationNotice] = useState<string | null>(null);
   const roomFileInput = useRef<HTMLInputElement>(null);
   const importedEnvironmentRef = useRef<WorldEnvironmentDefinition | null>(null);
   const validationIssue = useMemo(() => {
@@ -575,27 +574,6 @@ function EnvironmentOverview() {
     setLayoutEditing(true);
     window.requestAnimationFrame(() => document.querySelector(".hm-environment-layout")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
-  useEffect(() => {
-    setActivationNotice(null);
-  }, [environment.id]);
-  useEffect(() => {
-    const receiveActivationResult = (event: Event) => {
-      let result: { id?: unknown; message?: unknown } | null = null;
-      if (event.type === ENVIRONMENT_ACTIVATION_RESULT_EVENT) {
-        result = (event as CustomEvent<{ id?: unknown; message?: unknown }>).detail;
-      } else if ((event as StorageEvent).key === ENVIRONMENT_ACTIVATION_RESULT_KEY) {
-        try { result = JSON.parse(window.localStorage.getItem(ENVIRONMENT_ACTIVATION_RESULT_KEY) ?? "null"); }
-        catch { result = null; }
-      }
-      if (result?.id === environmentRef.current.id && typeof result.message === "string") setActivationNotice(result.message);
-    };
-    window.addEventListener(ENVIRONMENT_ACTIVATION_RESULT_EVENT, receiveActivationResult);
-    window.addEventListener("storage", receiveActivationResult);
-    return () => {
-      window.removeEventListener(ENVIRONMENT_ACTIVATION_RESULT_EVENT, receiveActivationResult);
-      window.removeEventListener("storage", receiveActivationResult);
-    };
-  }, []);
   useEffect(() => {
     if (selectedDeskId && !environment.desks.some((desk) => desk.id === selectedDeskId)) setSelectedDeskId(environment.desks[0]?.id ?? "");
   }, [environment, selectedDeskId]);
@@ -3740,21 +3718,7 @@ function EnvironmentOverview() {
     </div>
     <section className="hm-environment-renderer-proof"><div className="hm-environment-map-heading"><strong>Renderer preview</strong><SelectField label="Preview mode" value={previewMode} onValueChange={(value) => setPreviewMode(value as "live" | "game")} options={[{ value: "live", label: "Live office" }, { value: "game", label: "Classic scene" }]} /><span>Same world renderer · {formatClock(previewMinute)} · separate from the live office</span></div><WorldEnvironmentStage environment={previewEnvironment} previewMinute={previewMinute} mode={previewMode} /></section>
     {importIssue ? <Alert variant="destructive"><AlertTitle>Room import failed</AlertTitle><AlertDescription>{importIssue}</AlertDescription></Alert> : null}
-    <footer className="hm-environment-footer"><span>Source</span><code>{importedFileName ?? (environment.id === WORKSTATION_ROTATION_FIXTURE.id ? "agent-inc/game/environment-content.ts" : `agent-inc/game/environments/${environment.id}.json`)}</code><span>·</span><span className={`hm-environment-save-state ${environmentDraftSaveState === "unavailable" ? "is-warning" : ""}`} role="status" aria-live="polite">{environmentDraftSaveState === "saving" ? "Saving draft…" : environmentDraftSaveState === "unavailable" ? "Draft not saved — download it to keep your changes." : "Draft autosaved"}</span><input ref={roomFileInput} type="file" accept=".json,application/json" hidden onChange={event => void importRoomPack(event.currentTarget.files?.[0])} /><AppButton size="sm" variant="outline" disabled={!roomHistoryState.canUndo} aria-label="Undo room edit" title="Undo (⌘Z / Ctrl+Z)" onClick={undoRoomEdit}><Undo2 aria-hidden="true" /> Undo</AppButton><AppButton size="sm" variant="outline" disabled={!roomHistoryState.canRedo} aria-label="Redo room edit" title="Redo (⌘⇧Z / Ctrl+Shift+Z)" onClick={redoRoomEdit}><Redo2 aria-hidden="true" /> Redo</AppButton><AppButton size="sm" variant="outline" onClick={() => roomFileInput.current?.click()}><Upload aria-hidden="true" /> Import room</AppButton><AppButton size="sm" variant="outline" onClick={resetLayout}>Reset layout</AppButton><AppButton size="sm" variant="outline" disabled={!!validationIssue || environment.id === WORKSTATION_ROTATION_FIXTURE.id} onClick={() => {
-      // Make the latest edit visible to the office before it reads this
-      // browser-local draft. Otherwise a quick click can activate the
-      // previous version while the 350 ms autosave is still pending.
-      flushEnvironmentDraftSave();
-      try {
-        window.localStorage.setItem(ACTIVE_ENVIRONMENT_KEY, environment.id);
-        window.localStorage.setItem(ACTIVATE_ENVIRONMENT_KEY, `${environment.id}:${Date.now()}`);
-      } catch { /* Direct same-tab activation below does not require storage. */ }
-      // Storage events only reach other tabs. Notify the live office in this
-      // tab too, so activation works in the same window when storage is blocked.
-      window.dispatchEvent(new CustomEvent(ENVIRONMENT_ACTIVATION_EVENT, {
-        detail: { id: environment.id, environment: environmentRef.current },
-      }));
-    }}>Use in office</AppButton><AppButton size="sm" variant="outline" onClick={() => void addEnvironmentPack()} disabled={!!validationIssue || savingEnvironmentPack}><Save aria-hidden="true" />{savingEnvironmentPack ? "Adding…" : "Add as environment"}</AppButton><AppButton size="sm" onClick={downloadDraft} disabled={!!validationIssue}>Download room draft</AppButton>{activationNotice && <span role="status">{activationNotice}</span>}{environmentPackNotice && <span role="status">{environmentPackNotice}</span>}</footer>
+    <footer className="hm-environment-footer"><span>Source</span><code>{importedFileName ?? (environment.id === WORKSTATION_ROTATION_FIXTURE.id ? "agent-inc/game/environment-content.ts" : `agent-inc/game/environments/${environment.id}.json`)}</code><span>·</span><span className={`hm-environment-save-state ${environmentDraftSaveState === "unavailable" ? "is-warning" : ""}`} role="status" aria-live="polite">{environmentDraftSaveState === "saving" ? "Saving draft…" : environmentDraftSaveState === "unavailable" ? "Draft not saved — download it to keep your changes." : "Draft autosaved"}</span><input ref={roomFileInput} type="file" accept=".json,application/json" hidden onChange={event => void importRoomPack(event.currentTarget.files?.[0])} /><AppButton size="sm" variant="outline" disabled={!roomHistoryState.canUndo} aria-label="Undo room edit" title="Undo (⌘Z / Ctrl+Z)" onClick={undoRoomEdit}><Undo2 aria-hidden="true" /> Undo</AppButton><AppButton size="sm" variant="outline" disabled={!roomHistoryState.canRedo} aria-label="Redo room edit" title="Redo (⌘⇧Z / Ctrl+Shift+Z)" onClick={redoRoomEdit}><Redo2 aria-hidden="true" /> Redo</AppButton><AppButton size="sm" variant="outline" onClick={() => roomFileInput.current?.click()}><Upload aria-hidden="true" /> Import room</AppButton><AppButton size="sm" variant="outline" onClick={resetLayout}>Reset layout</AppButton><AppButton size="sm" variant="outline" onClick={() => void addEnvironmentPack()} disabled={!!validationIssue || savingEnvironmentPack}><Save aria-hidden="true" />{savingEnvironmentPack ? "Adding…" : "Add as environment"}</AppButton><AppButton size="sm" onClick={downloadDraft} disabled={!!validationIssue}>Download room draft</AppButton>{environmentPackNotice && <span role="status">{environmentPackNotice}</span>}</footer>
   </section>;
 }
 

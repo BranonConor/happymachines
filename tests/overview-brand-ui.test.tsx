@@ -102,7 +102,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
         });
         try {
           await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-          const open = page.getByRole("button", { name: "Open Overview" });
+          const open = page.getByRole("button", { name: "Open navigation" });
           assert.ok(await open.evaluate(element => {
             const rect = element.getBoundingClientRect();
             const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -111,7 +111,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           assert.equal(await page.locator(".identity").evaluate(element => getComputedStyle(element).backgroundColor),
             theme === "light" ? "rgb(255, 255, 255)" : "rgb(37, 40, 42)");
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "HUD fits viewport");
-          assert.equal(await page.locator(".navigation-toggle-label").isVisible(), width > 900);
+          assert.equal(await page.locator(".navigation-toggle-label").count(), 0);
           for (const control of await page.locator(".identity button, .top-stats button").all()) {
             assert.ok(await control.evaluate(element => {
               const rect = element.getBoundingClientRect();
@@ -175,7 +175,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           assert.ok(contrast(colors.foreground, colors.background) >= 4.5, "Summary text contrast");
           assert.ok(contrast(colors.muted, colors.background) >= 4.5, "Summary label contrast");
           assert.ok(await summary.evaluate(element => element.scrollWidth <= element.clientWidth), "Summary fits without horizontal overflow");
-          const close = panel.getByRole("button", { name: "Close Overview" });
+          const close = panel.getByRole("button", { name: "Close navigation" });
           await close.focus();
           assert.ok(await close.evaluate(element => {
             const style = getComputedStyle(element);
@@ -184,6 +184,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           if (process.env.OFFICE_SCREENSHOT_DIR) {
             await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `overview-${theme}-${width}-summary.png`) });
           }
+          await panel.getByRole("tab", { name: "Settings", exact: true }).click();
           const error = panel.locator(".overview-connection");
           await error.scrollIntoViewIfNeeded();
           assert.match(await error.innerText(), /Synthetic connection error/);
@@ -191,8 +192,10 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           if (process.env.OFFICE_SCREENSHOT_DIR) {
             await page.screenshot({ path: join(process.env.OFFICE_SCREENSHOT_DIR, `overview-${theme}-${width}-error.png`) });
           }
+          await panel.getByRole("tab", { name: "Profile", exact: true }).click();
           const disabled = panel.getByRole("button", { name: "Connect Claude Code" });
           assert.equal(await disabled.isDisabled(), true);
+          await panel.getByRole("tab", { name: "Settings", exact: true }).click();
           const disclosure = panel.getByRole("button", { name: "Add a model profile" });
           await disclosure.click();
           assert.equal(await disclosure.getAttribute("aria-expanded"), "true");
@@ -208,6 +211,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           const slowFrameSession = width === 320 && theme === "light"
             ? await context.newCDPSession(page) : null;
           if (slowFrameSession) await slowFrameSession.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+          await panel.getByRole("tab", { name: "Office", exact: true }).click();
           const storeEntry = panel.getByRole("button", { name: "Open Store" });
           await storeEntry.scrollIntoViewIfNeeded();
           await storeEntry.focus();
@@ -276,11 +280,11 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           await storeEntry.waitFor();
           await page.waitForFunction(() => document.activeElement?.textContent === "Open Store →");
           await page.keyboard.press("Escape");
-          await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open Overview");
+          await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open navigation");
           await open.click();
           await summary.waitFor();
           await close.click();
-          assert.equal(await page.getByRole("button", { name: "Open Overview" }).getAttribute("aria-expanded"), "false");
+          assert.equal(await page.getByRole("button", { name: "Open navigation" }).getAttribute("aria-expanded"), "false");
           if (width === 320 && theme === "light") {
             await page.getByText("3D office unavailable").waitFor();
           }
@@ -322,7 +326,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
               window.EventSource = class { onmessage = null; addEventListener() {} close() {} };`);
             standardPage.on("pageerror", error => errors.push(error.message));
             await standardPage.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-            await standardPage.getByRole("button", { name: "Open Overview" }).click();
+            await standardPage.getByRole("button", { name: "Open navigation" }).click();
             const standardOverview = standardPage.locator("#workspace-navigation");
             await standardOverview.waitFor({ state: "visible" });
             const standardOverviewMotion = await readDrawerMotion(standardOverview);
@@ -347,8 +351,8 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             await standardStoreBack.click();
             await assertVisibleFocus(standardPage, standardStoreEntry, "Open Store →",
               `${width}px normal-motion Store back-button return`);
-            await standardOverview.getByRole("button", { name: "Close Overview" }).click();
-            await standardPage.getByRole("button", { name: "Open Overview" }).waitFor();
+            await standardOverview.getByRole("button", { name: "Close navigation" }).click();
+            await standardPage.getByRole("button", { name: "Open navigation" }).waitFor();
             await standardPage.getByRole("button", { name: /Manage agents/ }).click();
             const standardManagement = standardPage.locator("#system-panel");
             await standardManagement.waitFor({ state: "visible" });

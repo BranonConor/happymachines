@@ -33,7 +33,7 @@ function contrastRatio(foreground: readonly number[], background: readonly numbe
 }
 
 test("16-agent campus navigation and accepted handoff render at desktop and narrow widths", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: "The legacy campus navigation and room selector were removed from the live office.",
   timeout: process.env.HM_LIVING_CAMPUS_DRAFT === "1" ? 300_000 : 180_000,
 }, async t => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-campus-ui-"));

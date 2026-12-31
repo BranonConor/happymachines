@@ -6,7 +6,7 @@ import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { build } from "vite";
-import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-keys";
+import { ACTIVE_ENVIRONMENT_KEY, ACTIVATE_ENVIRONMENT_KEY, ENVIRONMENT_ACTIVATION_EVENT, ENVIRONMENT_ACTIVATION_RESULT_EVENT } from "../agent-inc/game/environment-catalog-keys";
 import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 
@@ -22,7 +22,8 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
     content: await readFile(new URL("../agent-inc/game/environments/happymachines.living-company.json", import.meta.url), "utf8"),
   }])[0]!;
   const now = Date.now();
-  const names = ["Avery", "Blair", "Casey", "Drew"];
+  const names = ["Avery", "Blair", "Casey", "Drew", "Finley", "Gray", "Harper", "Indigo",
+    "Jules", "Kai", "Lane", "Morgan", "Noel", "Oakley", "Parker"];
   const departments = ["executive", "operations", "research", "quality"];
   const fixture = {
     schemaVersion: 46, revision: 1, workspace: "/synthetic", connected: true, error: null,
@@ -33,7 +34,7 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       workspaceKind: "scratch", createdAt: now, updatedAt: now, idleSince: now, phase: "idle", activity: "Available", messages: [],
     })),
     personas: names.map((name, index) => ({
-      id: `persona-${index}`, name, artId: index, homeDepartmentId: departments[index],
+      id: `persona-${index}`, name, artId: index, homeDepartmentId: departments[index % departments.length],
       capabilities: [], createdAt: now, updatedAt: now, setupCompleted: true,
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
     })),
@@ -73,13 +74,14 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
       const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
+      let pageFixture = { ...fixture, companyExperience: "legacy" };
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", message => {
         if (message.type() === "warning" && message.text().includes("Could not")) errors.push(message.text());
       });
       await page.addInitScript(`
-        ${viewport.width === 1280 ? `localStorage.setItem(${JSON.stringify(ACTIVE_ENVIRONMENT_KEY)}, ${JSON.stringify(island.id)});` : ""}
+        ${viewport.width === 1280 ? `localStorage.setItem(${JSON.stringify(ACTIVE_ENVIRONMENT_KEY)}, "happymachines.office");` : ""}
         if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
         class FixtureEventSource {
           static CLOSED = 2; readyState = 1; onmessage = null;
@@ -92,13 +94,14 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
         const request = route.request();
         const url = new URL(request.url());
         if (url.origin !== "http://office.test" || request.method() !== "GET") return route.abort("blockedbyclient");
-        if (url.pathname === "/api/state") return route.fulfill({ json: fixture });
+        if (url.pathname === "/api/state") return route.fulfill({ json: pageFixture });
         if (url.pathname === "/api/environment-packs") {
           const id = url.searchParams.get("id");
           return route.fulfill({ json: id ? { environment: id === island.id ? island : LIVE_OFFICE_ENVIRONMENT } :
             { environments: [LIVE_OFFICE_ENVIRONMENT, island], defaultEnvironmentId: LIVE_OFFICE_ENVIRONMENT.id, issues: [] } });
         }
         if (url.pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
+        if (url.pathname === "/api/connections") return route.fulfill({ json: [] });
         if (url.pathname === "/api/connections/storage-policy") return route.fulfill({ json: { policy: "automatic-local-v1" } });
         if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
         const file = resolve(output, url.pathname === "/" ? "index.html" : url.pathname.slice(1));
@@ -109,19 +112,49 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
         } as Record<string, string>)[extname(file)] ?? "application/octet-stream", body: await readFile(file) });
       });
       await page.goto("http://office.test/");
-      await page.getByRole("navigation", { name: "Campus zones" }).waitFor({ timeout: 45_000 });
-      await page.locator("canvas.world-canvas").waitFor();
+      await page.locator("canvas.world-canvas").waitFor({ timeout: 45_000 });
+      assert.equal(await page.locator(".world-canvas").getAttribute("aria-label"), "Island view of Living Company");
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), ACTIVE_ENVIRONMENT_KEY),
+        viewport.width === 1280 ? "happymachines.office" : null);
+      pageFixture = fixture;
+      await page.reload();
+      await page.locator("canvas.world-canvas").waitFor({ timeout: 45_000 });
       await page.waitForTimeout(1500);
       assert.equal(await page.evaluate(() => (globalThis as typeof globalThis & { fixtureBloomBound?: boolean }).fixtureBloomBound),
         true, "the running World composite must read the rendered bloom texture");
       assert.equal(await page.locator(".context-lost").count(), 0);
       assert.equal(await page.locator(".world-canvas").getAttribute("aria-label"), "Island view of Living Company");
+      await page.waitForFunction(count => document.querySelectorAll(".keyboard-agent-target").length === count,
+        names.length, { timeout: 15_000 });
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), ACTIVE_ENVIRONMENT_KEY),
+        viewport.width === 1280 ? "happymachines.office" : null);
+      assert.equal(await page.getByRole("navigation", { name: "Campus zones" }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Campus overview" }).count(), 0);
       await page.getByRole("button", { name: "Close conversation" }).click();
+      const activation = await page.evaluate(({ eventName, resultName }) => new Promise<unknown>(resolve => {
+        window.addEventListener(resultName, event => resolve((event as CustomEvent).detail), { once: true });
+        window.dispatchEvent(new CustomEvent(eventName, { detail: { id: "happymachines.office" } }));
+      }), { eventName: ENVIRONMENT_ACTIVATION_EVENT, resultName: ENVIRONMENT_ACTIVATION_RESULT_EVENT });
+      assert.match(JSON.stringify(activation), /"applied":false/);
+      const crossTabActivation = await page.evaluate(({ key, resultName }) => new Promise<unknown>(resolve => {
+        window.addEventListener(resultName, event => resolve((event as CustomEvent).detail), { once: true });
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue: "happymachines.office:1" }));
+      }), { key: ACTIVATE_ENVIRONMENT_KEY, resultName: ENVIRONMENT_ACTIVATION_RESULT_EVENT });
+      assert.match(JSON.stringify(crossTabActivation), /"applied":false/);
+      assert.equal(await page.locator(".world-canvas").getAttribute("aria-label"), "Island view of Living Company");
+      await page.getByRole("button", { name: "Open navigation" }).click();
+      await page.getByRole("tab", { name: "Settings", exact: true }).click();
+      await page.getByRole("combobox", { name: "Company experience" }).waitFor();
+      await page.getByRole("combobox", { name: "Designated CEO" }).waitFor();
+      assert.equal(await page.getByRole("combobox", { name: "Office world" }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Open room workbench" }).count(), 0);
+      await page.getByRole("complementary", { name: "Navigation" }).getByRole("button", { name: "Close navigation" }).click();
       await page.waitForTimeout(500);
+      assert.equal(await page.getByRole("slider", { name: "Camera tilt" }).isVisible(), true);
       if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
         path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `island-${viewport.width}.png`),
       });
-      if (process.env.LIVING_COMPANY_SCREENSHOTS) {
+      if (process.env.LIVING_COMPANY_SCREENSHOTS && !process.env.LIVING_COMPANY_HUD_ONLY) {
         await page.getByRole("button", { name: /Office time settings/ }).click();
         const clock = page.getByRole("slider", { name: "Time of day" });
         await clock.focus();
@@ -168,7 +201,7 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
         await page.waitForTimeout(300);
         await page.screenshot({ path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `bloom-workshop-${viewport.width}.png`) });
         await page.reload();
-        await page.getByRole("navigation", { name: "Campus zones" }).waitFor({ timeout: 45_000 });
+        await page.locator("canvas.world-canvas").waitFor({ timeout: 45_000 });
         await page.getByRole("button", { name: "Close conversation" }).click();
         await page.waitForTimeout(500);
       }
@@ -251,13 +284,14 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       joined.personas.push({ ...joined.personas[1]!, id: "persona-00", name: "Ellis" });
       joined.agents.unshift({
         ...joined.agents[1]!, id: "agent-00", name: "Ellis", personaId: "persona-00", sessionId: "session-00",
-        assignmentId: "assignment-00", deskIndex: 4,
+        assignmentId: "assignment-00", deskIndex: 15,
       });
       await page.evaluate(snapshot => {
         const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
         feed.onmessage({ data: JSON.stringify(snapshot) });
       }, joined);
       await page.getByRole("button", { name: /Inspect Ellis at desk/ }).waitFor({ timeout: 10_000 });
+      assert.equal(await page.locator(".keyboard-agent-target").count(), 16);
       await page.getByRole("button", { name: /Inspect Blair at desk/ }).focus();
       await page.keyboard.press("Enter");
       await page.getByRole("complementary", { name: /Blair.*worker inspector/i }).waitFor({ timeout: 10_000 });
@@ -323,7 +357,7 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
           fixture.fixtureContext.restoreContext();
         });
         await page.locator(".context-lost").waitFor({ state: "hidden", timeout: 15_000 });
-        await page.getByRole("navigation", { name: "Campus zones" }).waitFor({ timeout: 15_000 });
+        await page.locator("canvas.world-canvas").waitFor({ timeout: 15_000 });
         await expectCues(["idle", "idle"]);
       }
       assert.deepEqual(errors, []);

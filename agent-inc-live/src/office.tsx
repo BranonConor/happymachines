@@ -84,11 +84,10 @@ import type { RemoteRepository } from "../../server/github-repositories";
 import { progression, RANKS, SPECIALTIES, UPGRADES, assignmentEvidence, reviewEvidence,
   type ProgressEvent, type Specialty } from "../../server/progression";
 import { resumeLevel } from "../../shared/agent-resume";
-import { LIVE_OFFICE_ENVIRONMENT, WORKSTATION_ACTIONS, loadEnvironmentDefinition, validateEnvironmentAssetReferences, validateEnvironmentDefinition, workstationApproachPoint, type WorldEnvironmentDefinition, type WorkstationAffordance,
+import { WORKSTATION_ACTIONS, loadEnvironmentDefinition, workstationApproachPoint, type WorldEnvironmentDefinition, type WorkstationAffordance,
   type SpriteInteractionDefinition } from "../../agent-inc/game/environment-content";
-import { environmentNavigationIssues } from "../../agent-inc/game/live-layout";
 import { ACTIVE_ENVIRONMENT_KEY, ACTIVATE_ENVIRONMENT_KEY, ENVIRONMENT_ACTIVATION_EVENT, ENVIRONMENT_ACTIVATION_RESULT_EVENT, ENVIRONMENT_ACTIVATION_RESULT_KEY } from "../../agent-inc/game/environment-catalog-keys";
-import type { EnvironmentPackIssue } from "../../agent-inc/game/environment-packs";
+import livingCompanyPack from "../../agent-inc/game/environments/happymachines.living-company.json?raw";
 
 // Keep task history, trace rendering, and its supporting controls out of the
 // initial office bundle. The conversation view is fetched the first time a
@@ -110,8 +109,9 @@ function SafeMarkdown({ content, preview = false }: { content: string; preview?:
   return <Suspense fallback={content}><MarkdownRenderer content={content} preview={preview} /></Suspense>;
 }
 
-const LIVE_ENVIRONMENT = LIVE_OFFICE_ENVIRONMENT;
-const worldEnvironmentKey = ACTIVE_ENVIRONMENT_KEY;
+const LIVE_ENVIRONMENT = loadEnvironmentDefinition(
+  typeof livingCompanyPack === "string" ? JSON.parse(livingCompanyPack) : livingCompanyPack,
+);
 const STEP = 1 / 30;
 const connectedStatus = "Live local agent runtime";
 const themeKey = "agentcorp-harness-theme";
@@ -569,16 +569,10 @@ function LiveOffice() {
   const [recoveryNow, setRecoveryNow] = useState(() => Date.now());
   const [recoveryRetryingId, setRecoveryRetryingId] = useState<string | null>(null);
   const [workRetryingTaskId, setWorkRetryingTaskId] = useState<string | null>(null);
-  const [activeEnvironment, setActiveEnvironment] = useState<WorldEnvironmentDefinition>(LIVE_ENVIRONMENT);
+  const activeEnvironment = LIVE_ENVIRONMENT;
   const [sceneSlots, setSceneSlots] = useState<ReadonlyMap<string, number>>(() => new Map());
   const sceneSlotFor = (agent: SdkAgent) => isCompanyCampus(activeEnvironment.id)
     ? sceneSlots.get(agent.id) : agent.deskIndex ?? undefined;
-  const [builtInWorldEnvironments, setBuiltInWorldEnvironments] = useState<WorldEnvironmentDefinition[]>([LIVE_ENVIRONMENT]);
-  const [customWorldEnvironments, setCustomWorldEnvironments] = useState<WorldEnvironmentDefinition[]>([]);
-  const [worldCatalogRetry, setWorldCatalogRetry] = useState(0);
-  const [worldCatalogError, setWorldCatalogError] = useState(false);
-  const [worldCatalogIssues, setWorldCatalogIssues] = useState<EnvironmentPackIssue[]>([]);
-  const worldEnvironments = useMemo(() => [...builtInWorldEnvironments, ...customWorldEnvironments], [builtInWorldEnvironments, customWorldEnvironments]);
   const sceneClockRef = useRef<number | null>(null);
   const [connection, setConnection] = useState("Connecting to local Copilot SDK…");
   const [officeFeedStatus, setOfficeFeedStatus] = useState<OfficeFeedStatus>({ state: "connecting" });
@@ -1724,146 +1718,27 @@ function LiveOffice() {
     return () => window.cancelAnimationFrame(frame);
   }, [panelOpen, selected, tab]);
 
-  // Start in the familiar office immediately, then restore the saved or
-  // manifest-selected room in the background. Other room packs are fetched
-  // only when someone opens the room picker or workbench.
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const { loadCustomEnvironmentDrafts, loadDefaultWorldEnvironment, loadWorldEnvironment } =
-          await import("../../agent-inc/game/environment-catalog");
-        let custom: WorldEnvironmentDefinition[] = [];
-        let savedId = "";
-        try {
-          custom = loadCustomEnvironmentDrafts(window.localStorage);
-          savedId = window.localStorage.getItem(worldEnvironmentKey) ?? "";
-        } catch { /* Browser storage can be disabled. */ }
-        if (active) setCustomWorldEnvironments(custom);
-        const savedCustom = custom.find(environment => environment.id === savedId);
-        const savedBuiltIn = savedId ? await loadWorldEnvironment(savedId) : undefined;
-        const companyDefault = !savedId && sdkRoom?.companyExperience === "ceo"
-          ? await loadWorldEnvironment(LIVING_COMPANY_ID) : undefined;
-        const fallback = savedCustom || savedBuiltIn || companyDefault || await loadDefaultWorldEnvironment();
-        if (active) setActiveEnvironment(fallback);
-      } catch (error) {
-        if (!active) return;
-        console.warn("Could not restore the saved office room; keeping the built-in office active.", error);
-        setActiveEnvironment(LIVE_ENVIRONMENT);
-        setWorldCatalogError(true);
-      }
-    })();
-    return () => { active = false; };
-  }, [sdkRoom?.companyExperience]);
-
-  useEffect(() => {
-    if (!leftMenuOpen) return;
-    let active = true;
-    void import("../../agent-inc/game/environment-catalog").then(({ loadWorldEnvironmentCatalog }) =>
-      loadWorldEnvironmentCatalog()).then(catalog => {
-      if (!active) return;
-      setBuiltInWorldEnvironments(catalog.environments);
-      setWorldCatalogIssues(catalog.issues);
-      setWorldCatalogError(false);
-    }).catch(error => {
-      if (!active) return;
-      console.warn("Could not load room catalog", error);
-      setWorldCatalogError(true);
-    });
-    return () => { active = false; };
-  }, [leftMenuOpen, worldCatalogRetry]);
-
   useLayoutEffect(() => {
     const scroll = chatScroll.current;
     if (scroll?.querySelector(".conversation-view") && selected && followTail.current) scroll.scrollTop = scroll.scrollHeight;
   }, [sdkRoom?.revision, selected]);
 
   useEffect(() => {
-    if (!sdkRoom) return;
-    const assignedSlots = sdkRoom.agents.filter(isActive).map(agent => agent.deskIndex);
-    if (assignedSlots.some(slot => !activeEnvironment.desks.some(desk => desk.slot === slot))) {
-      setActiveEnvironment(LIVE_ENVIRONMENT);
-      // Do not restore an incompatible custom room on every reload. The
-      // built-in office supports the full desk range and is the stable fallback.
-      try { window.localStorage.setItem(worldEnvironmentKey, LIVE_ENVIRONMENT.id); }
-      catch { /* The in-memory fallback still protects this session. */ }
-    }
-  }, [sdkRoom, activeEnvironment]);
-
-  useEffect(() => {
-    let active = true;
-    let latestActivation = 0;
-    const refreshCustomRooms = async (event: Event) => {
-      const storageEvent = event.type === "storage" ? event as StorageEvent : null;
-      if (storageEvent && storageEvent.key !== null && storageEvent.key !== ACTIVE_ENVIRONMENT_KEY && storageEvent.key !== ACTIVATE_ENVIRONMENT_KEY && storageEvent.key !== "happymachines.custom-environments.v1" &&
-          !storageEvent.key.startsWith("happymachines.environment-draft.v1.")) return;
-      const activationRequested = event.type === ENVIRONMENT_ACTIVATION_EVENT || storageEvent?.key === ACTIVATE_ENVIRONMENT_KEY;
-      const activation = activationRequested ? ++latestActivation : undefined;
-      const activationDetail = event.type === ENVIRONMENT_ACTIVATION_EVENT
-        ? (event as CustomEvent<unknown>).detail : null;
-      const activationRecord = activationDetail && typeof activationDetail === "object"
-        ? activationDetail as { id?: unknown; environment?: unknown } : null;
-      let requestedId = typeof activationDetail === "string" ? activationDetail
-        : typeof activationRecord?.id === "string" ? activationRecord.id : "";
-      try {
-        const { loadCustomEnvironmentDrafts, loadWorldEnvironment } =
-          await import("../../agent-inc/game/environment-catalog");
-        if (!active) return;
-        let custom: WorldEnvironmentDefinition[];
-        try { custom = loadCustomEnvironmentDrafts(window.localStorage); } catch { custom = []; }
-        setCustomWorldEnvironments(custom);
-        if (activationRequested) {
-          try { requestedId ||= window.localStorage.getItem(ACTIVE_ENVIRONMENT_KEY) ?? ""; } catch { /* Keep the current room. */ }
-          let requested = custom.find(environment => environment.id === requestedId) || await loadWorldEnvironment(requestedId);
-          // Same-tab activation can still work when browser storage is
-          // unavailable: the authoring view supplies its already validated
-          // draft directly. Cross-tab activation continues to resolve by ID.
-          if (!requested && activationRecord?.id === requestedId && activationRecord.environment) {
-            try {
-              const candidate = loadEnvironmentDefinition(activationRecord.environment);
-              validateEnvironmentDefinition(candidate);
-              const { ENVIRONMENT_ASSET_REGISTRY } = await import("../../agent-inc/game/asset-registry");
-              validateEnvironmentAssetReferences(candidate, ENVIRONMENT_ASSET_REGISTRY);
-              if (candidate.id === requestedId && environmentNavigationIssues(candidate).length === 0) requested = candidate;
-            } catch {
-              // Invalid direct payloads follow the normal unavailable-room path.
-            }
-          }
-          if (!active || activation !== latestActivation) return;
-          const assignedSlots = roomRef.current?.agents.filter(isActive).map(agent => agent.deskIndex) ?? [];
-          const applied = !!requested && assignedSlots.every(slot => requested.desks.some(desk => desk.slot === slot));
-          const result = {
-            id: requestedId,
-            applied,
-            message: !requested ? "That saved room is unavailable or invalid." : applied
-              ? `${requested.name} is now active in the office.`
-              : "This room does not include every active agent’s desk. Keep those desk slots or move the agents before switching rooms.",
-            at: Date.now(),
-          };
-          try { window.localStorage.setItem(ENVIRONMENT_ACTIVATION_RESULT_KEY, JSON.stringify(result)); } catch { /* Same-tab feedback still works. */ }
-          window.dispatchEvent(new CustomEvent(ENVIRONMENT_ACTIVATION_RESULT_EVENT, { detail: result }));
-          if (applied && requested) {
-            setActiveEnvironment(requested);
-          }
-        }
-      } catch (error) {
-        if (!active) return;
-        console.warn("Could not load the requested office room.", error);
-        setWorldCatalogError(true);
-        if (activationRequested && activation === latestActivation) {
-          const result = { id: requestedId, applied: false,
-            message: "Room options couldn’t load. Your current room is still active; try again in a moment.", at: Date.now() };
-          try { window.localStorage.setItem(ENVIRONMENT_ACTIVATION_RESULT_KEY, JSON.stringify(result)); } catch { /* Same-tab feedback still works. */ }
-          window.dispatchEvent(new CustomEvent(ENVIRONMENT_ACTIVATION_RESULT_EVENT, { detail: result }));
-        }
-      }
+    const rejectActivation = (event: Event) => {
+      if (event.type === "storage" && (event as StorageEvent).key !== ACTIVATE_ENVIRONMENT_KEY) return;
+      const detail = event.type === ENVIRONMENT_ACTIVATION_EVENT ? (event as CustomEvent<unknown>).detail : null;
+      const record = detail && typeof detail === "object" ? detail as { id?: unknown } : null;
+      let id = typeof detail === "string" ? detail : typeof record?.id === "string" ? record.id : "";
+      try { id ||= window.localStorage.getItem(ACTIVE_ENVIRONMENT_KEY) ?? ""; } catch { /* Same-tab feedback remains available. */ }
+      const result = { id, applied: false, message: "Living Company is the only available office view.", at: Date.now() };
+      try { window.localStorage.setItem(ENVIRONMENT_ACTIVATION_RESULT_KEY, JSON.stringify(result)); } catch { /* Same-tab feedback remains available. */ }
+      window.dispatchEvent(new CustomEvent(ENVIRONMENT_ACTIVATION_RESULT_EVENT, { detail: result }));
     };
-    window.addEventListener("storage", refreshCustomRooms);
-    window.addEventListener(ENVIRONMENT_ACTIVATION_EVENT, refreshCustomRooms);
+    window.addEventListener("storage", rejectActivation);
+    window.addEventListener(ENVIRONMENT_ACTIVATION_EVENT, rejectActivation);
     return () => {
-      active = false;
-      window.removeEventListener("storage", refreshCustomRooms);
-      window.removeEventListener(ENVIRONMENT_ACTIVATION_EVENT, refreshCustomRooms);
+      window.removeEventListener("storage", rejectActivation);
+      window.removeEventListener(ENVIRONMENT_ACTIVATION_EVENT, rejectActivation);
     };
   }, []);
 
@@ -2397,20 +2272,6 @@ function LiveOffice() {
     .filter((event): event is Extract<ProgressEvent, { kind: "reward" }> => event.kind === "reward"),
   [sdkRoom?.progression]);
   const deskCount = isCompanyCampus(activeEnvironment.id) ? MAX_AGENTS : activeEnvironment.desks.length;
-  const campusZoneSummaries = activeEnvironment.campus?.zones.map(zone => {
-    const workstationIds = new Set(zone.workstationIds);
-    const activeCount = activeAgents.filter(agent => {
-      const placement = activeEnvironment.desks.find(desk => desk.slot === sceneSlotFor(agent));
-      return !!placement && workstationIds.has(placement.id);
-    }).length;
-    return {
-      zone,
-      activeCount,
-      departments: zone.departmentIds.map(id => COMPANY_DEPARTMENTS.find(department => department.id === id)?.label ?? id)
-        .join(" · "),
-      center: { x: (zone.bounds.minX + zone.bounds.maxX) / 2, z: (zone.bounds.minZ + zone.bounds.maxZ) / 2 },
-    };
-  });
   const sceneDeskPlacement = sceneDeskPopover
     ? activeEnvironment.desks.find(desk => desk.id === sceneDeskPopover.deskId && desk.workstationId === sceneDeskPopover.workstationId)
     : undefined;
@@ -3780,49 +3641,6 @@ function LiveOffice() {
                 </Select>
               </div>
               <div className="overview-group-label">Configuration</div>
-              <div className="activity-row overview-world-choice">
-                <label htmlFor="world-environment-select"><strong>Office world</strong></label>
-                <Select value={activeEnvironment.id} onValueChange={id => {
-                  const next = worldEnvironments.find(environment => environment.id === id);
-                  const assignedSlots = activeAgents.map(agent => agent.deskIndex);
-                  if (!next || assignedSlots.some(slot => !next.desks.some(desk => desk.slot === slot))) return;
-                  setActiveEnvironment(next);
-                  try { window.localStorage.setItem(worldEnvironmentKey, next.id); } catch { /* The current choice still applies for this session. */ }
-                }}>
-                  <SelectTrigger id="world-environment-select" size="sm" aria-label="Office world">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    {worldEnvironments.map(environment => {
-                      const canFitCurrentAgents = activeAgents.every(agent =>
-                        environment.desks.some(desk => desk.slot === agent.deskIndex));
-                      return <SelectItem key={environment.id} value={environment.id} disabled={!canFitCurrentAgents}>
-                        {environment.name} · {environment.desks.length} desks
-                      </SelectItem>;
-                    })}
-                  </SelectContent>
-                </Select>
-                {worldCatalogError && <Alert variant="destructive" className="overview-world-error" role="status">
-                  <AlertDescription>Room options couldn’t load. Your current room is still available.</AlertDescription>
-                  <AlertAction><Button type="button" variant="outline" size="sm" onClick={() => {
-                      setWorldCatalogError(false);
-                      setWorldCatalogRetry(attempt => attempt + 1);
-                    }}>Retry</Button></AlertAction>
-                </Alert>}
-                {!worldCatalogError && worldCatalogIssues.length > 0 && <Alert className="overview-world-error" role="status">
-                  <AlertDescription>
-                    {worldCatalogIssues.length === 1 ? "One room option is unavailable" : `${worldCatalogIssues.length} room options are unavailable`}
-                    {worldCatalogIssues[0] && <> ({worldCatalogIssues[0].fileName}: {worldCatalogIssues[0].message})</>}.
-                    {worldCatalogIssues.length > 1 ? " Other valid rooms are still available." : " Your current room is still available."}
-                  </AlertDescription>
-                  <AlertAction><Button type="button" variant="outline" size="sm" onClick={() => {
-                    setWorldCatalogRetry(attempt => attempt + 1);
-                  }}>Retry</Button></AlertAction>
-                </Alert>}
-                <p>Room layout and available desk capacity.</p>
-                <AppButton type="button" variant="outline" size="sm"
-                  onClick={() => window.location.assign("/workbench")}>Open room workbench</AppButton>
-              </div>
               {!connected && <div className="activity-row overview-connection" role="status">
                 <strong>SDK needs attention</strong><p>{sdkRoom?.error || connection}</p>
                 <AppButton type="button" disabled={!sdkRoom} onClick={() => void act("retry", {})}>Retry SDK connection</AppButton>
@@ -4309,8 +4127,8 @@ function LiveOffice() {
       <header className="topbar">
         <div className="identity" aria-hidden={orgMode} inert={orgMode}>
           <DrawerTrigger render={<Button ref={navigationToggle} variant="ghost" size="icon" type="button" className="navigation-toggle hud-action" aria-expanded={leftMenuOpen}
-            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close Overview" : "Open Overview"}
-            title={leftMenuOpen ? "Close Overview" : "Open Overview"} /> }>
+            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close navigation" : "Open navigation"}
+            title={leftMenuOpen ? "Close navigation" : "Open navigation"} /> }>
             <Settings2Icon aria-hidden="true" />
           </DrawerTrigger>
           <img className="brand-logo" src={`/brand/happymachines-horizontal-${darkTheme ? "dark" : "light"}.svg`}
@@ -4423,10 +4241,10 @@ function LiveOffice() {
         style={{ "--drawer-inset": "12px",
           "--drawer-content-width": "var(--hm-management-panel-width)",
           "--drawer-height": "calc(100dvh - 24px)" } as React.CSSProperties}
-        role="complementary" aria-label="Overview" aria-hidden={!leftMenuOpen} inert={!leftMenuOpen}>
+        role="complementary" aria-label="Navigation" aria-hidden={!leftMenuOpen} inert={!leftMenuOpen}>
         <div className="workspace-navigation-header">
-          <span>Overview</span>
-          <IconButton ref={navigationClose} type="button" className="navigation-close" aria-label="Close Overview"
+          <span>Navigation</span>
+          <IconButton ref={navigationClose} type="button" className="navigation-close" aria-label="Close navigation"
             onClick={() => { setLeftMenuOpen(false); navigationToggle.current?.focus(); }}>
             <XIcon aria-hidden="true" />
           </IconButton>
@@ -4436,7 +4254,7 @@ function LiveOffice() {
           overviewScrollPositions.current[overviewTab] = overviewScroll.current?.scrollTop ?? 0;
           setOverviewTab(value);
         }}>
-          <Tabber aria-label="Overview sections">
+          <Tabber aria-label="Navigation sections">
             <TabberItem value="office" aria-label="Office">Office</TabberItem>
             <TabberItem value="settings" aria-label="Settings">Settings</TabberItem>
             <TabberItem value="profile" aria-label="Profile">Profile</TabberItem>
@@ -4511,26 +4329,6 @@ function LiveOffice() {
             })} project={projectCommute}
             select={selectActor} commuteEffects={commuteEffects} />}
           <div ref={host} className={`world-host${isCompanyCampus(activeEnvironment.id) ? " company-campus-world" : ""}`}>
-            {campusZoneSummaries && !sceneAvailability && <nav className={`campus-navigation${isCompanyCampus(activeEnvironment.id) ? " company-campus-navigation" : ""}`} aria-label="Campus zones">
-              <div className="campus-navigation-heading">
-                <span>{activeEnvironment.name}</span>
-                <Button type="button" size="sm" variant="outline" onClick={() => {
-                  try { worldRef.current?.fitCampus(); }
-                  catch (error) { reportSceneFailure.current?.(error); }
-                }}>Campus overview</Button>
-              </div>
-              <div className="campus-zone-list">
-                {campusZoneSummaries.map(({ zone, activeCount, departments, center }) =>
-                  <Button key={zone.id} type="button" size="sm" variant="ghost" className="campus-zone"
-                    aria-label={`Focus ${zone.label}, ${activeCount} active ${activeCount === 1 ? "coworker" : "coworkers"}.${activeEnvironment.id === LIVING_COMPANY_ID ? "" : ` Departments: ${departments}.`}`}
-                    onClick={() => {
-                      try { worldRef.current?.focusZone(center, zone.bounds); }
-                      catch (error) { reportSceneFailure.current?.(error); }
-                    }}>
-                    <span><strong>{zone.label}</strong><small>{activeCount} active{activeEnvironment.id === LIVING_COMPANY_ID ? "" : ` · ${departments}`}</small></span>
-                  </Button>)}
-              </div>
-            </nav>}
             {sceneAvailability && <Alert className="absolute top-1/2 left-1/2 z-10 w-[min(26rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 shadow-sm" role="status">
               <AlertTitle>{sceneAvailability === "context-lost" ? "Reconnecting the 3D office" : "3D office unavailable"}</AlertTitle>
               <AlertDescription>Agent chat and team activity are still available.</AlertDescription>

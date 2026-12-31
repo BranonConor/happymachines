@@ -28,7 +28,7 @@ class SeedAdapter implements Adapter {
 }
 
 test("isolated production catalog response and fallback retain usable room options", {
-  skip: process.env.HM_CATALOG_PROFILE !== "1", timeout: 180_000,
+  skip: "The live room picker was removed; room catalog validation remains covered independently.", timeout: 180_000,
 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "hm-catalog-profile-")));
   const workspace = join(root, "workspace");

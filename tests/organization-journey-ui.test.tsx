@@ -133,7 +133,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
             observer.disconnect();
             return { paint, longTasks: durations };
           }, Boolean(process.env.HM_OVERVIEW_BENCHMARK_IDLE)));
-          if (!process.env.HM_OVERVIEW_BENCHMARK_IDLE) await page.getByRole("button", { name: "Close Overview" }).first().click();
+          if (!process.env.HM_OVERVIEW_BENCHMARK_IDLE) await page.getByRole("button", { name: "Close navigation" }).first().click();
           await page.waitForTimeout(300);
         }
         const profile = await cdp.send("Profiler.stop");
@@ -245,7 +245,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       const hudButtons = [page.locator(".navigation-toggle"), page.locator(".add-agent-button"),
         page.locator(".system-toggle"), page.locator(".theme-toggle")];
       assert.equal(await hudButtons[0].locator("svg.lucide-settings-2").count(), 1);
-      assert.equal(await hudButtons[0].getAttribute("title"), "Open Overview");
+      assert.equal(await hudButtons[0].getAttribute("title"), "Open navigation");
       const buttonStyle = (element: Element) => {
         const style = getComputedStyle(element);
         const icon = getComputedStyle(element.querySelector("svg")!);
@@ -337,7 +337,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         await themeButton.tap();
         assert.equal(await page.locator("html").getAttribute("data-office-theme"), initialTheme);
       }
-      await page.getByRole("button", { name: "Open Overview" }).focus();
+      await page.getByRole("button", { name: "Open navigation" }).focus();
       await page.keyboard.press("Enter");
       const overviewTitle = page.locator(".workspace-navigation-header > span");
       await overviewTitle.waitFor();
@@ -371,7 +371,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       if (process.env.HM_OVERVIEW_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-populated-${width}-${colorScheme}.png`,
       });
-      const overviewTabs = overview.getByRole("tablist", { name: "Overview sections" });
+      const overviewTabs = overview.getByRole("tablist", { name: "Navigation sections" });
       assert.deepEqual(await overviewTabs.getByRole("tab").allTextContents(), ["Office", "Settings", "Profile"]);
       assert.equal(await overview.locator(".overview-list").first().evaluate(element => getComputedStyle(element).paddingTop), "12px");
       assert.deepEqual(await overviewTabs.evaluate(element => {
@@ -427,8 +427,8 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         path: `${process.env.HM_OVERVIEW_SCREENSHOTS}/overview-bottom-${width}-${colorScheme}.png`,
       });
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
-      await page.locator("#workspace-navigation").getByRole("button", { name: "Close Overview" }).click();
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await page.locator("#workspace-navigation").getByRole("button", { name: "Close navigation" }).click();
+      await page.locator(".system-toggle").click();
       await page.waitForFunction(() => {
         const title = document.querySelector(".activity-title-row h2");
         return !!title && title.getBoundingClientRect().right <= innerWidth;
@@ -593,8 +593,8 @@ test("CEO provisioning settings disclose bounded opt-in and persist the choice a
     await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), initial);
     saved = { ...initial, revision: initial.revision + 1, companyExperience: "ceo" };
     await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), saved);
-    await page.getByRole("button", { name: "Open Overview" }).click();
-    const settings = page.getByRole("tablist", { name: "Overview sections" }).getByRole("tab", { name: "Settings" });
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    const settings = page.getByRole("tablist", { name: "Navigation sections" }).getByRole("tab", { name: "Settings" });
     await settings.click();
     const provisioning = page.getByRole("combobox", { name: "Automatic worker provisioning" });
     await provisioning.scrollIntoViewIfNeeded();

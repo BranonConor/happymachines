@@ -37,7 +37,7 @@ const chrome = process.platform === "darwin"
 
 for (const campusMode of [false, true]) test(
   `visual time preview changes the ${campusMode ? "campus" : "office"} scene without changing actor work`, {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: "The legacy office and campus are no longer selectable in the live app; Living Company has separate scene coverage.",
 }, async t => {
   const bundle = await build({ entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
     platform: "browser", format: "iife", loader: { ".css": "empty" },
