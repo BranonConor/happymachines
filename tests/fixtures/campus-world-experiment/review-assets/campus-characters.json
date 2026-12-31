@@ -1,0 +1,77 @@
+{
+  "directions": [
+    "south",
+    "south-east",
+    "east",
+    "north-east",
+    "north",
+    "north-west",
+    "west",
+    "south-west"
+  ],
+  "clips": {
+    "idle": {
+      "path": "Idle/rotations/{direction}.png",
+      "size": 48,
+      "anchor": [
+        24,
+        46
+      ]
+    },
+    "walk": {
+      "path": "Idle/animations/Courtyard_walk/{direction}/frame_{frame}.png",
+      "frames": 8,
+      "size": 64,
+      "anchor": [
+        32,
+        54
+      ]
+    },
+    "typing": {
+      "path": "Seated_typing/animations/Desk_typing/north-east/frame_{frame}.png",
+      "frames": 5,
+      "size": 64,
+      "anchor": [
+        32,
+        54
+      ],
+      "directions": [
+        "north-east"
+      ]
+    },
+    "seated": {
+      "path": "Seated_typing/rotations/{direction}.png",
+      "size": 48,
+      "anchor": [
+        24,
+        46
+      ]
+    }
+  },
+  "characters": [
+    {
+      "id": "coworker",
+      "presentation": "man",
+      "root": "review-assets/coworker",
+      "status": "review candidate"
+    },
+    {
+      "id": "coworker-teal",
+      "presentation": "man",
+      "root": "review-assets/coworker-teal",
+      "status": "review candidate"
+    },
+    {
+      "id": "coworker-mustard",
+      "presentation": "woman",
+      "root": "review-assets/coworker-mustard",
+      "status": "review candidate"
+    },
+    {
+      "id": "coworker-plum",
+      "presentation": "woman",
+      "root": "review-assets/coworker-plum",
+      "status": "review candidate"
+    }
+  ]
+}

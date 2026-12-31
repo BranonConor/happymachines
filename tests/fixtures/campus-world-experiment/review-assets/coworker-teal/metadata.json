@@ -1,0 +1,158 @@
+{
+  "group_id": "2d5d2c13-6f5c-4805-bd95-e2277cbc1fa4",
+  "states": [
+    {
+      "character": {
+        "id": "9bf842b6-6442-4901-bca3-bc0eab5d28b4",
+        "name": "Idle",
+        "prompt": "Original friendly tiny chibi office coworker man, oversized round head and small simple body, short black curly hair, deep brown skin, expressive dot eyes, muted teal hooded sweatshirt over cream shirt, charcoal trousers and white sneakers. Cute readable game sprite, chunky pixel clusters, selective dark brown outlines, restrained warm earthy colors, subtle simple shading. Neutral upright relaxed stance, full body isolated on transparent background.",
+        "size": {
+          "width": 48,
+          "height": 48
+        },
+        "template_id": "mannequin",
+        "directions": 8,
+        "view": "low top-down",
+        "created_at": "2026-12-31T04:50:44.622283+00:00"
+      },
+      "folder": "Idle",
+      "frames": {
+        "rotations": {
+          "south": "Idle/rotations/south.png",
+          "south-east": "Idle/rotations/south-east.png",
+          "east": "Idle/rotations/east.png",
+          "north-east": "Idle/rotations/north-east.png",
+          "north": "Idle/rotations/north.png",
+          "north-west": "Idle/rotations/north-west.png",
+          "west": "Idle/rotations/west.png",
+          "south-west": "Idle/rotations/south-west.png"
+        },
+        "animations": {
+          "Courtyard_walk": {
+            "east": [
+              "Idle/animations/Courtyard_walk/east/frame_000.png",
+              "Idle/animations/Courtyard_walk/east/frame_001.png",
+              "Idle/animations/Courtyard_walk/east/frame_002.png",
+              "Idle/animations/Courtyard_walk/east/frame_003.png",
+              "Idle/animations/Courtyard_walk/east/frame_004.png",
+              "Idle/animations/Courtyard_walk/east/frame_005.png",
+              "Idle/animations/Courtyard_walk/east/frame_006.png",
+              "Idle/animations/Courtyard_walk/east/frame_007.png"
+            ],
+            "south-west": [
+              "Idle/animations/Courtyard_walk/south-west/frame_000.png",
+              "Idle/animations/Courtyard_walk/south-west/frame_001.png",
+              "Idle/animations/Courtyard_walk/south-west/frame_002.png",
+              "Idle/animations/Courtyard_walk/south-west/frame_003.png",
+              "Idle/animations/Courtyard_walk/south-west/frame_004.png",
+              "Idle/animations/Courtyard_walk/south-west/frame_005.png",
+              "Idle/animations/Courtyard_walk/south-west/frame_006.png",
+              "Idle/animations/Courtyard_walk/south-west/frame_007.png"
+            ],
+            "north-west": [
+              "Idle/animations/Courtyard_walk/north-west/frame_000.png",
+              "Idle/animations/Courtyard_walk/north-west/frame_001.png",
+              "Idle/animations/Courtyard_walk/north-west/frame_002.png",
+              "Idle/animations/Courtyard_walk/north-west/frame_003.png",
+              "Idle/animations/Courtyard_walk/north-west/frame_004.png",
+              "Idle/animations/Courtyard_walk/north-west/frame_005.png",
+              "Idle/animations/Courtyard_walk/north-west/frame_006.png",
+              "Idle/animations/Courtyard_walk/north-west/frame_007.png"
+            ],
+            "west": [
+              "Idle/animations/Courtyard_walk/west/frame_000.png",
+              "Idle/animations/Courtyard_walk/west/frame_001.png",
+              "Idle/animations/Courtyard_walk/west/frame_002.png",
+              "Idle/animations/Courtyard_walk/west/frame_003.png",
+              "Idle/animations/Courtyard_walk/west/frame_004.png",
+              "Idle/animations/Courtyard_walk/west/frame_005.png",
+              "Idle/animations/Courtyard_walk/west/frame_006.png",
+              "Idle/animations/Courtyard_walk/west/frame_007.png"
+            ],
+            "south-east": [
+              "Idle/animations/Courtyard_walk/south-east/frame_000.png",
+              "Idle/animations/Courtyard_walk/south-east/frame_001.png",
+              "Idle/animations/Courtyard_walk/south-east/frame_002.png",
+              "Idle/animations/Courtyard_walk/south-east/frame_003.png",
+              "Idle/animations/Courtyard_walk/south-east/frame_004.png",
+              "Idle/animations/Courtyard_walk/south-east/frame_005.png",
+              "Idle/animations/Courtyard_walk/south-east/frame_006.png",
+              "Idle/animations/Courtyard_walk/south-east/frame_007.png"
+            ],
+            "north": [
+              "Idle/animations/Courtyard_walk/north/frame_000.png",
+              "Idle/animations/Courtyard_walk/north/frame_001.png",
+              "Idle/animations/Courtyard_walk/north/frame_002.png",
+              "Idle/animations/Courtyard_walk/north/frame_003.png",
+              "Idle/animations/Courtyard_walk/north/frame_004.png",
+              "Idle/animations/Courtyard_walk/north/frame_005.png",
+              "Idle/animations/Courtyard_walk/north/frame_006.png",
+              "Idle/animations/Courtyard_walk/north/frame_007.png"
+            ],
+            "south": [
+              "Idle/animations/Courtyard_walk/south/frame_000.png",
+              "Idle/animations/Courtyard_walk/south/frame_001.png",
+              "Idle/animations/Courtyard_walk/south/frame_002.png",
+              "Idle/animations/Courtyard_walk/south/frame_003.png",
+              "Idle/animations/Courtyard_walk/south/frame_004.png",
+              "Idle/animations/Courtyard_walk/south/frame_005.png",
+              "Idle/animations/Courtyard_walk/south/frame_006.png",
+              "Idle/animations/Courtyard_walk/south/frame_007.png"
+            ],
+            "north-east": [
+              "Idle/animations/Courtyard_walk/north-east/frame_000.png",
+              "Idle/animations/Courtyard_walk/north-east/frame_001.png",
+              "Idle/animations/Courtyard_walk/north-east/frame_002.png",
+              "Idle/animations/Courtyard_walk/north-east/frame_003.png",
+              "Idle/animations/Courtyard_walk/north-east/frame_004.png",
+              "Idle/animations/Courtyard_walk/north-east/frame_005.png",
+              "Idle/animations/Courtyard_walk/north-east/frame_006.png",
+              "Idle/animations/Courtyard_walk/north-east/frame_007.png"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "character": {
+        "id": "8ddc8a3b-7c45-47da-ab0d-cde5b55e143b",
+        "name": "Seated typing",
+        "prompt": "Original friendly tiny chibi office coworker man, oversized round head and small simple body, short black curly hair, deep brown skin, expressive dot eyes, muted teal hooded sweatshirt over cream shirt, charcoal trousers and white sneakers. Cute readable game sprite, chunky pixel clusters, selective dark brown outlines, restrained warm earthy colors, subtle simple shading. Neutral upright relaxed stance, full body isolated on transparent background.",
+        "size": {
+          "width": 52,
+          "height": 52
+        },
+        "template_id": "mannequin",
+        "directions": 8,
+        "view": "low top-down",
+        "created_at": "2026-12-31T04:52:39.513713+00:00"
+      },
+      "folder": "Seated_typing",
+      "frames": {
+        "rotations": {
+          "south": "Seated_typing/rotations/south.png",
+          "south-east": "Seated_typing/rotations/south-east.png",
+          "east": "Seated_typing/rotations/east.png",
+          "north-east": "Seated_typing/rotations/north-east.png",
+          "north": "Seated_typing/rotations/north.png",
+          "north-west": "Seated_typing/rotations/north-west.png",
+          "west": "Seated_typing/rotations/west.png",
+          "south-west": "Seated_typing/rotations/south-west.png"
+        },
+        "animations": {
+          "Desk_typing": {
+            "north-east": [
+              "Seated_typing/animations/Desk_typing/north-east/frame_000.png",
+              "Seated_typing/animations/Desk_typing/north-east/frame_001.png",
+              "Seated_typing/animations/Desk_typing/north-east/frame_002.png",
+              "Seated_typing/animations/Desk_typing/north-east/frame_003.png",
+              "Seated_typing/animations/Desk_typing/north-east/frame_004.png"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "export_version": "3.1",
+  "export_date": "2026-12-31T05:11:51.856027"
+}
