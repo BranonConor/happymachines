@@ -55,3 +55,29 @@ test("company scene placement follows real identity and home department across u
   assert.equal(after.get("agent-0"), 0);
   assert.equal(room.agents.find(agent => agent.id === designer.id)?.deskIndex, 2);
 });
+
+test("company scene retains compatible seats as residents join and reconnect", () => {
+  const room = snapshot();
+  const designer = room.agents.find(agent => agent.id === "agent-2")!;
+  const initialRoom: CampusRoomSnapshot = {
+    ...room,
+    agents: [room.agents[0]!, designer],
+  };
+  const initial = companyCampusSlots(initialRoom, campus);
+  const joined: CampusRoomSnapshot = {
+    ...initialRoom,
+    agents: [...initialRoom.agents, {
+      id: "agent-01", sessionId: "new-session", personaId: designer.personaId,
+      deskIndex: 3, archived: false,
+    }],
+  };
+  const next = companyCampusSlots(joined, campus, initial);
+  assert.equal(next.get(designer.id), initial.get(designer.id));
+  assert.notEqual(next.get("agent-01"), initial.get(designer.id));
+  const reconnected = {
+    ...joined,
+    agents: joined.agents.map(agent => agent.id === designer.id ? { ...agent, sessionId: "reconnected" } : agent),
+  };
+  assert.equal(companyCampusSlots(reconnected, campus, next).get(designer.id), next.get(designer.id));
+  assert.equal(designer.deskIndex, 2);
+});

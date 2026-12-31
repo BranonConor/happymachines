@@ -1896,6 +1896,7 @@ function LiveOffice() {
     let nextProjectionAt = Infinity;
     let projectedOfficeHours: boolean | null = null;
     let world: World | undefined;
+    let previousCampusSlots = new Map<string, number>();
     let disposed = false;
     let worldFailureReported = false;
     let contextLost = false;
@@ -1947,7 +1948,8 @@ function LiveOffice() {
       if (worldFailureReported) return;
       try {
         const slots = activeEnvironment.id === COMPANY_CAMPUS_ID
-          ? companyCampusSlots(savedSnapshot, activeEnvironment) : null;
+          ? companyCampusSlots(savedSnapshot, activeEnvironment, previousCampusSlots) : null;
+        if (slots) previousCampusSlots = slots;
         const snapshot: SdkRoom = slots ? { ...savedSnapshot, agents: savedSnapshot.agents.map(agent => {
           const slot = slots.get(agent.id);
           return slot === undefined ? agent : { ...agent, deskIndex: slot };

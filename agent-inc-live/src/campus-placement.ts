@@ -46,7 +46,11 @@ export function campusResidentsFromRoom(room: CampusRoomSnapshot): CampusResiden
 }
 
 /** Translate durable agent slots to physical scene slots for this campus only. */
-export function companyCampusSlots(room: CampusRoomSnapshot, environment: WorldEnvironmentDefinition): Map<string, number> {
+export function companyCampusSlots(
+  room: CampusRoomSnapshot,
+  environment: WorldEnvironmentDefinition,
+  previousSlots: ReadonlyMap<string, number> = new Map(),
+): Map<string, number> {
   if (environment.id !== COMPANY_CAMPUS_ID || !environment.campus) {
     throw new Error("Company campus seat mapping requires the company campus environment.");
   }
@@ -58,7 +62,17 @@ export function companyCampusSlots(room: CampusRoomSnapshot, environment: WorldE
     return { id: desk.id, ceoOnly: zone.id === "ceo-office",
       departmentId: zone.id === "ceo-office" ? undefined : zone.departmentIds[0] };
   });
-  const result = placeCampusResidents(campusResidentsFromRoom(room), seats, room.ceoAgentId);
+  const residents = campusResidentsFromRoom(room);
+  const seatBySlot = new Map(environment.desks.map(desk => [desk.slot, desk.id]));
+  const previous = residents.flatMap(resident => {
+    const slot = previousSlots.get(resident.id);
+    const seatId = slot === undefined ? undefined : seatBySlot.get(slot);
+    return seatId === undefined ? [] : [{
+      agentId: resident.id, sessionId: resident.sessionId, logicalSlot: resident.logicalSlot,
+      seatId, reason: "overflow" as const,
+    }];
+  });
+  const result = placeCampusResidents(residents, seats, room.ceoAgentId, previous);
   if (result.unplaced.length) throw new Error(`Company campus has no seat for ${result.unplaced.length} active agent(s).`);
   const slotBySeat = new Map(environment.desks.map(desk => [desk.id, desk.slot]));
   return new Map(result.placed.map(item => {
