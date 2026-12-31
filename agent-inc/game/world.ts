@@ -23,7 +23,7 @@ import type { Point } from "./geometry";
 import { workstationChairVisible } from "./workstation-composition";
 import { spatialOverviewFieldOfView, tiltedCameraPosition } from "./camera-tilt";
 import { createWorldLighting } from "./world-lighting";
-import { createLivingCompanyCamera, resizeLivingCompanyCamera } from "./living-company-camera";
+import { createLivingCompanyCamera, livingCompanyPan, resizeLivingCompanyCamera } from "./living-company-camera";
 import { livingCompanyCharacterIndex, livingCompanyDirection, loadLivingCompanyCharacter,
   type LivingCompanyCharacter } from "./living-company-characters";
 import { createLivingCompanyScene } from "./living-company-scene";
@@ -932,7 +932,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let island: ReturnType<typeof createLivingCompanyScene> | null = null;
   let islandEffects: ReturnType<typeof createLivingCompanyEffects> | null = null;
   const drawingBufferSize = new THREE.Vector2();
-  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });
+  const renderer = new THREE.WebGLRenderer({ antialias: livingCompany, alpha: !livingCompany, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.35;
@@ -2146,7 +2146,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   }
   computerDefinitions.forEach((computerDefinition, stationIndex) => {
   const replacementSprite = computerDefinition.replacementSprite;
-  if (replacementSprite) void loadCatalogSprite(replacementSprite.assetId.replace(/^catalog:/, "")).then(({ asset, texture }) => {
+  if (replacementSprite && !livingCompany) void loadCatalogSprite(replacementSprite.assetId.replace(/^catalog:/, "")).then(({ asset, texture }) => {
     if (worldDisposed) {
       texture.dispose();
       return;
@@ -2802,10 +2802,16 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     interaction?.onAgentHover(null, event.clientX, event.clientY);
     interaction?.onSpriteHover?.(null, event.clientX, event.clientY, null);
     interaction?.onDeskHover?.(null, "chair", chairInteraction.affordance, event.clientX, event.clientY, null, null, null);
-    panX = THREE.MathUtils.clamp(panX - dx * cameraInteraction.pan.sensitivity[0] / zoom,
-      -cameraInteraction.pan.bounds[0], cameraInteraction.pan.bounds[0]);
-    panZ = THREE.MathUtils.clamp(panZ - dy * cameraInteraction.pan.sensitivity[1] / zoom,
-      -cameraInteraction.pan.bounds[1], cameraInteraction.pan.bounds[1]);
+    if (islandCamera) {
+      const offset = livingCompanyPan(islandCamera, dx, dy, Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight));
+      panX = THREE.MathUtils.clamp(panX + offset.x, -10 - cameraTarget.x, 10 - cameraTarget.x);
+      panZ = THREE.MathUtils.clamp(panZ + offset.z, -8 - cameraTarget.z, 8 - cameraTarget.z);
+    } else {
+      panX = THREE.MathUtils.clamp(panX - dx * cameraInteraction.pan.sensitivity[0] / zoom,
+        -cameraInteraction.pan.bounds[0], cameraInteraction.pan.bounds[0]);
+      panZ = THREE.MathUtils.clamp(panZ - dy * cameraInteraction.pan.sensitivity[1] / zoom,
+        -cameraInteraction.pan.bounds[1], cameraInteraction.pan.bounds[1]);
+    }
     previousX = event.clientX;
     previousY = event.clientY;
   };
@@ -3149,6 +3155,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const lightingRefresh = now - lastLightingUpdate >= 1 / 15 || previewChanged || themeChanged;
       if (lightingRefresh) {
         light = sampleDaylight(simulation.time, environment.daylight, environment.daylightMotion, previewOffset);
+        if (island) {
+          const bloomStrength = island.setTime(light.time);
+          islandEffects?.setBloomStrength(bloomStrength);
+        }
         moonStrength = light.moon / lightingResponse.moonStrengthReference;
         night = THREE.MathUtils.clamp(1 - light.sun / lightingResponse.nightSunReference, 0, 1);
         daylightShadow = Math.min(1, light.sun / lightingResponse.shadowSunReference);
@@ -3253,7 +3263,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
           0.26 + night * 0.12 + (reducedMotion ? 0 : Math.sin(animationTime * 1.1) * 0.015);
       }
       if (neonLight) neonLight.intensity = 0.45 + night * 0.6;
-      renderer.toneMappingExposure = 1.34 - night * 0.16;
+      renderer.toneMappingExposure = livingCompany ? 1.15 : 1.34 - night * 0.16;
       skyMaterial.uniforms.uTime.value = reducedMotion ? 0 : simulation.time;
       while (agentMeshes.length < simulation.agents.length) {
         agentMeshes.push(makeAgentModel(agentMeshes.length));

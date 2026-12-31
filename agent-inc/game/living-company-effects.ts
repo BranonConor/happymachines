@@ -64,6 +64,7 @@ export function createLivingCompanyEffects(renderer: THREE.WebGLRenderer, scene:
   };
   return {
     resize(width: number, height: number) { bloomComposer.setSize(width, height); composer.setSize(width, height); },
+    setBloomStrength(strength: number) { bloom.strength = strength; },
     render() {
       const background = scene.background;
       scene.background = new THREE.Color(0);

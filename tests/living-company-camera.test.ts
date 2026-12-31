@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { createLivingCompanyCamera, resizeLivingCompanyCamera, tiltLivingCompanyCamera } from "../agent-inc/game/living-company-camera";
+import { createLivingCompanyCamera, livingCompanyPan, resizeLivingCompanyCamera, tiltLivingCompanyCamera } from "../agent-inc/game/living-company-camera";
 
 test("island camera preserves the reference orthographic framing and tilt limits", () => {
   const camera = createLivingCompanyCamera();
@@ -27,4 +27,23 @@ test("narrow viewport expands vertical framing without changing the target", () 
   resizeLivingCompanyCamera(camera, 390, 844);
   assert.ok(Math.abs((camera.right - camera.left) - 26) < 1e-10);
   assert.ok(camera.top - camera.bottom > 56);
+});
+
+test("reference ground-plane drag follows camera axes at each tilt and zoom", () => {
+  for (const tilt of [0, .5, 1]) for (const zoom of [.7, 1, 3]) {
+    const camera = createLivingCompanyCamera();
+    tiltLivingCompanyCamera(camera, tilt);
+    resizeLivingCompanyCamera(camera, 1440, 900);
+    camera.zoom = zoom;
+    camera.updateMatrixWorld();
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    const forward = new THREE.Vector3().crossVectors(camera.up, right);
+    for (const [dx, dy] of [[100, 0], [-100, 0], [0, 100], [0, -100], [80, -60]]) {
+      const actual = livingCompanyPan(camera, dx, dy, 1440, 900);
+      const expected = right.clone().multiplyScalar(-dx * (camera.right - camera.left) / zoom / 1440)
+        .addScaledVector(forward, dy * (camera.top - camera.bottom) / zoom / 900);
+      assert.ok(actual.distanceTo(expected) < 1e-10);
+      assert.ok(Math.abs(actual.y) < 1e-10);
+    }
+  }
 });

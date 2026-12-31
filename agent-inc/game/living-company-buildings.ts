@@ -121,21 +121,26 @@ export function createLivingCompanyBuildings(materials: LivingCompanyBuildingMat
   };
   const desk = (x: number, z: number) => {
     table(x, z);
+    computer(x, z);
+    box(x, .64, z + .68, .55, .16, .55, materials.dark);
+    box(x, .93, z + .91, .55, .6, .1, materials.dark);
+  };
+  const computer = (x: number, z: number) => {
     box(x, 1.34, z - .23, .62, .43, .08, materials.dark);
     box(x, 1.34, z - .18, .53, .34, .025, materials.monitor);
     box(x, 1.07, z + .15, .55, .04, .2, materials.wall);
-    box(x, .64, z + .68, .55, .16, .55, materials.dark);
-    box(x, .93, z + .91, .55, .6, .1, materials.dark);
   };
   desk(-7.3, -4); desk(-5.3, -4); desk(-7.3, -2.05); desk(-5.3, -2.05);
   box(6.2, .58, -1.7, 3.8, .06, 2.4, materials.rug);
   table(6.2, -1.7, 2.5, 1.05);
+  computer(6.2, -1.7);
   for (const x of [5.05, 7.35]) for (const z of [-2.5, -.9]) box(x, .67, z, .52, .45, .52, materials.wood);
   for (let x = -2; x <= 2; x += .7) {
     box(x, 1.4, -7.55, .64, 1.9, .26, materials.wood);
     for (let y = .8; y < 2.2; y += .45) box(x, y, -7.36, .55, .06, .22, materials.wall);
   }
   table(0, -5.7, 2.3, .8);
+  computer(0, -5.7);
   for (let x = -8.5; x < -3.5; x += .65) {
     if (x > -7.5 && x < -4.7) continue;
     box(x, 2, -5.46, .06, 1.2, .18, materials.dark);
@@ -152,5 +157,6 @@ export function createLivingCompanyBuildings(materials: LivingCompanyBuildingMat
   box(6.4, 1.25, 3.42, 3.55, 2.2, .14, materials.wall);
   box(8.17, 1.3, 4.4, .08, 2, 1.8, materials.glass);
   table(6.4, 4.4, 2.2, .9);
+  computer(6.4, 4.4);
   return { group, windows };
 }

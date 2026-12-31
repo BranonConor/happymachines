@@ -167,6 +167,7 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       stopped.revision++;
       stopped.agents[0]!.phase = "permission";
       stopped.agents[1]!.phase = "idle";
+      stopped.agents[1]!.idleSince = Date.now();
       Object.assign(stopped, { tasks: [task(0, "task.delegated", "Delegated"),
         { ...task(1, "tool.started", "Frobulator"), status: "cancelled", completedAt: Date.now() }] });
       await send(stopped);
@@ -187,6 +188,7 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       await expectCues(["blocked", "idle"]);
       const joined = structuredClone(fixture);
       joined.revision = 7;
+      joined.agents.forEach(agent => { agent.idleSince = Date.now(); });
       joined.personas.push({ ...joined.personas[1]!, id: "persona-00", name: "Ellis" });
       joined.agents.unshift({
         ...joined.agents[1]!, id: "agent-00", name: "Ellis", personaId: "persona-00", sessionId: "session-00",
@@ -233,6 +235,19 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
         await page.waitForFunction(y => (window as unknown as {
           fixtureIslandCamera: { position: { y: number } };
         }).fixtureIslandCamera.position.y !== y, beforeTilt.y);
+        for (const [dx, dy] of [[60, 0], [-60, 0], [0, 60], [0, -60]]) {
+          const before = await cameraState();
+          const startX = bounds.x + bounds.width * .78, startY = bounds.y + bounds.height * .72;
+          await page.mouse.move(startX, startY);
+          await page.mouse.down();
+          await page.mouse.move(startX + dx, startY + dy, { steps: 4 });
+          await page.mouse.up();
+          await page.waitForFunction(({ before, dx, dy }) => {
+            const camera = (window as unknown as { fixtureIslandCamera: { position: { x: number; z: number } } }).fixtureIslandCamera;
+            const x = camera.position.x - before.x, z = camera.position.z - before.z;
+            return dx ? x * dx < -.01 && z * dx > .01 : x * dy < -.01 && z * dy < -.01;
+          }, { before, dx, dy });
+        }
         const supported = await page.locator("canvas.world-canvas").evaluate(canvas => {
           const gl = (canvas as HTMLCanvasElement).getContext("webgl2");
           const extension = gl?.getExtension("WEBGL_lose_context");

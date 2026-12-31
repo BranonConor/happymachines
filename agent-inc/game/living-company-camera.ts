@@ -12,6 +12,16 @@ export function createLivingCompanyCamera(): THREE.OrthographicCamera {
   return camera;
 }
 
+/** OrbitControls' orthographic, ground-plane pan used by the approved reference. */
+export function livingCompanyPan(camera: THREE.OrthographicCamera, dx: number, dy: number,
+  width: number, height: number): THREE.Vector3 {
+  camera.updateMatrix();
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+  const up = new THREE.Vector3().crossVectors(camera.up, right);
+  return right.multiplyScalar(-dx * (camera.right - camera.left) / camera.zoom / width)
+    .addScaledVector(up, dy * (camera.top - camera.bottom) / camera.zoom / height);
+}
+
 export function resizeLivingCompanyCamera(camera: THREE.OrthographicCamera, width: number, height: number): void {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     throw new RangeError("Living company camera requires a positive viewport.");
