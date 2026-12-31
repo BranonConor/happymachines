@@ -39,7 +39,30 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
     })),
     assignments: [], progression: [], projects: [], worktrees: [], meetings: [], tasks: [],
   };
-  await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+  let instrumented = false;
+  await build({ logLevel: "silent", plugins: [{
+    name: "observe-island-notices", enforce: "pre",
+    transform(code, id) {
+      if (!id.endsWith("/agent-inc/game/world.ts")) return;
+      const marker = "        notice.position.y += reducedMotion ? 0 : Math.sin(animationTime * 1.45 + i * 0.9) * 0.09;";
+      const cameraMarker = "  const activeCamera = islandCamera ?? camera;";
+      assert.equal(code.split(marker).length, 2);
+      assert.equal(code.split(cameraMarker).length, 2);
+      instrumented = true;
+      return code.replace(cameraMarker, `${cameraMarker}
+        Object.assign(globalThis, { fixtureIslandCamera: islandCamera });`).replace(marker, `${marker}
+        if (livingCompany && model && liveNoticeFrames) {
+          const cue = Object.entries(liveNoticeFrames).find(([, texture]) =>
+            texture === (notice.material as THREE.MeshBasicMaterial).map)?.[0];
+          const state = globalThis as typeof globalThis & { fixtureNotices?: Record<number, unknown> };
+          (state.fixtureNotices ??= {})[stationPlacements[i].slot] = {
+            cue, x: notice.position.x, y: notice.position.y, z: notice.position.z,
+            actorX: model.group.position.x, actorY: model.group.position.y, actorZ: model.group.position.z,
+          };
+        }`);
+    },
+  }], build: { outDir: output, emptyOutDir: true } });
+  assert.ok(instrumented);
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
@@ -102,6 +125,7 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       await page.getByRole("complementary", { name: /Avery/ }).waitFor({ timeout: 10_000 });
       await page.getByRole("button", { name: "Close conversation" }).click();
       await page.getByRole("complementary", { name: /Avery/ }).waitFor({ state: "hidden" });
+      await page.waitForTimeout(200); // The panel restores focus on a delayed close timer.
       const worker = page.locator('.keyboard-agent-target[aria-label^="Inspect Blair at desk"]');
       await worker.waitFor({ state: "visible", timeout: 15_000 });
       await worker.focus();
@@ -109,8 +133,60 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       const inspector = page.getByRole("complementary", { name: /Blair.*worker inspector/i });
       await inspector.waitFor({ timeout: 10_000 });
       assert.equal(await inspector.locator("textarea").count(), 0);
+      const slots = await Promise.all([ceo, worker].map(async target => Number(await target.getAttribute("data-agent-desk"))));
+      const send = async (snapshot: typeof fixture) => page.evaluate(value => {
+        const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
+        feed.onmessage({ data: JSON.stringify(value) });
+      }, snapshot);
+      const expectCues = async (expected: readonly string[]) => page.waitForFunction(({ slots, expected }) => {
+        const states = (globalThis as typeof globalThis & { fixtureNotices?: Record<number, {
+          cue: string; x: number; y: number; z: number; actorX: number; actorY: number; actorZ: number;
+        }> }).fixtureNotices;
+        return slots.every((slot, index) => {
+          const notice = states?.[slot];
+          return notice?.cue === expected[index] && notice.x === notice.actorX &&
+            notice.z === notice.actorZ && notice.y > notice.actorY;
+        });
+      }, { slots, expected }, { timeout: 10_000 });
+      const active = structuredClone(fixture);
+      active.revision = 2;
+      active.agents[0]!.phase = "thinking";
+      active.agents[1]!.phase = "working";
+      const task = (agentIndex: number, eventType: string, title: string) => ({
+        id: `task-${agentIndex}`, agentId: `agent-${agentIndex}`, assignmentId: `assignment-${agentIndex}`,
+        userMessageId: `message-${agentIndex}`, goal: "Synthetic fixture", status: "running",
+        startedAt: now, updatedAt: now, traceIds: eventType === "tool.started" ? ["trace"] : [],
+        trace: eventType === "tool.started" ? [{ id: "trace", title, toolName: title, status: "running" }] : [],
+        events: [{ id: `event-${agentIndex}`, sequence: 1, type: eventType, occurredAt: now,
+          summary: title, ...(eventType === "tool.started" ? { traceStepId: "trace" } : {}) }],
+      });
+      Object.assign(active, { tasks: [task(0, "task.delegated", "Delegated"), task(1, "tool.started", "Frobulator")] });
+      await send(active);
+      await expectCues(["delegating", "working"]);
+      const stopped = structuredClone(active);
+      stopped.revision++;
+      stopped.agents[0]!.phase = "permission";
+      stopped.agents[1]!.phase = "idle";
+      Object.assign(stopped, { tasks: [task(0, "task.delegated", "Delegated"),
+        { ...task(1, "tool.started", "Frobulator"), status: "cancelled", completedAt: Date.now() }] });
+      await send(stopped);
+      await expectCues(["blocked", "idle"]);
+      const finished = structuredClone(stopped);
+      finished.revision++;
+      finished.agents[0]!.phase = "error";
+      Object.assign(finished, { tasks: [task(0, "task.failed", "Failed"),
+        { ...task(1, "task.completed", "Completed"), status: "completed", completedAt: Date.now() }] });
+      await send(finished);
+      await expectCues(["blocked", "complete"]);
+      active.revision = 5;
+      stopped.revision = 6;
+      await page.evaluate(snapshots => {
+        const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
+        for (const snapshot of snapshots) feed.onmessage({ data: JSON.stringify(snapshot) });
+      }, [active, stopped]);
+      await expectCues(["blocked", "idle"]);
       const joined = structuredClone(fixture);
-      joined.revision++;
+      joined.revision = 7;
       joined.personas.push({ ...joined.personas[1]!, id: "persona-00", name: "Ellis" });
       joined.agents.unshift({
         ...joined.agents[1]!, id: "agent-00", name: "Ellis", personaId: "persona-00", sessionId: "session-00",
@@ -124,6 +200,58 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       await page.getByRole("button", { name: /Inspect Blair at desk/ }).focus();
       await page.keyboard.press("Enter");
       await page.getByRole("complementary", { name: /Blair.*worker inspector/i }).waitFor({ timeout: 10_000 });
+      if (viewport.width === 1280) {
+        await page.getByRole("button", { name: "Close conversation" }).click();
+        await page.waitForTimeout(200);
+        const cameraState = () => page.evaluate(() => {
+          const camera = (window as unknown as { fixtureIslandCamera: {
+            position: { x: number; y: number; z: number }; zoom: number;
+          } }).fixtureIslandCamera;
+          return { x: camera.position.x, y: camera.position.y, z: camera.position.z, zoom: camera.zoom };
+        });
+        const canvas = page.locator("canvas.world-canvas");
+        const bounds = await canvas.boundingBox();
+        assert.ok(bounds);
+        const beforePan = await cameraState();
+        await page.mouse.move(bounds.x + bounds.width * .85, bounds.y + bounds.height * .7);
+        await page.mouse.down();
+        await page.mouse.move(bounds.x + bounds.width * .75, bounds.y + bounds.height * .7, { steps: 5 });
+        await page.mouse.up();
+        await page.waitForFunction(before => {
+          const camera = (window as unknown as { fixtureIslandCamera: { position: { x: number; z: number } } }).fixtureIslandCamera;
+          return Math.hypot(camera.position.x - before.x, camera.position.z - before.z) > .01;
+        }, beforePan);
+        const beforeZoom = await cameraState();
+        await page.mouse.wheel(0, -200);
+        await page.waitForFunction(zoom => (window as unknown as {
+          fixtureIslandCamera: { zoom: number };
+        }).fixtureIslandCamera.zoom !== zoom, beforeZoom.zoom);
+        const beforeTilt = await cameraState();
+        const tilt = page.getByRole("slider", { name: "Camera tilt" });
+        await tilt.focus();
+        await tilt.press("ArrowUp");
+        await page.waitForFunction(y => (window as unknown as {
+          fixtureIslandCamera: { position: { y: number } };
+        }).fixtureIslandCamera.position.y !== y, beforeTilt.y);
+        const supported = await page.locator("canvas.world-canvas").evaluate(canvas => {
+          const gl = (canvas as HTMLCanvasElement).getContext("webgl2");
+          const extension = gl?.getExtension("WEBGL_lose_context");
+          if (!extension) return false;
+          (window as unknown as { fixtureContext: WEBGL_lose_context }).fixtureContext = extension;
+          extension.loseContext();
+          return true;
+        });
+        assert.ok(supported, "synthetic browser must support WebGL context recovery");
+        await page.locator(".context-lost").waitFor({ timeout: 10_000 });
+        await page.evaluate(() => {
+          const fixture = window as unknown as { fixtureContext: WEBGL_lose_context; fixtureNotices: Record<number, unknown> };
+          fixture.fixtureNotices = {};
+          fixture.fixtureContext.restoreContext();
+        });
+        await page.locator(".context-lost").waitFor({ state: "hidden", timeout: 15_000 });
+        await page.getByRole("navigation", { name: "Campus zones" }).waitFor({ timeout: 15_000 });
+        await expectCues(["idle", "idle"]);
+      }
       assert.deepEqual(errors, []);
       await page.close();
     }

@@ -4,29 +4,28 @@ import { createLivingCompanyLighting } from "./living-company-lighting";
 import { createLivingCompanyTerrain } from "./living-company-terrain";
 import { createLivingCompanyVegetation, tiltLivingCompanyVegetation } from "./living-company-vegetation";
 
-const landscapeUrls = new Map([
-  [0, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-0.png", import.meta.url).href],
-  [1, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-1.png", import.meta.url).href],
-  [2, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-2.png", import.meta.url).href],
-  [3, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-3.png", import.meta.url).href],
-  [9, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-9.png", import.meta.url).href],
-  [13, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-13.png", import.meta.url).href],
-]);
-const surfaces = {
-  wall: new URL("./living-company-assets/studio-plaster.png", import.meta.url).href,
-  wood: new URL("./living-company-assets/studio-oak.png", import.meta.url).href,
-  roof: new URL("./living-company-assets/studio-metal.png", import.meta.url).href,
-  stone: new URL("../../tests/fixtures/campus-world-experiment/review-assets/materials/limestone.png", import.meta.url).href,
-  rock: new URL("../../tests/fixtures/campus-world-experiment/review-assets/materials/cliff-earth.png", import.meta.url).href,
-};
-const vineUrls = [
-  new URL("./living-company-assets/campus-vines-a2.png", import.meta.url).href,
-  new URL("./living-company-assets/campus-vines-b2.png", import.meta.url).href,
-  new URL("./living-company-assets/campus-vines-c2.png", import.meta.url).href,
-];
-
 /** Mount the reference island inside the existing World and renderer. */
 export function createLivingCompanyScene(track: <T extends THREE.Texture>(texture: T) => T, disposed: () => boolean) {
+  const landscapeUrls = new Map([
+    [0, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-0.png", import.meta.url).href],
+    [1, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-1.png", import.meta.url).href],
+    [2, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-2.png", import.meta.url).href],
+    [3, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-3.png", import.meta.url).href],
+    [9, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-9.png", import.meta.url).href],
+    [13, new URL("../../tests/fixtures/campus-world-experiment/review-assets/landscape-13.png", import.meta.url).href],
+  ]);
+  const surfaces = {
+    wall: new URL("./living-company-assets/studio-plaster.png", import.meta.url).href,
+    wood: new URL("./living-company-assets/studio-oak.png", import.meta.url).href,
+    roof: new URL("./living-company-assets/studio-metal.png", import.meta.url).href,
+    stone: new URL("../../tests/fixtures/campus-world-experiment/review-assets/materials/limestone.png", import.meta.url).href,
+    rock: new URL("../../tests/fixtures/campus-world-experiment/review-assets/materials/cliff-earth.png", import.meta.url).href,
+  };
+  const vineUrls = [
+    new URL("./living-company-assets/campus-vines-a2.png", import.meta.url).href,
+    new URL("./living-company-assets/campus-vines-b2.png", import.meta.url).href,
+    new URL("./living-company-assets/campus-vines-c2.png", import.meta.url).href,
+  ];
   const group = new THREE.Group();
   const material = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness: 1, ...extra });

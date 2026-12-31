@@ -1,7 +1,8 @@
 import * as THREE from "three";
 
-const assets = import.meta.glob<string>("../../tests/fixtures/campus-world-experiment/review-assets/coworker*/**/*.png",
-  { eager: true, query: "?url", import: "default" });
+const livingCompanyAssets = () =>
+  import.meta.glob<string>("../../tests/fixtures/campus-world-experiment/review-assets/coworker*/**/*.png",
+    { eager: true, query: "?url", import: "default" });
 const roots = ["coworker", "coworker-teal", "coworker-mustard", "coworker-plum"] as const;
 export const LIVING_COMPANY_DIRECTIONS = [
   "south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west",
@@ -34,6 +35,7 @@ export async function loadLivingCompanyCharacter(index: number,
   track: <T extends THREE.Texture>(texture: T) => T, disposed: () => boolean): Promise<LivingCompanyCharacter> {
   const root = roots[index];
   if (!root) throw new RangeError(`Unknown Living Company character ${index}.`);
+  const assets = livingCompanyAssets();
   const load = async (path: string) => {
     const key = `../../tests/fixtures/campus-world-experiment/review-assets/${root}/${path}`;
     const url = assets[key];
