@@ -1608,6 +1608,9 @@ export class RoomController {
       state.companyProvisioningEnabled = false;
       state.schemaVersion = 45;
     }
+    // Schema 46 adds Product as a department hint. Legacy hints stay intact:
+    // routing and persisted proposals still use their original meanings.
+    if (state.schemaVersion === 45) state.schemaVersion = 46;
     if (state.companyProvisioningEnabled === undefined) state.companyProvisioningEnabled = false;
     state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
     if (state.companyExperience !== "legacy" && state.companyExperience !== "ceo" ||

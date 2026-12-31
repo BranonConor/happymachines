@@ -5,12 +5,31 @@ export const COMPANY_DEPARTMENTS = [
   { id: "engineering", label: "Engineering", defaultCapabilities: ["engineering", "infrastructure"] },
   { id: "quality", label: "Quality", defaultCapabilities: ["quality", "security"] },
   { id: "operations", label: "Operations", defaultCapabilities: ["operations", "documentation"] },
+  { id: "product", label: "Product", defaultCapabilities: ["coordination", "planning"] },
 ] as const;
 
 export const COMPANY_DEPARTMENT_IDS = COMPANY_DEPARTMENTS.map(department => department.id) as [
-  "executive", "research", "design", "engineering", "quality", "operations",
+  "executive", "research", "design", "engineering", "quality", "operations", "product",
 ];
 export type DepartmentId = typeof COMPANY_DEPARTMENTS[number]["id"];
+
+/** Home locations are presentation hints, not capability or permission boundaries. */
+export const COMPANY_HOME_DEPARTMENTS = [
+  { id: "product", label: "Product", responsibilities: ["strategy", "planning", "requirements", "operations", "coordination"] },
+  { id: "design", label: "Design", responsibilities: ["research", "UX", "creative", "design", "prototyping"] },
+  { id: "engineering", label: "Engineering", responsibilities: ["implementation", "technical research", "debugging", "testing", "quality"] },
+] as const;
+export type CompanyHomeDepartmentId = typeof COMPANY_HOME_DEPARTMENTS[number]["id"];
+
+const homeLocationByDepartment: Record<DepartmentId, CompanyHomeDepartmentId> = {
+  executive: "product",
+  research: "design",
+  design: "design",
+  engineering: "engineering",
+  quality: "engineering",
+  operations: "product",
+  product: "product",
+};
 
 export const COMPANY_CAPABILITIES = [
   "accessibility", "coordination", "design", "documentation", "engineering",
@@ -49,6 +68,16 @@ export function inferredOrganizationProfile(profile: {
     departmentId: profile.homeDepartmentId ?? inferred[0]?.departmentId,
     capabilities: profile.capabilities ?? [...new Set(inferred.map(item => item.capability))],
   };
+}
+
+/** Project existing department hints onto home locations without changing saved metadata or routing. */
+export function companyHomeDepartment(profile: {
+  homeDepartmentId?: DepartmentId;
+  capabilities?: CompanyCapability[];
+  profile: { specialties: readonly string[] };
+}): CompanyHomeDepartmentId | undefined {
+  const departmentId = inferredOrganizationProfile(profile).departmentId;
+  return isDepartmentId(departmentId) ? homeLocationByDepartment[departmentId] : undefined;
 }
 
 export function supportsCompanyCapabilities(profile: {

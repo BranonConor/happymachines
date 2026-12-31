@@ -9347,6 +9347,73 @@ test("department metadata is validated, persists with persona edits, and derives
   await assert.rejects(RoomController.open(adapter, store, "/dedicated"), /Saved persona roster is invalid/);
 });
 
+test("schema 45 department migration preserves legacy data and rejects unknown homes without overwriting", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "company-v45-"));
+  const path = join(directory, "state.json");
+  const adapter = new MockAdapter();
+  const seed = await openReturningRoom(adapter, new MemoryStore(), "/dedicated", undefined, new FixtureSource(directory));
+  const agent = await createReady(seed, 0);
+  const teammate = await createReady(seed, 1);
+  await seed.addProject({ fullName: "Fixture/legacy", url: canonicalGitHubUrl("Fixture/legacy"),
+    defaultBranch: "main", privacy: "public", sizeKiB: 4 }, false);
+  seed.state.projects![0].memories = [];
+  await seed.setPersonaProject(agent.id, "Fixture/legacy", "write");
+  await seed.setDelegationTeam(agent.id, [teammate.id]);
+  const persona = seed.state.personas!.find(item => item.id === agent.id)!;
+  persona.homeDepartmentId = "quality";
+  persona.capabilities = ["research", "security", "quality"];
+  persona.profile.specialties = ["Documentation", "Review"];
+  agent.messages.push({ id: "v45-history", role: "user", content: "Preserved conversation" });
+  const legacy = structuredClone(seed.state);
+  legacy.schemaVersion = 45;
+  await seed.close();
+  try {
+    await writeFile(path, JSON.stringify(legacy));
+    const migrated = await RoomController.open(adapter, new FileStore(path), "/dedicated", undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, true);
+    try {
+      assert.equal(migrated.state.schemaVersion, 46);
+      assert.deepEqual(migrated.state.personas!.find(item => item.id === persona.id), persona);
+      assert.deepEqual(migrated.state.personas, legacy.personas);
+      assert.equal(migrated.state.personas!.find(item => item.id === teammate.id)!.homeDepartmentId, undefined);
+      assert.deepEqual(migrated.state.projects, legacy.projects);
+      assert.equal(migrated.state.agents[0].id, agent.id);
+      assert.equal(migrated.state.agents[0].sessionId, agent.sessionId);
+      assert.equal(migrated.state.agents[0].messages.at(-1)?.content, "Preserved conversation");
+      assert.deepEqual(migrated.state.assignments, legacy.assignments);
+      assert.deepEqual(migrated.state.tasks, legacy.tasks);
+      assert.deepEqual(migrated.state.workItems, legacy.workItems);
+      assert.deepEqual(JSON.parse(await readFile(`${path}.v45.bak`, "utf8")), JSON.parse(JSON.stringify(legacy)));
+    } finally { await migrated.close(); }
+    const reopened = await RoomController.open(adapter, new FileStore(path), "/dedicated", undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, true);
+    try {
+      assert.equal(reopened.state.personas![0].homeDepartmentId, "quality");
+      assert.deepEqual(reopened.state.personas![0].capabilities, ["research", "security", "quality"]);
+      const current = reopened.state.personas![0];
+      await reopened.editPersona(current.id, { name: current.name, artId: current.artId,
+        instructions: current.profile.instructions, workingStyle: current.profile.workingStyle,
+        specialties: current.profile.specialties, title: current.profile.title, rank: current.profile.rank,
+        homeDepartmentId: "product", capabilities: current.capabilities });
+    } finally { await reopened.close(); }
+    const updated = await RoomController.open(adapter, new FileStore(path), "/dedicated", undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, true);
+    try {
+      assert.equal(updated.state.personas![0].homeDepartmentId, "product");
+      assert.deepEqual(updated.state.personas![0].capabilities, ["research", "security", "quality"]);
+      assert.deepEqual(updated.state.personas![0].repositoryPolicies, legacy.personas![0].repositoryPolicies);
+      assert.deepEqual(updated.state.personas![0].teamMemberIds, legacy.personas![0].teamMemberIds);
+    } finally { await updated.close(); }
+
+    const invalid = structuredClone(legacy);
+    invalid.personas![0].homeDepartmentId = "unknown" as NonNullable<typeof persona.homeDepartmentId>;
+    await writeFile(path, JSON.stringify(invalid));
+    const before = await readFile(path, "utf8");
+    await assert.rejects(RoomController.open(adapter, new FileStore(path), "/dedicated"), /Saved persona roster is invalid/);
+    assert.equal(await readFile(path, "utf8"), before);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test("department preference ranks eligible specialists ahead of suggested generalists", async () => {
   const adapter = new MockAdapter();
   const room = await openReturningRoom(adapter, new MemoryStore(), "/dedicated");
