@@ -23,6 +23,11 @@ import type { Point } from "./geometry";
 import { workstationChairVisible } from "./workstation-composition";
 import { spatialOverviewFieldOfView, tiltedCameraPosition } from "./camera-tilt";
 import { createWorldLighting } from "./world-lighting";
+import { createLivingCompanyCamera, resizeLivingCompanyCamera } from "./living-company-camera";
+import { livingCompanyCharacterIndex, livingCompanyDirection, loadLivingCompanyCharacter,
+  type LivingCompanyCharacter } from "./living-company-characters";
+import { createLivingCompanyScene } from "./living-company-scene";
+import { createLivingCompanyEffects } from "./living-company-effects";
 import { advanceVisualCommutes, isVisualHomeTime, visualCommuteEffects, type VisualCommute } from "./visual-commute";
 import {
   DEFAULT_LOUNGE_RUG_PALETTE, DEFAULT_LOUNGE_RUG_SURFACE_Y, GAME_SCENE_PLANT_WIDTH_PER_SIZE, WORKSTATION_ACTIONS, gameSceneWallProfile, plantGroundingFootprintSize, rearShellSolidBounds, rearTransitionGroundBounds, rotateGeometryOffset, wallStructuralParts, validateEnvironmentAssetReferences, validateEnvironmentDefinition,
@@ -722,6 +727,7 @@ export type World = {
   setAgentPersona: (index: number, persona: CharacterAppearanceRef) => void;
   setAgentCharacterArt: (index: number, art: AuthoredCharacterArt | null) => void;
   setAgentCharacterDefinition: (index: number, characterId: string) => Promise<void>;
+  setLivingCompanyIdentity: (index: number, identity: string) => Promise<void>;
   projectDesk: (index: number) => { x: number; y: number } | null;
   projectAgent: (index: number) => { x: number; y: number } | null;
   projectWorldPoint: (x: number, y: number, z: number) => { x: number; y: number } | null;
@@ -753,6 +759,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   validateEnvironmentDefinition(environment);
   validateEnvironmentAssetReferences(environment, ENVIRONMENT_ASSET_REGISTRY);
   const isLive = simulation.mode === "live";
+  const livingCompany = isLive && environment.id === "happymachines.living-company";
   const variant = simulation.mode;
   const gameProgress = simulation.mode === "game" ? simulation.progress : undefined;
   const gameRequests = simulation.mode === "game" ? simulation.requests : [];
@@ -820,6 +827,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const ambientSpriteMotions: { sprite: THREE.Mesh; baseY: number; baseRotation: number;
     motion: EnvironmentIdleMotion }[] = [];
   let worldDisposed = false;
+  let islandFailure: unknown;
   const track = <T extends THREE.Texture>(art: T): T => {
     if (!trackedTextures.has(art)) {
       trackedTextures.add(art);
@@ -919,6 +927,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   const camera = new THREE.PerspectiveCamera(isLive ? environment.camera.fieldOfView : gameScene.camera.fieldOfView, 1, 0.1, 100);
   camera.position.copy(cameraBase);
   camera.lookAt(cameraTarget);
+  const islandCamera = livingCompany ? createLivingCompanyCamera() : null;
+  const activeCamera = islandCamera ?? camera;
+  let island: ReturnType<typeof createLivingCompanyScene> | null = null;
+  let islandEffects: ReturnType<typeof createLivingCompanyEffects> | null = null;
+  const drawingBufferSize = new THREE.Vector2();
   const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -928,10 +941,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
-  const depthFocus = isLive && environment.camera.backgroundFocus
+  const depthFocus = isLive && !livingCompany && environment.camera.backgroundFocus
     ? new SceneDepthFocus(renderer, environment.camera.backgroundFocus) : null;
   renderer.domElement.className = "world-canvas";
-  renderer.domElement.setAttribute("aria-label", `Perspective view of ${environment.name}`);
+  renderer.domElement.setAttribute("aria-label", `${livingCompany ? "Island" : "Perspective"} view of ${environment.name}`);
   renderer.domElement.setAttribute("role", "img");
   host.appendChild(renderer.domElement);
   let contextLost = false;
@@ -1811,6 +1824,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const frames = agentArt(id);
     Object.values(frames).flatMap((directions) => Object.values(directions)).forEach(track);
     const model = createAgent(id, shadowTexture, frames, normalMapForSprite(frames.idle.away));
+    if (livingCompany) model.group.rotation.y = Math.atan2(19, 28);
     const mugSteam = steamMap ? addSteam(model.group, 0.35, 0.62, 0.12, 0.24, 0.38) : null;
     if (mugSteam) mugSteam.visible = false;
     const halo = isLive ? new THREE.Mesh(
@@ -1968,6 +1982,40 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     model.characterDefinition = definition;
     model.characterDefinitionId = characterId;
     setAgentCharacterArt(index, art);
+  };
+  const livingCharacterLoads = new Map<number, Promise<LivingCompanyCharacter>>();
+  const livingCharacters = new Map<number, { identity: string; art: LivingCompanyCharacter }>();
+  const livingCharacterRequests = new Map<number, string>();
+  const setLivingCompanyIdentity = async (index: number, identity: string) => {
+    if (!livingCompany) return;
+    if (!Number.isInteger(index) || index < 0 || !identity) throw new RangeError("Living Company identity requires a valid slot and ID.");
+    while (agentMeshes.length <= index) {
+      agentMeshes.push(makeAgentModel(agentMeshes.length));
+      personas.push(agentMeshes.length - 1);
+    }
+    if (livingCharacterRequests.get(index) === identity) return;
+    livingCharacterRequests.set(index, identity);
+    livingCharacters.delete(index);
+    const model = agentMeshes[index]!;
+    model.figure.visible = model.backing.visible = false;
+    const characterIndex = livingCompanyCharacterIndex(identity);
+    let pending = livingCharacterLoads.get(characterIndex);
+    if (!pending) {
+      pending = loadLivingCompanyCharacter(characterIndex, track, () => worldDisposed);
+      livingCharacterLoads.set(characterIndex, pending);
+    }
+    try {
+      const art = await pending;
+      if (worldDisposed || livingCharacterRequests.get(index) !== identity) return;
+      livingCharacters.set(index, { identity, art });
+      model.figure.material.dispose();
+      model.figure.material = createNormalizedSpriteMaterial(art.idle.south, { unlit: true, alphaTest: .5 });
+      model.figure.visible = true;
+      model.backing.visible = false;
+    } catch (error) {
+      if (!worldDisposed) islandFailure = error;
+      throw error;
+    }
   };
   let previousPositions = simulation.agents.map(({ x, z }) => ({ x, z }));
   const contextRoom = new THREE.Group();
@@ -2675,7 +2723,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
       -(event.clientY - rect.top) / rect.height * 2 + 1);
-    raycaster.setFromCamera(pointer, camera);
+    raycaster.setFromCamera(pointer, activeCamera);
     const activeSlots = isLive
       ? [...new Set([...simulation.activeAgentSlots, ...commuteProgress.keys()])]
       : Array.from({ length: gameProgress?.capacity ?? 0 }, (_value, index) => index);
@@ -2828,8 +2876,14 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     cachedZoneFitZoom = null;
     const width = Math.max(1, host.clientWidth);
     const height = Math.max(1, host.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, width < 700 ? 1.25 : 1.5));
+    renderer.setPixelRatio(livingCompany ? 1 : Math.min(window.devicePixelRatio || 1, width < 700 ? 1.25 : 1.5));
     renderer.setSize(width, height, false);
+    if (islandCamera) resizeLivingCompanyCamera(islandCamera, width, height);
+    if (island) {
+      renderer.getDrawingBufferSize(drawingBufferSize);
+      island.resize(drawingBufferSize.x, drawingBufferSize.y);
+    }
+    islandEffects?.resize(width, height);
     const aspect = width / height;
     const minimumHalfWidth = isLive ?
       THREE.MathUtils.lerp(7.3, room.halfWidth + 2.6, THREE.MathUtils.smoothstep(width, 390, 900)) : 4.7;
@@ -2883,11 +2937,12 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
   let appliedCameraTilt = Number.NaN;
   const projected = new THREE.Vector3();
   const projectPoint = (x: number, y: number, z: number) => {
-    projected.set(x, y, z).project(camera);
+    projected.set(x, y, z).project(activeCamera);
     if (projected.z < -1 || projected.z > 1) return null;
     return { x: (projected.x + 1) * host.clientWidth / 2, y: (1 - projected.y) * host.clientHeight / 2 };
   };
   const zoneFitZoom = () => {
+    if (islandCamera) return focusedZoom;
     if (!spatialLayout || !zoneFocus || !zoneBounds) return focusedZoom;
     if (cachedZoneFitZoom !== null) return cachedZoneFitZoom;
     const position = tiltedCameraPosition(environment.camera.position, environment.camera.target, cameraTilt);
@@ -2910,11 +2965,38 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
     return cachedZoneFitZoom = THREE.MathUtils.clamp(.92 * Math.tan(THREE.MathUtils.degToRad(spatialFocusFov / 2)) / extent,
       cameraInteraction.zoom.minimum, focusedZoom);
   };
+  island = livingCompany ? (() => {
+    const actorRoots = new Set<THREE.Object3D>(agentMeshes.flatMap(model =>
+      [model.group, model.shadow, ...(model.halo ? [model.halo] : [])]));
+    for (const root of scene.children) {
+      if (!actorRoots.has(root)) root.traverse(object => object.layers.set(1));
+    }
+    for (const notice of notices) {
+      scene.add(notice);
+      notice.layers.set(0);
+      notice.rotation.y = Math.atan2(19, 28);
+    }
+    const result = createLivingCompanyScene(track, () => worldDisposed);
+    scene.add(result.group);
+    scene.background = new THREE.Color(0x536e68);
+    renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = true;
+    renderer.getDrawingBufferSize(drawingBufferSize);
+    result.resize(drawingBufferSize.x, drawingBufferSize.y);
+    if (islandCamera && renderer.extensions.has("EXT_color_buffer_float")) {
+      islandEffects = createLivingCompanyEffects(renderer, scene, islandCamera, result.glowing);
+      islandEffects.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight));
+    } else console.warn("Living Company postprocessing is unavailable; rendering without SSAO and bloom.");
+    void result.ready.catch((error: unknown) => { if (!worldDisposed) islandFailure = error; });
+    return result;
+  })() : null;
 
   return {
     setAgentPersona,
     setAgentCharacterArt,
     setAgentCharacterDefinition,
+    setLivingCompanyIdentity,
     setCameraTilt(amount) {
       if (Number.isFinite(amount)) {
         cameraTilt = THREE.MathUtils.clamp(amount, 0, 1);
@@ -2993,10 +3075,11 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const agent = simulation.agents[index];
       const model = agentMeshes[index];
       return agent && model?.group.visible && agent.x < 50 ?
-        projectPoint(model.group.position.x, 1.15, model.group.position.z) : null;
+        projectPoint(model.group.position.x, livingCompany ? model.group.position.y + .7 : 1.15, model.group.position.z) : null;
     },
     projectWorldPoint: projectPoint,
     render(elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme = false) {
+      if (islandFailure) throw new Error("Could not load Living Company scene assets.", { cause: islandFailure });
       const now = performance.now() / 1000;
       const frameDelta = Math.max(0, Math.min(0.05, now - lastRenderTime));
       const commuteMovement = new Map<number, number>();
@@ -3028,6 +3111,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         }
       }
       const animationTime = elapsed;
+      island?.animate(animationTime, reducedMotion);
       if (signMascot) signMascot.animate(animationTime, reducedMotion);
       for (const { figure, baseY, baseRotation, motion } of ambientCharacterMotions) {
         const wave = reducedMotion ? 0 : Math.sin(animationTime * motion.speed + (motion.phase ?? 0));
@@ -3254,7 +3338,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
             if (!activity) throw new Error(`Missing live notice activity for station ${slot}`);
             (notice.material as THREE.MeshBasicMaterial).map = liveNoticeFrames[activity];
             const compactIdleNotice = deskIdle && activity === "idle";
-            notice.scale.setScalar(compactIdleNotice ? 0.65 : 1);
+            notice.scale.setScalar((compactIdleNotice ? 0.65 : 1) * (livingCompany ? .65 : 1));
             (notice.material as THREE.MeshBasicMaterial).opacity = compactIdleNotice ? 0.7 : 1;
           } else {
             if (!request) throw new Error(`Missing request for station ${slot}`);
@@ -3266,7 +3350,10 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       }
       notices.forEach((notice, i) => {
         if (!notice.visible) return;
-        notice.position.y = 2.06 + (reducedMotion ? 0 : Math.sin(animationTime * 1.45 + i * 0.9) * 0.09);
+        const model = livingCompany ? agentMeshes[stationPlacements[i].slot] : undefined;
+        if (model) notice.position.set(model.group.position.x, model.group.position.y + 1.5, model.group.position.z);
+        else notice.position.y = 2.06;
+        notice.position.y += reducedMotion ? 0 : Math.sin(animationTime * 1.45 + i * 0.9) * 0.09;
         notice.rotation.z = reducedMotion ? 0 : Math.sin(animationTime * 0.95 + i) * 0.025;
       });
       chairs.forEach(chair => { chair.visible = true; });
@@ -3324,8 +3411,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
             model.characterDefinition.idle.classicBobAmplitude ?? DEFAULT_CLASSIC_BOB_AMPLITUDE) * model.idleBlend;
         const activityBob = activityMotion
           ? Math.sin(animationTime * activityMotion.speed + index) * activityMotion.bobAmplitude * activityBlend : 0;
+        const islandFloor = island && (
+          position.x >= -9.2 && position.x <= -3 && position.z >= -5.75 && position.z <= -.45 ||
+          position.x >= 3.4 && position.x <= 8.8 && position.z >= -3.9 && position.z <= .5 ||
+          position.x >= -2.7 && position.x <= 2.7 && position.z >= -7.75 && position.z <= -4.35
+        ) ? .55 : 0;
         model.group.position.set(position.x,
-          (seated ? 0.14 : 0) + (reducedMotion ? 0 : idleBob + activityBob + celebrationBounce),
+          islandFloor + (seated ? 0.14 : 0) + (reducedMotion ? 0 : idleBob + activityBob + celebrationBounce),
           position.z);
         const idleSway = Math.sin(animationTime * (model.characterDefinition.idle.swaySpeed ?? DEFAULT_IDLE_SWAY_SPEED) + index) *
           (seated ? model.characterDefinition.idle.seatedSwayAmplitude ?? DEFAULT_SEATED_SWAY_AMPLITUDE :
@@ -3342,7 +3434,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         if (model.halo) {
           model.halo.visible = model.figure.visible && (index === selectedAgent || commuting) && agent.x < 50;
           if (model.halo.visible) {
-            model.halo.position.set(position.x, 0.105, position.z);
+            model.halo.position.set(position.x, livingCompany ? islandFloor + .105 : 0.105, position.z);
             model.halo.scale.setScalar(reducedMotion ? 1 : 1 + Math.sin(animationTime * 2.4) * 0.045);
             (model.halo.material as THREE.MeshBasicMaterial).opacity =
               reducedMotion ? 0.4 : 0.35 + Math.sin(animationTime * 2.4) * 0.11;
@@ -3373,6 +3465,47 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         }
         const motionState = commuting ? "moving" : agent.activity === "celebrating" ? "idle" :
           agent.state === "working" ? agent.activity ?? "working" : agent.state === "idle" ? "idle" : "moving";
+        if (livingCompany) {
+          const entry = livingCharacters.get(index);
+          if (!entry) {
+            model.figure.visible = model.backing.visible = false;
+            return;
+          }
+          const waypoint = agent.route[0] ?? agent.target;
+          const direction = livingCompanyDirection(waypoint.x - agent.x, waypoint.z - agent.z);
+          const moving = motionState === "moving";
+          const typing = agent.state === "working" && atDesk;
+          const frame = moving ? entry.art.walk[direction][reducedMotion ? 0 : Math.floor(animationTime / .13) % 8] :
+            typing ? entry.art.typing[reducedMotion ? 0 : Math.floor(animationTime / .24) % 5] :
+              entry.art.idle["south-east"];
+          if (!frame) throw new Error(`Missing Living Company character animation frame for ${entry.identity}.`);
+          const large = moving || typing;
+          const width = large ? 1.32 : .99;
+          const height = large ? 1.68 : 1.26;
+          if (model.figure.geometry.parameters.width !== width || model.figure.geometry.parameters.height !== height) {
+            model.figure.geometry.dispose();
+            model.figure.geometry = new THREE.PlaneGeometry(width, height);
+          }
+          model.figure.position.set(0, .5775, 0);
+          model.figure.rotation.order = "YXZ";
+          const polar = islandCamera ? new THREE.Spherical().setFromVector3(islandCamera.position.clone()
+            .sub(new THREE.Vector3(panX + cameraTarget.x, cameraTarget.y, panZ + cameraTarget.z))).phi : 1.17;
+          model.figure.rotation.x = -THREE.MathUtils.lerp(.30, Math.PI / 2 - 1.17,
+            THREE.MathUtils.clamp((polar - .45) / (1.17 - .45), 0, 1));
+          const material = model.figure.material as THREE.MeshBasicMaterial;
+          if (material.map !== frame) {
+            material.map = frame;
+            material.needsUpdate = true;
+            if (model.figure.customDepthMaterial instanceof THREE.MeshDepthMaterial) {
+              model.figure.customDepthMaterial.map = frame;
+              model.figure.customDepthMaterial.alphaTest = .5;
+              model.figure.customDepthMaterial.needsUpdate = true;
+            }
+          }
+          model.figure.visible = true;
+          model.backing.visible = false;
+          return;
+        }
         const pose = characterPoseFor(motionState, seated, animationTime, index, reducedMotion, model.characterDefinition);
         const authored = model.authoredArt;
         const chair = chairBySlot.get(index);
@@ -3446,6 +3579,15 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         camera.position.set(x + panX, y, z + panZ);
         camera.lookAt(panX + cameraTarget.x, cameraTarget.y, panZ + cameraTarget.z);
         if (zoomChanged) camera.updateProjectionMatrix();
+        if (islandCamera) {
+          islandCamera.position.copy(camera.position);
+          islandCamera.lookAt(panX + cameraTarget.x, cameraTarget.y, panZ + cameraTarget.z);
+          islandCamera.zoom = zoom;
+          resizeLivingCompanyCamera(islandCamera, Math.max(1, host.clientWidth), Math.max(1, host.clientHeight));
+          const polar = new THREE.Spherical().setFromVector3(islandCamera.position.clone()
+            .sub(new THREE.Vector3(panX + cameraTarget.x, cameraTarget.y, panZ + cameraTarget.z))).phi;
+          island?.tilt(polar);
+        }
         sky.position.copy(camera.position);
         appliedCameraZoom = zoom;
         appliedCameraX = panX;
@@ -3460,12 +3602,16 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
         const { width, height } = model.figure.geometry.parameters;
         const position = model.figure.localToWorld(spriteFootPosition.set(foot.x * width, foot.y * height, 0));
         // Project the visible foot through the camera onto the floor so padding and bob cannot detach its contact shadow.
-        const distance = (floorRecipe.contactY - camera.position.y) / (position.y - camera.position.y);
-        model.shadow.position.set(
-          camera.position.x + (position.x - camera.position.x) * distance,
-          floorRecipe.contactY,
-          camera.position.z + (position.z - camera.position.z) * distance,
-        );
+        if (islandCamera) {
+          const floor = model.group.position.y > .3 ? .57 : .05;
+          const direction = islandCamera.getWorldDirection(new THREE.Vector3());
+          const distance = (floor - position.y) / direction.y;
+          model.shadow.position.set(position.x + direction.x * distance, floor, position.z + direction.z * distance);
+        } else {
+          const distance = (floorRecipe.contactY - camera.position.y) / (position.y - camera.position.y);
+          model.shadow.position.set(camera.position.x + (position.x - camera.position.x) * distance,
+            floorRecipe.contactY, camera.position.z + (position.z - camera.position.z) * distance);
+        }
       });
       const focusedAgent = focusIndex === null ? undefined : simulation.agents[focusIndex];
       const focusActive = !!depthFocus && focusIndex !== null && (isSlotActive(focusIndex) || commuteProgress.has(focusIndex)) &&
@@ -3473,7 +3619,8 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       focusBlend = THREE.MathUtils.lerp(focusBlend, focusActive ? 1 : 0,
         reducedMotion ? 1 : 1 - Math.exp(-frameDelta * 6));
       if (!contextLost) {
-        if (depthFocus && focusedAgent && focusBlend > 0.005) {
+        if (islandEffects) islandEffects.render();
+        else if (depthFocus && focusedAgent && focusBlend > 0.005) {
           const placement = stationPlacements.find((item) => item.slot === focusIndex);
           const visualPosition = agentMeshes[focusIndex!].group.position;
           const focusPoint = new THREE.Vector3(visualPosition.x, 0.9, visualPosition.z);
@@ -3482,7 +3629,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
             focusPoint.z = (focusPoint.z + placement.position.z) / 2;
           }
           depthFocus.render(scene, camera, focusPoint, focusBlend);
-        } else renderer.render(scene, camera);
+        } else renderer.render(scene, activeCamera);
       }
     },
     dispose() {
@@ -3497,6 +3644,7 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
       worldDisposed = true;
+      islandEffects?.dispose();
       host.classList.remove("context-lost");
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh) {

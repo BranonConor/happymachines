@@ -57,7 +57,7 @@ import type { World } from "../../agent-inc/game/world";
 import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
-import { COMPANY_CAMPUS_ID, companyCampusSlots } from "./campus-placement";
+import { LIVING_COMPANY_ID, isCompanyCampus, companyCampusSlots } from "./campus-placement";
 import { Homes } from "./homes";
 import { ResidentSprite } from "./resident-sprite";
 import { applyShift, homeEligible, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
@@ -370,10 +370,16 @@ async function post(path: string, body: Record<string, unknown>): Promise<SdkRoo
   return data;
 }
 
-function updatePersonas(world: World | undefined, room: SdkRoom): void {
+function updatePersonas(world: World | undefined, room: SdkRoom, livingCompany = false): void {
   if (!world) return;
   for (const agent of room.agents) {
     if (isActive(agent)) {
+      if (livingCompany) {
+        void world.setLivingCompanyIdentity(agent.deskIndex, agent.id).catch((error: unknown) => {
+          console.warn(`Could not load Living Company art for ${agent.name}.`, error);
+        });
+        continue;
+      }
       world.setAgentPersona(agent.deskIndex, agentArt(room, agent));
       const persona = personaFor(room, agent);
       const characterId = effectiveAgentCharacterDefinitionId(persona ?? {});
@@ -564,15 +570,8 @@ function LiveOffice() {
   const [recoveryRetryingId, setRecoveryRetryingId] = useState<string | null>(null);
   const [workRetryingTaskId, setWorkRetryingTaskId] = useState<string | null>(null);
   const [activeEnvironment, setActiveEnvironment] = useState<WorldEnvironmentDefinition>(LIVE_ENVIRONMENT);
-  const sceneSlots = useMemo(() => {
-    if (!sdkRoom || activeEnvironment.id !== COMPANY_CAMPUS_ID) return new Map<string, number>();
-    try { return companyCampusSlots(sdkRoom, activeEnvironment); }
-    catch (error) {
-      console.warn("Could not map company campus seats.", error);
-      return new Map<string, number>();
-    }
-  }, [sdkRoom, activeEnvironment]);
-  const sceneSlotFor = (agent: SdkAgent) => activeEnvironment.id === COMPANY_CAMPUS_ID
+  const [sceneSlots, setSceneSlots] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const sceneSlotFor = (agent: SdkAgent) => isCompanyCampus(activeEnvironment.id)
     ? sceneSlots.get(agent.id) : agent.deskIndex ?? undefined;
   const [builtInWorldEnvironments, setBuiltInWorldEnvironments] = useState<WorldEnvironmentDefinition[]>([LIVE_ENVIRONMENT]);
   const [customWorldEnvironments, setCustomWorldEnvironments] = useState<WorldEnvironmentDefinition[]>([]);
@@ -1743,7 +1742,9 @@ function LiveOffice() {
         if (active) setCustomWorldEnvironments(custom);
         const savedCustom = custom.find(environment => environment.id === savedId);
         const savedBuiltIn = savedId ? await loadWorldEnvironment(savedId) : undefined;
-        const fallback = savedCustom || savedBuiltIn || await loadDefaultWorldEnvironment();
+        const companyDefault = !savedId && sdkRoom?.companyExperience === "ceo"
+          ? await loadWorldEnvironment(LIVING_COMPANY_ID) : undefined;
+        const fallback = savedCustom || savedBuiltIn || companyDefault || await loadDefaultWorldEnvironment();
         if (active) setActiveEnvironment(fallback);
       } catch (error) {
         if (!active) return;
@@ -1753,7 +1754,7 @@ function LiveOffice() {
       }
     })();
     return () => { active = false; };
-  }, []);
+  }, [sdkRoom?.companyExperience]);
 
   useEffect(() => {
     if (!leftMenuOpen) return;
@@ -1947,9 +1948,14 @@ function LiveOffice() {
     const syncScene = (savedSnapshot: SdkRoom, updateAppearance = true) => {
       if (worldFailureReported) return;
       try {
-        const slots = activeEnvironment.id === COMPANY_CAMPUS_ID
+        const slots = isCompanyCampus(activeEnvironment.id)
           ? companyCampusSlots(savedSnapshot, activeEnvironment, previousCampusSlots) : null;
         if (slots) previousCampusSlots = slots;
+        setSceneSlots(previous => {
+          const next = slots ?? new Map<string, number>();
+          return previous.size === next.size && [...next].every(([id, slot]) => previous.get(id) === slot)
+            ? previous : next;
+        });
         const snapshot: SdkRoom = slots ? { ...savedSnapshot, agents: savedSnapshot.agents.map(agent => {
           const slot = slots.get(agent.id);
           return slot === undefined ? agent : { ...agent, deskIndex: slot };
@@ -1973,9 +1979,9 @@ function LiveOffice() {
         scene.visualResidents = workstations.flatMap(workstation => workstation.actor ? [{
           slot: workstation.slot,
           identity: workstation.actor.key,
-          eligible: homeEligible(scene, workstation),
+          eligible: activeEnvironment.id !== LIVING_COMPANY_ID && homeEligible(scene, workstation),
         }] : []);
-        const homes = applyShift(scene, workstations, now);
+        const homes = activeEnvironment.id === LIVING_COMPANY_ID ? [] : applyShift(scene, workstations, now);
         projectedOfficeHours = isOfficeHours(now);
         const residents = workstations.flatMap(({ slot, actor }) => {
           const agent = actor && snapshot.agents.find(candidate =>
@@ -1997,7 +2003,7 @@ function LiveOffice() {
           ...Array.from(activity.values(), intent => intent?.refreshAt ?? Infinity),
         );
         if (updateAppearance && world) {
-          updatePersonas(world, snapshot);
+          updatePersonas(world, snapshot, activeEnvironment.id === LIVING_COMPANY_ID);
           world.setUpgrades((snapshot.progression ?? []).filter(event => event.kind === "purchase").map(event => event.upgradeId));
         }
       } catch (error) { failWorldPresentation(error); }
@@ -2390,7 +2396,7 @@ function LiveOffice() {
   const rewardEvents = useMemo(() => (sdkRoom?.progression ?? [])
     .filter((event): event is Extract<ProgressEvent, { kind: "reward" }> => event.kind === "reward"),
   [sdkRoom?.progression]);
-  const deskCount = activeEnvironment.id === COMPANY_CAMPUS_ID ? MAX_AGENTS : activeEnvironment.desks.length;
+  const deskCount = isCompanyCampus(activeEnvironment.id) ? MAX_AGENTS : activeEnvironment.desks.length;
   const campusZoneSummaries = activeEnvironment.campus?.zones.map(zone => {
     const workstationIds = new Set(zone.workstationIds);
     const activeCount = activeAgents.filter(agent => {
@@ -2410,14 +2416,14 @@ function LiveOffice() {
     : undefined;
   const sceneDeskIndex = sceneDeskPlacement?.slot;
   const availableDeskSlots = useMemo(() => [...activeEnvironment.desks]
-    .filter(desk => activeEnvironment.id !== COMPANY_CAMPUS_ID || desk.slot < MAX_AGENTS)
+    .filter(desk => !isCompanyCampus(activeEnvironment.id) || desk.slot < MAX_AGENTS)
     .sort((left, right) => left.slot - right.slot).map(desk => desk.slot), [activeEnvironment]);
   const firstEmptyDesk = useMemo(() => availableDeskSlots
     .find(slot => !activeAgents.some(agent => agent.deskIndex === slot)), [activeAgents, availableDeskSlots]);
   const officeFull = activeAgents.length >= deskCount;
   const sceneDeskOccupant = sceneDeskIndex === undefined ? undefined
     : activeAgents.find(agent => sceneSlotFor(agent) === sceneDeskIndex);
-  const sceneDeskLogicalIndex = activeEnvironment.id === COMPANY_CAMPUS_ID
+  const sceneDeskLogicalIndex = isCompanyCampus(activeEnvironment.id)
     ? sceneDeskOccupant?.deskIndex ?? firstEmptyDesk : sceneDeskIndex;
   const blocked = actors.filter((actor) => actor.status === "blocked").length;
   const connected = sdkRoom?.connected === true && connection === connectedStatus;
@@ -4504,8 +4510,8 @@ function LiveOffice() {
                 characterId: effectiveAgentCharacterDefinitionId(personaFor(sdkRoom, agent) ?? {}) }];
             })} project={projectCommute}
             select={selectActor} commuteEffects={commuteEffects} />}
-          <div ref={host} className={`world-host${activeEnvironment.id === COMPANY_CAMPUS_ID ? " company-campus-world" : ""}`}>
-            {campusZoneSummaries && !sceneAvailability && <nav className={`campus-navigation${activeEnvironment.id === COMPANY_CAMPUS_ID ? " company-campus-navigation" : ""}`} aria-label="Campus zones">
+          <div ref={host} className={`world-host${isCompanyCampus(activeEnvironment.id) ? " company-campus-world" : ""}`}>
+            {campusZoneSummaries && !sceneAvailability && <nav className={`campus-navigation${isCompanyCampus(activeEnvironment.id) ? " company-campus-navigation" : ""}`} aria-label="Campus zones">
               <div className="campus-navigation-heading">
                 <span>{activeEnvironment.name}</span>
                 <Button type="button" size="sm" variant="outline" onClick={() => {
@@ -4516,12 +4522,12 @@ function LiveOffice() {
               <div className="campus-zone-list">
                 {campusZoneSummaries.map(({ zone, activeCount, departments, center }) =>
                   <Button key={zone.id} type="button" size="sm" variant="ghost" className="campus-zone"
-                    aria-label={`Focus ${zone.label}, ${activeCount} active ${activeCount === 1 ? "coworker" : "coworkers"}. Departments: ${departments}.`}
+                    aria-label={`Focus ${zone.label}, ${activeCount} active ${activeCount === 1 ? "coworker" : "coworkers"}.${activeEnvironment.id === LIVING_COMPANY_ID ? "" : ` Departments: ${departments}.`}`}
                     onClick={() => {
                       try { worldRef.current?.focusZone(center, zone.bounds); }
                       catch (error) { reportSceneFailure.current?.(error); }
                     }}>
-                    <span><strong>{zone.label}</strong><small>{activeCount} active · {departments}</small></span>
+                    <span><strong>{zone.label}</strong><small>{activeCount} active{activeEnvironment.id === LIVING_COMPANY_ID ? "" : ` · ${departments}`}</small></span>
                   </Button>)}
               </div>
             </nav>}
@@ -4553,17 +4559,17 @@ function LiveOffice() {
             </Popover>
             <Popover open={!!sceneDeskPopover && !!sceneDeskPlacement} onOpenChange={open => { if (!open) setSceneDeskPopover(null); }}>
               {sceneDeskPopover && sceneDeskPlacement && <PopoverTrigger tabIndex={-1}
-                aria-label={`${activeEnvironment.id === COMPANY_CAMPUS_ID ? "Workspace" : "Desk"} ${sceneDeskPlacement.slot + 1} assignment options`}
+                aria-label={`${isCompanyCampus(activeEnvironment.id) ? "Workspace" : "Desk"} ${sceneDeskPlacement.slot + 1} assignment options`}
                 className="scene-desk-popover-anchor"
                 style={{ left: sceneDeskPopover.x, top: sceneDeskPopover.y }} />}
               <PopoverContent className="scene-desk-popover" side="bottom" align="start" sideOffset={8}
-                aria-label={activeEnvironment.id === COMPANY_CAMPUS_ID
+                aria-label={isCompanyCampus(activeEnvironment.id)
                   ? `Workspace ${sceneDeskIndex === undefined ? "" : sceneDeskIndex + 1} assignment`
                   : `Assign an agent to desk ${sceneDeskIndex === undefined ? "" : sceneDeskIndex + 1}`}>
-                <PopoverTitle>{activeEnvironment.id === COMPANY_CAMPUS_ID ? "Workspace" : "Desk"} {sceneDeskIndex === undefined ? "" : sceneDeskIndex + 1}</PopoverTitle>
+                <PopoverTitle>{isCompanyCampus(activeEnvironment.id) ? "Workspace" : "Desk"} {sceneDeskIndex === undefined ? "" : sceneDeskIndex + 1}</PopoverTitle>
                 <p className="scene-desk-popover-copy">Currently here: {sceneDeskOccupant
                   ? agentName(sdkRoom, sceneDeskOccupant) : "Empty"}</p>
-                {activeEnvironment.id === COMPANY_CAMPUS_ID && <p className="scene-desk-popover-copy">
+                {isCompanyCampus(activeEnvironment.id) && <p className="scene-desk-popover-copy">
                   {sceneDeskLogicalIndex === undefined ? "No saved home desk is available." :
                     `Assigning changes saved home desk ${sceneDeskLogicalIndex + 1}. Suite placement follows each agent's department.`}
                 </p>}
@@ -4583,7 +4589,7 @@ function LiveOffice() {
                       }}>
                       <span>{agentName(sdkRoom, agent)}</span>
                       <span className="scene-desk-assignee-status">{currentDesk ? "Here" : agent.archived
-                        ? activeEnvironment.id === COMPANY_CAMPUS_ID ? "Restore" : "Restore here"
+                        ? isCompanyCampus(activeEnvironment.id) ? "Restore" : "Restore here"
                         : `Desk ${(agent.deskIndex ?? 0) + 1}`}</span>
                     </AppButton>;
                   })}
@@ -4635,7 +4641,7 @@ function LiveOffice() {
               }}>
                 <button type="button" className="keyboard-agent-target"
                   data-agent-desk={slot}
-                  aria-label={`Chat with ${actor?.name ?? "agent"} at desk ${slot + 1}`}
+                  aria-label={`${activeEnvironment.id === LIVING_COMPANY_ID && companyMode && agent.id !== ceoAgent?.id ? "Inspect" : "Chat with"} ${actor?.name ?? "agent"} at desk ${slot + 1}`}
                   onFocus={() => {
                     try {
                       const point = worldRef.current?.projectAgent(slot);

@@ -149,6 +149,8 @@ export function createLivingCompanyBuildings(materials: LivingCompanyBuildingMat
   for (const x of [4.6, 8.2]) for (const z of [3.4, 5.4]) box(x, 1.3, z, .14, 2.5, .14, materials.wood);
   for (const z of [3.4, 5.4]) box(6.4, 2.58, z, 3.8, .16, .17, materials.wood);
   for (let x = 4.7; x <= 8.1; x += .55) box(x, 2.67, 4.4, .12, .12, 2.2, materials.wood);
+  box(6.4, 1.25, 3.42, 3.55, 2.2, .14, materials.wall);
+  box(8.17, 1.3, 4.4, .08, 2, 1.8, materials.glass);
   table(6.4, 4.4, 2.2, .9);
   return { group, windows };
 }

@@ -1,7 +1,12 @@
-import { inferredOrganizationProfile, isDepartmentId, type CompanyCapability, type DepartmentId } from "../../shared/company-organization";
+import { companyHomeDepartment, inferredOrganizationProfile, isDepartmentId, type CompanyCapability, type DepartmentId } from "../../shared/company-organization";
 import type { WorldEnvironmentDefinition } from "../../agent-inc/game/environment-content";
 
 export const COMPANY_CAMPUS_ID = "happymachines.company-campus";
+export const LIVING_COMPANY_ID = "happymachines.living-company";
+
+export function isCompanyCampus(id: string): boolean {
+  return id === COMPANY_CAMPUS_ID || id === LIVING_COMPANY_ID;
+}
 
 /** Presentation destinations, not saved desk assignments or execution permissions. */
 export type CampusSeat = {
@@ -33,14 +38,14 @@ export type CampusRoomSnapshot = {
 };
 
 /** Project actual agent and persona records without treating capability as department ownership. */
-export function campusResidentsFromRoom(room: CampusRoomSnapshot): CampusResident[] {
+export function campusResidentsFromRoom(room: CampusRoomSnapshot, livingCompany = false): CampusResident[] {
   const personas = new Map((room.personas ?? []).map(persona => [persona.id, persona]));
   return room.agents.flatMap(agent => {
     if (agent.archived || agent.deskIndex === null) return [];
     const persona = agent.personaId ? personas.get(agent.personaId) : undefined;
     return [{
       id: agent.id, sessionId: agent.sessionId, logicalSlot: agent.deskIndex,
-      homeDepartmentId: persona ? inferredOrganizationProfile(persona).departmentId : undefined,
+      homeDepartmentId: persona ? livingCompany ? companyHomeDepartment(persona) : inferredOrganizationProfile(persona).departmentId : undefined,
     }];
   });
 }
@@ -51,7 +56,7 @@ export function companyCampusSlots(
   environment: WorldEnvironmentDefinition,
   previousSlots: ReadonlyMap<string, number> = new Map(),
 ): Map<string, number> {
-  if (environment.id !== COMPANY_CAMPUS_ID || !environment.campus) {
+  if (!isCompanyCampus(environment.id) || !environment.campus) {
     throw new Error("Company campus seat mapping requires the company campus environment.");
   }
   const zoneByDesk = new Map(environment.campus.zones.flatMap(zone =>
@@ -62,7 +67,7 @@ export function companyCampusSlots(
     return { id: desk.id, ceoOnly: zone.id === "ceo-office",
       departmentId: zone.id === "ceo-office" ? undefined : zone.departmentIds[0] };
   });
-  const residents = campusResidentsFromRoom(room);
+  const residents = campusResidentsFromRoom(room, environment.id === LIVING_COMPANY_ID);
   const seatBySlot = new Map(environment.desks.map(desk => [desk.slot, desk.id]));
   const previous = residents.flatMap(resident => {
     const slot = previousSlots.get(resident.id);

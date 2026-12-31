@@ -503,7 +503,7 @@ test("every authored environment pack runs through the shared world simulation",
     "happymachines.six-seat-studio-lounge", "happymachines.twelve-seat-lounge",
   ]);
   assert.deepEqual(environments.filter(environment => environment.wallSconceRecipeId)
-    .map(environment => environment.wallSconceRecipeId), Array(7).fill("happymachines.classic-wall-sconce"));
+    .map(environment => environment.wallSconceRecipeId), Array(8).fill("happymachines.classic-wall-sconce"));
   assert.deepEqual([...new Set(environments.map(environment => environment.wallTrimRecipeId).filter(Boolean))].sort(), [
     "happymachines.mist-wall-trim", "happymachines.pine-wall-trim", "happymachines.warm-wall-trim",
   ]);
