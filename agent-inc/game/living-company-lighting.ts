@@ -11,7 +11,7 @@ const MODES = {
     skyTop: 0x779caa, skyBottom: 0xe7c9a0, cloud: 0xe9d5bd, cloudOpacity: .43, lamps: 1, emission: 1.3,
     screen: 1.1, screenLight: .45, bloom: .4, pool: .3 },
   evening: { sun: 0x9ab5eb, power: 1.15, ambient: .38, position: [48, 60, 88],
-    skyTop: 0x17283d, skyBottom: 0x394b60, cloud: 0x71879f, cloudOpacity: .68, lamps: 11, emission: 3,
+    skyTop: 0x0c1828, skyBottom: 0x26374a, cloud: 0x71879f, cloudOpacity: .68, lamps: 11, emission: 3,
     screen: 4, screenLight: 1.5, bloom: .65, pool: 0 },
 } as const;
 

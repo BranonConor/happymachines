@@ -73,6 +73,26 @@ test("sun descends behind the island while reference moonlight rises", () => {
   }
 });
 
+test("night atmosphere darkens gradually without changing day or golden-hour sky", () => {
+  const { day, golden, evening } = LIVING_COMPANY_LIGHT_MODES;
+  assert.deepEqual([day.skyTop, day.skyBottom, golden.skyTop, golden.skyBottom],
+    [0x85aab1, 0xd6e1d6, 0x779caa, 0xe7c9a0]);
+  const luminance = (hex: number) => {
+    const color = new THREE.Color(hex);
+    return .2126 * color.r + .7152 * color.g + .0722 * color.b;
+  };
+  assert.ok(luminance(evening.skyTop) < luminance(0x17283d));
+  assert.ok(luminance(evening.skyBottom) < luminance(0x394b60));
+  let previousNightWeight = 0;
+  for (const hour of [18, 18.5, 19, 19.5, 20, 20.5, 21, 22]) {
+    const { from, to, mix } = livingCompanyTimeBlend(hour / 24);
+    const nightWeight = (from === "evening" ? 1 - mix : 0) + (to === "evening" ? mix : 0);
+    assert.ok(nightWeight >= previousNightWeight && nightWeight <= 1);
+    previousNightWeight = nightWeight;
+  }
+  assert.equal(previousNightWeight, 1);
+});
+
 test("reference night emissive and bloom anchors ramp from golden hour", () => {
   const { golden, evening } = LIVING_COMPANY_LIGHT_MODES;
   assert.deepEqual([golden.lamps, golden.emission, golden.screen, golden.screenLight, golden.bloom],

@@ -126,7 +126,20 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
         const clock = page.getByRole("slider", { name: "Time of day" });
         await clock.focus();
         await clock.press("End");
-        for (let i = 0; i < 3; i++) await clock.press("ArrowLeft");
+        for (let i = 0; i < 11; i++) await clock.press("ArrowLeft");
+        for (const hour of [18, 19, 20, 21, 22]) {
+          assert.equal(await clock.getAttribute("aria-valuetext"), `${hour}:00`);
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(350);
+          await page.screenshot({ path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `atmosphere-${viewport.width}-${hour}.png`) });
+          if (hour < 22) {
+            await page.getByRole("button", { name: /Office time settings/ }).click();
+            await clock.focus();
+            await clock.press("ArrowRight");
+            await clock.press("ArrowRight");
+          }
+        }
+        await page.getByRole("button", { name: /Office time settings/ }).click();
         assert.equal(await clock.getAttribute("aria-valuetext"), "22:00");
         await page.keyboard.press("Escape");
         await page.waitForTimeout(400);

@@ -123,9 +123,9 @@ export function createLivingCompanyScene(track: <T extends THREE.Texture>(textur
   group.add(dust);
   const skyMaterial = new THREE.ShaderMaterial({
     uniforms: { top: { value: new THREE.Color(0x85aab1) }, bottom: { value: new THREE.Color(0xd6e1d6) },
-      resolution: { value: new THREE.Vector2(1, 1) }, nightHaze: { value: 0 } },
+      mist: { value: new THREE.Color(0x526779) }, resolution: { value: new THREE.Vector2(1, 1) }, nightHaze: { value: 0 } },
     vertexShader: "varying vec3 vPosition; void main(){vPosition=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
-    fragmentShader: "uniform vec3 top; uniform vec3 bottom; uniform vec2 resolution; uniform float nightHaze; void main(){float h=clamp(gl_FragCoord.y/resolution.y,0.0,1.0); vec3 sky=mix(bottom,top,h); sky=mix(sky,bottom*.72,nightHaze*(1.0-smoothstep(0.0,.38,h))*.45); gl_FragColor=vec4(sky,1.0);}",
+    fragmentShader: "uniform vec3 top; uniform vec3 bottom; uniform vec3 mist; uniform vec2 resolution; uniform float nightHaze; void main(){float h=clamp(gl_FragCoord.y/resolution.y,0.0,1.0); vec3 sky=mix(bottom,top,h); sky=mix(sky,mist,nightHaze*(1.0-smoothstep(0.0,.48,h))*.8); gl_FragColor=vec4(sky,1.0);}",
     side: THREE.BackSide, depthWrite: false,
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(80, 24, 16), skyMaterial);
