@@ -145,6 +145,30 @@ test("unknown runtime event types fall back to generic known task state", () => 
   assert.equal(projection.workstationNotice, "thinking");
 });
 
+test("unknown tool names are generic work and newer cancellation immediately clears stale traces", () => {
+  const step = COMPANY_ACTIVITY_FIXTURE.find(item => item.id === "research")!;
+  const task = {
+    ...step.task!,
+    trace: [{ id: "unknown-tool", title: "Frobulate", toolName: "Frobulator", status: "running" as const }],
+    events: [{ id: "unknown-start", sequence: 1, type: "tool.started" as const,
+      traceStepId: "unknown-tool", occurredAt: step.now, summary: "Frobulate" }],
+  };
+  const active = projectWorldActivity(step.actor, step.now, task);
+  assert.equal(active.presence, "working");
+  assert.equal(active.workstationNotice, "working");
+
+  const cancelled = {
+    ...task,
+    events: [...task.events, { id: "cancelled", sequence: 2, type: "task.cancelled" as const,
+      occurredAt: step.now + 1, summary: "Cancelled" }],
+  };
+  const afterCancellation = projectWorldActivity(step.actor, step.now + 1, cancelled);
+  assert.equal(afterCancellation.presence, "waiting");
+  assert.equal(afterCancellation.workstationNotice, null);
+  assert.equal(projectWorldActivity(step.actor, step.now + 2, { ...task, id: "next-task" }).workstationNotice, "working",
+    "a newer task snapshot does not wait for an earlier animation to finish");
+});
+
 test("fixture events use stable evidence IDs and bounded non-sensitive summaries", () => {
   const seen = new Set<string>();
   for (const step of COMPANY_ACTIVITY_FIXTURE) {
