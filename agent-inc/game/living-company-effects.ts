@@ -6,6 +6,17 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { SSAOPass } from "three/examples/jsm/postprocessing/SSAOPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 
+export function createLivingCompanyBloomComposite(bloomTexture: THREE.Texture): ShaderPass {
+  const composite = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, bloomTexture: { value: null }, bloomMix: { value: .22 } },
+    vertexShader: "varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
+    fragmentShader: "uniform sampler2D tDiffuse; uniform sampler2D bloomTexture; uniform float bloomMix; varying vec2 vUv; void main(){vec4 base=texture2D(tDiffuse,vUv); vec3 glow=texture2D(bloomTexture,vUv).rgb; gl_FragColor=vec4(base.rgb+glow*bloomMix,base.a);}",
+  });
+  // ShaderPass clones its input uniforms and discards render-target textures.
+  composite.uniforms.bloomTexture!.value = bloomTexture;
+  return composite;
+}
+
 /** Reuse the World renderer for the reference orthographic AO and selective bloom. */
 export function createLivingCompanyEffects(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
   camera: THREE.OrthographicCamera, glowing: ReadonlySet<THREE.Material>) {
@@ -38,11 +49,7 @@ export function createLivingCompanyEffects(renderer: THREE.WebGLRenderer, scene:
     try { renderAO(...args); } finally { excluded.forEach(object => { object.visible = true; }); }
   };
   composer.addPass(ao);
-  const composite = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, bloomTexture: { value: bloomComposer.renderTarget2.texture }, bloomMix: { value: .22 } },
-    vertexShader: "varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
-    fragmentShader: "uniform sampler2D tDiffuse; uniform sampler2D bloomTexture; uniform float bloomMix; varying vec2 vUv; void main(){vec4 base=texture2D(tDiffuse,vUv); vec3 glow=texture2D(bloomTexture,vUv).rgb; gl_FragColor=vec4(base.rgb+glow*bloomMix,base.a);}",
-  });
+  const composite = createLivingCompanyBloomComposite(bloomComposer.renderTarget2.texture);
   composer.addPass(composite);
   composer.addPass(new OutputPass());
   const black = new THREE.MeshBasicMaterial({ color: 0x000000 });

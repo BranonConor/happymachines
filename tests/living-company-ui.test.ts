@@ -43,6 +43,12 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
   await build({ logLevel: "silent", plugins: [{
     name: "observe-island-notices", enforce: "pre",
     transform(code, id) {
+      if (id.endsWith("/agent-inc/game/living-company-effects.ts")) {
+        const marker = "  const composite = createLivingCompanyBloomComposite(bloomComposer.renderTarget2.texture);";
+        assert.equal(code.split(marker).length, 2);
+        return code.replace(marker, `${marker}
+          Object.assign(globalThis, { fixtureBloomBound: composite.uniforms.bloomTexture.value === bloomComposer.renderTarget2.texture });`);
+      }
       if (!id.endsWith("/agent-inc/game/world.ts")) return;
       const marker = "        notice.position.y += reducedMotion ? 0 : Math.sin(animationTime * 1.45 + i * 0.9) * 0.09;";
       const cameraMarker = "  const activeCamera = islandCamera ?? camera;";
@@ -106,6 +112,8 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       await page.getByRole("navigation", { name: "Campus zones" }).waitFor({ timeout: 45_000 });
       await page.locator("canvas.world-canvas").waitFor();
       await page.waitForTimeout(1500);
+      assert.equal(await page.evaluate(() => (globalThis as typeof globalThis & { fixtureBloomBound?: boolean }).fixtureBloomBound),
+        true, "the running World composite must read the rendered bloom texture");
       assert.equal(await page.locator(".context-lost").count(), 0);
       assert.equal(await page.locator(".world-canvas").getAttribute("aria-label"), "Island view of Living Company");
       await page.getByRole("button", { name: "Close conversation" }).click();
@@ -113,6 +121,44 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
         path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `island-${viewport.width}.png`),
       });
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) {
+        await page.getByRole("button", { name: /Office time settings/ }).click();
+        const clock = page.getByRole("slider", { name: "Time of day" });
+        await clock.focus();
+        await clock.press("End");
+        for (let i = 0; i < 3; i++) await clock.press("ArrowLeft");
+        assert.equal(await clock.getAttribute("aria-valuetext"), "22:00");
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `bloom-night-${viewport.width}.png`) });
+        await page.evaluate(() => {
+          const camera = (globalThis as typeof globalThis & {
+            fixtureIslandCamera: { zoom: number; updateProjectionMatrix(): void };
+          }).fixtureIslandCamera;
+          camera.zoom = 1.2 ** 4;
+          camera.updateProjectionMatrix();
+        });
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `bloom-close-${viewport.width}.png`) });
+        await page.evaluate(width => {
+          const camera = (globalThis as typeof globalThis & {
+            fixtureIslandCamera: {
+              position: { set(x: number, y: number, z: number): void };
+              zoom: number; lookAt(x: number, y: number, z: number): void; updateProjectionMatrix(): void;
+            };
+          }).fixtureIslandCamera;
+          camera.position.set(12.9, 21.8, 25);
+          camera.lookAt(-6.1, .8, -3);
+          camera.zoom = width < 600 ? 3.3 : 2.2;
+          camera.updateProjectionMatrix();
+        }, viewport.width);
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `bloom-workshop-${viewport.width}.png`) });
+        await page.reload();
+        await page.getByRole("navigation", { name: "Campus zones" }).waitFor({ timeout: 45_000 });
+        await page.getByRole("button", { name: "Close conversation" }).click();
+        await page.waitForTimeout(500);
+      }
       const ceo = page.locator('.keyboard-agent-target[aria-label^="Chat with Avery at desk"]');
       await ceo.waitFor({ state: "visible", timeout: 15_000 });
       const bounds = await ceo.boundingBox();
