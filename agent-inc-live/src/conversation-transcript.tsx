@@ -54,11 +54,11 @@ type Props = {
   setActionError: Dispatch<SetStateAction<string>>;
   onMessageSeen?: (sessionId: string, messageId: string) => void;
   chatVisible?: boolean;
-  onRetryTask: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
+  onRetryTask?: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
   onReviewTask: (task: AgentTask, showChecklist?: boolean) => void;
   onRunAutomatedReview: (taskId: string, reviewerProfileId: string) => Promise<boolean>;
   onSaveTaskReview: (taskId: string, decision: "accepted" | "changes-requested", criteria: ("met" | "needs-work" | "not-checked")[], note: string, requestId: string) => Promise<boolean>;
-  onStartTaskRevision: (taskId: string, requestId: string) => Promise<boolean>;
+  onStartTaskRevision?: (taskId: string, requestId: string) => Promise<boolean>;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
 };
@@ -273,11 +273,11 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
   hasLiveActivity: boolean;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
-  onRetry: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
+  onRetry?: (task: AgentTask, requestId: string, freshWorktree?: boolean) => Promise<boolean>;
   onReview: (task: AgentTask, showChecklist?: boolean) => void;
   onRunAutomatedReview: (taskId: string, reviewerProfileId: string) => Promise<boolean>;
   onSaveReview: (taskId: string, decision: "accepted" | "changes-requested", criteria: ("met" | "needs-work" | "not-checked")[], note: string, requestId: string) => Promise<boolean>;
-  onStartRevision: (taskId: string, requestId: string) => Promise<boolean>;
+  onStartRevision?: (taskId: string, requestId: string) => Promise<boolean>;
 }) {
   const isManagerFollowup = task.goal === TEAM_FOLLOWUP_PROMPT;
   const [retrying, setRetrying] = useState(false);
@@ -814,7 +814,7 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
         Open task branch
       </AppButton>
     </div>}
-    {task.id === latestAttemptId && (task.status === "failed" || task.status === "interrupted" || task.status === "cancelled") ?
+    {onRetry && task.id === latestAttemptId && (task.status === "failed" || task.status === "interrupted" || task.status === "cancelled") ?
       <div className="conversation-task-recovery mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <AppButton type="button" className="conversation-task-retry" variant="outline" disabled={retrying || retryStarted}
           onClick={() => {

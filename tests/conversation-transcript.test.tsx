@@ -196,6 +196,23 @@ test("only the latest attempt offers a retry in chat", () => {
   assert.match(html, /Try again · Attempt 3/);
 });
 
+test("worker history can be reviewed without direct retry or revision controls", () => {
+  const task: AgentTask = {
+    id: "worker-task", agentId: "worker", assignmentId: "worker-assignment", userMessageId: "request",
+    goal: "Check the project", status: "failed", startedAt: 1, updatedAt: 2, traceIds: [], trace: [],
+    humanReview: { decision: "changes-requested", criteria: [], note: "Please follow up.", updatedAt: 2 },
+  };
+  const transcript = renderToStaticMarkup(<MessageScrollerProvider><MessageScroller>
+    <ConversationTranscript sessionId="worker-session" messages={[{ id: "request", role: "user", content: task.goal }]}
+      name="Worker" artId={0} tasks={[task]} showThinking={false} setActionError={() => {}}
+      onReviewTask={() => {}} onRunAutomatedReview={async () => false} onSaveTaskReview={async () => false} />
+  </MessageScroller></MessageScrollerProvider>);
+  assert.doesNotMatch(transcript, /Try again · Attempt/);
+  const review = renderToStaticMarkup(<TaskHumanReview task={task} onSaveReview={async () => false} />);
+  assert.doesNotMatch(review, /Start revision · Attempt/);
+  assert.match(review, /Ask your CEO to follow up/);
+});
+
 test("a saved review carries its note and warns about newer code while the branch diff loads", () => {
   const task: AgentTask = {
     id: "task", agentId: "agent", assignmentId: "assignment", userMessageId: "request",

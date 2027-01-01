@@ -11,7 +11,7 @@ type Props = {
   diffVersion?: AgentTaskReviewVersion | null;
   onSaveReview: (taskId: string, decision: AgentTaskReview["decision"], criteria: AgentTaskReview["criteria"],
     note: string, requestId: string, version?: AgentTaskReviewVersion) => Promise<boolean>;
-  onStartRevision: (taskId: string, requestId: string) => Promise<boolean>;
+  onStartRevision?: (taskId: string, requestId: string) => Promise<boolean>;
 };
 
 export function TaskHumanReview({ task, revisionAttempt, diffVersion, onSaveReview, onStartRevision }: Props) {
@@ -117,14 +117,15 @@ export function TaskHumanReview({ task, revisionAttempt, diffVersion, onSaveRevi
     {task.humanReview?.decision === "changes-requested" && <div className="mt-3 grid gap-1.5">
       {revisionAttempt ? <span role="status">Revision attempt {revisionAttempt.attempt ?? (task.attempt ?? 1) + 1} is linked to this result.</span> :
         task.humanReview.revisionRequestId ? <span role="status">Your feedback is saved. This teammate will start a linked revision when ready.</span> : <>
-        <AppButton type="button" variant="outline" disabled={!canSubmit || revisionStarting || revisionStarted}
+        {onStartRevision ? <><AppButton type="button" variant="outline" disabled={!canSubmit || revisionStarting || revisionStarted}
           onClick={() => {
             revisionRequestId.current ||= crypto.randomUUID();
             setRevisionStarting(true);
             void onStartRevision(task.id, revisionRequestId.current).then(ok => setRevisionStarted(ok))
               .finally(() => setRevisionStarting(false));
           }}>{revisionStarting ? "Starting revision…" : revisionStarted ? "Revision started" : `Start revision · Attempt ${(task.attempt ?? 1) + 1}`}</AppButton>
-        <span>The agent will get a new attempt linked to this result, with your checklist and note.</span>
+        <span>The agent will get a new attempt linked to this result, with your checklist and note.</span></> :
+          <span>Ask your CEO to follow up on this feedback.</span>}
       </>}
     </div>}
   </>;

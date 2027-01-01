@@ -5159,7 +5159,8 @@ function LiveOffice() {
                 revisionAttempt={sdkRoom?.tasks?.find(task => task.retryOfTaskId === activeTaskReview.id)}
                 onSaveReview={(taskId, decision, criteria, note, requestId, version) =>
                   act("task-review", { taskId, decision, criteria, note, requestId, version })}
-                onStartRevision={(taskId, requestId) => act("task-revision", { taskId, requestId })} />
+                onStartRevision={companyMode && activeTaskReview.assignmentId !== ceoAgent?.assignmentId ? undefined :
+                  (taskId, requestId) => act("task-revision", { taskId, requestId })} />
             </Suspense></div>
           </section> : <Tabs className="activity-tabs-container" value={rosterView} onValueChange={value => {
             if (value !== "organization" && value !== "people") return;
@@ -5957,7 +5958,7 @@ function LiveOffice() {
                       reviewAssignments={sdkRoom?.assignments ?? []}
                       showThinking={!selectedAgent.accessRequest && !selectedAgent.review &&
                         ["thinking", "working"].includes(selectedAgent.phase)} setActionError={setActionError}
-                      onRetryTask={async (task, requestId, freshWorktree) => {
+                      onRetryTask={companyWorkerInspector ? undefined : async (task, requestId, freshWorktree) => {
                         if (["thinking", "working", "permission"].includes(selectedAgent.phase)) return false;
                         setSelectedDiffTaskId("");
                         try { window.localStorage.removeItem(diffTaskPreferenceKey(selectedAgent.id)); }
@@ -5986,7 +5987,7 @@ function LiveOffice() {
                         act("task-automated-review", { taskId, reviewerProfileId })}
                       onSaveTaskReview={(taskId, decision, criteria, note, requestId) =>
                         act("task-review", { taskId, decision, criteria, note, requestId })}
-                      onStartTaskRevision={(taskId, requestId) =>
+                      onStartTaskRevision={companyWorkerInspector ? undefined : (taskId, requestId) =>
                         act("task-revision", { taskId, requestId })} />
                     </Suspense>
                     {selectedAgent.accessRequest && <div className="conversation-message assistant access-message">
