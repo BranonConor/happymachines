@@ -42,6 +42,13 @@ Overview panel. Private GitHub access uses your separate `gh` login.
 
 ## Agents, desks, and conversations
 
+Every office has a durable CEO identity. Before provider entry it is stored as
+`pendingCeo`; entry (or a freed desk in a full office) turns it into a dormant
+agent with no session, excluded from delegation and from project grants.
+`POST /api/ceo-activate` starts its session explicitly and is idempotent. The
+single-contact rule is a UI rule; `/api/send` still accepts coworker IDs for
+internal and preserved task workflows.
+
 There are **16 office desks**. **Add agent** opens agent setup; a new agent is
 assigned to an open desk automatically. Click an agent's sprite or choose them
 in the Agents panel to open their conversation. The scene also controls desks:

@@ -15,6 +15,7 @@ import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, typ
 import { RoomController } from "../server/room.js";
 import { FileStore } from "../server/storage.js";
 import type { Adapter, Agent, LiveSession, Room } from "../server/types.js";
+import { openManageAgents } from "./open-team.js";
 
 type JsonResult = { status: number; value: unknown; raw: string };
 type SseRecord = { event: string; data: unknown };
@@ -242,12 +243,12 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
     const initialRevision = initialState.revision ?? 0;
 
     const created = await requestJson(port, "/api/create", "POST", cookie, {
-      deskIndex: 0,
+      deskIndex: 1,
       profile: { name: "Synthetic coworker", workingStyle: "Test fixture", instructions: "Use only synthetic fixture behavior." },
     });
     assert.equal(created.status, 200, created.raw);
     const createdState = stateFrom(created.value);
-    const agentId = createdState.agents[0]?.id;
+    const agentId = createdState.agents.find(agent => agent.name === "Synthetic coworker")?.id;
     assert.ok(agentId);
     const readyDeadline = Date.now() + 5_000;
     let readyState = createdState;
@@ -317,11 +318,11 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
     assert.doesNotMatch(serverOutput, /Provider network access is disabled/);
 
     const secondCreated = await requestJson(port, "/api/create", "POST", cookie, {
-      deskIndex: 1,
+      deskIndex: 2,
       profile: { name: "Synthetic Beta", workingStyle: "Test fixture", instructions: "Use only synthetic fixture behavior." },
     });
     assert.equal(secondCreated.status, 200, secondCreated.raw);
-    const secondAgentId = stateFrom(secondCreated.value).agents.find(agent => agent.deskIndex === 1)?.id;
+    const secondAgentId = stateFrom(secondCreated.value).agents.find(agent => agent.deskIndex === 2)?.id;
     assert.ok(secondAgentId);
     const secondReadyDeadline = Date.now() + 5_000;
     let secondReadyState = stateFrom(secondCreated.value);
@@ -341,22 +342,24 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       const firstPage = await firstContext.newPage();
       firstPage.on("pageerror", error => browserErrors.push(error.message));
       await firstPage.goto(`http://127.0.0.1:${port}/`);
-      await firstPage.getByRole("button", { name: "Manage agents" }).waitFor({ state: "visible", timeout: 15_000 });
-      await firstPage.getByRole("button", { name: "Manage agents" }).click();
+      await firstPage.locator(".ceo-chat-button").waitFor({ state: "visible", timeout: 15_000 });
+      await openManageAgents(firstPage);
       await firstPage.getByRole("button", { name: "Open Synthetic coworker conversation" }).click();
-      await firstPage.getByRole("textbox", { name: "Message" }).fill("fixture-hold: independent root alpha");
-      await firstPage.getByRole("button", { name: "Send message" }).click();
+      await firstPage.getByRole("note").filter({ hasText: "New messages go through" }).waitFor();
+      assert.equal(await firstPage.getByRole("textbox", { name: "Message" }).count(), 0, "coworkers have no prompt entry");
+      assert.equal((await requestJson(port, "/api/send", "POST", cookie,
+        { agentId, prompt: "fixture-hold: independent root alpha" })).status, 200);
       await firstPage.getByRole("button", { name: "Stop agent response" }).waitFor({ state: "visible", timeout: 5_000 });
 
       await firstPage.getByRole("button", { name: "Close conversation" }).click();
-      await firstPage.getByRole("button", { name: "Manage agents" }).click();
+      await openManageAgents(firstPage);
       await firstPage.getByRole("button", { name: "Open Synthetic Beta conversation" }).click();
-      await firstPage.getByRole("textbox", { name: "Message" }).fill("Complete independent root beta.");
-      await firstPage.getByRole("button", { name: "Send message" }).click();
+      assert.equal((await requestJson(port, "/api/send", "POST", cookie,
+        { agentId: secondAgentId, prompt: "Complete independent root beta." })).status, 200);
       await firstPage.getByText(/Synthetic fixture completed/).waitFor({ state: "visible", timeout: 8_000 });
 
       await firstPage.getByRole("button", { name: "Close conversation" }).click();
-      await firstPage.getByRole("button", { name: "Manage agents" }).click();
+      await openManageAgents(firstPage);
       await firstPage.getByRole("button", { name: "Open Synthetic coworker conversation" }).click();
       await firstPage.getByRole("button", { name: "Stop agent response" }).click();
       await firstContext.close();
@@ -365,8 +368,8 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       const reopenedPage = await secondContext.newPage();
       reopenedPage.on("pageerror", error => browserErrors.push(error.message));
       await reopenedPage.goto(`http://127.0.0.1:${port}/`);
-      await reopenedPage.getByRole("button", { name: "Manage agents" }).waitFor({ state: "visible", timeout: 15_000 });
-      await reopenedPage.getByRole("button", { name: "Manage agents" }).click();
+      await reopenedPage.locator(".ceo-chat-button").waitFor({ state: "visible", timeout: 15_000 });
+      await openManageAgents(reopenedPage);
       await reopenedPage.getByRole("button", { name: "Open Synthetic Beta conversation" }).click();
       await reopenedPage.getByText(/Synthetic fixture completed/).waitFor({ state: "visible", timeout: 5_000 });
       const finalState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
@@ -402,8 +405,8 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       assert.ok(state.agents.some(agent => agent.id === id && agent.sessionConnection === "ready"));
       return id;
     };
-    await createCoworker(2, "Synthetic Gamma");
-    await createCoworker(3, "Synthetic Delta");
+    await createCoworker(3, "Synthetic Gamma");
+    await createCoworker(4, "Synthetic Delta");
     const companyBrowser = await chromium.launch({ executablePath: chrome, headless: true });
     const companyBrowserErrors: string[] = [];
     try {
@@ -411,11 +414,7 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       const companyPage = await companyContext.newPage();
       companyPage.on("pageerror", error => companyBrowserErrors.push(error.message));
       await companyPage.goto(`http://127.0.0.1:${port}/`);
-      const manageAgents = companyPage.getByRole("button", { name: "Manage agents" });
-      if (await manageAgents.isVisible().catch(() => false)) {
-        await manageAgents.click();
-        await companyPage.getByRole("button", { name: "Open Synthetic coworker conversation" }).click();
-      }
+      await companyPage.locator(".ceo-chat-button").click();
       const alphaPrompt = `fixture-ceo:alpha:${fixtureSecret.slice(-6)}`;
       await companyPage.getByRole("textbox", { name: "Message" }).fill(alphaPrompt);
       await companyPage.getByRole("button", { name: "Send message" }).click();
@@ -670,10 +669,10 @@ esac
         `${name} synthetic session did not become ready: ${JSON.stringify(state.agents.find(agent => agent.id === createdAgent.id))}\n${serverOutput}`);
       return state.agents.find(agent => agent.id === createdAgent.id)!;
     };
-    const manager = await createReadyAgent(0, "Synthetic Review Manager", "edit");
-    const engineer = await createReadyAgent(1, "Synthetic Review Engineer", "edit");
-    const quality = await createReadyAgent(2, "Synthetic Review Quality", "edit");
-    const researcher = await createReadyAgent(3, "Synthetic Review Research", "read");
+    const manager = await createReadyAgent(1, "Synthetic Review Manager", "edit");
+    const engineer = await createReadyAgent(2, "Synthetic Review Engineer", "edit");
+    const quality = await createReadyAgent(3, "Synthetic Review Quality", "edit");
+    const researcher = await createReadyAgent(4, "Synthetic Review Research", "read");
     const post = async (path: string, body: object) => {
       const result = await requestJson(port, path, "POST", cookie, body);
       assert.equal(result.status, 200, result.raw);
@@ -700,11 +699,7 @@ esac
     });
     page.on("pageerror", error => { browserRequests.push(`pageerror:${error.message}`); });
     await page.goto(`http://127.0.0.1:${port}/`);
-    const manageAgents = page.getByRole("button", { name: "Manage agents" });
-    if (await manageAgents.isVisible().catch(() => false)) {
-      await manageAgents.click();
-      await page.getByRole("button", { name: `Open ${manager.name} conversation` }).click();
-    }
+    await page.locator(".ceo-chat-button").click();
     await page.getByRole("textbox", { name: "Message" }).fill(goal);
     await page.getByRole("button", { name: "Send message" }).click();
     const stageDeadline = Date.now() + 30_000;
@@ -825,6 +820,7 @@ esac
     });
     reopenedPage.on("pageerror", error => { browserRequests.push(`pageerror:${error.message}`); });
     await reopenedPage.goto(`http://127.0.0.1:${port}/`);
+    await reopenedPage.locator(".ceo-chat-button").click();
     await reopenedPage.getByRole("button", { name: /^Team update:/ }).click({ timeout: 15_000 });
     await reopenedPage.getByRole("button", { name: `Open handoff for ${goal}` }).click({ timeout: 15_000 });
     await reopenedPage.getByText("Team work published").waitFor({ state: "visible", timeout: 10_000 });

@@ -10076,6 +10076,7 @@ esac
     page.on("pageerror", error => browserErrors.push(error.message));
     await routeBrowser(page);
     await page.goto("http://company-review.test/");
+    await page.locator(".ceo-chat-button").click();
     await page.waitForTimeout(1_000);
     if (await page.getByRole("button", { name: "Back to chat" }).isVisible()) {
       await page.getByRole("button", { name: "Back to chat" }).click();
@@ -10108,6 +10109,7 @@ esac
     reopenedPage.on("pageerror", error => browserErrors.push(error.message));
     await routeBrowser(reopenedPage);
     await reopenedPage.goto("http://company-review.test/");
+    await reopenedPage.locator(".ceo-chat-button").click();
     await reopenedPage.getByRole("button", { name: /^Team update:/ }).click({ timeout: 15_000 });
     await reopenedPage.getByRole("button", { name: `Open handoff for ${source.goal}` }).click({ timeout: 15_000 });
     await reopenedPage.getByText("Team work published").waitFor({ state: "visible", timeout: 10_000 });

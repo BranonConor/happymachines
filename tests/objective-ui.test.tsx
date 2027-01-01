@@ -5,6 +5,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import { newObjective } from "../shared/hackathon.js";
 import type { Room } from "../server/types.js";
+import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -81,7 +82,7 @@ test("objective controls show durable stops and require human evidence at normal
         ["agent-inc/app/styles.css", "agent-inc-live/live.css", "agent-inc-live/sdk-chat.css",
           "agent-inc-live/overview.css", "agent-inc-live/controls.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await openManageAgents(page);
       await page.getByRole("tab", { name: "People", exact: true }).click();
       await page.getByRole("button", { name: /Open Avery conversation/ }).click();
       const controls = page.getByRole("region", { name: "Hackathons" });

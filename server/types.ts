@@ -320,6 +320,8 @@ export type QueuedPrompt = { agentId: string; assignmentId: string; requestId: s
 export type CompanyExperience = "legacy" | "ceo";
 export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | typeof CURRENT_ROOM_SCHEMA_VERSION;
   companyExperience?: CompanyExperience; ceoAgentId?: string;
+  /** Provider-unbound CEO identity, held until a model profile and a desk allow a native agent. */
+  pendingCeo?: { id: string; name: string; createdAt: number };
   /** Explicit CEO-only worker provisioning; omitted and migrated values mean disabled. */
   companyProvisioningEnabled?: boolean;
   personas?: AgentPersona[]; assignments?: Assignment[];

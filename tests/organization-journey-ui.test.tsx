@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import type { Room } from "../server/types.js";
+import { openManageAgents } from "./open-team.js";
 
 declare global {
   interface Window {
@@ -242,8 +243,9 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         assert.ok(time.icon.left >= time.button.left && time.icon.right <= time.button.right && time.arrow === "none",
           `Compact time icon stays inside its control: ${JSON.stringify(time)}`);
       }
-      const hudButtons = [page.locator(".navigation-toggle"), page.locator(".add-agent-button"),
-        page.locator(".system-toggle"), page.locator(".theme-toggle")];
+      const hudButtons = [page.locator(".navigation-toggle"), page.locator(".ceo-chat-button"),
+        page.locator(".theme-toggle")];
+      assert.equal(await page.locator(".top-stats button").count(), 1, "the CEO chat is the only top-right control");
       assert.equal(await hudButtons[0].locator("svg.lucide-settings-2").count(), 1);
       assert.equal(await hudButtons[0].getAttribute("title"), "Open navigation");
       const buttonStyle = (element: Element) => {
@@ -265,9 +267,9 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       await page.mouse.move(width / 2, 200);
       const rest = await Promise.all(hudButtons.map(button => button.evaluate(buttonStyle)));
       for (const style of rest.slice(1)) assert.deepEqual(style, rest[0], "HUD action matches Overview at rest");
-      assert.equal(rest[3].width, "32px");
-      assert.equal(rest[3].height, "32px");
-      assert.equal(await hudButtons[3].evaluate(element => {
+      assert.equal(rest[2].width, "32px");
+      assert.equal(rest[2].height, "32px");
+      assert.equal(await hudButtons[2].evaluate(element => {
         const theme = element.getBoundingClientRect();
         const overview = document.querySelector(".navigation-toggle")!.getBoundingClientRect();
         const clock = document.querySelector(".time-preview")!.getBoundingClientRect();
@@ -309,7 +311,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
         await page.mouse.up();
       }
       for (const style of active.slice(1)) assert.deepEqual(style, active[0], "Pressed styles match");
-      const disabled = await page.evaluate(() => [".navigation-toggle", ".add-agent-button"].map(selector => {
+      const disabled = await page.evaluate(() => [".navigation-toggle", ".ceo-chat-button"].map(selector => {
         const element = document.querySelector<HTMLButtonElement>(selector)!;
         element.disabled = true;
         const style = getComputedStyle(element);
@@ -319,7 +321,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       }));
       assert.deepEqual(disabled[1], disabled[0], "Disabled styling matches the shared control");
       assert.equal(disabled[1].pointerEvents, "none");
-      const themeButton = hudButtons[3];
+      const themeButton = hudButtons[2];
       const initialThemeLabel = await themeButton.getAttribute("aria-label");
       const initialTheme = await page.locator("html").getAttribute("data-office-theme");
       assert.match(initialThemeLabel ?? "", /^Switch to (light|dark) theme$/);
@@ -428,7 +430,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       });
       await page.evaluate(snapshot => window.syntheticFeed.onmessage({ data: JSON.stringify(snapshot) }), empty);
       await page.locator("#workspace-navigation").getByRole("button", { name: "Close navigation" }).click();
-      await page.locator(".system-toggle").click();
+      await openManageAgents(page);
       await page.waitForFunction(() => {
         const title = document.querySelector(".activity-title-row h2");
         return !!title && title.getBoundingClientRect().right <= innerWidth;

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import type { Room } from "../server/types.js";
+import { openManageAgents, openNavigation } from "./open-team.js";
 
 declare global {
   interface Window { syntheticOrgFeed: { onmessage: (event: { data: string }) => void; listeners: Record<string, () => void> } }
@@ -81,6 +82,7 @@ test("immersive organization stages and safely saves real delegation scopes", {
       await page.evaluate(theme => document.documentElement.setAttribute("data-office-theme", theme), colorScheme);
       await page.waitForFunction(() => !!window.syntheticOrgFeed);
       await page.evaluate(snapshot => window.syntheticOrgFeed.onmessage({ data: JSON.stringify(snapshot) }), saved);
+      await openNavigation(page);
       await page.getByRole("button", { name: "Add agent", exact: true }).click();
       assert.equal(await page.getByRole("region", { name: "Agents and conversations" }).count(), 0);
       assert.equal(await page.getByRole("region", { name: "Add an agent" }).isVisible(), true);
@@ -138,7 +140,7 @@ test("immersive organization stages and safely saves real delegation scopes", {
       if (process.env.HM_ORG_SPACE_SCREENSHOTS) await page.screenshot({
         path: `${process.env.HM_ORG_SPACE_SCREENSHOTS}/people-${width}-${colorScheme}.png` });
       const open = async () => {
-        await page.getByRole("button", { name: /Manage agents/ }).click();
+        await openManageAgents(page);
         await page.getByRole("tab", { name: "Organization" }).click();
         await page.getByRole("region", { name: "Organization editor" }).waitFor();
       };
@@ -437,7 +439,7 @@ test("immersive organization stages and safely saves real delegation scopes", {
         await page.waitForTimeout(700);
         await page.screenshot({ path: `${process.env.HM_ORG_SPACE_SCREENSHOTS}/office-tilt-${width}-${colorScheme}.png` });
       }
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await openManageAgents(page);
       await page.getByRole("tab", { name: "Organization" }).click();
       await space.waitFor();
       await page.locator("#system-panel").waitFor({ state: "detached" });

@@ -116,7 +116,7 @@ if (removedRuntimeHomes) console.log(`Cleaned up ${removedRuntimeHomes} abandone
 const releaseStateOwnership = await FileStore.acquireOwnership(statePath);
 const room = await RoomController.open(adapter, new FileStore(statePath),
   workspace, resolve(root, "../.local/worktrees"), repositories, undefined, undefined, maxTeamTasks, maxTaskHistory,
-  undefined, args.includes("--manual-provider-startup"), connectionStore.outputRedactor);
+  undefined, args.includes("--manual-provider-startup"), connectionStore.outputRedactor, true);
 const taskPreviews = new TaskPreviewManager();
 const taskChecks = new TaskCheckRunner();
 
@@ -299,6 +299,14 @@ const server = createServer(async (request, response) => {
           throw new Error("Choose the legacy or CEO company experience and a valid CEO agent.");
         }
         await room.setCompanyExperience(body.mode, body.ceoAgentId);
+        return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/ceo-activate" && request.method === "POST") {
+        const body = await payload(request);
+        if (body.modelProfileId !== undefined && typeof body.modelProfileId !== "string") {
+          throw new Error("Choose a valid model profile for your CEO.");
+        }
+        await room.activateCeo(body.modelProfileId as string | undefined);
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/company-provisioning" && request.method === "POST") {

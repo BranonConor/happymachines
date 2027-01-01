@@ -12,7 +12,6 @@
 .identity-controls { gap: 5px; margin-left: 1px; padding-left: 7px; }
 .live-shell .top-stats { gap: 6px; }
 .live-shell .top-stats .stat { margin-right: 4px; padding-right: 8px; }
-.live-shell .top-stats .add-agent-button:disabled { opacity: .55; cursor: not-allowed; }
 .live-shell .provider-account-chip { justify-content: flex-start; gap: 7px; max-width: 220px; padding: 2px 8px 2px 3px; text-align: left; }
 .provider-account-avatar { width: 26px; height: 26px; }
 .provider-account-label { gap: 1px; }

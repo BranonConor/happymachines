@@ -6,6 +6,7 @@ import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium, type Locator, type Page } from "playwright-core";
 import { build } from "vite";
+import { openManageAgents, openNavigation } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -289,6 +290,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             await page.getByText("3D office unavailable").waitFor();
           }
           const manageButton = page.locator(".system-toggle");
+          await openNavigation(page);
           await manageButton.focus();
           await page.keyboard.press("Enter");
           const otherPanel = page.locator("#system-panel");
@@ -318,7 +320,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           }), true, "Unselected drawer retains its popover surface");
           await page.keyboard.press("Escape");
           await otherPanel.waitFor({ state: "hidden" });
-          await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Manage agents"));
+          await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Open navigation"));
           if ((width === 320 || width === 1280) && theme === "light") {
             const standardPage = await context.newPage();
             await standardPage.emulateMedia({ reducedMotion: "no-preference" });
@@ -353,7 +355,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
               `${width}px normal-motion Store back-button return`);
             await standardOverview.getByRole("button", { name: "Close navigation" }).click();
             await standardPage.getByRole("button", { name: "Open navigation" }).waitFor();
-            await standardPage.getByRole("button", { name: /Manage agents/ }).click();
+            await openManageAgents(standardPage);
             const standardManagement = standardPage.locator("#system-panel");
             await standardManagement.waitFor({ state: "visible" });
             const standardManagementMotion = await readDrawerMotion(standardManagement);

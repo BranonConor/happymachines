@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 import { build } from "vite";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
 import { inspectEnvironmentPackManifest } from "../agent-inc/game/environment-packs";
+import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -123,9 +124,9 @@ test("production office remains interactive across drawers and a 16-agent night 
         await page.getByRole("button", { name: "Open navigation" }).click();
         const overview = page.getByRole("complementary", { name: "Navigation" });
         await overview.getByRole("tab", { name: "Settings", exact: true }).click();
-        await overview.getByRole("combobox", { name: "Company experience" }).waitFor();
+        await overview.getByRole("combobox", { name: "Designated CEO" }).waitFor();
         await overview.getByRole("button", { name: "Close navigation" }).click({ timeout: 10_000 });
-        await page.getByRole("button", { name: /Manage agents/ }).click();
+        await openManageAgents(page);
         await page.getByRole("button", { name: /Open Agent 0 conversation/ }).click();
         await page.getByRole("button", { name: "Options for Agent 0" }).click();
         await page.getByText("Agent settings & more options", { exact: true }).click();

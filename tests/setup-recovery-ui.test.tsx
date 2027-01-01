@@ -6,6 +6,7 @@ import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { build } from "vite";
+import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -75,7 +76,7 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
         });
         try {
           await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-          await page.getByRole("button", { name: /Manage agents/ }).click();
+          await openManageAgents(page);
           await page.getByRole("tab", { name: "People", exact: true }).click();
           await page.getByRole("button", { name: /Open Avery conversation/ }).click();
           if (mode === "paused") {

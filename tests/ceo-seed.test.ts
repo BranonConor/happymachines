@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { canonicalGitHubUrl } from "../server/github-repositories.js";
+import { RoomController } from "../server/room.js";
+import type { Store } from "../server/storage.js";
+import { MAX_AGENTS, type Adapter, type LiveSession, type Room } from "../server/types.js";
+
+class MemoryStore implements Store {
+  saved: Room | null = null;
+  async read() { return this.saved ? structuredClone(this.saved) : null; }
+  async write(room: Room) { this.saved = structuredClone(room); }
+}
+class FakeAdapter implements Adapter {
+  calls: string[] = [];
+  createError?: Error;
+  sent: string[] = [];
+  private next = 1;
+  taskId?: string;
+  listeners = new Map<string, (event: unknown) => void>();
+  propose?: (proposal: unknown) => Promise<string>;
+  private session(id: string): LiveSession {
+    return { sessionId: id, onEvent: (listener: (event: unknown) => void) => { this.listeners.set(id, listener); return () => {}; },
+      send: async (prompt: string, taskId?: string) => { this.sent.push(prompt); this.taskId = taskId; },
+      abort: async () => {}, disconnect: async () => {} } as unknown as LiveSession;
+  }
+  async probe() { this.calls.push("probe"); }
+  async prepareWorkspace(root: string, id: string) { return `${root}/agents/${id}`; }
+  async create(...args: unknown[]) {
+    this.calls.push("create");
+    this.propose = args[8] as FakeAdapter["propose"];
+    if (this.createError) throw this.createError;
+    return this.session(`fake-${this.next++}`);
+  }
+  async resume(...args: unknown[]) {
+    this.calls.push("resume");
+    this.propose = args[8] as FakeAdapter["propose"];
+    return this.session(args[0] as string);
+  }
+  async deleteSession() { this.calls.push("delete"); }
+  async stop() {}
+}
+const open = (adapter: Adapter, store: Store, seed = true) => RoomController.open(adapter, store, "/dedicated",
+  undefined, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, seed);
+const returning = async (store: MemoryStore) => {
+  await store.write({ workspace: "/dedicated", agents: [], connected: false, error: null, revision: 0 });
+};
+const ceoOf = (room: RoomController) => room.state.agents.find(agent => agent.id === room.state.ceoAgentId)!;
+
+test("a new office holds one provider-unbound CEO identity and binds it at provider entry", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  const first = await open(adapter, store);
+  const identity = first.state.pendingCeo!;
+  assert.ok(identity.name);
+  assert.deepEqual([first.state.agents.length, first.state.ceoAgentId], [0, undefined]);
+  const restarted = await open(adapter, store);
+  assert.deepEqual(restarted.state.pendingCeo, identity);
+  await restarted.completeProviderEntry("account", "gpt-6.1-sol");
+  const ceo = ceoOf(restarted);
+  assert.deepEqual([ceo.id, ceo.name, ceo.sessionStartup, restarted.state.pendingCeo], [identity.id, identity.name, "deferred", undefined]);
+  assert.equal(restarted.state.agents.length, 1);
+  await restarted.connect(true);
+  const again = await open(adapter, store);
+  await again.connect();
+  await again.connect(true);
+  assert.equal(again.state.agents.length, 1);
+  assert.equal(ceoOf(again).sessionStartup, "deferred");
+  assert.equal(ceoOf(again).sessionConnection, "paused");
+  assert.ok(!adapter.calls.includes("create") && !adapter.calls.includes("resume"), "no session without activation");
+  await assert.rejects(again.send(identity.id, "hello"), /Activate your CEO/);
+  await assert.rejects(async () => again.retryAgent(identity.id), /not been activated/);
+});
+
+test("activation is explicit, idempotent under concurrency, and survives restart", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const room = await open(adapter, store);
+  await Promise.all([room.activateCeo(), room.activateCeo(), room.activateCeo()]);
+  assert.equal(adapter.calls.filter(call => call === "create").length, 1);
+  const { id, sessionId, sessionStartup } = ceoOf(room);
+  assert.equal(sessionStartup, undefined);
+  await room.activateCeo();
+  await room.send(id, "Plan the week");
+  assert.equal(adapter.sent.length, 1);
+  const restarted = await open(adapter, store);
+  await restarted.connect();
+  assert.deepEqual([restarted.state.agents.length, ceoOf(restarted).id, ceoOf(restarted).sessionId], [1, id, sessionId]);
+  assert.equal(adapter.calls.filter(call => call === "create").length, 1);
+});
+
+test("failed activation is visible, restart-safe and retryable", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const room = await open(adapter, store);
+  adapter.createError = new Error("Provider unavailable");
+  await assert.rejects(room.activateCeo(), /Provider unavailable/);
+  assert.equal(ceoOf(room).sessionStartup, "failed");
+  assert.match(ceoOf(room).activity, /Provider unavailable/);
+  const restarted = await open(adapter, store);
+  await restarted.connect();
+  assert.equal(adapter.calls.filter(call => call === "create").length, 1, "restart does not retry on its own");
+  adapter.createError = undefined;
+  await restarted.activateCeo();
+  assert.equal(ceoOf(restarted).sessionStartup, undefined);
+});
+
+test("migration keeps existing coworkers and sessions, and gives the new CEO no shared grants", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const legacy = await open(adapter, store, false);
+  const worker = await legacy.create(0, { name: "Riley" });
+  while (worker.sessionStartup) await new Promise(resolve => setImmediate(resolve));
+  store.saved!.projects = [{ repository: { fullName: "acme/app", url: canonicalGitHubUrl("acme/app"),
+    defaultBranch: "main", privacy: "public", sizeKiB: 1 }, sharedRead: true, sharedWrite: true }];
+  const before = structuredClone(legacy.state.agents[0]);
+  const room = await open(adapter, store);
+  assert.equal(room.state.agents.length, 2);
+  const kept = room.state.agents.find(agent => agent.id === worker.id)!;
+  assert.deepEqual([kept.sessionId, kept.name, kept.deskIndex, kept.messages], [before.sessionId, before.name, before.deskIndex, before.messages]);
+  const persona = room.state.personas!.find(item => item.id === room.state.ceoAgentId)!;
+  assert.deepEqual(persona.repositoryPolicies, [{ fullName: "acme/app", read: false, excluded: true }]);
+  assert.equal(ceoOf(room).repository, undefined);
+});
+
+test("an existing designated CEO is preserved untouched", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const legacy = await open(adapter, store, false);
+  const worker = await legacy.create(3, { name: "Morgan" });
+  while (worker.sessionStartup) await new Promise(resolve => setImmediate(resolve));
+  await legacy.setCompanyExperience("ceo", worker.id);
+  await legacy.setCompanyExperience("legacy");
+  const room = await open(adapter, store);
+  assert.deepEqual([room.state.agents.length, room.state.ceoAgentId, room.state.companyExperience, room.state.pendingCeo],
+    [1, worker.id, "legacy", undefined]);
+  assert.equal(ceoOf(room).sessionId, worker.sessionId);
+});
+
+test("a full office keeps everyone and binds the pending CEO when a desk frees up", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const legacy = await open(adapter, store, false);
+  for (let desk = 0; desk < MAX_AGENTS; desk++) {
+    const agent = await legacy.create(desk);
+    while (agent.sessionStartup) await new Promise(resolve => setImmediate(resolve));
+  }
+  const ids = legacy.state.agents.map(agent => agent.id);
+  const room = await open(adapter, store);
+  const pending = room.state.pendingCeo!;
+  assert.deepEqual([room.state.agents.map(agent => agent.id), room.state.ceoAgentId], [ids, undefined]);
+  await assert.rejects(room.activateCeo(), /Restore or appoint/);
+  await room.connect();
+  await room.archive(ids[5]);
+  assert.equal(room.state.ceoAgentId, pending.id);
+  assert.equal(ceoOf(room).deskIndex, 5);
+  assert.equal(room.state.agents.length, MAX_AGENTS + 1);
+});
+
+test("restoring a dormant CEO never contacts the provider; firing one seeds a replacement", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const room = await open(adapter, store);
+  const { id } = ceoOf(room);
+  await room.archive(id);
+  assert.equal(room.state.agents.length, 1, "an archived CEO keeps the designation");
+  await room.restore(id);
+  assert.equal(ceoOf(room).sessionStartup, "deferred");
+  await room.fire(id, "delete-sdk");
+  assert.notEqual(room.state.ceoAgentId, id);
+  assert.equal(ceoOf(room).sessionStartup, "deferred");
+  assert.deepEqual(adapter.calls, []);
+  await open(adapter, store);
+});
+
+test("delegation never hands work to a dormant CEO, even when it holds the first desk", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const legacy = await open(adapter, store, false);
+  const ready = async (agent: { sessionStartup?: string }) => {
+    while (agent.sessionStartup) await new Promise(resolve => setImmediate(resolve));
+  };
+  await ready(await legacy.create(3, { name: "Riley" }));
+  await ready(await legacy.create(4, { name: "Morgan" }));
+  const room = await open(adapter, store);
+  assert.equal(ceoOf(room).deskIndex, 0);
+  const dormantId = ceoOf(room).id;
+  const manager = room.state.agents.find(agent => agent.name === "Morgan")!;
+  const riley = room.state.agents.find(agent => agent.name === "Riley")!;
+  await room.connect(true);
+  await room.send(manager.id, "Plan a small release");
+  await adapter.propose!({ rationale: "Split the work", tasks: [{ brief: "Draft notes" }] });
+  const emit = adapter.listeners.get(manager.sessionId)!;
+  emit({ type: "assistant.message", taskId: adapter.taskId, data: { content: "Delegated." } });
+  emit({ type: "session.idle", taskId: adapter.taskId, data: {} });
+  const deadline = Date.now() + 2_000;
+  while (!room.state.meetings?.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(room.state.meetings?.[0]?.owners.map(owner => owner.agentId), [riley.id]);
+  assert.equal(room.state.agents.find(agent => agent.id === dormantId)!.sessionStartup, "deferred");
+});

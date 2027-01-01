@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import { UPGRADES } from "../server/progression.js";
+import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -87,7 +88,7 @@ async function checkDeskChooser() {
       await page.waitForTimeout(300);
       assert.ok(await page.getByRole("button", { name: /Manage agents/ }).count(),
         `Office failed to render: ${errors.join("; ")}; ${await page.locator("body").innerHTML()}`);
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await openManageAgents(page);
       await page.getByRole("button", { name: "Agents", exact: true }).click();
       await page.getByRole("button", { name: "Actions for Avery" }).click();
       await page.getByRole("menuitem", { name: "Move desk…" }).click();
@@ -195,7 +196,7 @@ test("character picker shows reserved identities and preserves the current appea
       "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
       "agent-inc-live/design-system.css"].map(file => readFileSync(file, "utf8")).join("\n") });
     await page.waitForTimeout(300);
-    await page.getByRole("button", { name: /Manage agents/ }).click();
+    await openManageAgents(page);
     const retired = page.locator(".former-persona").filter({ hasText: "Morgan" });
     await page.getByRole("button", { name: /Morgan · 0 preserved assignments/ }).click();
     await retired.getByRole("button", { name: "Edit profile" }).click();
@@ -317,9 +318,9 @@ test("Store drilldown, purchase, agent portraits and overlay copy remain usable"
         "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css"]
         .map(file => readFileSync(file, "utf8")).join("\n") });
       await page.waitForTimeout(300);
-      assert.ok(await page.locator(".system-toggle").count(),
+      assert.ok(await page.locator(".ceo-chat-button").count(),
         `Office did not render: ${errors.join("; ")}; ${await page.locator("body").innerHTML()}`);
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await openManageAgents(page);
       assert.equal(await page.locator(".sidebar.activity-panel").evaluate(element =>
         getComputedStyle(element).getPropertyValue("--panel-inline").trim()), width > 700 ? "22px" : "16px");
       const overview = page.getByRole("region", { name: "Office overview" });
@@ -466,7 +467,7 @@ test("Store drilldown, purchase, agent portraits and overlay copy remain usable"
       }
       await page.getByRole("button", { name: "Close Manage" }).click();
       await page.getByRole("button", { name: "Switch to dark theme" }).click();
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await openManageAgents(page);
       await overview.getByRole("button", { name: "Open Store" }).click();
       await page.emulateMedia({ reducedMotion: "reduce" });
       assert.equal(await page.evaluate(() => document.documentElement.dataset.officeTheme), "dark");
@@ -575,7 +576,7 @@ test("closing combined team changes returns to the manager's Team update with th
     });
     await page.goto("http://office.test/");
     await page.addStyleTag({ content: fixtureStyles() });
-    await page.getByRole("button", { name: /Manage agents/ }).click();
+    await openManageAgents(page);
     await page.getByRole("tab", { name: "People" }).click();
     await page.getByRole("button", { name: /Open Avery conversation/ }).click();
     const draft = "Please check the combined implementation before publishing.";
@@ -665,7 +666,7 @@ test("organization chart supports editing delegation teams", {
       "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
       "agent-inc-live/design-system.css", "agent-inc-live/src/organization.css"];
     await page.addStyleTag({ content: styles.map(file => readFileSync(file, "utf8")).join("\n") });
-    await page.getByRole("button", { name: /Manage agents/ }).click();
+    await openManageAgents(page);
     const chart = page.getByRole("region", { name: "Organization chart" });
     assert.equal(await chart.locator(".org-team").count(), 1);
     assert.ok(await chart.getByText("No teammates selected. New automatic assignments are paused.", { exact: true }).count());
@@ -718,7 +719,7 @@ test("organization chart supports editing delegation teams", {
     fixture.personas[0].teamMemberIds = ["former"];
     fixture.revision++;
     await page.reload();
-    await page.getByRole("button", { name: /Manage agents/ }).click();
+    await openManageAgents(page);
     assert.ok(await chart.getByText("Some saved teammates are no longer active. Edit this team to review them.").count());
     await chart.getByRole("button", { name: "Edit Avery's team" }).click();
     assert.equal(await page.getByRole("checkbox", { name: /Drew/ }).getAttribute("aria-checked"), "true");
@@ -790,7 +791,7 @@ test("conversations do not offer manual team planning", {
     });
     await page.goto("http://office.test/");
     await page.addStyleTag({ content: fixtureStyles() });
-    await page.getByRole("button", { name: /Manage agents/ }).click();
+    await openManageAgents(page);
     await page.getByRole("tab", { name: "People" }).click();
     await page.getByRole("button", { name: /Open Avery conversation/ }).click();
     assert.equal(await page.getByRole("button", { name: "Continue with a team" }).count(), 0);

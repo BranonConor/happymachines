@@ -6,6 +6,7 @@ import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { build } from "vite";
+import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
@@ -53,14 +54,14 @@ test("unread indicators follow visible finalized replies independently and survi
       return route.fulfill({ contentType, body: await readFile(file) });
     });
     await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /Manage agents, 2 with unread messages/ }).click();
+    await openManageAgents(page);
     await page.getByRole("tab", { name: "People", exact: true }).click();
     await page.getByRole("button", { name: /Open Avery conversation, unread messages/ }).click();
     await page.getByText("Hello from Avery").waitFor();
     await page.waitForFunction(() => localStorage.getItem("happymachines:message-receipts:v1")?.includes("reply-0"));
     assert.ok(!(await page.evaluate(() => localStorage.getItem("happymachines:message-receipts:v1")))?.includes("reply-1"));
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /Manage agents, 1 with unread messages/ }).click();
+    await openManageAgents(page);
     await page.getByRole("tab", { name: "People", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: /Open Avery conversation, unread messages/ }).count(), 0);
     await page.getByRole("button", { name: /Open Blair conversation, unread messages/ }).click();
@@ -99,7 +100,7 @@ test("unread indicators follow visible finalized replies independently and survi
     fixture.revision++;
     await page.evaluate(snapshot => (window as Window & { fixtureFeed: { onmessage: (event: { data: string }) => void } })
       .fixtureFeed.onmessage({ data: JSON.stringify(snapshot) }), fixture);
-    await page.waitForFunction(() => document.querySelector(".system-toggle")?.getAttribute("aria-label")?.includes("1 with unread"));
+    await page.waitForFunction(() => document.querySelector(".navigation-toggle")?.getAttribute("aria-label")?.includes("1 agent with unread"));
     fixture.agents = [agents[1]];
     fixture.revision++;
     await page.evaluate(snapshot => (window as Window & { fixtureFeed: { onmessage: (event: { data: string }) => void } })
@@ -110,7 +111,7 @@ test("unread indicators follow visible finalized replies independently and survi
     fixture.revision++;
     await page.evaluate(snapshot => (window as Window & { fixtureFeed: { onmessage: (event: { data: string }) => void } })
       .fixtureFeed.onmessage({ data: JSON.stringify(snapshot) }), fixture);
-    await page.waitForFunction(() => document.querySelector(".system-toggle")?.getAttribute("aria-label")?.includes("1 with unread"));
+    await page.waitForFunction(() => document.querySelector(".navigation-toggle")?.getAttribute("aria-label")?.includes("1 agent with unread"));
     assert.ok(!(await page.evaluate(() => localStorage.getItem("happymachines:message-receipts:v1")))?.includes("archived-reply"));
     agents[1].messages.push(...Array.from({ length: 20 }, (_, i) =>
       ({ id: `batch-${i}`, role: "assistant", content: `Batch message ${i}` })));

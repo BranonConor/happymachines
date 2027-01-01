@@ -6,6 +6,7 @@ import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { chromium, type Route } from "playwright-core";
 import { build } from "vite";
+import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
@@ -97,7 +98,7 @@ test("synthetic chat to code review keeps in-flight checks on their own tasks", 
       try {
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
         const openAgent = async (name: string) => {
-          await page.getByRole("button", { name: /Manage agents/ }).click();
+          await openManageAgents(page);
           await page.getByRole("tab", { name: "People", exact: true }).click();
           await page.getByRole("button", { name: `Open ${name} conversation` }).click();
         };

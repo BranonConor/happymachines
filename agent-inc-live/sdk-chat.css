@@ -89,10 +89,19 @@
 .agents-empty button { margin-top: 6px; cursor: pointer; }
 .agents-empty button:disabled { opacity: .5; cursor: not-allowed; }
 .live-shell .activity-panel .focus-button { cursor: pointer; }
-.live-shell .top-stats .add-agent-button, .live-shell .top-stats .system-toggle {
+.live-shell .top-stats .ceo-chat-button, .live-shell .navigation-toggle {
   position: relative;
 }
-.live-shell .add-agent-button { margin-right: 0; cursor: pointer; }
+.live-shell .team-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px 0; }
+.live-shell .team-actions > button { flex: 1 1 8rem; cursor: pointer; }
+.live-shell .team-actions > button:disabled { opacity: .55; cursor: not-allowed; }
+.ceo-activation { display: grid; justify-items: start; gap: 10px; margin: 16px; max-width: 46ch; }
+.ceo-activation h3 { margin: 0; font-size: 1.05rem; text-wrap: balance; }
+.ceo-activation p { margin: 0; color: var(--muted-foreground); line-height: 1.5; }
+.provider-entry-ceo { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.provider-entry-ceo svg { flex: none; width: 1.1em; height: 1.1em; margin-top: .2em; }
+.live-shell .worker-controls { display: flex; justify-content: flex-end; }
+.live-shell .conversation-controls-only:not(:has(details, .worker-controls, .queued-prompts)) { display: none; }
 .live-shell .desk-add { position: absolute; z-index: 3; transform: translate(-50%, -50%); cursor: pointer; }
 .live-shell .keyboard-agent-actions { position: absolute; z-index: 2; pointer-events: none; }
 .live-shell .keyboard-agent-actions:focus-within { z-index: 3; }
@@ -329,3 +338,7 @@
 .hackathon-tools article { padding: 10px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .hackathon-tools strong { display: block; color: var(--foreground); }
 .hackathon-tools p { white-space: pre-wrap; margin: 6px 0; }
+
+@media (max-width: 420px) {
+  .ceo-badge { display: none; }
+}

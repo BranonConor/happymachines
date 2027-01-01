@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { chromium, type Page } from "playwright-core";
+import { build } from "vite";
+import { RoomController } from "../server/room.js";
+import type { Store } from "../server/storage.js";
+import type { Adapter, LiveSession, Room } from "../server/types.js";
+import { openManageAgents } from "./open-team.js";
+
+const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
+
+async function fixtureOffice() {
+  let saved: Room = { workspace: "/dedicated", agents: [], connected: false, error: null, revision: 0 };
+  const store: Store = { read: async () => structuredClone(saved), write: async room => { saved = structuredClone(room); } };
+  const sent: string[] = [];
+  let next = 1;
+  const session = (sessionId: string) => ({ sessionId, onEvent: () => () => {}, send: async (prompt: string) => { sent.push(prompt); },
+    abort: async () => {}, disconnect: async () => {} }) as unknown as LiveSession;
+  const adapter: Adapter = {
+    probe: async () => {}, prepareWorkspace: async (root, id) => `${root}/agents/${id}`,
+    create: async () => session(`fake-${next++}`), resume: async id => session(id),
+    deleteSession: async () => {}, stop: async () => {},
+  };
+  const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, false, undefined, true);
+  await room.connect();
+  const worker = await room.create(1, { name: "Riley" });
+  while (room.state.agents.find(agent => agent.id === worker.id)?.sessionStartup) await new Promise(resolve => setTimeout(resolve, 5));
+  return { room, sent, worker };
+}
+
+async function assertUncovered(page: Page, selector: string) {
+  assert.equal(await page.locator(selector).evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return rect.left >= 0 && rect.right <= innerWidth && (hit === element || element.contains(hit));
+  }), true, `${selector} is visible and uncovered`);
+}
+
+test("the only top-right control opens the CEO chat, which activates explicitly; coworkers have no prompt entry", {
+  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+}, async () => {
+  const output = await mkdtemp(join(tmpdir(), "happymachines-ceo-ui-"));
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  try {
+    await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
+    for (const viewport of [{ width: 1280, height: 850 }, { width: 390, height: 780 }, { width: 320, height: 720 }]) {
+      const { room, sent, worker } = await fixtureOffice();
+      const ceo = room.state.agents.find(agent => agent.id === room.state.ceoAgentId)!;
+      const posts: { path: string; body: Record<string, unknown> }[] = [];
+      const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      await page.addInitScript(`if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
+      window.EventSource = class extends EventTarget {
+        onmessage = null;
+        constructor() { super(); window.fixtureFeed = this; }
+        close() {}
+      };`);
+      await page.route("http://office.test/**", async route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === "/api/state") return route.fulfill({ json: room.state });
+        if (path === "/api/connections") return route.fulfill({ json: [] });
+        if (route.request().method() === "POST") {
+          const body = route.request().postDataJSON() as Record<string, unknown>;
+          posts.push({ path, body });
+          if (path === "/api/ceo-activate") await room.activateCeo();
+          else if (path === "/api/send") await room.send(body.agentId as string, body.prompt as string);
+          return route.fulfill({ json: room.state });
+        }
+        if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
+        const file = join(output, path === "/" ? "index.html" : path);
+        if (!resolve(file).startsWith(resolve(output) + "/")) return route.abort();
+        return route.fulfill({ body: await readFile(file), contentType: ({ ".html": "text/html", ".js": "text/javascript",
+          ".css": "text/css", ".svg": "image/svg+xml" } as Record<string, string>)[extname(file)] ?? "application/octet-stream" });
+      });
+      const shot = async (name: string) => {
+        if (process.env.CEO_SCREENSHOTS) await page.screenshot({ path: join(process.env.CEO_SCREENSHOTS, `${name}-${viewport.width}.png`) });
+      };
+      await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
+      const button = page.getByRole("button", { name: `Chat with your CEO, ${ceo.name}, needs activation` });
+      await button.waitFor();
+      assert.equal(await page.locator(".top-stats button").count(), 1);
+      for (const selector of [".navigation-toggle", ".theme-toggle", ".ceo-chat-button"]) await assertUncovered(page, selector);
+      assert.equal(await page.locator("#system-panel").isVisible(), false, "the office is not covered until asked");
+      await shot("hud");
+
+      await button.focus();
+      await page.keyboard.press("Enter");
+      const panel = page.locator("#system-panel");
+      await panel.getByRole("button", { name: "Activate CEO" }).waitFor();
+      assert.equal(await panel.getByRole("textbox", { name: "Message" }).count(), 0);
+      assert.equal(await panel.getByRole("button", { name: "Reconnect agent" }).count(), 0);
+      assert.deepEqual(posts.filter(item => item.path !== "/api/usage"), [], "opening the chat changes nothing");
+      await shot("activate");
+      await panel.getByRole("button", { name: "Activate CEO" }).click();
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: `Chat with your CEO, ${ceo.name}`, exact: true }).click();
+      await panel.getByRole("textbox", { name: "Message" }).fill("Plan our launch");
+      await panel.getByRole("button", { name: "Send message" }).click();
+      await page.waitForTimeout(200);
+      assert.deepEqual(posts.filter(item => item.path === "/api/send").map(item => item.body.agentId), [ceo.id]);
+      assert.equal(sent.length, 1);
+      await shot("chat");
+
+      await panel.getByRole("button", { name: "Close conversation" }).click();
+      await page.waitForFunction(() => document.activeElement?.classList.contains("ceo-chat-button"));
+      await openManageAgents(page);
+      await panel.getByRole("button", { name: /Open Riley conversation/ }).click();
+      await panel.getByRole("note").filter({ hasText: "New messages go through" }).waitFor();
+      assert.equal(await panel.getByRole("textbox", { name: "Message" }).count(), 0);
+      assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), `${worker.name} · worker inspector`);
+      await shot("inspector");
+      await panel.getByRole("button", { name: "Return to CEO" }).click();
+      await panel.getByRole("textbox", { name: "Message" }).waitFor();
+
+      // The character in the scene takes the same route as the chat button.
+      await panel.getByRole("button", { name: "Close conversation" }).click();
+      const target = page.locator(`.keyboard-agent-target[aria-label^="Chat with ${ceo.name} at desk"]`);
+      if (await target.count()) {
+        await target.evaluate((element: HTMLButtonElement) => element.click());
+        await panel.getByRole("textbox", { name: "Message" }).waitFor();
+        assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
+      }
+      assert.equal(posts.filter(item => item.path === "/api/send").length, 1);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await rm(output, { recursive: true, force: true });
+  }
+});

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import type { Room } from "../server/types.js";
+import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -58,7 +59,7 @@ test("accepted handoff history is optional and keyboard accessible", {
           "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
           "agent-inc-live/design-system.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await openManageAgents(page);
       await page.getByRole("tab", { name: "People", exact: true }).click();
       await page.getByRole("button", { name: /Open Avery conversation/ }).click();
       await page.getByRole("button", { name: "Options for Avery" }).click();

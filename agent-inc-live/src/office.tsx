@@ -44,7 +44,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
 import { Slider } from "./components/ui/slider";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { MenuIcon, Settings2Icon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon, InfoIcon, CameraIcon } from "lucide-react";
+import { MenuIcon, Settings2Icon, PlusIcon, XIcon, ArrowLeftIcon, ArrowUpIcon, ArrowUpRightIcon, CodeXmlIcon, PanelLeftCloseIcon, SunIcon, MoonIcon, MoreHorizontalIcon, MoreVerticalIcon, Trash2Icon, ChevronDownIcon, PlayIcon, PauseIcon, Clock3Icon, GitBranchIcon, LoaderCircleIcon, CheckIcon, TerminalIcon, MonitorIcon, SquareIcon, CircleAlertIcon, SearchIcon, UsersIcon, UserCircleIcon, LogOutIcon, InfoIcon, CameraIcon, MessageCircleIcon } from "lucide-react";
 import { MAX_AGENTS, type Agent as ServerAgent, type AgentTask, type Meeting as ServerMeeting, type Room as ServerRoom } from "../../server/types";
 import type { LiveWorldSceneState } from "../../agent-inc/game/scene-state";
 import { advanceSceneClock, DAY_LENGTH_SECONDS, sampleDaylight } from "../../agent-inc/game/lighting";
@@ -238,6 +238,9 @@ type SdkRoom = ServerRoom & { agents: SdkAgent[]; personas?: AgentPersona[]; ass
   projects?: ProjectPolicy[]; meetings?: Meeting[] };
 type ProviderConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number;
   planUsage: boolean; storageConsentRequired: boolean; disconnected?: boolean; email?: string; name?: string };
+/** A seeded agent that has not been activated and has not contacted a provider. */
+const isDormant = (agent: { sessionStartup?: string; provisioning?: unknown }) =>
+  agent.sessionStartup === "deferred" && !agent.provisioning;
 const needsProviderEntry = (room: Pick<ServerRoom, "providerEntry"> | null | undefined) =>
   room?.providerEntry === "required" || room?.providerEntry === "signed-out";
 type AgentDiffSnapshot = { available: boolean; reason?: string; repository?: string; branch?: string; taskId?: string; integrationId?: string; contentFingerprint?: string;
@@ -284,6 +287,7 @@ function isActive(agent: SdkAgent): agent is SdkAgent & { deskIndex: number } {
 }
 function delegationAvailability(agent: SdkAgent, persona?: AgentPersona): string {
   if (agent.archived) return "Archived";
+  if (isDormant(agent)) return "Not activated";
   if (agent.sessionStartup === "deferred") return "Waiting for assigned work";
   if (agent.sessionConnection === "paused") return "Connection paused";
   if (agent.sessionStartup === "failed") return "Setup failed";
@@ -686,7 +690,6 @@ function LiveOffice() {
   const [useRealTime, setUseRealTime] = useState(false);
   const [, forceClockRender] = useState(0);
   const [selected, setSelected] = useState("");
-  const companyLandingHandled = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [teamUpdateOpenFor, setTeamUpdateOpenFor] = useState<string | null>(null);
   const [requestingTeamRecap, setRequestingTeamRecap] = useState(false);
@@ -829,6 +832,9 @@ function LiveOffice() {
   const [sceneAvailability, setSceneAvailability] = useState<"context-lost" | "unavailable" | null>(null);
   const [sceneAttempt, setSceneAttempt] = useState(0);
   const activityToggle = useRef<HTMLButtonElement>(null);
+  const openedFromNavigation = useRef(false);
+  const [ceoProfileDraft, setCeoProfileDraft] = useState("");
+  const [ceoActivating, setCeoActivating] = useState(false);
   const activityClose = useRef<HTMLButtonElement>(null);
   const navigationToggle = useRef<HTMLButtonElement>(null);
   const navigationClose = useRef<HTMLButtonElement>(null);
@@ -1551,18 +1557,6 @@ function LiveOffice() {
     try { await act("company-provisioning", { enabled }); }
     finally { setCompanyProvisioningSaving(false); }
   };
-  useEffect(() => {
-    if (!sdkRoom || companyLandingHandled.current) return;
-    companyLandingHandled.current = true;
-    if (sdkRoom.companyExperience !== "ceo") return;
-    const agent = sdkRoom.agents.find(candidate => candidate.id === sdkRoom.ceoAgentId);
-    if (agent && !agent.archived) selectActor(agent.sessionId);
-    else {
-      setOverviewTab("settings");
-      setPanelOpen(false);
-      setLeftMenuOpen(true);
-    }
-  }, [sdkRoom?.revision]);
   const openCombinedChanges = (meeting: Meeting, origin: HandoffRoute | { managerId: string }) => {
     if (!meeting.integrationWorktree) return;
     const agents = roomRef.current?.agents ?? [];
@@ -1644,7 +1638,7 @@ function LiveOffice() {
         else if (!taskReviewId && (selected || !document.activeElement?.closest("#system-panel"))) activityClose.current?.focus();
       } else if (returnFocus.current) {
         returnFocus.current = false;
-        activityToggle.current?.focus();
+        (openedFromNavigation.current ? navigationToggle.current : activityToggle.current)?.focus();
       }
     }, 50);
     return () => window.clearTimeout(focusTimer);
@@ -2138,7 +2132,7 @@ function LiveOffice() {
   const recoveryItems = useMemo(() => {
     const tasks = sdkRoom?.tasks ?? [];
     return (sdkRoom?.agents ?? []).flatMap(agent => {
-      if (agent.archived) return [];
+      if (agent.archived || isDormant(agent)) return [];
       const task = tasks.filter(item => item.agentId === (agent.personaId ?? agent.id) &&
         (!agent.assignmentId || item.assignmentId === agent.assignmentId))
         .sort((a, b) => b.updatedAt - a.updatedAt)[0];
@@ -2305,11 +2299,27 @@ function LiveOffice() {
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
   const companyExperience = sdkRoom?.companyExperience ?? "legacy";
   const companyProvisioningEnabled = sdkRoom?.companyProvisioningEnabled ?? false;
-  const companyMode = companyExperience === "ceo";
+  // Every office with a seeded or designated CEO has one front door, whatever its saved company experience.
+  const companyMode = !!sdkRoom && (!!sdkRoom.ceoAgentId || !!sdkRoom.pendingCeo);
   const ceoAgent = sdkRoom?.ceoAgentId
     ? sdkRoom.agents.find(agent => agent.id === sdkRoom.ceoAgentId)
     : undefined;
   const companyWorkerInspector = companyMode && !!selectedAgent && selectedAgent.id !== ceoAgent?.id;
+  const selectedIsCeo = !!selectedAgent && selectedAgent.id === ceoAgent?.id;
+  const selectedDormant = !!selectedAgent && isDormant(selectedAgent);
+  const ceoName = ceoAgent ? agentName(sdkRoom, ceoAgent) : sdkRoom?.pendingCeo?.name;
+  const activeCeo = ceoAgent && !ceoAgent.archived ? ceoAgent : undefined;
+  const ceoUnread = !!activeCeo && unreadAgents.has(activeCeo.id);
+  const openCeoChat = () => {
+    openedFromNavigation.current = false;
+    if (activeCeo) {
+      selectActor(activeCeo.sessionId);
+      return;
+    }
+    setOverviewTab("settings");
+    setPanelOpen(false);
+    setLeftMenuOpen(true);
+  };
   const availableCeoAgents = sdkRoom ? sdkRoom.agents.filter(agent => !agent.archived && !!agent.assignmentId &&
     sdkRoom.assignments?.some(assignment => assignment.id === agent.assignmentId &&
       assignment.personaId === agent.personaId && assignment.status === "active") &&
@@ -3349,7 +3359,7 @@ function LiveOffice() {
                   <div className={blocked ? "attention" : ""}><strong>{blocked}</strong><span>Attention</span></div>
                 </div>
                 {!sdkRoom && <p role="status">Connecting to the local office…</p>}
-                {sdkRoom && !activeAgents.length && <p>No agents yet. Add one at an empty desk or from the top bar.</p>}
+                {sdkRoom && !activeAgents.length && <p>No agents yet. Add one at an empty desk or from navigation.</p>}
               </div>
               {sdkRoom && <section className="activity-row overview-team-pulse" aria-label="Team pulse">
                 <div className="activity-row-heading"><strong>Team pulse</strong>
@@ -3546,31 +3556,12 @@ function LiveOffice() {
     <TabsContent value="settings" keepMounted className="overview-tab-content">
       <section className="activity-view overview-list" aria-label="Settings overview">
               <div className="activity-row overview-team-concurrency">
-                <div className="activity-row-heading"><strong>Company experience</strong></div>
-                <p>CEO mode gives founder requests one front door. It uses existing assignments, team policies, and repository grants; changing modes never starts or provisions an agent. Legacy mode keeps direct coworker conversations.</p>
-                <Select value={companyExperience} disabled={!sdkRoom || companyExperienceSaving}
-                  onValueChange={value => {
-                    if (value !== "legacy" && value !== "ceo") return;
-                    if (value === "ceo" && !availableCeoAgents.some(agent => agent.id === ceoAgent?.id)) {
-                      setActionError("Choose a configured, active agent as CEO before enabling CEO mode.");
-                      return;
-                    }
-                    void saveCompanyExperience(value);
-                  }}>
-                  <SelectTrigger size="sm" aria-label="Company experience" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    <SelectItem value="legacy">Legacy · direct agent conversations</SelectItem>
-                    <SelectItem value="ceo" disabled={!availableCeoAgents.some(agent => agent.id === ceoAgent?.id)}>
-                      CEO · one founder-facing conversation
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <div className="activity-row-heading"><strong>Your CEO</strong></div>
+                <p>The chat button opens your CEO, your one place to ask for work. Coworkers stay available to inspect and manage. Choosing a CEO never starts an agent or changes repository access.</p>
                 <label htmlFor="company-ceo-agent"><strong>Designated CEO</strong></label>
                 <Select value={ceoAgent?.id ?? ""} disabled={!sdkRoom || companyExperienceSaving || !availableCeoAgents.length}
                   onValueChange={value => {
-                    if (value) void saveCompanyExperience(companyExperience, value);
+                    if (value) void saveCompanyExperience("ceo", value);
                   }}>
                   <SelectTrigger id="company-ceo-agent" size="sm" aria-label="Designated CEO" className="w-full">
                     <SelectValue placeholder={availableCeoAgents.length ? "Choose a configured agent" : "No configured agent available"} />
@@ -3584,11 +3575,16 @@ function LiveOffice() {
                       </SelectItem>}
                   </SelectContent>
                 </Select>
-                {companyMode && (!ceoAgent || ceoAgent.archived) && <Alert variant="destructive" role="status">
-                  <AlertTitle>The designated CEO is unavailable.</AlertTitle>
-                  <AlertDescription>Choose another configured agent or switch back to legacy mode. No work is sent automatically.</AlertDescription>
+                {ceoAgent?.archived && <Alert variant="destructive" role="status">
+                  <AlertTitle>{ceoName} is archived.</AlertTitle>
+                  <AlertDescription>Restore them from Agents, or choose another coworker as CEO. No work is sent automatically.</AlertDescription>
                 </Alert>}
-                {companyExperienceSaving && <p role="status">Saving company experience…</p>}
+                {!ceoAgent && sdkRoom?.pendingCeo && <Alert role="status">
+                  <AlertTitle>{sdkRoom.pendingCeo.name} is waiting for a desk.</AlertTitle>
+                  <AlertDescription>{officeFull ? "Every desk is taken. Archive one coworker and your CEO takes the free desk, or choose a coworker as CEO. Nobody is removed automatically." :
+                    "Connect a provider to finish setting up your CEO."}</AlertDescription>
+                </Alert>}
+                {companyExperienceSaving && <p role="status">Saving your CEO…</p>}
               </div>
               <div className="activity-row overview-team-concurrency">
                 <div className="activity-row-heading"><strong>Automatic worker provisioning</strong></div>
@@ -3596,7 +3592,7 @@ function LiveOffice() {
                 <Select value={companyProvisioningEnabled ? "on" : "off"}
                   itemToStringLabel={value => value === "on" ?
                     "On · bounded and no access inheritance" : "Off · existing roster only"}
-                  disabled={!sdkRoom || !companyMode || !ceoAgent || ceoAgent.archived ||
+                  disabled={!sdkRoom || companyExperience !== "ceo" || !ceoAgent || ceoAgent.archived ||
                     companyProvisioningSaving || companyExperienceSaving}
                   onValueChange={value => {
                     if (value === "on" || value === "off") void saveCompanyProvisioning(value === "on");
@@ -3937,6 +3933,8 @@ function LiveOffice() {
         <h1 id="provider-entry-title">Choose your machines.</h1>
         <p>{sdkRoom.providerEntry === "signed-out" ? "Signed out of HappyMachines. Your team, workspaces and saved accounts are kept." :
           "Connect a provider to bring your team to work."}</p>
+        {ceoName && <p className="provider-entry-ceo"><MessageCircleIcon aria-hidden="true" />
+          <span>{ceoName}, your CEO, is waiting. Sign in, then activate their chat.</span></p>}
       </header>
       <div className="provider-entry-providers" aria-label="Choose a provider">
         {([
@@ -4057,7 +4055,7 @@ function LiveOffice() {
         requestAnimationFrame(() => {
           const peopleTab = document.querySelector<HTMLElement>(
             '.panel-tabber[aria-label="Agent views"] [role="tab"][aria-label="People"]');
-          (peopleTab ?? activityToggle.current)?.focus({ preventScroll: true });
+          (peopleTab ?? navigationToggle.current)?.focus({ preventScroll: true });
         });
       }
     }} onOpenChange={(open, details) => {
@@ -4127,9 +4125,12 @@ function LiveOffice() {
       <header className="topbar">
         <div className="identity" aria-hidden={orgMode} inert={orgMode}>
           <DrawerTrigger render={<Button ref={navigationToggle} variant="ghost" size="icon" type="button" className="navigation-toggle hud-action" aria-expanded={leftMenuOpen}
-            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close navigation" : "Open navigation"}
+            aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close navigation" : `Open navigation${
+              unreadAgents.size ? `, ${unreadAgents.size} agent${unreadAgents.size === 1 ? "" : "s"} with unread messages` : ""}${
+              blocked ? `, ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}`}
             title={leftMenuOpen ? "Close navigation" : "Open navigation"} /> }>
             <Settings2Icon aria-hidden="true" />
+            {unreadAgents.size + blocked > 0 && <span className="agent-unread-pulse" aria-hidden="true" />}
           </DrawerTrigger>
           <img className="brand-logo" src={`/brand/happymachines-horizontal-${darkTheme ? "dark" : "light"}.svg`}
             width="460" height="50" alt="HappyMachines" />
@@ -4220,16 +4221,14 @@ function LiveOffice() {
             <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Save organization changes"
               title="Save organization changes" disabled={teamSaving || officeFeedStatus.state !== "live"} onClick={() => void saveOrg()}>{teamSaving ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <CheckIcon />}</Button>
           </> : <>
-          <Button type="button" variant="ghost" size="icon" className="add-agent-button hud-action" disabled={firstEmptyDesk === undefined}
-            aria-label={officeFull ? `${activeEnvironment.name} full (${deskCount} desks)` : "Add agent"}
-            title={officeFull ? `All ${deskCount} desks in ${activeEnvironment.name} are occupied` : "Create an agent and open its setup"}
-            onClick={openNewHire}>
-            <PlusIcon aria-hidden="true" />
-          </Button>
-          <Button variant="ghost" size="icon" ref={activityToggle} type="button" className="system-toggle hud-action" aria-expanded={panelOpen} aria-controls="system-panel"
-            aria-label={`Manage agents${unreadAgents.size ? `, ${unreadAgents.size} with unread messages` : ""}${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}${!connected ? `; ${signLabel}` : ""}`}
-            title="Manage agents" onClick={() => { if (!panelOpen) setRosterView("people"); setPanelOpen(true); }}><UsersIcon aria-hidden="true" />
-            {unreadAgents.size > 0 && <span className="agent-unread-pulse" aria-hidden="true" />}
+          <Button ref={activityToggle} type="button" variant="ghost" size="icon" className="ceo-chat-button hud-action"
+            aria-controls="system-panel" aria-haspopup="dialog"
+            aria-label={`${ceoName ? `Chat with your CEO, ${ceoName}` : "Set up your CEO chat"}${ceoUnread ? ", unread messages" : ""}${
+              activeCeo && isDormant(activeCeo) ? ", needs activation" : !activeCeo ? ", needs setup" : ""}${!connected ? `; ${signLabel}` : ""}`}
+            title={ceoName ? `Chat with ${ceoName}, your CEO` : "Set up your CEO chat"}
+            onClick={openCeoChat}>
+            <MessageCircleIcon aria-hidden="true" />
+            {ceoUnread && <span className="agent-unread-pulse" aria-hidden="true" />}
           </Button>
           </>}
         </div>
@@ -4259,6 +4258,28 @@ function LiveOffice() {
             <TabberItem value="settings" aria-label="Settings">Settings</TabberItem>
             <TabberItem value="profile" aria-label="Profile">Profile</TabberItem>
           </Tabber>
+          {overviewTab === "office" && <div className="team-actions" role="group" aria-label="Team">
+            <Button type="button" variant="outline" size="sm" className="system-toggle"
+              aria-controls="system-panel"
+              aria-label={`Manage agents${unreadAgents.size ? `, ${unreadAgents.size} with unread messages` : ""}${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}`}
+              onClick={() => {
+                openedFromNavigation.current = true;
+                setLeftMenuOpen(false);
+                if (!panelOpen) setRosterView("people");
+                setSelected("");
+                selectedRef.current = "";
+                unfocusActor();
+                closeCanvasImmediately();
+                setSettingsOpen(false);
+                setTab("agents");
+                setPanelOpen(true);
+              }}><UsersIcon aria-hidden="true" data-icon="inline-start" />Manage agents</Button>
+            <Button type="button" variant="outline" size="sm" className="add-agent-button" disabled={firstEmptyDesk === undefined}
+              aria-label={officeFull ? `${activeEnvironment.name} full (${deskCount} desks)` : "Add agent"}
+              title={officeFull ? `All ${deskCount} desks in ${activeEnvironment.name} are occupied` : "Create an agent and open its setup"}
+              onClick={() => { openedFromNavigation.current = true; setLeftMenuOpen(false); openNewHire(); }}>
+              <PlusIcon aria-hidden="true" data-icon="inline-start" />Add agent</Button>
+          </div>}
           <div ref={overviewScroll} className="workspace-navigation-content activity-scroll activity-list-scroll">
             {overviewContent}
           </div>
@@ -4439,7 +4460,7 @@ function LiveOffice() {
               }}>
                 <button type="button" className="keyboard-agent-target"
                   data-agent-desk={slot}
-                  aria-label={`${activeEnvironment.id === LIVING_COMPANY_ID && companyMode && agent.id !== ceoAgent?.id ? "Inspect" : "Chat with"} ${actor?.name ?? "agent"} at desk ${slot + 1}`}
+                  aria-label={`${companyMode && agent.id !== ceoAgent?.id ? "Inspect" : "Chat with"} ${actor?.name ?? "agent"} at desk ${slot + 1}`}
                   onFocus={() => {
                     try {
                       const point = worldRef.current?.projectAgent(slot);
@@ -4778,11 +4799,13 @@ function LiveOffice() {
               <h2>{newHireOpen ? "Add agent" : selectedAgent ? settingsOpen ? "Agent settings" : setupOpen && selectedPersona?.setupCompleted !== false ?
                 "Edit agent" : companyWorkerInspector ? `${selectedActor?.name ?? "Agent"} · worker inspector` : selectedActor?.name :
                 tab === "store" ? "Store" : tab === "meetings" ? "Handoff" : "Agents"}</h2>
+              {selectedIsCeo && !settingsOpen && !setupOpen && <Badge variant="outline" className="ceo-badge">CEO</Badge>}
               {companyWorkerInspector && ceoAgent && !ceoAgent.archived && <Button type="button" size="sm" variant="outline"
                 onClick={() => selectActor(ceoAgent.sessionId)}>Return to CEO</Button>}
               {selectedAgent && !(showTeamUpdate && selectedAgent.phase === "idle") &&
                 <Badge variant="secondary" className={`activity-tag chat-status status-${selectedActor?.status}`}>
                   {selectedAgent.archived ? "Archived" :
+                    selectedDormant ? "Not activated" :
                     selectedAgent.sessionStartup === "deferred" ? "Waiting for assigned work" :
                     selectedAgent.sessionConnection === "paused" ? "Connection paused" :
                     selectedAgent.sessionStartup === "starting" || selectedAgent.sessionConnection === "starting" ? "Starting" :
@@ -4816,7 +4839,7 @@ function LiveOffice() {
                       </time> : null}
                     </PopoverDescription>
                   </PopoverHeader>
-                  {selectedTeamStatus.updates.some(update => update.meetingId) &&
+                  {!companyWorkerInspector && selectedTeamStatus.updates.some(update => update.meetingId) &&
                     <Button type="button" size="xs" variant="outline" className="self-start"
                       disabled={!connected || requestingTeamRecap || teamRecapQueued || teamRecapRunning ||
                         selectedAgent.sessionStartup === "failed" || selectedAgent.phase === "error"}
@@ -5884,7 +5907,25 @@ function LiveOffice() {
                         </dl>
                       </Disclosure.Panel>
                     </Disclosure.Root>}
-                  <div className="conversation-messages">
+                  {selectedDormant && !selectedAgent.archived && <div className="ceo-activation">
+                    <h3>{selectedIsCeo ? `Activate ${agentName(sdkRoom, selectedAgent)}, your CEO` :
+                      `${agentName(sdkRoom, selectedAgent)} has not been activated`}</h3>
+                    <p>{selectedIsCeo ? "Activating starts their session with your provider. Nothing has been sent yet, and they have no repository access until you grant it." :
+                      "Make them CEO again in Settings to activate them, or archive them from Agents."}</p>
+                    {selectedIsCeo && <>
+                      {(sdkRoom?.modelProfiles?.length ?? 0) > 1 && <SelectField id="ceo-model" label="Model"
+                        value={ceoProfileDraft || sdkRoom?.assignments?.find(item => item.id === selectedAgent.assignmentId)?.modelProfileId || ""}
+                        onValueChange={setCeoProfileDraft}
+                        options={(sdkRoom?.modelProfiles ?? []).map(profile => ({ value: profile.id, label: `${profile.kind} · ${profile.model}` }))} />}
+                      <Button type="button" disabled={!connected || ceoActivating} onClick={() => {
+                        setCeoActivating(true);
+                        void act("ceo-activate", ceoProfileDraft ? { modelProfileId: ceoProfileDraft } : {})
+                          .finally(() => setCeoActivating(false));
+                      }}>{ceoActivating ? "Activating…" : "Activate CEO"}</Button>
+                      {!connected && <p role="status">{signLabel}. Reconnect your provider before activating.</p>}
+                    </>}
+                  </div>}
+                  {(!selectedDormant || selectedAgent.messages.length > 0) && <div className="conversation-messages">
                     {selectedAgent.archived && selectedAgent.messages.length === 0 &&
                       <Empty className="conversation-empty"><EmptyHeader>
                         <EmptyMedia variant="icon"><UserCircleIcon aria-hidden="true" /></EmptyMedia>
@@ -6033,7 +6074,7 @@ function LiveOffice() {
                         </section>
                       </div>
                     </div>}
-                  </div>
+                  </div>}
               </section>
             )}
           </MessageScrollerContent>
@@ -6041,7 +6082,7 @@ function LiveOffice() {
           <MessageScrollerButton direction="end" aria-label="Scroll to latest activity" />
           </MessageScroller>
           </MessageScrollerProvider></Tabs>}
-          {selectedAgent?.sessionConnection === "paused" && !selectedAgent.archived && !setupOpen && !settingsOpen && !activeTaskReview &&
+          {selectedAgent?.sessionConnection === "paused" && !selectedDormant && !selectedAgent.archived && !setupOpen && !settingsOpen && !activeTaskReview &&
             <div className="conversation-recovery">
               <Popover>
                 <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>Reconnect agent</PopoverTrigger>
@@ -6086,10 +6127,10 @@ function LiveOffice() {
             onClick={() => void act("retry", { agentId: selectedAgent.id })}>
             {/^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity) ? "Reconnecting…" :
               selectedAgent.sessionStartup === "failed" ? "Retry agent setup" : "Retry agent connection"}</AppButton>}
-          {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && !activeTaskReview &&
-            !companyWorkerInspector && <form className="conversation-composer" onSubmit={event => {
+          {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && !activeTaskReview && !selectedDormant &&
+            <form className={`conversation-composer${companyWorkerInspector ? " conversation-controls-only" : ""}`} onSubmit={event => {
             event.preventDefault();
-            if (!draft.trim() || goalMode && !isGoal(draft.trim())) return;
+            if (companyWorkerInspector || !draft.trim() || goalMode && !isGoal(draft.trim())) return;
             const prompt = draft;
             const requestKey = `${selectedAgent.id}:${prompt}`;
             const requestId = sendRequestIds.current.get(requestKey) ?? crypto.randomUUID();
@@ -6171,7 +6212,7 @@ function LiveOffice() {
                 </section>
               </details>}
             </section>
-            {!goalMode && shouldRouteToTeamPlanner(draft) && <aside className="team-plan-suggestion" role="note">
+            {!companyWorkerInspector && !goalMode && shouldRouteToTeamPlanner(draft) && <aside className="team-plan-suggestion" role="note">
               <div className="team-plan-suggestion-copy">
                 <strong>{hasAutomaticDelegates
                   ? `Let ${meetingName(selectedAgent.id)} decide whether to bring in the team.`
@@ -6181,6 +6222,16 @@ function LiveOffice() {
                   : `Send this to ${meetingName(selectedAgent.id)} to start.`}</span>
               </div>
             </aside>}
+            {companyWorkerInspector ? selectedAgentBusy && <div className="worker-controls">
+              <Button type="button" size="sm" variant="outline" aria-label="Stop agent response"
+                onClick={() => {
+                  const requestId = stopRequestIds.current.get(selectedAgent.id) ?? crypto.randomUUID();
+                  stopRequestIds.current.set(selectedAgent.id, requestId);
+                  void act("stop", { agentId: selectedAgent.id, requestId }).then(ok => {
+                    if (ok) stopRequestIds.current.delete(selectedAgent.id);
+                  });
+                }}><SquareIcon aria-hidden="true" data-icon="inline-start" />Stop current turn</Button>
+            </div> :
             <div className="conversation-input"><Textarea id="chat-prompt" aria-label="Message" value={draft} onChange={event => updateChatDraft(selectedAgent.id, event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -6203,7 +6254,7 @@ function LiveOffice() {
                   aria-label={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue message" : "Send message"}
                   title={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue for when the agent is ready" : "Send message"}>
                   <ArrowUpIcon aria-hidden="true" /></IconButton>}
-            </div>
+            </div>}
             {pendingQueuedPrompts.length > 0 && <div className="queued-prompts" role="status">
               <div className="queued-prompts-copy">
                 <span>{pendingQueuedPrompts.some(item => item.deliveryState === "needs-review")

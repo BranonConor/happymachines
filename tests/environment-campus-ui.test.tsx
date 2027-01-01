@@ -13,6 +13,7 @@ import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { projectRoomToWorkstations } from "../agent-inc-live/src/world-projection";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
 import { livingCampusDraft } from "./fixtures/living-campus-draft";
+import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -389,7 +390,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         }
         await page.getByRole("complementary", { name: "Overview" }).getByRole("button", { name: "Close Overview" }).click();
       }
-      await page.getByRole("button", { name: /Manage agents/ }).click();
+      await openManageAgents(page);
       await page.getByRole("button", { name: /Open Avery 1 conversation/ }).click();
       const split = page.locator("#agent-panel-split");
       for (const theme of ["light", "dark"]) {

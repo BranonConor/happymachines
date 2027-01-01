@@ -5,6 +5,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import { newObjective } from "../shared/hackathon.js";
 import type { Room } from "../server/types.js";
+import { openNavigation } from "./open-team.js";
 
 const chrome = process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -89,8 +90,8 @@ test("a renderer failure leaves synthetic task updates and controls available", 
       const feed = (window as unknown as { mockOfficeFeed: { onmessage: (event: { data: string }) => void } }).mockOfficeFeed;
       feed.onmessage({ data: JSON.stringify(snapshot) });
     }, fixture);
-    const manage = page.getByRole("region", { name: "Live Copilot office" })
-      .getByRole("button", { name: "Manage agents", exact: true });
+    await openNavigation(page);
+    const manage = page.locator(".system-toggle");
     await manage.focus();
     await page.keyboard.press("Enter");
     await page.getByRole("tab", { name: "People", exact: true }).click();

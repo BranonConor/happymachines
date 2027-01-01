@@ -30,7 +30,8 @@ import { MAX_GUIDANCE_LENGTH, MAX_MEMORIES, personaGuidance } from "./persona-gu
 import { characterAppearanceFor, characterAppearanceIndexById, hasCharacterDefinition,
   hasCharacterAppearance } from "../agent-inc/game/character-content.js";
 import { chooseAvailableAgentCharacterDefinitionId, effectiveAgentCharacterDefinitionId,
-  isSelectableAgentCharacterDefinition } from "../shared/agent-character-roster.js";
+  isSelectableAgentCharacterDefinition, reservedAgentCharacterDefinitionIds,
+  SELECTABLE_AGENT_CHARACTER_DEFINITIONS } from "../shared/agent-character-roster.js";
 import { changesRequestedMeetingDependency, failedMeetingDependency, usedEarlierPrerequisiteCode,
   validMeetingOwnerDependencies, validPrerequisiteCode } from "./meeting-dependencies.js";
 import { isTaskReviewVersion, sameTaskReviewVersion, taskReviewHasLaterCodeChanges, taskReviewVerificationEvidence,
@@ -731,6 +732,14 @@ export function composeTaskPrompt(prompt: string, contexts: { label: string; con
 }
 
 /** Keep process-only connection state and duplicate transcripts out of durable room data. */
+/** A CEO that has an identity and desk but has never been allowed to contact a provider. */
+const awaitingActivation = (agent: Agent) => agent.sessionStartup === "deferred" && !agent.provisioning;
+
+const CEO_PROFILE = {
+  workingStyle: "Own the user's request from start to finish. Ask before assuming scope or access.",
+  instructions: "You are this office's CEO and the user's single point of contact. Do the work or delegate it to teammates, then report the outcome. Never assume repository access.",
+};
+
 function prepareRoomForStorage(room: Room): void {
   for (const agent of room.agents) {
     if (agent.sessionConnection === "paused") delete agent.sessionConnection;
@@ -1188,7 +1197,8 @@ export class RoomController {
     private maxAutomaticMeetingFollowUps = DEFAULT_MAX_AUTOMATIC_MEETING_FOLLOWUPS,
     private readonly maxTaskHistory = DEFAULT_MAX_TASK_HISTORY,
     private readonly randomCharacterDefinition = Math.random,
-    private readonly outputRedactor: OutputRedactor = new CredentialOutputRedactor()) {
+    private readonly outputRedactor: OutputRedactor = new CredentialOutputRedactor(),
+    private readonly seedsCeo = false) {
     this.state = state;
   }
 
@@ -1198,7 +1208,7 @@ export class RoomController {
     maxAutomaticMeetingFollowUps = DEFAULT_MAX_AUTOMATIC_MEETING_FOLLOWUPS,
     maxTaskHistory = DEFAULT_MAX_TASK_HISTORY,
     randomCharacterDefinition = Math.random, manualProviderStartup = false,
-    outputRedactor: OutputRedactor = new CredentialOutputRedactor()): Promise<RoomController> {
+    outputRedactor: OutputRedactor = new CredentialOutputRedactor(), seedsCeo = false): Promise<RoomController> {
     if (!Number.isInteger(maxAutomaticMeetingFollowUps) || maxAutomaticMeetingFollowUps < 1 ||
       maxAutomaticMeetingFollowUps > MAX_CONFIGURED_AUTOMATIC_MEETING_FOLLOWUPS) {
       throw new Error(`Automatic team task limit must be an integer from 1 to ${MAX_CONFIGURED_AUTOMATIC_MEETING_FOLLOWUPS}.`);
@@ -1335,8 +1345,9 @@ export class RoomController {
       throw new Error("Saved active worker provisioning exceeds the office-wide limit; state was not changed.");
     }
     const room = new RoomController(adapter, store, state, worktreeRoot, repositories, verifyPr,
-      state.teamConcurrency, maxTaskHistory, randomCharacterDefinition, outputRedactor);
-    room.startupRestorationPaused = manualProviderStartup && state.agents.some(agent => !agent.archived);
+      state.teamConcurrency, maxTaskHistory, randomCharacterDefinition, outputRedactor, seedsCeo);
+    room.startupRestorationPaused = manualProviderStartup &&
+      state.agents.some(agent => !agent.archived && !awaitingActivation(agent));
     room.state.connected = false;
     room.state.error = null;
     if (room.state.usage) room.state.usage.stale = true;
@@ -1620,6 +1631,11 @@ export class RoomController {
         !/^[0-9a-f-]{36}$/i.test(state.ceoAgentId) || !state.agents.some(agent => agent.id === state.ceoAgentId)) ||
       state.companyExperience === "ceo" && state.ceoAgentId === undefined) {
       throw new Error("Saved company experience or CEO identity is invalid; state was not changed.");
+    }
+    if (state.pendingCeo !== undefined && (!state.pendingCeo || !/^[0-9a-f-]{36}$/i.test(state.pendingCeo.id) ||
+      typeof state.pendingCeo.name !== "string" || !state.pendingCeo.name.trim() || state.pendingCeo.name.length > 80 ||
+      !Number.isFinite(state.pendingCeo.createdAt))) {
+      throw new Error("Saved pending CEO identity is invalid; state was not changed.");
     }
     // Shared by the saved task, meeting, and assignment integrity checks below.
     // The map is built after migrations so old persisted states have normalized arrays.
@@ -2474,6 +2490,7 @@ export class RoomController {
       }
       if (latest?.status === "running") throw new Error("Objective recovery left an active provider turn.");
     }
+    room.ensureCeo(room.state);
     await room.publish();
     return room;
   }
@@ -2514,6 +2531,116 @@ export class RoomController {
     else delete this.state.ceoAgentId;
     if (mode !== "ceo") this.state.companyProvisioningEnabled = false;
     await this.publish();
+  }
+
+  /**
+   * Keep exactly one CEO identity per office. Never touches an existing designation,
+   * never grants access, and never contacts a provider.
+   */
+  private ensureCeo(room: Room): void {
+    if (!this.seedsCeo) return;
+    if (room.ceoAgentId) {
+      delete room.pendingCeo;
+      return;
+    }
+    const personas = room.personas ??= [];
+    const names = new Set(personas.map(persona => persona.name));
+    const now = Date.now();
+    if (!room.pendingCeo) {
+      const id = randomUUID();
+      room.pendingCeo = { id, name: uniqueAgentName(id, names), createdAt: now };
+    }
+    const profile = room.modelProfiles?.find(item => item.id === room.defaultModelProfileId);
+    const deskIndex = this.availableDesk();
+    if (room.providerEntry === "required" || !profile || deskIndex === null ||
+      room.agents.filter(agent => !agent.archived).length >= MAX_AGENTS) return;
+    const { id } = room.pendingCeo;
+    let { name } = room.pendingCeo;
+    while (personas.some(persona => persona.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      names.add(name);
+      name = uniqueAgentName(id, names);
+    }
+    const used = new Set(room.agents.map(agent => agent.persona));
+    const active = new Set(room.agents.filter(agent => !agent.archived).map(agent => agent.persona));
+    const art = Array.from({ length: MAX_AGENTS }, (_, index) => index);
+    const persona = art.find(index => !used.has(index)) ?? art.find(index => !active.has(index))!;
+    const workspace = join(room.workspace, "agents", id);
+    const sessionId = `starting-${id}`;
+    const agent: Agent = { id, deskIndex, archived: false, workspace, workspaceKind: "scratch", workspaceReady: false,
+      createdAt: now, updatedAt: now, idleSince: now, sessionId, persona, name, personaId: id, assignmentId: id,
+      phase: "idle", sessionStartup: "deferred", sessionConnection: "paused", activity: "Not activated yet", messages: [] };
+    let appearanceId = characterAppearanceFor(persona).id;
+    let characterDefinitionId: string | undefined;
+    if (reservedAgentCharacterDefinitionIds(personas).size < SELECTABLE_AGENT_CHARACTER_DEFINITIONS.length) {
+      characterDefinitionId = chooseAvailableAgentCharacterDefinitionId(personas, this.randomCharacterDefinition);
+    } else if (appearanceId === "happymachines.coworker.copper") {
+      // A fully-reserved roster falls back to the shared coworker style, which Copper would turn into a reserved identity.
+      appearanceId = characterAppearanceFor(persona + 1).id;
+    }
+    const record: AgentPersona = { id, name, artId: persona, appearanceId,
+      ...(characterDefinitionId ? { characterDefinitionId } : {}),
+      createdAt: now, updatedAt: now, setupCompleted: true,
+      profile: { ...CEO_PROFILE, specialties: [], title: "", rank: "" }, memories: [],
+      // Office-wide sharing applies to coworkers the user adds; a seeded CEO starts without it.
+      repositoryPolicies: (room.projects ?? []).filter(project => project.sharedRead || project.sharedWrite)
+        .map(project => ({ fullName: project.repository.fullName, read: false, excluded: true })) };
+    room.agents.push(agent);
+    personas.push(record);
+    const ledger = room.resumes!;
+    const ordinal = ledger.nextOrdinal;
+    ledger.agents.push({ personaId: id, creationOrdinal: ordinal, roleChanges: [], completions: [] });
+    if (ordinal !== null) ledger.nextOrdinal = ordinal + 1;
+    (room.assignments ??= []).push({ id, personaId: id, sessionId, workspace, modelProfileId: profile.id,
+      modelProfile: structuredClone(profile), personaGuidance: personaGuidance(record),
+      startedAt: now, status: "active", messages: agent.messages });
+    room.ceoAgentId = id;
+    room.companyExperience = "ceo";
+    delete room.pendingCeo;
+  }
+
+  /** The only path that lets a seeded CEO contact its provider. */
+  async activateCeo(modelProfileId?: string): Promise<void> {
+    this.requireEnteredOffice();
+    if (this.shuttingDown) throw new Error("The local office is shutting down; try again after it restarts.");
+    const agent = this.state.agents.find(item => item.id === this.state.ceoAgentId && !item.archived);
+    if (!agent) throw new Error("Restore or appoint a CEO before activating.");
+    // Repeated or concurrent requests share the first activation.
+    if (!agent.sessionStartup || agent.sessionStartup === "starting") return;
+    if (this.lifecycle.has(agent.id)) return;
+    const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
+    if (!assignment) throw new Error("The CEO's model assignment is unavailable; nothing was changed.");
+    const profile = this.profile(modelProfileId ?? assignment.modelProfileId!);
+    sessionModel(profile);
+    this.lifecycle.add(agent.id);
+    const operation = (async () => {
+      try {
+        assignment.modelProfileId = profile.id;
+        assignment.modelProfile = structuredClone(profile);
+        agent.sessionStartup = "starting";
+        agent.sessionConnection = "starting";
+        agent.phase = "thinking";
+        agent.activity = "Starting your CEO's session";
+        agent.updatedAt = Date.now();
+        this.startupRestorationPaused = false;
+        await this.publish();
+        await this.startAgentSession(agent, profile);
+      } catch (error) {
+        agent.sessionStartup = "failed";
+        agent.sessionConnection = "failed";
+        agent.phase = "error";
+        agent.activity = this.redact(error);
+        agent.updatedAt = Date.now();
+        await this.publish();
+        throw error;
+      } finally {
+        this.lifecycle.delete(agent.id);
+      }
+      void this.dispatchQueuedPrompt(agent.id);
+      this.wakeQueuedTeamWork("CEO activated");
+    })();
+    this.startupOperations.add(operation);
+    try { await operation; }
+    finally { this.startupOperations.delete(operation); }
   }
 
   async setCompanyProvisioningEnabled(value: unknown): Promise<void> {
@@ -3247,7 +3374,7 @@ export class RoomController {
     if (forceProbe) {
       this.startupRestorationPaused = false;
       for (const agent of this.state.agents) {
-        if (agent.sessionConnection === "paused") agent.sessionConnection = "failed";
+        if (agent.sessionConnection === "paused" && !awaitingActivation(agent)) agent.sessionConnection = "failed";
       }
     }
     if (this.connecting) {
@@ -3283,7 +3410,7 @@ export class RoomController {
     // agent through its own assigned profile below. Keep the explicit
     // connection check for an empty office, where there is no agent profile to
     // exercise as part of restoration.
-    if (!pending.length && forceProbe && !this.state.agents.some(agent => agent.sessionStartup === "deferred")) {
+    if (!pending.length && forceProbe && !this.state.agents.some(agent => agent.sessionStartup === "deferred" && agent.provisioning)) {
       try {
         await this.adapter.probe(this.profile(this.state.defaultModelProfileId!));
         this.state.connected = true;
@@ -3398,6 +3525,7 @@ export class RoomController {
 
   private async performRetryAgent(agentId: string): Promise<void> {
     const agent = this.agent(agentId);
+    if (awaitingActivation(agent)) throw new Error("This CEO has not been activated. Activate them from their chat.");
     if (this.shuttingDown) throw new Error("The server is shutting down; reconnect was not started.");
     if (!this.automaticReconnects.has(agentId)) this.clearReconnect(agentId);
     if (agent.archived) throw new Error("Archived agents do not have a live connection to retry.");
@@ -3571,8 +3699,9 @@ export class RoomController {
       snapshot.defaultModelProfileId = selected.id;
       snapshot.providerEntry = "complete";
       for (const agent of snapshot.agents) {
-        if (agent.sessionConnection === "paused") agent.sessionConnection = "failed";
+        if (agent.sessionConnection === "paused" && !awaitingActivation(agent)) agent.sessionConnection = "failed";
       }
+      this.ensureCeo(snapshot);
       await this.saveProviderEntrySnapshot(snapshot);
       this.startupRestorationPaused = false;
     });
@@ -3590,6 +3719,7 @@ export class RoomController {
       throw new Error("Office entry could not be confirmed. Restart to check the saved state before trying again.", { cause: error });
     }
     Object.assign(this.state, snapshot);
+    if (!snapshot.pendingCeo) delete this.state.pendingCeo;
     for (const listener of this.listeners) {
       try { listener(snapshot); }
       catch (error) { console.error("Room update subscriber failed after state was saved:", error); }
@@ -3616,7 +3746,7 @@ export class RoomController {
   async disconnectProviderAccount(engine: "chatgpt-plan" | "claude-code" | "github-copilot", connectionId: string): Promise<void> {
     const affected: Agent[] = [];
     for (const agent of this.state.agents) {
-      if (agent.archived) continue;
+      if (agent.archived || awaitingActivation(agent)) continue;
       const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
       if (assignment?.modelProfile?.engine === engine && assignment.modelProfile.connectionId === connectionId) affected.push(agent);
     }
@@ -4458,7 +4588,7 @@ export class RoomController {
     }
     const activeIds = new Set(this.state.agents.filter(candidate => candidate.id !== agent.id && !candidate.archived &&
       !upstreamManagers.has(candidate.id) && !replacedHandoffOwners.has(candidate.id) &&
-      teamAllowsDelegationTo(team, candidate.id) &&
+      teamAllowsDelegationTo(team, candidate.id) && !awaitingActivation(candidate) &&
       this.persona(candidate.personaId!).setupCompleted && !!candidate.assignmentId &&
       this.state.assignments!.some(assignment => assignment.id === candidate.assignmentId &&
         assignment.personaId === candidate.id && assignment.status === "active") &&
@@ -4736,7 +4866,7 @@ export class RoomController {
         this.state.meetings?.find(meeting => meeting.id === task.sourceMeetingId));
       const availableTeam = this.state.agents.filter(agent => agent.id !== source.id && !agent.archived &&
         !replacedHandoffOwners.has(agent.id) && teamAllowsDelegationTo(team, agent.id) &&
-        this.persona(agent.personaId!).setupCompleted && !!assignmentFor(agent) &&
+        !awaitingActivation(agent) && this.persona(agent.personaId!).setupCompleted && !!assignmentFor(agent) &&
         (!repository || this.canRead(agent, repository)))
         .sort((left, right) => (left.deskIndex ?? Number.MAX_SAFE_INTEGER) - (right.deskIndex ?? Number.MAX_SAFE_INTEGER) ||
           (left.name ?? "").localeCompare(right.name ?? ""));
@@ -7407,7 +7537,7 @@ export class RoomController {
           `Waiting for ${dependencyName ?? "a prerequisite task"} to finish first.`);
       }
       const canStart = agent && !agent.archived && agent.phase === "idle" &&
-        (this.sessions.has(owner.agentId) || agent.sessionStartup === "deferred") &&
+        (this.sessions.has(owner.agentId) || agent.sessionStartup === "deferred" && !!agent.provisioning) &&
         !this.lifecycle.has(owner.agentId) &&
         !agent.review && !agent.accessRequest && !this.dispatchingMeetingFollowUps.has(owner.agentId);
       if (failedDependency || changesRequestedDependency || !dependenciesReady) continue;
@@ -7515,7 +7645,7 @@ export class RoomController {
     if (this.shuttingDown || this.dispatchingMeetingFollowUps.has(agentId)) return;
     const agent = this.state.agents.find(item => item.id === agentId);
     if (!this.meetingOwnerHasCurrentAssignment(agent, owner) || agent.phase !== "idle" ||
-      !this.sessions.has(agentId) && agent.sessionStartup !== "deferred" ||
+      !this.sessions.has(agentId) && !(agent.sessionStartup === "deferred" && agent.provisioning) ||
       this.lifecycle.has(agentId) || agent.review || agent.accessRequest ||
       this.nextUserPrompt(agent) || this.delegationOwnerWait(meeting, owner) || this.meetingRepositoryWait(meeting, agent, owner) ||
       this.delegationManagerRepositoryWait(meeting, owner) ||
@@ -8118,6 +8248,7 @@ export class RoomController {
         agent.activity = "Archived; conversation and SDK session preserved";
         agent.updatedAt = Date.now();
         recordRoleChanges(this.state.resumes!, before, resumeRoles(this.state.agents, this.state.personas!), agent.updatedAt);
+        this.ensureCeo(this.state);
         this.interruptMeetings(agentId);
         if (this.state.usage) this.state.usage.stale = true;
         await this.publish(false, true);
@@ -8155,12 +8286,12 @@ export class RoomController {
       // Failed first-session setup leaves a persona without a provider session.
       // Let restore complete that setup while the persona remains archived;
       // the normal resume path intentionally rejects archived agents.
-      const session = await this.resumeAgent(agent, undefined, true);
+      const session = awaitingActivation(agent) ? undefined : await this.resumeAgent(agent, undefined, true);
       if (this.availableDesk(target) !== target) {
         this.unsubscribers.get(agentId)?.();
         this.unsubscribers.delete(agentId);
         if (this.sessions.get(agentId) === session) this.sessions.delete(agentId);
-        await session.disconnect();
+        await session?.disconnect();
         // startAgentSession may have created and persisted a provider session
         // before another action claimed the requested desk. Keep that identity
         // so the next restore resumes it instead of creating a second session.
@@ -8172,7 +8303,7 @@ export class RoomController {
           this.unsubscribers.get(agentId)?.();
           this.unsubscribers.delete(agentId);
           if (this.sessions.get(agentId) === session) this.sessions.delete(agentId);
-          await session.disconnect();
+          await session?.disconnect();
           await this.publish(false, true);
           throw new Error("Selected desk is no longer empty. Choose another desk.");
         }
@@ -8181,12 +8312,12 @@ export class RoomController {
         agent.archived = false;
         agent.archivedAt = undefined;
         agent.phase = "idle";
-        agent.activity = "Ready to chat";
+        agent.activity = session ? "Ready to chat" : "Not activated yet";
         agent.updatedAt = Date.now();
         recordRoleChanges(this.state.resumes!, before, resumeRoles(this.state.agents, this.state.personas!), agent.updatedAt);
         agent.idleSince = agent.updatedAt;
         if (this.state.usage) this.state.usage.stale = true;
-        if (this.sessions.get(agentId) !== session) this.attach(agentId, session);
+        if (session && this.sessions.get(agentId) !== session) this.attach(agentId, session);
         await this.publish(false, true);
       });
     } finally {
@@ -8207,7 +8338,7 @@ export class RoomController {
       this.unsubscribers.get(agentId)?.();
       this.unsubscribers.delete(agentId);
       this.sessions.delete(agentId);
-      if (retention === "delete-sdk") {
+      if (retention === "delete-sdk" && !awaitingActivation(agent)) {
         try {
           const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId)!;
           await this.adapter.deleteSession(agent.sessionId,
@@ -8228,6 +8359,12 @@ export class RoomController {
         const before = resumeRoles(this.state.agents, this.state.personas!);
         this.state.agents.splice(this.state.agents.indexOf(agent), 1);
         recordRoleChanges(this.state.resumes!, before, resumeRoles(this.state.agents, this.state.personas!), Date.now());
+        if (this.state.ceoAgentId === agentId) {
+          delete this.state.ceoAgentId;
+          this.state.companyExperience = "legacy";
+          this.state.companyProvisioningEnabled = false;
+        }
+        this.ensureCeo(this.state);
         this.interruptMeetings(agentId);
         if (this.state.usage) this.state.usage.stale = true;
         await this.publish(false, true);
@@ -8897,6 +9034,7 @@ export class RoomController {
     // A client may retry after losing the response while the original turn is
     // still running, or after the agent has since become unavailable. Returning
     // the saved result is safe because the request ID and original intent match.
+    if (awaitingActivation(agent)) throw new Error("Activate your CEO before sending a message.");
     if (agent.sessionStartup) throw new Error(agent.sessionStartup === "starting"
       ? "This agent is still starting its first session. Try again in a moment."
       : "This agent could not start its first session. Retry the connection before sending a message.");
@@ -9324,7 +9462,7 @@ export class RoomController {
         .filter(teammate => teammate.id !== agent.id && !teammate.archived && !upstreamManagers.has(teammate.id) &&
           !replacedHandoffOwners.has(teammate.id) &&
           teamAllowsDelegationTo(activeTeam, teammate.id) &&
-          this.persona(teammate.personaId!).setupCompleted && !!teammate.assignmentId &&
+          !awaitingActivation(teammate) && this.persona(teammate.personaId!).setupCompleted && !!teammate.assignmentId &&
           this.state.assignments!.some(assignment => assignment.id === teammate.assignmentId &&
             assignment.personaId === teammate.id && assignment.status === "active") &&
           (!delegationRepository || this.canRead(teammate, delegationRepository)))

@@ -130,6 +130,8 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
         viewport.width === 1280 ? "happymachines.office" : null);
       assert.equal(await page.getByRole("navigation", { name: "Campus zones" }).count(), 0);
       assert.equal(await page.getByRole("button", { name: "Campus overview" }).count(), 0);
+      assert.equal(await page.locator(".top-stats button").count(), 1);
+      await page.getByRole("button", { name: /^Chat with your CEO, / }).click();
       await page.getByRole("button", { name: "Close conversation" }).click();
       const activation = await page.evaluate(({ eventName, resultName }) => new Promise<unknown>(resolve => {
         window.addEventListener(resultName, event => resolve((event as CustomEvent).detail), { once: true });
@@ -144,7 +146,6 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       assert.equal(await page.locator(".world-canvas").getAttribute("aria-label"), "Island view of Living Company");
       await page.getByRole("button", { name: "Open navigation" }).click();
       await page.getByRole("tab", { name: "Settings", exact: true }).click();
-      await page.getByRole("combobox", { name: "Company experience" }).waitFor();
       await page.getByRole("combobox", { name: "Designated CEO" }).waitFor();
       assert.equal(await page.getByRole("combobox", { name: "Office world" }).count(), 0);
       assert.equal(await page.getByRole("button", { name: "Open room workbench" }).count(), 0);
