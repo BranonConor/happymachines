@@ -7,6 +7,7 @@ import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
 import { WorkerAttention } from "./worker-attention";
 import { ceoTaskAttention } from "./ceo-task-attention";
+import { advanceCeoStroll, createCeoStroll, type CeoStroll } from "./ceo-stroll";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
 import { COMPANY_CAPABILITIES, COMPANY_DEPARTMENTS, inferredOrganizationProfile,
   type CompanyCapability, type DepartmentId } from "../../shared/company-organization";
@@ -1447,6 +1448,10 @@ function LiveOffice() {
     let projectedOfficeHours: boolean | null = null;
     let world: World | undefined;
     let previousCampusSlots = new Map<string, number>();
+    let ceoStroll: CeoStroll | undefined;
+    let strollSlot: number | undefined;
+    let strollIdle = false;
+    let strollAllowed = false;
     let disposed = false;
     let worldFailureReported = false;
     let contextLost = false;
@@ -1522,6 +1527,26 @@ function LiveOffice() {
           reducedMotion: reducedMotionQuery.matches,
           sceneVisible,
         });
+        const ceo = snapshot.agents.find(agent => agent.id === snapshot.ceoAgentId && !agent.archived);
+        const ceoWorkstation = ceo && workstations.find(workstation => workstation.actor?.key === ceo.sessionId);
+        strollSlot = activeEnvironment.id === LIVING_COMPANY_ID ? ceoWorkstation?.slot : undefined;
+        if (strollSlot !== undefined && ceo) {
+          if (ceoStroll?.identity !== ceo.id) ceoStroll = createCeoStroll(ceo.id);
+          const intent = activity.get(strollSlot);
+          strollIdle = ceo.phase === "idle" && !ceoWorkstation?.actor?.meetingTurn &&
+            !snapshot.tasks?.some(task => task.agentId === ceo.id && task.status === "running");
+          strollAllowed = sceneVisible && !reducedMotionQuery.matches && snapshot.connected &&
+            intent?.presence === "waiting" && intent.workstationNotice !== "review" &&
+            ceo.sessionConnection !== "paused" && ceo.sessionConnection !== "failed" &&
+            ceo.sessionConnection !== "starting" && ceo.sessionStartup !== "failed" &&
+            !ceo.providerReconnect && !ceo.review && !ceo.accessRequest &&
+            !snapshot.queuedPrompts?.some(item => item.agentId === ceo.id) &&
+            !ceoTaskAttention(snapshot).length && !snapshot.agents.some(agent => !agent.archived && agent.id !== ceo.id &&
+              (agent.review || agent.accessRequest || agent.phase === "error" || agent.sessionConnection === "paused"));
+        } else {
+          ceoStroll = undefined;
+          strollIdle = strollAllowed = false;
+        }
         scene.visualResidents = workstations.flatMap(workstation => workstation.actor ? [{
           slot: workstation.slot,
           identity: workstation.actor.key,
@@ -1681,7 +1706,14 @@ function LiveOffice() {
         while (accumulator >= STEP) {
           captureWorldPositions();
           if (!worldFailureReported && !contextLost) {
-            try { moveLiveWorldAgents(scene, STEP); }
+            try {
+              const agent = strollSlot === undefined ? undefined : scene.agents[strollSlot];
+              const handled = agent && ceoStroll && advanceCeoStroll(ceoStroll, agent, activeEnvironment, STEP, {
+                idle: strollIdle,
+                allowed: strollAllowed && !selectedRef.current,
+              });
+              moveLiveWorldAgents(scene, STEP, handled ? strollSlot : undefined);
+            }
             catch (error) { failWorldPresentation(error); }
           }
           accumulator -= STEP;

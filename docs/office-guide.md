@@ -21,6 +21,11 @@ Coworkers occupy up to 16 desks as work is delegated. The scene shows their
 activity, but clicking a coworker or a desk no longer opens a management panel.
 Ask the CEO for work and follow teammate updates in the CEO conversation.
 
+On the Living Company island, an available CEO may stroll between department
+entrances and pause to check in. The stroll stops for conversation, work,
+attention, reduced motion, or a hidden tab. It is visual only: it does not
+start work, contact a provider, or change saved state.
+
 Idle coworkers leave the office at **5 PM** and return at **8 AM** in the
 browser's current local timezone, including daylight-saving changes. Active
 work and handoff turns remain visible after hours; new work brings a coworker

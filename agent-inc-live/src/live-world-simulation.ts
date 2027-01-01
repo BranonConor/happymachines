@@ -292,8 +292,9 @@ export function reconcileLiveWorldScene(
 }
 
 /** Advance only the visual position of live-office characters. */
-export function moveLiveWorldAgents(scene: LiveWorldSceneState, delta: number): void {
+export function moveLiveWorldAgents(scene: LiveWorldSceneState, delta: number, excludedSlot?: number): void {
   for (const id of scene.activeAgentSlots ?? []) {
+    if (id === excludedSlot) continue;
     const agent = scene.agents[id];
     if (!agent) continue;
     const waypoint = agent.route[0] ?? agent.target;
