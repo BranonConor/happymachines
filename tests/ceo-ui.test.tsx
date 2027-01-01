@@ -93,6 +93,8 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       await page.keyboard.press("Enter");
       const panel = page.locator("#system-panel");
       await panel.getByRole("textbox", { name: "Message" }).waitFor();
+      assert.equal(await panel.locator(".chat-back").count(), 0);
+      assert.equal(await panel.getByRole("button", { name: "Close conversation" }).count(), 1);
       assert.equal(await panel.getByRole("button", { name: "Activate CEO" }).count(), 0);
       assert.equal(await panel.getByRole("button", { name: "Reconnect agent" }).count(), 0);
       assert.deepEqual(posts.filter(item => item.path !== "/api/usage"), [], "opening the chat changes nothing");

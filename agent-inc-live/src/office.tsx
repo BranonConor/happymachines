@@ -4774,7 +4774,7 @@ function LiveOffice() {
           <div className="activity-panel-main">
           <div className="activity-header">
             <div className="activity-title-row">
-              {selectedAgent ? <IconButton ref={setupOpen || settingsOpen ? agentDetailBack : undefined}
+              {selectedAgent && (!selectedIsCeo || setupOpen || settingsOpen) ? <IconButton ref={setupOpen || settingsOpen ? agentDetailBack : undefined}
                 type="button" className="chat-back"
                 title={returnManager && !setupOpen && !settingsOpen ? `Back to ${agentName(sdkRoom, returnManager)}` : undefined}
                 onClick={setupOpen && selectedPersona?.setupCompleted === false ? backToActivity :
@@ -4785,12 +4785,12 @@ function LiveOffice() {
                   setupOpen || settingsOpen ? "Back to conversation" :
                     focusedHandoff ? "Back to handoff" :
                       returnManager ? `Back to ${agentName(sdkRoom, returnManager)}` : "Back to agents"}><ArrowLeftIcon aria-hidden="true" /></IconButton> :
-                tab === "meetings" && focusedHandoff ? <IconButton type="button" className="chat-back"
+                !selectedAgent && tab === "meetings" && focusedHandoff ? <IconButton type="button" className="chat-back"
                   aria-label={handoffManager ? `Back to ${agentName(sdkRoom, handoffManager)}’s team update` : "Back to agents"}
                   onClick={() => {
                     if (handoffManager) selectActor(handoffManager.sessionId, { openTeamUpdate: true });
                     else backToActivity();
-                  }}><ArrowLeftIcon aria-hidden="true" /></IconButton> : (tab === "store" || newHireOpen) &&
+                  }}><ArrowLeftIcon aria-hidden="true" /></IconButton> : !selectedAgent && (tab === "store" || newHireOpen) &&
                 <IconButton ref={storeBack} type="button" className="chat-back"
                   onClick={() => { if (newHireOpen) { setNewHireOpen(false); setActionError(""); } else backToOverview(); }}
                   aria-label={newHireOpen ? "Back to agents" : "Back to Overview"}><ArrowLeftIcon aria-hidden="true" /></IconButton>}
