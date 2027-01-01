@@ -1,18 +1,14 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
 import { newObjective } from "../shared/hackathon.js";
 import type { Room } from "../server/types.js";
 import { openManageAgents } from "./open-team.js";
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
-
 test("objective controls show durable stops and require human evidence at normal and narrow widths", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
     entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
@@ -39,7 +35,7 @@ test("objective controls show durable stops and require human evidence at normal
       status: "running", createdAt: now, updatedAt: now, runIds: ["task"], activeRunId: "task", objective }],
   };
   const requests: { action: string; evidence?: string; workItemId: string; taskId?: string }[] = [];
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     for (const width of [1200, 390]) {
       objective.status = "running";

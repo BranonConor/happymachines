@@ -1,16 +1,14 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import { type Page } from "playwright-core";
 import { build } from "vite";
 import { RoomController } from "../server/room.js";
 import type { Store } from "../server/storage.js";
 import type { Adapter, LiveSession, Room } from "../server/types.js";
-
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
 async function fixtureOffice() {
   let saved: Room = { workspace: "/dedicated", agents: [], connected: false, error: null, revision: 0 };
@@ -41,10 +39,10 @@ async function assertUncovered(page: Page, selector: string) {
 }
 
 test("the top-right control opens the automatically started CEO chat; coworkers have no prompt entry", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 360_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 360_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-ceo-ui-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
     for (const viewport of [{ width: 1280, height: 850 }, { width: 390, height: 780 }, { width: 320, height: 720 }]) {

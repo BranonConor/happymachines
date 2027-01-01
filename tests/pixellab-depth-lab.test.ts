@@ -1,15 +1,15 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 
 const output=process.env.HM_DEPTH_LAB_OUTPUT,source=process.env.HM_DEPTH_LAB_SOURCE;
-const chrome=process.platform==="darwin"?"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":chromium.executablePath();
+
 test("generated cluster renders, orbits and supports synthetic pointer selection",{
-  skip:!output||!source?"Set HM_DEPTH_LAB_OUTPUT and HM_DEPTH_LAB_SOURCE":!existsSync(chrome)&&"Chromium required",timeout:180_000,
+  skip:!output||!source?"Set HM_DEPTH_LAB_OUTPUT and HM_DEPTH_LAB_SOURCE":!isTestBrowserAvailable&&"Chromium required",timeout:180_000,
 },async()=>{
   assert.ok(output&&source);const root=resolve(output);assert.deepEqual(await readdir(root),[]);
   await build({configFile:false,publicDir:false,logLevel:"silent",base:"./",
@@ -19,7 +19,7 @@ test("generated cluster renders, orbits and supports synthetic pointer selection
   await copyFile("tests/fixtures/campus-world-experiment/review-assets/landscape-13.png",join(pageRoot,"landscape-13.png"));
   for(const name of ["south","south-west","west","north-west","north","north-east","east","south-east"])
     await copyFile(join(source,`${name}.png`),join(pageRoot,`${name}.png`));
-  const browser=await chromium.launch({executablePath:chrome,headless:true});
+  const browser=await launchTestBrowser();
   try{
     const context=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:"reduce"});
     const errors:string[]=[],blocked:string[]=[];

@@ -1,3 +1,4 @@
+import { launchTestBrowser } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -8,7 +9,6 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { COPILOT_PROFILE } from "../server/providers.js";
 import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, type RepositorySource } from "../server/github-repositories.js";
@@ -333,9 +333,7 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
     }
     assert.ok(secondReadyState.agents.some(agent => agent.id === secondAgentId && agent.sessionConnection === "ready"));
 
-    const chrome = process.platform === "darwin"
-      ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
-    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const browser = await launchTestBrowser();
     const browserErrors: string[] = [];
     try {
       const firstContext = await browser.newContext();
@@ -407,7 +405,7 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
     };
     await createCoworker(3, "Synthetic Gamma");
     await createCoworker(4, "Synthetic Delta");
-    const companyBrowser = await chromium.launch({ executablePath: chrome, headless: true });
+    const companyBrowser = await launchTestBrowser();
     const companyBrowserErrors: string[] = [];
     try {
       const companyContext = await companyBrowser.newContext();
@@ -688,9 +686,8 @@ esac
     });
     await post("/api/company-experience", { mode: "ceo", ceoAgentId: manager.id });
     const goal = `fixture-ceo:delivery:prod-e2e for an isolated production review in ${repoFullName}.`;
-    const chrome = process.platform === "darwin"
-      ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+
+    browser = await launchTestBrowser();
     const context = await browser.newContext();
     const page = await context.newPage();
     page.on("request", request => {

@@ -1,10 +1,9 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { livingCampusDraft } from "./fixtures/living-campus-draft";
 import { routeThroughEnvironment } from "../agent-inc/game/live-layout";
@@ -32,15 +31,15 @@ test("the provisional west stem clears existing floor obstacles at a hypothetica
 });
 
 const evidence = process.env.HM_CAMPUS_LANDMARK_STUDY;
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
+
 test("isolated campus-coordinate study measures sampled actor visibility", {
   skip: !evidence ? "Set HM_CAMPUS_LANDMARK_STUDY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required",
+    !isTestBrowserAvailable && "A local Chromium installation is required",
   timeout: 240_000,
 }, async () => {
   assert.ok(evidence);
   const output = await mkdtemp(join(tmpdir(), "campus-landmark-study-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/campus-landmark-study.html" } } });

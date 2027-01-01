@@ -1,20 +1,16 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { ACTIVE_ENVIRONMENT_KEY, ACTIVATE_ENVIRONMENT_KEY, ENVIRONMENT_ACTIVATION_EVENT, ENVIRONMENT_ACTIVATION_RESULT_EVENT } from "../agent-inc/game/environment-catalog-keys";
 import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
-
 test("actual HUD mounts the island and selects real fixture identities on desktop and mobile", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "living-company-ui-"));
   const island = loadEnvironmentPacks([{
@@ -70,7 +66,7 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
     },
   }], build: { outDir: output, emptyOutDir: true } });
   assert.ok(instrumented);
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
       const page = await browser.newPage({ viewport, reducedMotion: "reduce" });

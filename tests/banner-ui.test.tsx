@@ -1,14 +1,11 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build, type Rollup } from "vite";
 
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
-
 test("banner variants remain readable and independently operable in a scrollable stack", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
   const built = await build({ configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": JSON.stringify("production") }, build: {
     write: false, cssCodeSplit: false, minify: false,
@@ -18,7 +15,7 @@ test("banner variants remain readable and independently operable in a scrollable
   const js = outputs.find(item => item.type === "chunk");
   const css = outputs.find(item => item.type === "asset" && item.fileName.endsWith(".css"));
   assert.ok(js && css);
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     for (const width of [320, 1280]) {
       for (const theme of ["light", "dark"]) {

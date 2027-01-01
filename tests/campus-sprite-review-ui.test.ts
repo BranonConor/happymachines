@@ -1,9 +1,9 @@
+import { launchTestBrowser } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 
 test("review-only campus trees and approved desk fit appear in the isolated sprite showcase", {
@@ -13,8 +13,7 @@ test("review-only campus trees and approved desk fit appear in the isolated spri
   const evidence = process.env.HM_CAMPUS_SPRITE_REVIEW;
   assert.ok(evidence, "HM_CAMPUS_SPRITE_REVIEW must name an evidence directory");
   const output = await mkdtemp(join(tmpdir(), "campus-sprite-review-"));
-  const browser = await chromium.launch({ executablePath: process.platform === "darwin"
-    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath(), headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/campus-sprite-review.html" } } });

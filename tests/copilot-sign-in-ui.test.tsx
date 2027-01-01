@@ -1,19 +1,16 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
-
 test("Copilot entry keeps the selector clean and uses a copyable cancellable device modal before automatic entry", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
 }, async t => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-copilot-entry-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
     t.diagnostic("Fixture build ready");

@@ -1,18 +1,17 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { execFileSync } from "node:child_process";
 
 const output = process.env.HM_WORLD_EXPERIMENT_OUTPUT;
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
 test("isolated world renders and controls work without provider or production imports", {
   skip: !output ? "Set HM_WORLD_EXPERIMENT_OUTPUT to a dedicated empty output directory" :
-    !existsSync(chrome) && "A local Chromium installation is required",
+    !isTestBrowserAvailable && "A local Chromium installation is required",
   timeout: 300_000,
 }, async () => {
   assert.ok(output);
@@ -32,7 +31,7 @@ test("isolated world renders and controls work without provider or production im
   for (const index of [0, 1, 2, 3, 9, 13]) {
     await copyFile(`tests/fixtures/campus-world-experiment/review-assets/landscape-${index}.png`, join(pageRoot, `landscape-${index}.png`));
   }
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   let testFailure: unknown;
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });

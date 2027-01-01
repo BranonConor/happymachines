@@ -1,8 +1,8 @@
+import { launchTestBrowser } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
 import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-keys";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 
@@ -31,9 +31,6 @@ declare global {
     }[] } }>;
   }
 }
-
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
 for (const campusMode of [false, true]) test(
   `visual time preview changes the ${campusMode ? "campus" : "office"} scene without changing actor work`, {
@@ -146,8 +143,7 @@ for (const campusMode of [false, true]) test(
   }])[0] : undefined;
   const hardware = process.env.HM_APARTMENT_HARDWARE === "1";
   if (hardware) assert.ok(existsSync("dist/assets"), "build the production styles before hardware profiling");
-  const browser = await chromium.launch({ executablePath: chrome, headless: !hardware,
-    args: hardware ? ["--enable-gpu"] : [] });
+  const browser = await launchTestBrowser({ args: hardware ? ["--enable-gpu"] : [] });
   try {
     for (const { width, colorScheme } of [
       { width: 1280, colorScheme: "light" as const }, { width: 390, colorScheme: "dark" as const },

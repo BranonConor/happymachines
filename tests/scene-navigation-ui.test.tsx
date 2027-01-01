@@ -1,15 +1,10 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
-
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
-
 test("scene navigation focuses agents and restores camera follow after a pan", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
     entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
@@ -30,7 +25,7 @@ test("scene navigation focuses agents and restores camera follow after a pan", {
     }],
     assignments: [], progression: [], projects: [], meetings: [], worktrees: [],
   };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
       const context = await browser.newContext({ viewport, reducedMotion: "reduce" });

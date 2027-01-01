@@ -1,14 +1,10 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
-
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
-
 test("resident headshots share work without changing authored or fallback pixels", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({ stdin: { resolveDir: process.cwd(), sourcefile: "resident-fixture.tsx",
     loader: "tsx", contents: `
@@ -45,7 +41,7 @@ test("resident headshots share work without changing authored or fallback pixels
       };
     ` }, bundle: true, write: false, platform: "browser", format: "iife",
     define: { "process.env.NODE_ENV": '"production"' } });
-  const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ["--disable-gpu"] });
+  const browser = await launchTestBrowser({ args: ["--disable-gpu"] });
   try {
     const page = await browser.newPage();
     let blockArt = true;

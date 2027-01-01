@@ -58,3 +58,10 @@ For asset-only changes, use the pixel-art skill and `npm run world:validate`.
 Run typecheck, build, full suite and browser checks when the scope warrants them.
 Use browser verification for authorized, specific visual or interaction work.
 Record any intentionally omitted or unavailable verification in the handoff.
+
+Browser tests use Playwright's headless Chromium shell, not the installed Chrome
+application. Install the matching shell with
+`npm exec -- playwright-core install --only-shell chromium` if it is missing.
+Set `HM_TEST_BROWSER_EXECUTABLE` only when intentionally using another headless
+Chromium executable. Hardware-profile fixtures still run headlessly; do not
+treat their results as equivalent to a headful GPU benchmark.

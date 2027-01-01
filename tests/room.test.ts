@@ -1,12 +1,11 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { RoomController } from "../server/room.js";
 import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content.js";
@@ -9964,10 +9963,9 @@ esac
     try {
   const output = join(root, "browser-dist");
   await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
-  const chrome = process.platform === "darwin"
-    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
-  assert.ok(existsSync(chrome), "The isolated browser test requires a local Chromium installation.");
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+
+  assert.ok(isTestBrowserAvailable, "The isolated browser test requires a local Chromium installation.");
+  const browser = await launchTestBrowser();
   const browserErrors: string[] = [];
   const browserRequests: string[] = [];
   const publishCalls: string[] = [];

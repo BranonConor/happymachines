@@ -1,9 +1,9 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { flagCell, flagGeometry } from "./fixtures/terrain-material-lab/kit";
 import { bankGeometry, inset, polygonArea, stoneLayout } from "./fixtures/terrain-material-lab/family";
@@ -55,9 +55,9 @@ test("flag geometry is deterministic, bounded and rejects invalid dimensions",()
 });
 
 const output=process.env.HM_TERRAIN_LAB_OUTPUT;
-const chrome=process.platform==="darwin"?"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":chromium.executablePath();
+
 test("material comparison renders both methods at desktop and mobile in both lights",{
-  skip:!output?"Set HM_TERRAIN_LAB_OUTPUT to an empty dedicated directory":!existsSync(chrome)&&"Chromium required",timeout:180_000,
+  skip:!output?"Set HM_TERRAIN_LAB_OUTPUT to an empty dedicated directory":!isTestBrowserAvailable&&"Chromium required",timeout:180_000,
 },async()=>{
   assert.ok(output);
   const root=resolve(output);assert.deepEqual(await readdir(root),[]);
@@ -68,7 +68,7 @@ test("material comparison renders both methods at desktop and mobile in both lig
   for(const n of [0,2,3,9,13]) await copyFile(`tests/fixtures/campus-world-experiment/review-assets/landscape-${n}.png`,join(pageRoot,`landscape-${n}.png`));
   for(const name of ["family-stone-a","family-stone-b","family-wall","family-fern","family-flower","family-shrub"])
     await copyFile(join("tests/fixtures/terrain-material-lab/review-assets",`${name}.png`),join(pageRoot,`${name}.png`));
-  const browser=await chromium.launch({executablePath:chrome,headless:true});
+  const browser=await launchTestBrowser();
   try{
     const context=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:"reduce"});
     const errors:string[]=[],blocked:string[]=[];

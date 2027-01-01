@@ -1,14 +1,11 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
 import { UPGRADES } from "../server/progression.js";
 import { openManageAgents } from "./open-team.js";
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
 const fixtureStyles = () => (existsSync("dist/assets")
   ? readdirSync("dist/assets").filter(path => path.endsWith(".css")).map(path => `dist/assets/${path}`)
   : ["agent-inc/app/styles.css", "agent-inc-live/live.css", "agent-inc-live/sdk-chat.css",
@@ -38,7 +35,7 @@ async function checkDeskChooser() {
       assignments: [], progression: [], projects: [], meetings: [], worktrees: [],
     };
     const requests: string[] = [];
-    const browser = await chromium.launch({ executablePath: chrome, headless: true });
+    const browser = await launchTestBrowser();
     try {
       const context = await browser.newContext({ viewport: { width: 320, height: 700 } });
       const page = await context.newPage();
@@ -135,11 +132,11 @@ async function checkDeskChooser() {
 }
 
 test("mobile keyboard desk chooser selects seats, confirms swaps, and restores explicitly", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, checkDeskChooser);
 
 test("character picker shows reserved identities and preserves the current appearance", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
     entryPoints: ["agent-inc-live/src/office.tsx"],
@@ -170,7 +167,7 @@ test("character picker shows reserved identities and preserves the current appea
     }],
     progression: [], projects: [], meetings: [], worktrees: [],
   };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 740 } });
     const page = await context.newPage();
@@ -222,7 +219,7 @@ test("character picker shows reserved identities and preserves the current appea
 });
 
 test("Store drilldown, purchase, agent portraits and overlay copy remain usable", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
     entryPoints: ["agent-inc-live/src/office.tsx"],
@@ -271,7 +268,7 @@ test("Store drilldown, purchase, agent portraits and overlay copy remain usable"
       sharedRead: true, sharedWrite: true,
     }], meetings: [], worktrees: [],
   };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     for (const width of [390, 320, 900]) {
       const fixture = structuredClone(room);
@@ -513,7 +510,7 @@ test("Store drilldown, purchase, agent portraits and overlay copy remain usable"
 });
 
 test("closing combined team changes returns to the manager's Team update with their chat draft", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
     entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
@@ -550,8 +547,7 @@ test("closing combined team changes returns to the manager's Team update with th
         createdAt: now, commit: "d".repeat(40) },
     }],
   };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true,
-    args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
+  const browser = await launchTestBrowser({ args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     const errors: string[] = [];
@@ -598,7 +594,7 @@ test("closing combined team changes returns to the manager's Team update with th
 });
 
 test("organization chart supports editing delegation teams", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
     entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
@@ -622,8 +618,7 @@ test("organization chart supports editing delegation teams", {
   };
   const savedTeams: unknown[] = [];
   let failNextSave = true;
-  const browser = await chromium.launch({ executablePath: chrome, headless: true,
-    args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
+  const browser = await launchTestBrowser({ args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     const errors: string[] = [];
@@ -730,7 +725,7 @@ test("organization chart supports editing delegation teams", {
 });
 
 test("conversations do not offer manual team planning", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
     entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
@@ -765,8 +760,7 @@ test("conversations do not offer manual team planning", {
     assignments: [], progression: [], projects: [], meetings: [], worktrees: [], tasks: [task],
   };
   const manualRequests: string[] = [];
-  const browser = await chromium.launch({ executablePath: chrome, headless: true,
-    args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
+  const browser = await launchTestBrowser({ args: ["--unsafely-treat-insecure-origin-as-secure=http://office.test"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     page.on("request", request => {

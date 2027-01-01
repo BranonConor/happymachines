@@ -1,8 +1,8 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
 import type { Room } from "../server/types.js";
 import { openManageAgents } from "./open-team.js";
 
@@ -15,12 +15,8 @@ declare global {
   }
 }
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
-
 test("organization distinguishes interruption, empty and recovered snapshots", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({ entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
     platform: "browser", format: "iife", loader: { ".css": "empty" },
@@ -40,7 +36,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] },
     { id: "blair", name: "Blair", artId: 1, createdAt: now, updatedAt: now, setupCompleted: true,
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] }] };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     for (const width of [320, 390, 900]) for (const colorScheme of ["light", "dark"] as const) {
       const reducedMotion = colorScheme === "light";
@@ -535,7 +531,7 @@ test("organization distinguishes interruption, empty and recovered snapshots", {
 });
 
 test("CEO provisioning settings disclose bounded opt-in and persist the choice accessibly", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({ entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
     platform: "browser", format: "iife", loader: { ".css": "empty" },
@@ -550,7 +546,7 @@ test("CEO provisioning settings disclose bounded opt-in and persist the choice a
     personas: [{ id: "ceo", name: "Avery", artId: 0, createdAt: now, updatedAt: now, setupCompleted: true,
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] }],
     assignments: [], progression: [], projects: [], worktrees: [], meetings: [] };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark",
       reducedMotion: "reduce", hasTouch: true });

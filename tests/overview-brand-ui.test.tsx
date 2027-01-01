@@ -1,16 +1,12 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium, type Locator, type Page } from "playwright-core";
+import { type Locator, type Page } from "playwright-core";
 import { build } from "vite";
 import { openManageAgents, openNavigation } from "./open-team.js";
-
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
 
 const readDrawerMotion = (locator: Locator) => locator.evaluate(element => {
   const style = getComputedStyle(element);
@@ -51,11 +47,11 @@ const assertVisibleFocus = async (page: Page, target: Locator, expectedText: str
 };
 
 test("Overview anchor uses production theme CSS and preserves accessible states", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
   timeout: 120_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-overview-brand-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
     const fixture = {

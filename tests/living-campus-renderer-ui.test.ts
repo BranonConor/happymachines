@@ -1,15 +1,12 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { type Browser, type BrowserContext, type Page } from "playwright-core";
 import { build } from "vite";
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
 const evidence = process.env.HM_CAMPUS_STAGE_DIRECTORY;
 const proposalEvidence = process.env.HM_CAMPUS_PROPOSAL_DIRECTORY;
 const transitionEvidence = process.env.HM_CAMPUS_TRANSITION_DIRECTORY;
@@ -53,7 +50,7 @@ async function clickSyntheticWorker(page: Page, slot = 5) {
 
 test("isolated tree review compares grounded candidate and samples a safe route", {
   skip: !treeReviewEvidence ? "Set HM_CAMPUS_TREE_REVIEW_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
 }, async () => {
   assert.ok(treeReviewEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-tree-review-"));
@@ -71,7 +68,7 @@ test("isolated tree review compares grounded candidate and samples a safe route"
       } }],
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
     assert.ok(injected);
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -110,7 +107,7 @@ test("isolated tree review compares grounded candidate and samples a safe route"
 
 test("actual campus draft renders occupied and walking with optional isolated review overlay", {
   skip: !actualDraftEvidence ? "Set HM_CAMPUS_ACTUAL_DRAFT_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 240_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 240_000,
 }, async () => {
   assert.ok(actualDraftEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-actual-court-"));
@@ -128,7 +125,7 @@ test("actual campus draft renders occupied and walking with optional isolated re
       } }],
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
     assert.ok(injected);
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -162,7 +159,7 @@ test("actual campus draft renders occupied and walking with optional isolated re
 
 test("isolated instrumented createWorld compares review candidates without changing room content", {
   skip: !candidateCourtEvidence ? "Set HM_CAMPUS_CANDIDATE_COURT_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 300_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 300_000,
 }, async () => {
   assert.ok(candidateCourtEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-review-only-world-"));
@@ -180,7 +177,7 @@ test("isolated instrumented createWorld compares review candidates without chang
       } }],
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
     assert.ok(injected);
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -261,7 +258,7 @@ test("isolated instrumented createWorld compares review candidates without chang
 
 test("engineering court study renders occupied and walking synthetic views", {
   skip: !courtStudyEvidence ? "Set HM_CAMPUS_COURT_STUDY_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
 }, async () => {
   assert.ok(courtStudyEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-court-study-"));
@@ -269,7 +266,7 @@ test("engineering court study renders occupied and walking synthetic views", {
   try {
     await build({ configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -300,7 +297,7 @@ test("engineering court study renders occupied and walking synthetic views", {
 
 test("open court trial renders occupied and walking synthetic campus views", {
   skip: !openCourtEvidence ? "Set HM_CAMPUS_OPEN_COURT_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
 }, async () => {
   assert.ok(openCourtEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-open-court-"));
@@ -308,7 +305,7 @@ test("open court trial renders occupied and walking synthetic campus views", {
   try {
     await build({ configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -341,7 +338,7 @@ test("open court trial renders occupied and walking synthetic campus views", {
 
 test("grounded marker alternative renders and picks a synthetic actor after art replacement", {
   skip: !groundedEvidence ? "Set HM_CAMPUS_GROUNDED_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
   assert.ok(groundedEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-grounded-markers-"));
@@ -351,7 +348,7 @@ test("grounded marker alternative renders and picks a synthetic actor after art 
       configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
     });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -382,7 +379,7 @@ test("grounded marker alternative renders and picks a synthetic actor after art 
 
 test("actual campus rear transition renders with synthetic occupied and walking views", {
   skip: !transitionEvidence ? "Set HM_CAMPUS_TRANSITION_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 240_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 240_000,
 }, async () => {
   assert.ok(transitionEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-transition-"));
@@ -392,7 +389,7 @@ test("actual campus rear transition renders with synthetic occupied and walking 
       configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
     });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -461,7 +458,7 @@ test("actual campus rear transition renders with synthetic occupied and walking 
 
 test("isolated spatial proposals render occupied day and evening views", {
   skip: !proposalEvidence ? "Set HM_CAMPUS_PROPOSAL_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
 }, async () => {
   assert.ok(proposalEvidence);
   const output = await mkdtemp(join(tmpdir(), "happymachines-spatial-proposals-"));
@@ -471,7 +468,7 @@ test("isolated spatial proposals render occupied day and evening views", {
       configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
     });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -512,7 +509,7 @@ test("isolated spatial proposals render occupied day and evening views", {
 });
 
 test("engineering zone focus fits occupied desk anchors across resize without changing worker focus", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-zone-focus-"));
   let browser: Browser | undefined;
@@ -521,7 +518,7 @@ test("engineering zone focus fits occupied desk anchors across resize without ch
       configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
     });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -579,7 +576,7 @@ test("engineering zone focus fits occupied desk anchors across resize without ch
 });
 
 test("manual input interrupts a spatial zone transition without camera drift", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-zone-interrupt-"));
   let browser: Browser | undefined;
@@ -588,7 +585,7 @@ test("manual input interrupts a spatial zone transition without camera drift", {
       configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
     });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
     await installRoutes(context, output);
     const page = await context.newPage();
@@ -632,7 +629,7 @@ test("manual input interrupts a spatial zone transition without camera drift", {
 
 test("isolated production renderer captures a synthetic actor and fixed lighting views", {
   skip: !evidence ? "Set HM_CAMPUS_STAGE_DIRECTORY to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required",
+    !isTestBrowserAvailable && "A local Chromium installation is required",
   timeout: 180_000,
 }, async () => {
   assert.ok(evidence);
@@ -643,7 +640,7 @@ test("isolated production renderer captures a synthetic actor and fixed lighting
       configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
     });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -721,7 +718,7 @@ test("isolated production renderer captures a synthetic actor and fixed lighting
 });
 
 test("manual camera input interrupts a return from agent focus", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-camera-audit-"));
   let browser: Browser | undefined;
@@ -730,7 +727,7 @@ test("manual camera input interrupts a return from agent focus", {
       configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } },
     });
-    browser = await chromium.launch({ executablePath: chrome, headless: true });
+    browser = await launchTestBrowser();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await installRoutes(context, output);
     const page = await context.newPage();

@@ -1,21 +1,16 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
 import { inspectEnvironmentPackManifest } from "../agent-inc/game/environment-packs";
 import { openManageAgents } from "./open-team.js";
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
-
 test("production office remains interactive across drawers and a 16-agent night transition", {
-  skip: process.env.HM_OFFICE_HARDWARE_STRESS !== "1" || !existsSync(chrome),
+  skip: process.env.HM_OFFICE_HARDWARE_STRESS !== "1" || !isTestBrowserAvailable,
   timeout: 180_000,
 }, async t => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-office-stress-"));
@@ -47,7 +42,7 @@ test("production office remains interactive across drawers and a 16-agent night 
     })),
     assignments: [], progression: [], projects: [], meetings: [], tasks: [], worktrees: [],
   };
-  const browser = await chromium.launch({ executablePath: chrome, headless: false, args: ["--enable-gpu"] });
+  const browser = await launchTestBrowser({ args: ["--enable-gpu"] });
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference" });
     const page = await context.newPage();

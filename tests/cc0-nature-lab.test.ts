@@ -1,15 +1,15 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 
 const output=process.env.HM_NATURE_LAB_OUTPUT,source=process.env.HM_NATURE_LAB_SOURCE;
-const chrome=process.platform==="darwin"?"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":chromium.executablePath();
+
 test("CC0 3D sample renders, orbits and switches treatments without external requests",{
-  skip:!output||!source?"Set HM_NATURE_LAB_OUTPUT and HM_NATURE_LAB_SOURCE":!existsSync(chrome)&&"Chromium required",timeout:180_000,
+  skip:!output||!source?"Set HM_NATURE_LAB_OUTPUT and HM_NATURE_LAB_SOURCE":!isTestBrowserAvailable&&"Chromium required",timeout:180_000,
 },async()=>{
   assert.ok(output&&source);const root=resolve(output);assert.deepEqual(await readdir(root),[]);
   await build({configFile:false,publicDir:false,logLevel:"silent",base:"./",
@@ -18,7 +18,7 @@ test("CC0 3D sample renders, orbits and switches treatments without external req
   await copyFile("public/assets/hd2d/happymachines-assets/characters/agent-idle-front-01.png",join(pageRoot,"actor.png"));
   for(const name of ["tree_oak","rock_largeA","rock_largeD","plant_bushDetailed","grass_leafsLarge","flower_purpleA","cliff_steps_rock","cliff_top_rock"])
     await copyFile(join(source,`${name}.glb`),join(pageRoot,`${name}.glb`));
-  const browser=await chromium.launch({executablePath:chrome,headless:true});
+  const browser=await launchTestBrowser();
   try{
     const context=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:"reduce"});
     const errors:string[]=[],blocked:string[]=[];

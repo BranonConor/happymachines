@@ -1,13 +1,10 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
-
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
 function contrast(first: string, second: string) {
   const luminance = (color: string) => {
@@ -24,10 +21,10 @@ function contrast(first: string, second: string) {
 }
 
 test("fresh entry is keyboard accessible and does not request model catalogs before action", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-entry-ui-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
     for (const width of [320, 1280]) {
@@ -222,10 +219,10 @@ test("fresh entry is keyboard accessible and does not request model catalogs bef
 });
 
 test("verified ChatGPT completion resolves the account and catalog before entry", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-entry-journey-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
     for (const scenario of ["single", "multiple", "empty", "catalog-error", "ineligible", "cancel-reselect"] as const) {
@@ -330,10 +327,10 @@ test("verified ChatGPT completion resolves the account and catalog before entry"
 });
 
 test("profile sign-out returns to login and the same click opens a native provider popup", {
-        skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 120_000,
+        skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
       }, async () => {
         const output = await mkdtemp(join(tmpdir(), "happymachines-account-ui-"));
-        const browser = await chromium.launch({ executablePath: chrome, headless: true });
+        const browser = await launchTestBrowser();
         try {
           await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
           for (const width of [320, 1280]) {

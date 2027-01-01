@@ -1,10 +1,9 @@
+import { launchTestBrowser } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import type { AgentTaskEvent, Room } from "../server/types";
 import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-keys";
@@ -15,9 +14,6 @@ import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-chara
 import { livingCampusDraft } from "./fixtures/living-campus-draft";
 import { openManageAgents } from "./open-team.js";
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
 const hardwareProfile = process.env.HM_CAMPUS_HARDWARE_PROFILE === "1";
 const screenshotDirectory = process.env.HM_CAMPUS_SCREENSHOT_DIRECTORY ?? tmpdir();
 
@@ -149,8 +145,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         events: [lifecycleEvent("worker-completed", "task.completed", "Completed", 6)] }],
     } },
   ];
-  const browser = await chromium.launch({ executablePath: chrome, headless: !hardwareProfile,
-    args: hardwareProfile ? ["--enable-gpu"] : [] });
+  const browser = await launchTestBrowser({ args: hardwareProfile ? ["--enable-gpu"] : [] });
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
       const context = await browser.newContext({

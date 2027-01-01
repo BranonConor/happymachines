@@ -1,17 +1,13 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
 import type { Room } from "../server/types.js";
 import { openManageAgents } from "./open-team.js";
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
-
 test("accepted handoff history is optional and keyboard accessible", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({ entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
     platform: "browser", format: "iife", loader: { ".css": "empty" },
@@ -34,7 +30,7 @@ test("accepted handoff history is optional and keyboard accessible", {
         taskId: "task", assignmentId: "assignment", status: "completed", outcome: { completedAt: now,
           review: { decision: "accepted", criteria: [], note: "Checked the guide", updatedAt: now, stale: false } } }] }],
   };
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     for (const width of [390, 900]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });

@@ -1,10 +1,9 @@
+import { launchTestBrowser } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
@@ -12,9 +11,6 @@ import { ACTIVE_ENVIRONMENT_KEY } from "../agent-inc/game/environment-catalog-ke
 import { approvedSpriteAssetById, approvedSpriteUrl } from "../agent-inc/game/asset-registry";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
 import characterIds from "./fixtures/company-campus-character-ids.json";
-
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
 test("company campus maps real identities through picking, focus and streamed changes", {
   skip: "The legacy campus is no longer a selectable live office; Living Company coverage replaces this journey.", timeout: 180_000,
@@ -70,7 +66,7 @@ test("company campus maps real identities through picking, focus and streamed ch
     },
   }], build: { outDir: output, emptyOutDir: true } });
   assert.ok(instrumented);
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 740 }]) {
       const page = await browser.newPage({ viewport, reducedMotion: "reduce" });

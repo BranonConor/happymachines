@@ -1,11 +1,10 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import * as THREE from "three";
 import { approvedSpriteAssetById, ENVIRONMENT_ASSET_REGISTRY, loadApprovedSpriteManifest, loadApprovedSpriteTexture } from "../agent-inc/game/asset-registry";
@@ -77,15 +76,15 @@ test("shared lighting preserves the previous world rig calculations", () => {
 });
 
 const evidence = process.env.HM_CAMPUS_ASSET_FIT;
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
+
 test("isolated asset fit evidence uses the shared world lighting and camera", {
   skip: !evidence ? "Set HM_CAMPUS_ASSET_FIT to an existing evidence directory" :
-    !existsSync(chrome) && "A local Chromium installation is required",
+    !isTestBrowserAvailable && "A local Chromium installation is required",
   timeout: 120_000,
 }, async () => {
   assert.ok(evidence);
   const output = await mkdtemp(join(tmpdir(), "campus-fit-review-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/campus-asset-fit.html" } } });

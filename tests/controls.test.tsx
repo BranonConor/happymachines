@@ -1,10 +1,10 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
 import { Disclosure, SelectField, Toggle } from "../agent-inc-live/src/controls.js";
 
 test("select retains its controlled value, accessible name and form input", () => {
@@ -40,12 +40,8 @@ test("switch and disclosure expose controlled state and native form value", () =
   assert.match(markup, /data-open=""[^>]*class="ui-disclosure-panel">Details/);
 });
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
-
 test("keyboard selection, switch state, disclosure, portal and reduced motion", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required for browser interaction",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required for browser interaction",
 }, async () => {
   const bundle = await build({
     stdin: {
@@ -85,7 +81,7 @@ test("keyboard selection, switch state, disclosure, portal and reduced motion", 
     bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
   });
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     const page = await browser.newPage();
     await page.setContent('<div class="live-shell"><div id="fixture"></div></div>');

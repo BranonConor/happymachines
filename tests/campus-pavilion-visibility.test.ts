@@ -1,13 +1,12 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import { type Page } from "playwright-core";
 import { build } from "vite";
 
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 const evidence = process.env.HM_PAVILION_VISIBILITY_DIRECTORY;
 
 async function actorPixels(page: Page, index: number, save?: string) {
@@ -44,10 +43,10 @@ async function actorPixels(page: Page, index: number, save?: string) {
 
 test("isolated pavilion route samples compare actor visibility with and without eaves", {
   skip: !evidence ? "Set HM_PAVILION_VISIBILITY_DIRECTORY for renderer evidence" :
-    !existsSync(chrome) && "A local Chromium installation is required", timeout: 240_000,
+    !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 240_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "campus-pavilion-visibility-"));
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     await build({ configFile: false, logLevel: "silent", publicDir: "public",
       build: { outDir: output, emptyOutDir: true, rollupOptions: { input: "tests/fixtures/living-campus-stage.html" } } });

@@ -1,16 +1,16 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 
 const output = process.env.HM_MATERIAL_COURTYARD_OUTPUT;
-const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
+
 test("standalone material courtyard renders synthetic controls without external traffic", {
-  skip: !output ? "Set HM_MATERIAL_COURTYARD_OUTPUT to an empty dedicated directory" : !existsSync(chrome) && "Chromium required",
+  skip: !output ? "Set HM_MATERIAL_COURTYARD_OUTPUT to an empty dedicated directory" : !isTestBrowserAvailable && "Chromium required",
   timeout: 180_000,
 }, async () => {
   assert.ok(output);
@@ -26,7 +26,7 @@ test("standalone material courtyard renders synthetic controls without external 
   const art=join(root,"art");
   execFileSync(process.execPath,[".local/tools/pxl/bin/pxl.js","build","art-src/campus-world-materials.px.js","--out",art,"--no-preview"],{stdio:"pipe"});
   for(const n of ["world-stone","world-roof","world-timber"]) await copyFile(join(art,"sprites",`${n}.png`),join(pageRoot,`${n}.png`));
-  const browser=await chromium.launch({executablePath:chrome,headless:true});
+  const browser=await launchTestBrowser();
   try {
     const context=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:"reduce"});
     const blocked:string[]=[], errors:string[]=[];

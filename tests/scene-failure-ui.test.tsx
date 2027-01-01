@@ -1,18 +1,14 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
 import { newObjective } from "../shared/hackathon.js";
 import type { Room } from "../server/types.js";
 import { openNavigation } from "./open-team.js";
 
-const chrome = process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : chromium.executablePath();
-
 test("a renderer failure leaves synthetic task updates and controls available", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required",
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({
     entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
@@ -39,7 +35,7 @@ test("a renderer failure leaves synthetic task updates and controls available", 
   };
   const original = structuredClone(fixture);
   const requests: string[] = [];
-  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  const browser = await launchTestBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     const errors: string[] = [];

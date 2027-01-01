@@ -1,9 +1,9 @@
+import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { placement,viewSector } from "./fixtures/layered-plant-lab/placement";
 
@@ -20,9 +20,9 @@ test("visual bounds anchor and viewing hysteresis are stable",()=>{
 });
 
 const output=process.env.HM_LAYERED_LAB_OUTPUT,source=process.env.HM_LAYERED_LAB_SOURCE;
-const chrome=process.platform==="darwin"?"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":chromium.executablePath();
+
 test("layered generated art, actual alpha occlusion, orbit and selection",{
-  skip:!output||!source?"Set HM_LAYERED_LAB_OUTPUT and HM_LAYERED_LAB_SOURCE":!existsSync(chrome)&&"Chromium required",timeout:180_000,
+  skip:!output||!source?"Set HM_LAYERED_LAB_OUTPUT and HM_LAYERED_LAB_SOURCE":!isTestBrowserAvailable&&"Chromium required",timeout:180_000,
 },async()=>{
   assert.ok(output&&source);const root=resolve(output);assert.deepEqual(await readdir(root),[]);
   await build({configFile:false,publicDir:false,logLevel:"silent",base:"./",
@@ -32,7 +32,7 @@ test("layered generated art, actual alpha occlusion, orbit and selection",{
   for(const n of [0,2,3,9])await copyFile(`tests/fixtures/campus-world-experiment/review-assets/landscape-${n}.png`,join(pageRoot,`landscape-${n}.png`));
   for(const name of ["south","south-west","west","north-west","north","north-east","east","south-east"])
     await copyFile(join(source,`${name}.png`),join(pageRoot,`${name}.png`));
-  const browser=await chromium.launch({executablePath:chrome,headless:true});
+  const browser=await launchTestBrowser();
   try{
     const context=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:"reduce"});
     const errors:string[]=[],blocked:string[]=[];

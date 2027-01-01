@@ -1,3 +1,4 @@
+import { launchTestBrowser } from "./test-browser.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -7,7 +8,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { build } from "vite";
 import { COPILOT_PROFILE } from "../server/providers.js";
 import { RoomController } from "../server/room.js";
@@ -83,9 +83,7 @@ test("isolated production catalog response and fallback retain usable room optio
       });
     });
     const origin = `http://127.0.0.1:${port}`;
-    const browser = await chromium.launch({ headless: true, args: ["--disable-gpu"],
-      executablePath: process.platform === "darwin" ?
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath() });
+    const browser = await launchTestBrowser({ args: ["--disable-gpu"] });
     try {
       for (const mode of ["production", "fallback", "no-worker", "invalid-runtime"] as const) {
         const fallback = mode === "fallback";
