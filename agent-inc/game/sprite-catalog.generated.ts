@@ -902,6 +902,24 @@ export const SPRITE_CATALOG = [
     }
   },
   {
+    "id": "ceo-star-review-01",
+    "file": "candidates/vfx/ceo-star-review-01.png",
+    "width": 15,
+    "height": 15,
+    "category": "vfx",
+    "status": "review candidate; not approved for scene use",
+    "source": "pxl",
+    "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
+    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "sha256": "fd9f0bac153084a24583db80c25aa8674f9561b898fdac7ca52fac12c21c2e95",
+    "provenance": {
+      "tool": "pxl",
+      "parameters": "15x15, binary alpha, pxl c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; source art-src/ceo-star.px.js; lint clean",
+      "prompt": "A small golden pixel star to identify the CEO, neutral palette, transparent background, no baked glow or shadow.",
+      "createdAt": "2027-01-01T16:08:04.779Z"
+    }
+  },
+  {
     "id": "chair-back-01",
     "file": "furniture/chair-back-01.png",
     "width": 53,
