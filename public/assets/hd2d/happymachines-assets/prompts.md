@@ -199,9 +199,9 @@ Tool: `pxl` code-as-art DSL, source commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797af
 
 Exact art brief: Small, cheerful pixel-art completion pop for a cozy agent office: a compact green circular badge with a pale check mark, short warm wood-colored rays, transparent background. Crisp pixel clusters, tinted charcoal outline, palette sampled from approved workstation and task assets. Designed to sit above an agent when a task completes. No text, no cast shadow, no halo, no baked lighting.
 
-## CEO star — review candidate
+## CEO star — approved CEO location marker
 
-Use case: a location marker above the CEO. This candidate is not yet scene-eligible.
+Use case: a location marker above the CEO. Approved by the user for scene use on 2027-01-01; center pivot (7, 7).
 
 Tool: `pxl` commit `c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e`; source `art-src/ceo-star.px.js`. Authored 2027-01-01. Built at 15 × 15 pixels using `pxl build --only ceo-star`, linted clean and losslessly expanded to RGBA with `scripts/pxl-png-to-rgba.mjs`. Binary alpha; SHA-256 is recorded in the manifest. No generation credits were used.
 

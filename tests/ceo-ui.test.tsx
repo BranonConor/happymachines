@@ -42,7 +42,7 @@ async function assertUncovered(page: Page, selector: string) {
 }
 
 test("the top-right control opens the automatically started CEO chat; coworkers have no prompt entry", {
-  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
+  skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 360_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-ceo-ui-"));
   const browser = await chromium.launch({ executablePath: chrome, headless: true });
@@ -85,10 +85,32 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
       const button = page.getByRole("button", { name: `Chat with your CEO, ${ceo.name}`, exact: true });
       await button.waitFor();
+      const marker = page.getByRole("button", { name: `Chat with CEO ${ceo.name} in the office` });
+      await marker.waitFor({ state: "visible", timeout: 20_000 });
+      assert.equal(await page.locator(".ceo-location-marker").count(), 1);
+      assert.deepEqual(await marker.locator("img").evaluate((image: HTMLImageElement) => ({
+        loaded: image.complete && image.naturalWidth === 15 && image.naturalHeight === 15,
+        width: image.getBoundingClientRect().width,
+        animation: getComputedStyle(image).animationName,
+      })), { loaded: true, width: 30, animation: "none" });
       assert.equal(await page.locator(".top-stats button").count(), 1);
       for (const selector of [".navigation-toggle", ".theme-toggle", ".ceo-chat-button"]) await assertUncovered(page, selector);
       assert.equal(await page.locator("#system-panel").isVisible(), false, "the office is not covered until asked");
       await shot("hud");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      assert.equal(await marker.locator("img").evaluate(image => getComputedStyle(image).animationName), "ceo-marker-float");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      if (process.env.CEO_SCREENSHOTS) {
+        await page.getByRole("button", { name: /Office time settings/ }).click();
+        const clock = page.getByRole("slider", { name: "Time of day" });
+        await clock.focus();
+        await clock.press("End");
+        for (let i = 0; i < 3; i++) await clock.press("ArrowLeft");
+        assert.equal(await clock.getAttribute("aria-valuetext"), "22:00");
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(500);
+        await shot("star-night");
+      }
 
       await button.focus();
       await page.keyboard.press("Enter");
@@ -159,6 +181,10 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
 
       await panel.getByRole("button", { name: "Close conversation" }).click();
       await page.waitForFunction(() => document.activeElement?.classList.contains("ceo-chat-button"));
+      await marker.click();
+      await panel.getByRole("textbox", { name: "Message" }).waitFor();
+      assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
+      await panel.getByRole("button", { name: "Close conversation" }).click();
       await openManageAgents(page);
       await panel.getByRole("button", { name: /Open Riley conversation/ }).click();
       await panel.getByRole("note").filter({ hasText: "New messages go through" }).waitFor();

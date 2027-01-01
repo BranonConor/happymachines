@@ -844,6 +844,7 @@ function LiveOffice() {
   const timeSettingsOpenRef = useRef(false);
   const projectedAgentPositions = useRef(new WeakMap<HTMLDivElement, { x: number; y: number }>());
   const agentFocusTargets = useRef(new Map<number, HTMLDivElement>());
+  const ceoMarkerRef = useRef<HTMLButtonElement>(null);
   const agentDetailBack = useRef<HTMLButtonElement>(null);
   const chatOptionsButton = useRef<HTMLButtonElement>(null);
   const restoreChatScroll = useRef<number | null>(null);
@@ -1791,6 +1792,7 @@ function LiveOffice() {
       worldRef.current = null;
       clearSceneOverlays();
       for (const target of agentFocusTargets.current.values()) target.hidden = true;
+      if (ceoMarkerRef.current) ceoMarkerRef.current.hidden = true;
       try { failedWorld?.dispose(); }
       catch { /* Keep live agent controls available if renderer cleanup fails. */ }
       sceneHost.querySelector(":scope > .world-canvas")?.remove();
@@ -1804,6 +1806,7 @@ function LiveOffice() {
       contextLost = true;
       clearSceneOverlays();
       for (const target of agentFocusTargets.current.values()) target.hidden = true;
+      if (ceoMarkerRef.current) ceoMarkerRef.current.hidden = true;
       refreshVisibleHandoff();
       setSceneAvailability("context-lost");
     };
@@ -2095,6 +2098,15 @@ function LiveOffice() {
                 }
               }
             });
+            const marker = ceoMarkerRef.current;
+            if (marker) {
+              const position = world.projectAgentHead(Number(marker.dataset.agentDesk));
+              marker.hidden = !position;
+              if (position) {
+                marker.style.left = `${position.x}px`;
+                marker.style.top = `${position.y}px`;
+              }
+            }
           } catch (error) {
             failWorldPresentation(error);
           }
@@ -4478,6 +4490,13 @@ function LiveOffice() {
                   onClick={() => selectActor(agent.sessionId)} />
               </div>;
             })}
+            {activeCeo && sceneSlotFor(activeCeo) !== undefined && <button type="button" ref={ceoMarkerRef}
+              hidden className="ceo-location-marker" data-agent-desk={sceneSlotFor(activeCeo)}
+              aria-label={`Chat with CEO ${agentName(sdkRoom, activeCeo)} in the office`}
+              onPointerDown={event => event.stopPropagation()}
+              onClick={event => { event.stopPropagation(); selectActor(activeCeo.sessionId); }}>
+              <img src="/assets/hd2d/happymachines-assets/candidates/vfx/ceo-star-review-01.png" alt="" />
+            </button>}
           </div>
         </section>
         <DrawerContent id="system-panel" container={drawerPortalContainer}

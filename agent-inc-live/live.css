@@ -53,6 +53,37 @@
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
+.live-shell .ceo-location-marker {
+  position: absolute;
+  z-index: 7;
+  width: 44px;
+  height: 44px;
+  padding: 7px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transform: translate(-50%, calc(-100% - 2px));
+}
+.live-shell .ceo-location-marker[hidden] { display: none; }
+.live-shell .ceo-location-marker:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.live-shell .ceo-location-marker img {
+  display: block;
+  width: 30px;
+  height: 30px;
+  image-rendering: pixelated;
+  animation: ceo-marker-float 2.8s steps(3, end) infinite;
+}
+@keyframes ceo-marker-float {
+  0%, 100% { transform: translateY(0); filter: brightness(1); }
+  50% { transform: translateY(-3px); filter: brightness(1.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-shell .ceo-location-marker img { animation: none; }
+}
 .live-shell .world-host.context-lost::after { content: none; }
 .live-shell .identity, .live-shell .top-stats {
   box-sizing: border-box;

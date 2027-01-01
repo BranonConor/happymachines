@@ -6839,9 +6839,9 @@
       "height": 15,
       "rgba": true,
       "kind": "sprite",
-      "status": "review candidate; not approved for scene use",
-      "sceneEligible": false,
-      "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+      "status": "approved for CEO location marker",
+      "sceneEligible": true,
+      "anchorConvention": "Top-left pixel origin; centered on the approved visual-effect pivot.",
       "source": "pxl",
       "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
       "sha256": "fd9f0bac153084a24583db80c25aa8674f9561b898fdac7ca52fac12c21c2e95",
@@ -6850,7 +6850,12 @@
         "parameters": "15x15, binary alpha, pxl c1bea5c20e8ed6c0dadaf59a9a1dee3797afce8e; source art-src/ceo-star.px.js; lint clean",
         "prompt": "A small golden pixel star to identify the CEO, neutral palette, transparent background, no baked glow or shadow.",
         "createdAt": "2027-01-01T16:08:04.779Z"
-      }
+      },
+      "anchorPixels": [
+        7,
+        7
+      ],
+      "sceneBehavior": "ceo-location-marker"
     }
   ],
   "qa": {

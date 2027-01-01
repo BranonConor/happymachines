@@ -730,6 +730,7 @@ export type World = {
   setLivingCompanyIdentity: (index: number, identity: string) => Promise<void>;
   projectDesk: (index: number) => { x: number; y: number } | null;
   projectAgent: (index: number) => { x: number; y: number } | null;
+  projectAgentHead: (index: number) => { x: number; y: number } | null;
   projectWorldPoint: (x: number, y: number, z: number) => { x: number; y: number } | null;
   dispose: () => void;
 };
@@ -3082,6 +3083,13 @@ export function createWorld(host: HTMLElement, simulation: WorldSceneState,
       const model = agentMeshes[index];
       return agent && model?.group.visible && agent.x < 50 ?
         projectPoint(model.group.position.x, livingCompany ? model.group.position.y + .7 : 1.15, model.group.position.z) : null;
+    },
+    projectAgentHead(index) {
+      const agent = simulation.agents[index];
+      const model = agentMeshes[index];
+      if (!agent || !model?.group.visible || !model.figure.visible || agent.x >= 50) return null;
+      const head = model.figure.localToWorld(spriteFootPosition.set(0, model.figure.geometry.parameters.height / 2, 0));
+      return projectPoint(head.x, head.y, head.z);
     },
     projectWorldPoint: projectPoint,
     render(elapsed: number, previewOffset: number, alpha: number, advanced: boolean, darkTheme = false) {

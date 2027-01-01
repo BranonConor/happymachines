@@ -17,7 +17,7 @@ export async function approveSpriteCandidate({ id, anchorPixels, manifestFile = 
       anchorPixels.some(value => typeof value !== "number" || !Number.isFinite(value))) {
     throw new Error("Choose the ground-contact anchor as two pixel coordinates, such as --anchor 21,60.");
   }
-  if (sceneBehavior !== undefined && sceneBehavior !== "live-completion-notice") {
+  if (sceneBehavior !== undefined && !["live-completion-notice", "ceo-location-marker"].includes(sceneBehavior)) {
     throw new Error(`Unsupported sprite scene behavior: ${String(sceneBehavior)}.`);
   }
 
@@ -45,11 +45,11 @@ export async function approveSpriteCandidate({ id, anchorPixels, manifestFile = 
     if (asset.category === "characters" || asset.kind === "spritesheet" || asset.sceneBehavior) {
       throw new Error("Character sheets and behavior-bound sprites need their dedicated review flow; only generic room art can use this approval command.");
     }
-    if (asset.category === "vfx" && sceneBehavior !== "live-completion-notice") {
+    if (asset.category === "vfx" && !sceneBehavior) {
       throw new Error("VFX candidates need an explicit supported scene behavior before approval.");
     }
-    if (sceneBehavior === "live-completion-notice" && asset.category !== "vfx") {
-      throw new Error("The live completion notice behavior is only for reviewed VFX candidates.");
+    if (sceneBehavior && asset.category !== "vfx") {
+      throw new Error("Scene effect behaviors are only for reviewed VFX candidates.");
     }
     if (typeof asset.file !== "string" || !asset.file.startsWith("candidates/")) {
       throw new Error("Only imported candidate files can be approved by this command.");
@@ -69,9 +69,9 @@ export async function approveSpriteCandidate({ id, anchorPixels, manifestFile = 
     if (!width || !height || width !== asset.width || height !== asset.height) {
       throw new Error("Candidate image dimensions do not match its manifest entry.");
     }
-    if (sceneBehavior === "live-completion-notice" &&
+    if (sceneBehavior &&
         (anchorPixels[0] !== Math.floor(width / 2) || anchorPixels[1] !== Math.floor(height / 2))) {
-      throw new Error(`The live completion notice must use its center pivot (${Math.floor(width / 2)},${Math.floor(height / 2)}).`);
+      throw new Error(`The scene effect must use its center pivot (${Math.floor(width / 2)},${Math.floor(height / 2)}).`);
     }
     if (anchorPixels[0] < 0 || anchorPixels[0] > width || anchorPixels[1] < 0 || anchorPixels[1] > height) {
       throw new Error(`Anchor must stay inside the ${width}×${height} image.`);
@@ -80,7 +80,8 @@ export async function approveSpriteCandidate({ id, anchorPixels, manifestFile = 
     const approvedAsset = { ...asset, anchorPixels, anchorConvention: sceneBehavior
       ? "Top-left pixel origin; centered on the approved visual-effect pivot."
       : "Top-left pixel origin; anchor chosen during explicit candidate approval.",
-      status: sceneBehavior ? "approved for live task completion cue" : "approved for generic room placement",
+      status: sceneBehavior === "live-completion-notice" ? "approved for live task completion cue" :
+        sceneBehavior === "ceo-location-marker" ? "approved for CEO location marker" : "approved for generic room placement",
       sceneEligible: true, ...(sceneBehavior ? { sceneBehavior } : {}) };
     manifest.assets[index] = approvedAsset;
     await writeFile(nextManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { flag: "wx" });
@@ -118,7 +119,7 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
     process.stdout.write("Approve reviewed generic art or a supported shared scene effect. Character sheets remain on their dedicated review path.\n\n" +
-      "Usage: npm run world:asset-approve -- --id <candidate-id> --anchor <x,y> [--behavior live-completion-notice]\n");
+      "Usage: npm run world:asset-approve -- --id <candidate-id> --anchor <x,y> [--behavior live-completion-notice|ceo-location-marker]\n");
     return;
   }
   if (!options.id || !options.anchor) throw new Error("Both --id and --anchor are required.");

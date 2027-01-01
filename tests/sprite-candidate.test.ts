@@ -637,6 +637,9 @@ test("explicit sprite approval records a checked anchor and unlocks generic room
     const effect = await createSpriteCandidate({ sourcePath: sourcePng, id: "complete-pop-review",
       category: "vfx", tool: "pxl", parameters: "canvas=94x130", prompt: "Review a task completion mark.",
       manifestFile, assetDirectory: assets });
+    const marker = await createSpriteCandidate({ sourcePath: sourcePng, id: "ceo-marker-review",
+      category: "vfx", tool: "pxl", parameters: "canvas=94x130", prompt: "Review a CEO marker.",
+      manifestFile, assetDirectory: assets });
     await assert.rejects(approveSpriteCandidate({ id: candidate.id, anchorPixels: [95, 20], manifestFile,
       assetDirectory: assets, refreshCatalog: async () => undefined }), /inside the 94×130 image/);
     await assert.rejects(approveSpriteCandidate({ id: character.id, anchorPixels: [1, 1], manifestFile,
@@ -681,6 +684,15 @@ test("explicit sprite approval records a checked anchor and unlocks generic room
     const approvedEffect = effectCatalog.find(asset => asset.id === effect.id);
     assert.equal(approvedEffect?.sceneEligible, true);
     assert.equal(approvedEffect?.sceneBehavior, "live-completion-notice");
+    const approvedMarker = await approveSpriteCandidate({ id: marker.id, anchorPixels: [47, 65],
+      sceneBehavior: "ceo-location-marker", manifestFile, assetDirectory: assets,
+      refreshCatalog: async () => {
+        const generated = spawnSync(process.execPath, [path.join(scripts, "generate-sprite-catalog.mjs")],
+          { cwd: directory, encoding: "utf8" });
+        if (generated.status !== 0) throw new Error(generated.stderr || generated.stdout);
+      } });
+    assert.equal(approvedMarker.status, "approved for CEO location marker");
+    assert.equal(approvedMarker.sceneBehavior, "ceo-location-marker");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

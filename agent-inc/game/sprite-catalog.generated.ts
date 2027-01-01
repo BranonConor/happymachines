@@ -906,11 +906,17 @@ export const SPRITE_CATALOG = [
     "file": "candidates/vfx/ceo-star-review-01.png",
     "width": 15,
     "height": 15,
+    "anchorPixels": [
+      7,
+      7
+    ],
     "category": "vfx",
-    "status": "review candidate; not approved for scene use",
+    "status": "approved for CEO location marker",
     "source": "pxl",
     "method": "Original PNG copied unchanged by scripts/create-sprite-candidate.mjs",
-    "anchorConvention": "unset; choose and verify the ground-contact point before approval",
+    "anchorConvention": "Top-left pixel origin; centered on the approved visual-effect pivot.",
+    "sceneEligible": true,
+    "sceneBehavior": "ceo-location-marker",
     "sha256": "fd9f0bac153084a24583db80c25aa8674f9561b898fdac7ca52fac12c21c2e95",
     "provenance": {
       "tool": "pxl",
