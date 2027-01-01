@@ -6,6 +6,7 @@ import { CopilotSignIn } from "./copilot-sign-in";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
+import { WorkerAttention } from "./worker-attention";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
 import { COMPANY_CAPABILITIES, COMPANY_DEPARTMENTS, inferredOrganizationProfile,
   type CompanyCapability, type DepartmentId } from "../../shared/company-organization";
@@ -991,7 +992,8 @@ function LiveOffice() {
       const requestId = agent.review?.id ?? agent.accessRequest?.id;
       if (!orgModeRef.current && !agent.archived && requestId && !seenReviews.current.has(requestId)) {
         seenReviews.current.add(requestId);
-        selectActor(agent.sessionId);
+        const ceo = next.agents.find(item => item.id === next.ceoAgentId && !item.archived);
+        selectActor((ceo ?? agent).sessionId);
       }
     }
   };
@@ -5889,6 +5891,10 @@ function LiveOffice() {
             {selectedAgent && !setupOpen && !settingsOpen && (
               <section className="activity-view conversation-view" aria-label={companyWorkerInspector ? "Worker inspector" :
                 companyMode ? "CEO conversation" : "SDK conversation"}>
+                  {selectedIsCeo && (sdkRoom?.agents ?? []).filter(agent => !agent.archived && agent.id !== selectedAgent.id &&
+                    (agent.review || agent.accessRequest || agent.phase === "error" || agent.sessionConnection === "paused"))
+                    .map(agent => <WorkerAttention key={`${agent.id}:${agent.review?.id ?? agent.accessRequest?.id ?? "connection"}`}
+                      agent={agent} name={agentName(sdkRoom, agent)} act={act} />)}
                   {companyWorkerInspector && <p className="activity-row overview-team-concurrency" role="note">
                     Worker transcript and task history. New messages go through {ceoAgent?.name ?? "the CEO"} in the CEO conversation.
                   </p>}

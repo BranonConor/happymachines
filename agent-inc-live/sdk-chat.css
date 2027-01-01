@@ -104,6 +104,36 @@
 .live-shell .conversation-controls-only:not(:has(details, .worker-controls, .queued-prompts)) { display: none; }
 .live-shell .desk-add { position: absolute; z-index: 3; transform: translate(-50%, -50%); cursor: pointer; }
 .live-shell .keyboard-agent-actions { position: absolute; z-index: 2; pointer-events: none; }
+.live-shell .worker-attention {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  font-size: 0.875rem;
+}
+.live-shell .worker-attention pre {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.live-shell .worker-attention > div {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.live-shell .worker-attention p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.live-shell .worker-attention small {
+  color: var(--muted-foreground);
+  line-height: 1.4;
+}
 .live-shell .keyboard-agent-actions:focus-within { z-index: 3; }
 .live-shell .keyboard-agent-target { position: absolute; inset: 0 auto auto 0; transform: translate(-50%, -50%); }
 .live-shell .keyboard-team-target {

@@ -53,6 +53,7 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       const ceo = room.state.agents.find(agent => agent.id === room.state.ceoAgentId)!;
       const posts: { path: string; body: Record<string, unknown> }[] = [];
       const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
+      page.setDefaultTimeout(10_000);
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
       await page.addInitScript(`if (!crypto.randomUUID) crypto.randomUUID = () => "12345678-1234-4234-8234-123456789012";
@@ -104,6 +105,57 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       assert.deepEqual(posts.filter(item => item.path === "/api/send").map(item => item.body.agentId), [ceo.id]);
       assert.equal(sent.length, 1);
       await shot("chat");
+
+      const publish = async (snapshot: Room) => page.evaluate(value => {
+        const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
+        feed.onmessage({ data: JSON.stringify(value) });
+      }, snapshot);
+      const attention = structuredClone(room.state);
+      const teammate = attention.agents.find(agent => agent.id === worker.id)!;
+      teammate.review = { id: "worker-review", kind: "shell", tool: "shell", detail: "echo safe" };
+      attention.revision++;
+      await publish(attention);
+      const toolRequest = panel.getByRole("group", { name: `Tool permission request from ${worker.name}` });
+      await toolRequest.waitFor();
+      assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
+      assert.match(await toolRequest.textContent() ?? "", /echo safe/);
+      await toolRequest.getByRole("button", { name: "Deny" }).click();
+      assert.deepEqual(posts.find(item => item.path === "/api/decision")?.body,
+        { agentId: worker.id, id: "worker-review", allow: false });
+
+      delete teammate.review;
+      teammate.accessRequest = { id: "worker-access", repoHint: "owner/repo", purpose: "Read source",
+        scope: "read", status: "review", candidates: [{ fullName: "owner/repo", privacy: "public",
+          defaultBranch: "main", sizeKiB: 20, url: "https://github.com/owner/repo.git" }] };
+      attention.revision += 2;
+      await publish(attention);
+      const access = panel.getByRole("group", { name: `Repository access request from ${worker.name}` });
+      await access.waitFor();
+      await access.scrollIntoViewIfNeeded();
+      await shot("attention");
+      await access.getByLabel(`Repository name or owner/repo for ${worker.name}`).fill("other/repo");
+      assert.equal(await access.getByRole("button", { name: "Read this task" }).isDisabled(), true);
+      await access.getByRole("button", { name: "Look up" }).click();
+      assert.deepEqual(posts.find(item => item.path === "/api/access-lookup")?.body,
+        { agentId: worker.id, id: "worker-access", hint: "other/repo" });
+      teammate.accessRequest!.repoHint = "other/repo";
+      teammate.accessRequest!.candidates = [{ fullName: "other/repo", privacy: "public",
+        defaultBranch: "main", sizeKiB: 20, url: "https://github.com/other/repo.git" }];
+      attention.revision += 2;
+      await publish(attention);
+      await access.getByRole("button", { name: "Read this task" }).click();
+      assert.deepEqual(posts.find(item => item.path === "/api/access-decision")?.body,
+        { agentId: worker.id, id: "worker-access", choice: "task", repository: "other/repo", fresh: false });
+
+      delete teammate.accessRequest;
+      teammate.sessionConnection = "paused";
+      attention.revision += 2;
+      await publish(attention);
+      await panel.getByRole("button", { name: `Reconnect ${worker.name}` }).click();
+      assert.equal(posts.filter(item => item.path === "/api/retry").length, 0);
+      await page.getByText("Reconnecting may send queued messages and resume eligible team work.").waitFor();
+      await page.getByRole("button", { name: "Reconnect now" }).click();
+      assert.deepEqual(posts.find(item => item.path === "/api/retry")?.body, { agentId: worker.id });
 
       await panel.getByRole("button", { name: "Close conversation" }).click();
       await page.waitForFunction(() => document.activeElement?.classList.contains("ceo-chat-button"));
