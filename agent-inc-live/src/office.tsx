@@ -7,6 +7,7 @@ import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
 import { WorkerAttention } from "./worker-attention";
+import { ceoTaskAttention } from "./ceo-task-attention";
 import { goalCommand, isGoal, defaultObjectiveLimits, objectiveTerminal } from "../../shared/hackathon";
 import { COMPANY_CAPABILITIES, COMPANY_DEPARTMENTS, inferredOrganizationProfile,
   type CompanyCapability, type DepartmentId } from "../../shared/company-organization";
@@ -2327,6 +2328,7 @@ function LiveOffice() {
   const ceoName = ceoAgent ? agentName(sdkRoom, ceoAgent) : sdkRoom?.pendingCeo?.name;
   const activeCeo = ceoAgent && !ceoAgent.archived ? ceoAgent : undefined;
   const ceoUnread = !!activeCeo && unreadAgents.has(activeCeo.id);
+  const pendingCeoTasks = useMemo(() => sdkRoom ? ceoTaskAttention(sdkRoom) : [], [sdkRoom]);
   const openCeoChat = () => {
     openedFromNavigation.current = false;
     if (activeCeo) {
@@ -5921,6 +5923,44 @@ function LiveOffice() {
                     (agent.review || agent.accessRequest || agent.phase === "error" || agent.sessionConnection === "paused"))
                     .map(agent => <WorkerAttention key={`${agent.id}:${agent.review?.id ?? agent.accessRequest?.id ?? "connection"}`}
                       agent={agent} name={agentName(sdkRoom, agent)} act={act} />)}
+                  {selectedIsCeo && pendingCeoTasks.map(({ task, agent, review, retry }) => {
+                    const canRetry = connected && !agent.sessionStartup && agent.sessionConnection !== "paused" &&
+                      !["thinking", "working", "permission"].includes(agent.phase);
+                    const canReview = !!task.repository && writableProjectsForAgent(sdkRoom, agent).has(task.repository.toLowerCase());
+                    const startRetry = async (freshWorktree: boolean) => {
+                      const key = `${task.id}:${freshWorktree ? "fresh" : "retry"}`;
+                      const requestId = workRetryRequestIds.current.get(key) ?? crypto.randomUUID();
+                      workRetryRequestIds.current.set(key, requestId);
+                      setWorkRetryingTaskId(task.id);
+                      try {
+                        if (await act("send", { agentId: agent.id, prompt: task.goal, requestId,
+                          retryOfTaskId: task.id, ...(freshWorktree ? { freshWorktree: true } : {}) })) {
+                          workRetryRequestIds.current.delete(key);
+                        }
+                      } finally { setWorkRetryingTaskId(null); }
+                    };
+                    return <section key={task.id} className="worker-attention" aria-label={`${agentName(sdkRoom, agent)} task needs attention`}>
+                      <strong>{review ? "Ready for review" : task.status === "interrupted" ? "Work interrupted" : "Work failed"} · {agentName(sdkRoom, agent)}</strong>
+                      <p>{task.goal}</p>
+                      {retry && task.error && <p>{task.error}</p>}
+                      {review && <Button type="button" size="sm" disabled={!canReview} onClick={() => {
+                        reviewWorkItem({ sessionId: agent.sessionId, taskId: task.id, branch: task.branch, repository: task.repository });
+                        setTaskReviewId(task.id);
+                      }}>Review changes</Button>}
+                      {review && !canReview && <p>Current Edit access is required to review these changes.</p>}
+                      {retry && <div className="access-actions">
+                        <Button type="button" size="sm" variant="outline" disabled={!canRetry || workRetryingTaskId !== null}
+                          onClick={() => void startRetry(false)}>{workRetryingTaskId === task.id ? "Starting…" : "Try again"}</Button>
+                        {task.recoveryAction === "fresh-worktree" && <Button type="button" size="sm"
+                          disabled={!canRetry || workRetryingTaskId !== null} onClick={() => void startRetry(true)}>
+                          Start fresh from default branch
+                        </Button>}
+                      </div>}
+                      {task.recoveryAction === "fresh-worktree" && retry &&
+                        <small>Starts from the repository’s default branch; files from the previous workspace are not copied.</small>}
+                      {retry && !canRetry && <small>Reconnect the coworker or wait for its current work to finish before retrying.</small>}
+                    </section>;
+                  })}
                   {companyWorkerInspector && <p className="activity-row overview-team-concurrency" role="note">
                     Worker transcript and task history. New messages go through {ceoAgent?.name ?? "the CEO"} in the CEO conversation.
                   </p>}

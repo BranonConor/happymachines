@@ -70,7 +70,13 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
           const body = route.request().postDataJSON() as Record<string, unknown>;
           posts.push({ path, body });
           if (path === "/api/ceo-activate") await room.activateCeo();
-          else if (path === "/api/send") await room.send(body.agentId as string, body.prompt as string);
+          else if (path === "/api/send" && !body.retryOfTaskId) await room.send(body.agentId as string, body.prompt as string);
+          else if (path === "/api/task-diff") return route.fulfill({ json: { available: true, taskId: body.taskId,
+            repository: "fixture/project", branch: "work/review", contentFingerprint: "a".repeat(64), headCommit: "b".repeat(40),
+            files: [{ path: "review.ts", status: "modified", additions: 1, deletions: 0, patch: "" }],
+            branches: [{ branch: "work/review", current: true }] } });
+          else if (path === "/api/task-checks") return route.fulfill({ json: { checks: [], profiles: [],
+            executionPolicy: { available: false, description: "Synthetic fixture" } } });
           return route.fulfill({ json: room.state });
         }
         if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
@@ -179,6 +185,45 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       await page.getByRole("button", { name: "Reconnect now" }).click();
       assert.deepEqual(posts.find(item => item.path === "/api/retry")?.body, { agentId: worker.id });
 
+      const taskState = structuredClone(room.state);
+      const taskWorker = taskState.agents.find(agent => agent.id === worker.id)!;
+      const now = Date.now();
+      taskState.projects = [{ repository: { fullName: "fixture/project", name: "project", owner: "fixture",
+        defaultBranch: "main", privacy: "public", sizeKiB: 1, url: "https://github.com/fixture/project.git" },
+        sharedRead: true, sharedWrite: true }];
+      taskState.tasks = [
+        { id: "review-task", agentId: worker.id, assignmentId: worker.assignmentId!, userMessageId: "review-message",
+          goal: "Review synthetic work", status: "completed", startedAt: now, updatedAt: now, traceIds: [], trace: [],
+          repository: "fixture/project", branch: "work/review", repositoryAccess: "edit",
+          diffSnapshot: { repository: "fixture/project", branch: "work/review", updatedAt: now, truncated: false,
+            files: [{ path: "review.ts", status: "modified", additions: 1, deletions: 0 }] } },
+        { id: "failed-task", agentId: worker.id, assignmentId: worker.assignmentId!, userMessageId: "failed-message",
+          goal: "Recover synthetic work", status: "failed", error: "Synthetic workspace error",
+          recoveryAction: "fresh-worktree", startedAt: now, updatedAt: now, traceIds: [], trace: [] },
+      ];
+      taskWorker.phase = "idle";
+      taskWorker.sessionConnection = undefined;
+      taskState.revision += 20;
+      await publish(taskState);
+      const reviewCard = panel.getByRole("region", { name: `${worker.name} task needs attention` }).filter({ hasText: "Ready for review" });
+      await reviewCard.getByRole("button", { name: "Review changes" }).click();
+      await panel.getByRole("heading", { name: "Review result" }).waitFor();
+      await page.getByText("review.ts", { exact: true }).first().waitFor();
+      assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
+      await shot("pending-review");
+      await panel.getByRole("button", { name: "Back to chat" }).click();
+      await panel.getByRole("button", { name: "Close code canvas" }).click();
+      const failureCard = panel.getByRole("region", { name: `${worker.name} task needs attention` }).filter({ hasText: "Work failed" });
+      await failureCard.scrollIntoViewIfNeeded();
+      await shot("failed-task");
+      await failureCard.getByRole("button", { name: "Start fresh from default branch" }).click();
+      const retryPost = posts.filter(item => item.path === "/api/send").at(-1)?.body;
+      assert.deepEqual({ ...retryPost, requestId: undefined }, {
+        agentId: worker.id, prompt: "Recover synthetic work", retryOfTaskId: "failed-task",
+        requestId: undefined, freshWorktree: true,
+      });
+      assert.match(String(retryPost?.requestId), /^[0-9a-f-]{36}$/i);
+
       await panel.getByRole("button", { name: "Close conversation" }).click();
       await page.waitForFunction(() => document.activeElement?.classList.contains("ceo-chat-button"));
       await marker.click();
@@ -202,7 +247,7 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
         await panel.getByRole("textbox", { name: "Message" }).waitFor();
         assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
       }
-      assert.equal(posts.filter(item => item.path === "/api/send").length, 1);
+      assert.equal(posts.filter(item => item.path === "/api/send").length, 2);
       assert.deepEqual(errors, []);
       await page.close();
     }
