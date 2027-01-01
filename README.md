@@ -3,6 +3,11 @@
   <img src="public/brand/happymachines-horizontal-light.svg" alt="HappyMachines" width="460">
 </picture>
 
+<p align="center">
+  <img src="docs/images/hero-day.png" alt="The HappyMachines office at dusk: open studios and a garden on a floating island, with a gold star marking the CEO" width="100%">
+  <img src="docs/images/hero-night.png" alt="The same island at night, with lamps and monitors lit" width="100%">
+</p>
+
 **A local workspace for AI agents, with an office you can explore.**
 Give each agent a desk, a conversation, and a job; you stay in charge of what
 it can read or change. HappyMachines starts provider-native agent sessions on
