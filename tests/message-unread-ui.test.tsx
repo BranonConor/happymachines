@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { build } from "vite";
-import { openManageAgents } from "./open-team.js";
 
 test("unread indicators follow visible finalized replies independently and survive reload", {
   skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
@@ -21,7 +20,7 @@ test("unread indicators follow visible finalized replies independently and survi
       createdAt: now, updatedAt: now, phase: "idle", activity: "Ready",
       messages: [{ id: `reply-${i}`, role: "assistant", content: `Hello from ${name}` }],
     }));
-    const fixture = { revision: 1, workspace: "/tmp/fixture", connected: true, error: null, agents,
+    const fixture = { revision: 1, workspace: "/tmp/fixture", connected: true, error: null, agents, ceoAgentId: "agent-0",
       personas: agents.map(agent => ({ id: agent.personaId, name: agent.name, artId: 2, createdAt: now, updatedAt: now,
         setupCompleted: true, profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [] })),
       assignments: agents.map(agent => ({ id: agent.assignmentId, personaId: agent.personaId, sessionId: agent.sessionId,
@@ -51,17 +50,17 @@ test("unread indicators follow visible finalized replies independently and survi
       return route.fulfill({ contentType, body: await readFile(file) });
     });
     await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-    await openManageAgents(page);
-    await page.getByRole("tab", { name: "People", exact: true }).click();
-    await page.getByRole("button", { name: /Open Avery conversation, unread messages/ }).click();
+    await page.getByRole("button", { name: /Chat with your CEO, Avery, unread messages/ }).click();
     await page.getByText("Hello from Avery").waitFor();
     await page.waitForFunction(() => localStorage.getItem("happymachines:message-receipts:v1")?.includes("reply-0"));
     assert.ok(!(await page.evaluate(() => localStorage.getItem("happymachines:message-receipts:v1")))?.includes("reply-1"));
     await page.reload({ waitUntil: "domcontentloaded" });
-    await openManageAgents(page);
-    await page.getByRole("tab", { name: "People", exact: true }).click();
-    assert.equal(await page.getByRole("button", { name: /Open Avery conversation, unread messages/ }).count(), 0);
-    await page.getByRole("button", { name: /Open Blair conversation, unread messages/ }).click();
+    assert.equal(await page.getByRole("button", { name: /Chat with your CEO, Avery, unread messages/ }).count(), 0);
+    fixture.ceoAgentId = "agent-1";
+    fixture.revision++;
+    await page.evaluate(snapshot => (window as Window & { fixtureFeed: { onmessage: (event: { data: string }) => void } })
+      .fixtureFeed.onmessage({ data: JSON.stringify(snapshot) }), fixture);
+    await page.getByRole("button", { name: /Chat with your CEO, Blair, unread messages/ }).click();
     await page.getByText("Hello from Blair").waitFor();
     await page.waitForFunction(() => localStorage.getItem("happymachines:message-receipts:v1")?.includes("reply-1"));
     await page.waitForFunction(() => !document.querySelector(".agent-unread-pulse"));
@@ -92,24 +91,6 @@ test("unread indicators follow visible finalized replies independently and survi
     }) }))`);
     await page.waitForTimeout(500);
     assert.equal(await page.locator(".agent-unread-pulse").count(), 0, "a late chunk cannot reopen a finalized, read reply");
-    agents[0].archived = true;
-    agents[0].messages.push({ id: "archived-reply", role: "assistant", content: "Archived reply" });
-    fixture.revision++;
-    await page.evaluate(snapshot => (window as Window & { fixtureFeed: { onmessage: (event: { data: string }) => void } })
-      .fixtureFeed.onmessage({ data: JSON.stringify(snapshot) }), fixture);
-    await page.waitForFunction(() => document.querySelector(".navigation-toggle")?.getAttribute("aria-label")?.includes("1 agent with unread"));
-    fixture.agents = [agents[1]];
-    fixture.revision++;
-    await page.evaluate(snapshot => (window as Window & { fixtureFeed: { onmessage: (event: { data: string }) => void } })
-      .fixtureFeed.onmessage({ data: JSON.stringify(snapshot) }), fixture);
-    await page.waitForFunction(() => !document.querySelector(".agent-unread-pulse"));
-    fixture.agents = agents;
-    agents[0].archived = false;
-    fixture.revision++;
-    await page.evaluate(snapshot => (window as Window & { fixtureFeed: { onmessage: (event: { data: string }) => void } })
-      .fixtureFeed.onmessage({ data: JSON.stringify(snapshot) }), fixture);
-    await page.waitForFunction(() => document.querySelector(".navigation-toggle")?.getAttribute("aria-label")?.includes("1 agent with unread"));
-    assert.ok(!(await page.evaluate(() => localStorage.getItem("happymachines:message-receipts:v1")))?.includes("archived-reply"));
     agents[1].messages.push(...Array.from({ length: 20 }, (_, i) =>
       ({ id: `batch-${i}`, role: "assistant", content: `Batch message ${i}` })));
     fixture.revision++;

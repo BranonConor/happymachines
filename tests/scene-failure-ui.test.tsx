@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { newObjective } from "../shared/hackathon.js";
 import type { Room } from "../server/types.js";
-import { openNavigation } from "./open-team.js";
 
 test("a renderer failure leaves synthetic task updates and controls available", {
   skip: !isTestBrowserAvailable && "A local Chromium installation is required",
@@ -19,7 +18,7 @@ test("a renderer failure leaves synthetic task updates and controls available", 
   const goal = "/goal Draft the release notes";
   const objective = newObjective(goal, now);
   const fixture: Room = {
-    revision: 1, connected: true, error: null, workspace: "/mock-render-failure",
+    revision: 1, connected: true, error: null, workspace: "/mock-render-failure", ceoAgentId: "agent",
     agents: [{ id: "agent", personaId: "agent", assignmentId: "assignment", sessionId: "session",
       name: "Avery", deskIndex: 0, archived: false, workspace: "/mock-render-failure", workspaceKind: "scratch",
       phase: "thinking", activity: "Working", sessionConnection: "ready", createdAt: now, updatedAt: now,
@@ -86,12 +85,7 @@ test("a renderer failure leaves synthetic task updates and controls available", 
       const feed = (window as unknown as { mockOfficeFeed: { onmessage: (event: { data: string }) => void } }).mockOfficeFeed;
       feed.onmessage({ data: JSON.stringify(snapshot) });
     }, fixture);
-    await openNavigation(page);
-    const manage = page.locator(".system-toggle");
-    await manage.focus();
-    await page.keyboard.press("Enter");
-    await page.getByRole("tab", { name: "People", exact: true }).click();
-    await page.getByRole("button", { name: /Open Avery conversation/ }).click();
+    await page.getByRole("button", { name: /Chat with your CEO, Avery/ }).click();
     const controls = page.getByRole("region", { name: "Hackathons" });
     await controls.getByText(/Objective progress and stop controls · running/).click();
     await controls.getByText(/7 \/ 100 provider turns reserved/).waitFor();

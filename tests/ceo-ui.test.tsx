@@ -49,6 +49,7 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       const { room, sent, worker } = await fixtureOffice();
       const ceo = room.state.agents.find(agent => agent.id === room.state.ceoAgentId)!;
       const posts: { path: string; body: Record<string, unknown> }[] = [];
+      let responseRoom: Room | undefined;
       const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
       page.setDefaultTimeout(10_000);
       const errors: string[] = [];
@@ -69,12 +70,12 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
           if (path === "/api/ceo-activate") await room.activateCeo();
           else if (path === "/api/send" && !body.retryOfTaskId) await room.send(body.agentId as string, body.prompt as string);
           else if (path === "/api/task-diff") return route.fulfill({ json: { available: true, taskId: body.taskId,
-            repository: "fixture/project", branch: "work/review", contentFingerprint: "a".repeat(64), headCommit: "b".repeat(40),
+            repository: "fixture/project", branch: body.branch ?? "work/review", contentFingerprint: "a".repeat(64), headCommit: "b".repeat(40),
             files: [{ path: "review.ts", status: "modified", additions: 1, deletions: 0, patch: "" }],
-            branches: [{ branch: "work/review", current: true }] } });
+            branches: [{ branch: body.branch ?? "work/review", current: true }] } });
           else if (path === "/api/task-checks") return route.fulfill({ json: { checks: [], profiles: [],
             executionPolicy: { available: false, description: "Synthetic fixture" } } });
-          return route.fulfill({ json: room.state });
+          return route.fulfill({ json: responseRoom ?? room.state });
         }
         if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "Fixture route unavailable" } });
         const file = join(output, path === "/" ? "index.html" : path);
@@ -144,7 +145,8 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       await toolRequest.waitFor();
       assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
       assert.match(await toolRequest.textContent() ?? "", /echo safe/);
-      await toolRequest.getByRole("button", { name: "Deny" }).click();
+      await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/decision")),
+        toolRequest.getByRole("button", { name: "Deny" }).click()]);
       assert.deepEqual(posts.find(item => item.path === "/api/decision")?.body,
         { agentId: worker.id, id: "worker-review", allow: false });
 
@@ -160,7 +162,8 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       await shot("attention");
       await access.getByLabel(`Repository name or owner/repo for ${worker.name}`).fill("other/repo");
       assert.equal(await access.getByRole("button", { name: "Read this task" }).isDisabled(), true);
-      await access.getByRole("button", { name: "Look up" }).click();
+      await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/access-lookup")),
+        access.getByRole("button", { name: "Look up" }).click()]);
       assert.deepEqual(posts.find(item => item.path === "/api/access-lookup")?.body,
         { agentId: worker.id, id: "worker-access", hint: "other/repo" });
       teammate.accessRequest!.repoHint = "other/repo";
@@ -168,7 +171,8 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
         defaultBranch: "main", sizeKiB: 20, url: "https://github.com/other/repo.git" }];
       attention.revision += 2;
       await publish(attention);
-      await access.getByRole("button", { name: "Read this task" }).click();
+      await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/access-decision")),
+        access.getByRole("button", { name: "Read this task" }).click()]);
       assert.deepEqual(posts.find(item => item.path === "/api/access-decision")?.body,
         { agentId: worker.id, id: "worker-access", choice: "task", repository: "other/repo", fresh: false });
 
@@ -179,7 +183,8 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       await panel.getByRole("button", { name: `Reconnect ${worker.name}` }).click();
       assert.equal(posts.filter(item => item.path === "/api/retry").length, 0);
       await page.getByText("Reconnecting may send queued messages and resume eligible team work.").waitFor();
-      await page.getByRole("button", { name: "Reconnect now" }).click();
+      await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/retry")),
+        page.getByRole("button", { name: "Reconnect now" }).click()]);
       assert.deepEqual(posts.find(item => item.path === "/api/retry")?.body, { agentId: worker.id });
 
       const taskState = structuredClone(room.state);
@@ -207,13 +212,27 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       await panel.getByRole("heading", { name: "Review result" }).waitFor();
       await page.getByText("review.ts", { exact: true }).first().waitFor();
       assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
+      if (viewport.width <= 600) {
+        const code = await panel.locator(".code-canvas-panel").boundingBox();
+        const conversation = await panel.locator(".conversation-panel").boundingBox();
+        assert.ok(code && conversation && code.width > viewport.width - 50 &&
+          conversation.width > viewport.width - 50 && code.y + code.height <= conversation.y + 1,
+        "the code canvas and review stack at narrow widths");
+        const apps = await panel.locator(".computer-app-switcher").boundingBox();
+        const actions = await panel.locator(".agent-canvas-heading-actions").boundingBox();
+        const heading = await panel.locator(".agent-canvas-heading").boundingBox();
+        assert.ok(apps && actions && heading && apps.y + apps.height <= actions.y + 1 &&
+          actions.x >= heading.x && actions.x + actions.width <= heading.x + heading.width,
+        "canvas app tabs and review controls fit on separate rows");
+      }
       await shot("pending-review");
       await panel.getByRole("button", { name: "Back to chat" }).click();
       await panel.getByRole("button", { name: "Close code canvas" }).click();
       const failureCard = panel.getByRole("region", { name: `${worker.name} task needs attention` }).filter({ hasText: "Work failed" });
       await failureCard.scrollIntoViewIfNeeded();
       await shot("failed-task");
-      await failureCard.getByRole("button", { name: "Start fresh from default branch" }).click();
+      await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/send")),
+        failureCard.getByRole("button", { name: "Start fresh from default branch" }).click()]);
       const retryPost = posts.filter(item => item.path === "/api/send").at(-1)?.body;
       assert.deepEqual({ ...retryPost, requestId: undefined }, {
         agentId: worker.id, prompt: "Recover synthetic work", retryOfTaskId: "failed-task",
@@ -221,13 +240,41 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       });
       assert.match(String(retryPost?.requestId), /^[0-9a-f-]{36}$/i);
 
+      taskWorker.repository = { path: "/dedicated/fixture", name: "fixture/project", scope: "edit",
+        remote: taskState.projects[0].repository };
+      taskState.worktrees = [{ agentId: worker.id, repository: "fixture/project", path: "/dedicated/recovered",
+        branch: "work/recovered", recoveryCandidate: true }];
+      taskState.tasks.push({ id: "interrupted-task", agentId: worker.id, assignmentId: worker.assignmentId!,
+        userMessageId: "interrupted-message", goal: "Reconnect recovered work", status: "interrupted",
+        startedAt: now, updatedAt: now, traceIds: [], trace: [], repository: "fixture/project" });
+      taskState.revision += 2;
+      responseRoom = taskState;
+      await publish(taskState);
+      await panel.getByRole("button", { name: `Options for ${ceo.name}` }).click();
+      await page.getByRole("menuitem", { name: "Agent settings & more options" }).click();
+      const recovered = panel.getByRole("region", { name: "Recovered work that needs review" });
+      await shot("recovered-settings");
+      await recovered.getByText("work/recovered").waitFor();
+      assert.match(await recovered.textContent() ?? "", new RegExp(worker.name));
+      await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/recovered-worktree-link")),
+        recovered.getByRole("button", { name: "Reconnect to task" }).click()]);
+      assert.deepEqual(posts.find(item => item.path === "/api/recovered-worktree-link")?.body,
+        { agentId: worker.id, taskId: "interrupted-task", repository: "fixture/project", branch: "work/recovered" });
+      await recovered.getByRole("button", { name: "Review branch" }).click();
+      await panel.getByRole("button", { name: "Close code canvas" }).waitFor();
+      await page.waitForFunction(() => document.body.textContent?.includes("review.ts"));
+      assert.ok(posts.some(item => item.path === "/api/task-diff" && item.body.branch === "work/recovered"),
+        "the recovered branch is loaded for the coworker");
+      await panel.getByRole("button", { name: "Close code canvas" }).click();
+
       await panel.getByRole("button", { name: "Close conversation" }).click();
       await page.waitForFunction(() => document.activeElement?.classList.contains("ceo-chat-button"));
+      assert.equal(await page.getByRole("button", { name: /Chat with your CEO, .*work needs attention/ }).count(), 1);
       await marker.click();
       await panel.getByRole("textbox", { name: "Message" }).waitFor();
       assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
       await panel.getByRole("button", { name: "Close conversation" }).click();
-      await page.waitForFunction(() => document.activeElement?.classList.contains("ceo-chat-button"));
+      await page.waitForFunction(() => document.activeElement?.matches(".ceo-chat-button, .ceo-location-marker"));
       await page.getByRole("button", { name: /Open navigation/ }).click();
       await page.waitForFunction(() => document.getElementById("workspace-navigation")?.getAttribute("aria-hidden") === "false");
       assert.equal(await page.getByRole("button", { name: /Manage agents/ }).count(), 0);

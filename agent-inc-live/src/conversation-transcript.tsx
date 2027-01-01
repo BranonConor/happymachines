@@ -557,7 +557,6 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
                   event.type === "tool.unknown" ? "No result received" :
                   event.type === "tool.completed" || event.type === "workspace.ready" ? "Done" : undefined;
             const eventTitle = actionTitle ?? event.summary;
-            const teammate = event.relatedTaskId ? relatedTasks.find(candidate => candidate.id === event.relatedTaskId) : undefined;
             const eventLine = <TraceLine status={eventPresentation.status}
               className="conversation-task-activity-event" data-event-id={event.id}>
               <TraceIcon>{eventPresentation.icon === "alert" ? <CircleAlertIcon /> : eventPresentation.icon === "stop" ? <CircleStopIcon /> :

@@ -44,33 +44,9 @@
 .copy-message svg { width: 17px; height: 17px; }
 .conversation-message:hover .copy-message, .conversation-message:focus-within .copy-message, .copy-message:focus-visible { opacity: 1; }
 @media (hover: none) { .copy-message { opacity: 1; } }
-.chat-back, .chat-options-toggle, .agent-menu-toggle, .live-shell .sidebar-close { position: relative; }
-.chat-back::after, .chat-options-toggle::after, .agent-menu-toggle::after,
+.chat-back, .chat-options-toggle, .live-shell .sidebar-close { position: relative; }
+.chat-back::after, .chat-options-toggle::after,
 .live-shell .sidebar-close::after, .copy-message::after { position: absolute; inset: -4px; }
-.conversation-row { position: relative; box-sizing: border-box; display: flex; align-items: flex-start; width: 100%; padding: 0 var(--panel-inline); }
-.conversation-row.agent-archived { opacity: .78; }
-.agent-row-main { flex: 1; cursor: pointer; }
-.conversation-row-text { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 5px; }
-.conversation-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conversation-preview { display: block; max-height: 1.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.conversation-preview :is(p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, pre, table, thead, tbody, tr, td, th) {
-  display: inline; margin: 0; padding: 0; white-space: normal;
-}
-.conversation-preview :is(p, li, blockquote, pre)::after { content: " "; }
-.conversation-row .activity-tag { flex: none; }
-.agent-actions { position: relative; flex: none; padding: 11px 0; }
-.agent-menu-toggle { cursor: pointer; }
-.desk-choice-dialog { max-width: min(540px, calc(100vw - 32px)); max-height: min(85vh, 720px); overflow-y: auto; }
-.desk-choice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 14px 0; }
-.desk-choice-grid button { cursor: pointer; }
-.desk-choice-grid button:disabled { opacity: .55; cursor: not-allowed; }
-.desk-swap-preview { padding: 10px; }
-.desk-swap-preview button { margin-right: 8px; }
-.agent-action-menu small { display: block; padding: 4px 10px 8px; }
-.agent-menu-workspace { margin: 5px 4px 0; padding: 8px 6px 3px; }
-.agent-menu-workspace span { display: block; }
-.agent-menu-workspace code { display: block; margin-top: 4px; overflow-wrap: anywhere; user-select: text; }
-.agent-menu-workspace small { padding: 5px 0 0; }
 .archived-chat-notice { margin: 0 var(--panel-inline) 14px; padding: 10px; }
 .live-shell .activity-title-row { gap: 8px; }
 .live-shell .activity-panel .chat-back, .live-shell .activity-panel .sidebar-close,

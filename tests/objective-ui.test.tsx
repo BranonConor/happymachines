@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { newObjective } from "../shared/hackathon.js";
 import type { Room } from "../server/types.js";
-import { openManageAgents } from "./open-team.js";
 
 test("objective controls show durable stops and require human evidence at normal and narrow widths", {
   skip: !isTestBrowserAvailable && "A local Chromium installation is required",
@@ -20,7 +19,7 @@ test("objective controls show durable stops and require human evidence at normal
   const objective = newObjective(goal, now);
   objective.turnsUsed = 7;
   const fixture: Room = {
-    revision: 1, connected: true, error: null, workspace: "/mock-objective",
+    revision: 1, connected: true, error: null, workspace: "/mock-objective", ceoAgentId: "agent",
     agents: [{ id: "agent", personaId: "agent", assignmentId: "assignment", sessionId: "session",
       name: "Avery", deskIndex: 0, archived: false, workspace: "/mock-objective", workspaceKind: "scratch",
       phase: "thinking", activity: "Working", sessionConnection: "ready", createdAt: now, updatedAt: now,
@@ -78,9 +77,7 @@ test("objective controls show durable stops and require human evidence at normal
         ["agent-inc/app/styles.css", "agent-inc-live/live.css", "agent-inc-live/sdk-chat.css",
           "agent-inc-live/overview.css", "agent-inc-live/controls.css"];
       await page.addStyleTag({ content: css.map(path => readFileSync(path, "utf8")).join("\n") });
-      await openManageAgents(page);
-      await page.getByRole("tab", { name: "People", exact: true }).click();
-      await page.getByRole("button", { name: /Open Avery conversation/ }).click();
+      await page.getByRole("button", { name: /Chat with your CEO, Avery/ }).click();
       const controls = page.getByRole("region", { name: "Hackathons" });
       await controls.getByText(/Objective progress and stop controls · running/).click();
       await controls.getByText(/7 \/ 100 provider turns reserved/).waitFor();

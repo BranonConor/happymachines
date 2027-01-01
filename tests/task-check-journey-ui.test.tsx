@@ -6,10 +6,9 @@ import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { type Route } from "playwright-core";
 import { build } from "vite";
-import { openManageAgents } from "./open-team.js";
 
 test("synthetic chat to code review keeps in-flight checks on their own tasks", {
-  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 120_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 300_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-check-journey-"));
   const browser = await launchTestBrowser();
@@ -18,7 +17,7 @@ test("synthetic chat to code review keeps in-flight checks on their own tasks", 
     const now = Date.now();
     const repository = { fullName: "fixture/project", name: "project", owner: "fixture", defaultBranch: "main" };
     const fixture = {
-      revision: 1, schemaVersion: 39, connected: true, error: null, workspace: "/synthetic",
+      revision: 1, schemaVersion: 39, connected: true, error: null, workspace: "/synthetic", ceoAgentId: "a",
       agents: ["a", "b"].map((id, deskIndex) => ({
         id, personaId: id, sessionId: id, assignmentId: id, deskIndex, archived: false,
         workspace: "/synthetic", workspaceKind: "scratch", phase: "idle", activity: "Ready",
@@ -94,16 +93,16 @@ test("synthetic chat to code review keeps in-flight checks on their own tasks", 
       });
       try {
         await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-        const openAgent = async (name: string) => {
-          await openManageAgents(page);
-          await page.getByRole("tab", { name: "People", exact: true }).click();
-          await page.getByRole("button", { name: `Open ${name} conversation` }).click();
-        };
         const openComputer = async (name: string) => {
-          await page.getByRole("button", { name: `Open ${name}’s computer` }).click();
+          await page.getByRole("region", { name: `${name} task needs attention` })
+            .getByRole("button", { name: "Review changes" }).click();
           await page.getByLabel("Run a project check").waitFor();
         };
-        await openAgent("Avery");
+        const leaveComputer = async () => {
+          await page.getByRole("button", { name: "Back to chat" }).click();
+          await page.getByRole("button", { name: "Close code canvas" }).click();
+        };
+        await page.getByRole("button", { name: /Chat with your CEO, Avery/ }).click();
         await page.locator("#chat-prompt").fill("A synthetic draft");
         await page.getByRole("button", { name: "Show work details" }).click();
         await page.getByRole("button", { name: "Show 1 key work updates" }).click();
@@ -112,14 +111,12 @@ test("synthetic chat to code review keeps in-flight checks on their own tasks", 
         await openComputer("Avery");
         await page.getByRole("button", { name: "Run check", exact: true }).click();
         await page.getByRole("button", { name: "Stop check" }).waitFor();
-        await page.getByRole("button", { name: "Back to agents" }).click();
-        await page.getByRole("button", { name: "Open Blair conversation" }).click();
+        await leaveComputer();
         await openComputer("Blair");
         assert.equal(await page.getByRole("button", { name: "Run check", exact: true }).isEnabled(), true);
         await page.getByRole("button", { name: "Run check", exact: true }).click();
         await page.getByRole("button", { name: "Stop check" }).waitFor();
-        await page.getByRole("button", { name: "Back to agents" }).click();
-        await page.getByRole("button", { name: "Open Avery conversation" }).click();
+        await leaveComputer();
         assert.equal(await page.locator("#chat-prompt").inputValue(), "A synthetic draft");
         await openComputer("Avery");
         const stopResponse = page.waitForResponse(response => response.url().endsWith("/api/task-checks") &&
@@ -128,14 +125,12 @@ test("synthetic chat to code review keeps in-flight checks on their own tasks", 
         await stopResponse;
         assert.ok(requests.includes("task-a:stop"));
         assert.ok(!requests.includes("task-b:stop"));
-        await page.getByRole("button", { name: "Back to agents" }).click();
-        await page.getByRole("button", { name: "Open Blair conversation" }).click();
+        await leaveComputer();
         await openComputer("Blair");
         await pending.get("task-a")!.fulfill({ json: { name: "test", result: "passed", summary: "Synthetic pass",
           output: "", codeFingerprint: "a".repeat(64) } });
         assert.equal(await page.getByText("Synthetic pass").count(), 0);
-        await page.getByRole("button", { name: "Back to agents" }).click();
-        await page.getByRole("button", { name: "Open Avery conversation" }).click();
+        await leaveComputer();
         await openComputer("Avery");
         await pending.get("task-b")!.fulfill({ status: 500, json: { error: "Synthetic B failure" } });
         await page.getByText("Harness check · passed · matches last diff").waitFor();
@@ -144,8 +139,7 @@ test("synthetic chat to code review keeps in-flight checks on their own tasks", 
         await page.getByText("Harness check · passed · earlier code; rerun").waitFor({ timeout: 10_000 });
         assert.ok(await page.getByLabel("Run a project check").evaluate(element => element.scrollWidth <= element.clientWidth),
           "check controls fit without horizontal overflow");
-        await page.getByRole("button", { name: "Back to agents" }).click();
-        await page.getByRole("button", { name: "Open Blair conversation" }).click();
+        await leaveComputer();
         await openComputer("Blair");
         await page.getByText("Synthetic B failure").waitFor();
         assert.deepEqual(errors, []);

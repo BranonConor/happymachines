@@ -49,12 +49,10 @@ agent with no session, excluded from delegation and from project grants.
 single-contact rule is a UI rule; `/api/send` still accepts coworker IDs for
 internal and preserved task workflows.
 
-There are **16 office desks**. **Add agent** opens agent setup; a new agent is
-assigned to an open desk automatically. Click an agent's sprite or choose them
-in the Agents panel to open their conversation. The scene also controls desks:
-click a desk label to assign or swap its occupant, and click an agent's computer
-to open their conversation with the code view. Moving an agent does not replace
-their conversation or session.
+There are **16 office desks**. The scene shows coworkers but no longer opens
+their individual conversations or desk controls. The CEO chat is the entrypoint
+for work, pending teammate decisions, task review and recovery. The review card
+opens the task's code canvas without changing the selected conversation.
 
 An agent persona stores its identity and working guidance. Assignments store
 the provider session, messages, repository grant, and task history. A new

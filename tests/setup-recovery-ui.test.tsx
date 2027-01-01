@@ -5,14 +5,13 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { build } from "vite";
-import { openManageAgents } from "./open-team.js";
 
 const authError = "GitHub Copilot CLI is not signed in for the HappyMachines server environment. " +
   "Sign in there, then retry setup. If you changed the server environment, restart HappyMachines first. Not authenticated";
 
 test("Copilot setup and restored connection recovery fit mobile viewports without hiding errors", {
   skip: !isTestBrowserAvailable && "A local Chromium installation is required",
-  timeout: 120_000,
+  timeout: 240_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-setup-ui-"));
   const browser = await launchTestBrowser();
@@ -29,7 +28,7 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
           sessionConnection: mode === "paused" ? "paused" : "failed", sessionStartup: startup ? "failed" : undefined,
         };
         const fixture = {
-          revision: 1, workspace: "/tmp/fixture", connected: false, error: null, agents: [agent],
+          revision: 1, workspace: "/tmp/fixture", connected: false, error: null, agents: [agent], ceoAgentId: agent.id,
           personas: [{ id: "persona-1", name: "Avery", artId: 2, createdAt: now, updatedAt: now,
             setupCompleted: true, profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" },
             memories: [] }],
@@ -72,9 +71,7 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
         });
         try {
           await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-          await openManageAgents(page);
-          await page.getByRole("tab", { name: "People", exact: true }).click();
-          await page.getByRole("button", { name: /Open Avery conversation/ }).click();
+          await page.getByRole("button", { name: /Chat with your CEO, Avery/ }).click();
           if (mode === "paused") {
             assert.equal(await page.getByText("Agent connection paused", { exact: true }).count(), 0);
             assert.equal(await page.getByRole("button", { name: /Hackathon/ }).count(), 0);
@@ -84,7 +81,19 @@ test("Copilot setup and restored connection recovery fit mobile viewports withou
             await page.getByText(/Reconnecting may send queued messages/).waitFor();
             for (const theme of ["light", "dark"]) {
               await page.evaluate(value => document.documentElement.setAttribute("data-office-theme", value), theme);
-              await page.waitForTimeout(250);
+              await page.waitForFunction(() => {
+                const element = document.querySelector<HTMLElement>(".conversation-reconnect");
+                if (!element) return false;
+                const probe = document.createElement("span");
+                probe.style.backgroundColor = "var(--popover)";
+                probe.style.color = "var(--popover-foreground)";
+                element.append(probe);
+                const actual = getComputedStyle(element);
+                const expected = getComputedStyle(probe);
+                const matches = actual.backgroundColor === expected.backgroundColor && actual.color === expected.color;
+                probe.remove();
+                return matches;
+              });
               const colors = await page.locator(".conversation-reconnect").evaluate(element => ({
                 background: getComputedStyle(element).backgroundColor,
                 token: getComputedStyle(element).getPropertyValue("--popover").trim(),

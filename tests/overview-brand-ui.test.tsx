@@ -6,7 +6,6 @@ import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { type Locator, type Page } from "playwright-core";
 import { build } from "vite";
-import { openManageAgents, openNavigation } from "./open-team.js";
 
 const readDrawerMotion = (locator: Locator) => locator.evaluate(element => {
   const style = getComputedStyle(element);
@@ -126,7 +125,7 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           await open.focus();
           await page.keyboard.press("Enter");
           const panel = page.locator("#workspace-navigation");
-          const summary = panel.locator(".overview-office");
+          const summary = panel.getByRole("region", { name: "Office overview" });
           await summary.waitFor();
           const reducedOverviewMotion = await readDrawerMotion(panel);
           assert.ok(reducedOverviewMotion.durationsMs.every(duration => duration <= 1),
@@ -150,13 +149,10 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             const rect = element.getBoundingClientRect();
             return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
           }), `Drawer bounds at ${width}px in ${theme}`);
-          const colors = await summary.evaluate(element => {
+          const colors = await panel.evaluate(element => {
             const style = getComputedStyle(element);
-            const label = getComputedStyle(element.querySelector(".overview-metrics span")!);
-            return { background: style.backgroundColor, foreground: style.color, muted: label.color };
+            return { background: style.backgroundColor, foreground: style.color };
           });
-          assert.equal(colors.background, theme === "light" ? "rgb(240, 243, 241)" : "rgb(48, 57, 54)");
-          assert.equal(colors.foreground, theme === "light" ? "rgb(37, 40, 42)" : "rgb(242, 244, 246)");
           assert.equal(await panel.evaluate(element => getComputedStyle(element).backgroundColor),
             theme === "light" ? "rgb(255, 255, 255)" : "rgb(37, 40, 42)");
           const contrast = (a: string, b: string) => {
@@ -170,7 +166,6 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             return (values[0] + 0.05) / (values[1] + 0.05);
           };
           assert.ok(contrast(colors.foreground, colors.background) >= 4.5, "Summary text contrast");
-          assert.ok(contrast(colors.muted, colors.background) >= 4.5, "Summary label contrast");
           assert.ok(await summary.evaluate(element => element.scrollWidth <= element.clientWidth), "Summary fits without horizontal overflow");
           const close = panel.getByRole("button", { name: "Close navigation" });
           await close.focus();
@@ -285,38 +280,6 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
           if (width === 320 && theme === "light") {
             await page.getByText("3D office unavailable").waitFor();
           }
-          const manageButton = page.locator(".system-toggle");
-          await openNavigation(page);
-          await manageButton.focus();
-          await page.keyboard.press("Enter");
-          const otherPanel = page.locator("#system-panel");
-          await otherPanel.waitFor({ state: "visible" });
-          await page.waitForFunction(() => {
-            const panel = document.querySelector("#system-panel");
-            return !!panel && panel.contains(document.activeElement);
-          });
-          const reducedManagementMotion = await readDrawerMotion(otherPanel);
-          assert.ok(reducedManagementMotion.durationsMs.every(duration => duration <= 1),
-            "All management drawer transition durations respect reduced motion");
-          assert.ok(reducedManagementMotion.delaysMs.every(delay => Math.abs(delay) <= 1),
-            "All management drawer transition delays respect reduced motion");
-          assert.ok(reducedManagementMotion.property.split(",").map(property => property.trim()).includes("transform"),
-            "Management drawer retains its transform transition property");
-          const managementContent = otherPanel.locator(".activity-view").first();
-          await managementContent.waitFor();
-          assert.equal(await managementContent.evaluate(element => getComputedStyle(element).animationName), "none",
-            "Management content entrance animations are disabled for reduced motion");
-          assert.equal(await otherPanel.evaluate(element => {
-            const probe = document.createElement("div");
-            probe.style.backgroundColor = "var(--popover)";
-            element.appendChild(probe);
-            const same = getComputedStyle(element).backgroundColor === getComputedStyle(probe).backgroundColor;
-            probe.remove();
-            return same;
-          }), true, "Unselected drawer retains its popover surface");
-          await page.keyboard.press("Escape");
-          await otherPanel.waitFor({ state: "hidden" });
-          await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Open navigation"));
           if ((width === 320 || width === 1280) && theme === "light") {
             const standardPage = await context.newPage();
             await standardPage.emulateMedia({ reducedMotion: "no-preference" });
@@ -349,18 +312,6 @@ test("Overview anchor uses production theme CSS and preserves accessible states"
             await standardStoreBack.click();
             await assertVisibleFocus(standardPage, standardStoreEntry, "Open Store →",
               `${width}px normal-motion Store back-button return`);
-            await standardOverview.getByRole("button", { name: "Close navigation" }).click();
-            await standardPage.getByRole("button", { name: "Open navigation" }).waitFor();
-            await openManageAgents(standardPage);
-            const standardManagement = standardPage.locator("#system-panel");
-            await standardManagement.waitFor({ state: "visible" });
-            const standardManagementMotion = await readDrawerMotion(standardManagement);
-            assert.ok(standardManagementMotion.durationsMs.every(duration => duration === 240),
-              "Management drawer keeps all normal transition durations");
-            assert.ok(standardManagementMotion.delaysMs.every(delay => Math.abs(delay) <= 1),
-              "Management drawer preserves its normal transition delays");
-            assert.equal(standardManagementMotion.property, reducedManagementMotion.property,
-              "Management drawer preserves transition properties between motion preferences");
           }
           assert.deepEqual(writes, []);
           assert.deepEqual(errors, []);

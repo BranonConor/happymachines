@@ -405,8 +405,8 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
 .live-shell .recovered-work-heading p { margin: 0; }
 .live-shell .recovered-work-heading p { margin-top: 4px; color: var(--muted-foreground); font-size: .875rem; }
 .live-shell .recovered-work-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.live-shell .recovered-work-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
-.live-shell .recovered-work-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.live-shell .recovered-work-item { display: grid; gap: 8px; min-width: 0; }
+.live-shell .recovered-work-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .live-shell .recovered-work-copy { display: grid; min-width: 0; gap: 2px; }
 .live-shell .recovered-work-copy strong,
 .live-shell .recovered-work-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

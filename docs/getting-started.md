@@ -247,8 +247,7 @@ queries to 200 characters, five results, one request per two seconds, and
 
 ## If something doesn't connect
 
-- Check the printed URL on the same machine, and check **Manage agents →
-  Overview** for an **SDK needs attention** message and retry button when
+- Check the printed URL on the same machine, and check **Overview** for an **SDK needs attention** message and retry button when
   disconnected. There is no permanent Overview "Connection" section.
 - For Copilot, check sign-in in the server's environment; for ChatGPT plan use,
   check `codex` availability and that OAuth granted plan usage; for Claude Code,

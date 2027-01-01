@@ -104,8 +104,6 @@
 .live-shell .activity-row { padding: 12px; }
 .live-shell .activity-row-heading { gap: 8px; margin-bottom: 7px; }
 .live-shell .activity-scroll.activity-list-scroll { padding-block: 6px; }
-.live-shell .conversation-row { padding-inline: 14px; }
-.live-shell .agent-actions { padding-block: 9px; }
 .live-shell .agent-setup-card,
 .live-shell .agent-setup-form,
 .live-shell .persona-details { gap: 10px; }
@@ -304,10 +302,6 @@
 }
 .live-shell .conversation-message.user .copy-message { right: auto; left: -34px; }
 .live-shell .conversation-message.assistant .copy-message { right: -34px; left: auto; }
-.live-shell .activity-panel .agent-menu-toggle {
-  flex: 0 0 28px;
-}
-.live-shell .agent-actions { padding-block: 7px; }
 .live-shell .identity,
 .live-shell .top-stats {
   box-sizing: border-box;
@@ -836,22 +830,6 @@
   flex: 1 1 0;
   padding-inline: 12px;
 }
-.live-shell .conversation-row {
-  align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-}
-.live-shell .agent-row-main {
-  min-width: 0;
-  gap: 12px;
-  padding: 9px 8px;
-  border-radius: var(--radius-lg);
-  text-align: left;
-}
-.live-shell .agent-row-main .worker-avatar { flex: none; }
-.live-shell .conversation-row-text { flex: 1 1 auto; min-width: 0; }
-.live-shell .agent-actions { flex: none; padding: 0; }
-.live-shell .agent-menu-toggle { flex: none; }
 .live-shell .agent-hover {
   height: auto;
   max-width: min(240px, calc(100vw - 24px));
@@ -938,19 +916,6 @@
 .live-shell .conversation-message.user .message-bubble { align-self: flex-end; }
 
 /* Full-bleed selection surface with the row controls kept above it. */
-.live-shell .conversation-row { isolation: isolate; }
-.live-shell .conversation-row::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: var(--radius-lg);
-  content: "";
-  pointer-events: none;
-}
-.live-shell .conversation-row:hover::before,
-.live-shell .conversation-row:focus-within::before { background: var(--muted); }
-.live-shell .conversation-row .agent-row-main,
-.live-shell .conversation-row .agent-actions { position: relative; z-index: 1; }
 
 /* A roomy two-column agent-to-desk assignment surface. */
 @keyframes desk-line-flow { to { stroke-dashoffset: -20; } }
@@ -1037,16 +1002,6 @@
   white-space: nowrap;
 }
 .live-shell .canvas-diff-file .diff-file-counts { margin-left: 8px; }
-.live-shell .conversation-row { padding: 0; }
-.live-shell .conversation-row::before { border-radius: 0; }
-.live-shell .conversation-row .agent-row-main {
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: inherit;
-}
-.live-shell .conversation-row .agent-row-main:hover,
-.live-shell .conversation-row .agent-menu-toggle:hover { background: transparent !important; color: inherit; }
-.live-shell .conversation-row .agent-menu-toggle { flex: none; }
 .live-shell .conversation-panel,
 .live-shell .conversation-panel > .activity-panel-main,
 .live-shell .conversation-panel .conversation-composer { min-width: 0; max-width: none; }
@@ -1143,7 +1098,6 @@
 .live-shell .activity-tabs-shell { width: 100%; padding: 4px 12px 10px; }
 .live-shell .activity-tabs { display: flex; width: 100%; min-height: 40px; padding: 3px; gap: 4px; }
 .live-shell .activity-tabs [data-slot="tabs-trigger"] { min-width: 0; min-height: 34px; flex: 1 1 0; padding-inline: 12px; }
-.live-shell .agent-row-main { border-radius: var(--radius-lg); }
 .live-shell .agent-hover { height: auto; padding: 6px 10px; box-shadow: var(--shadow-md); }
 .live-shell.canvas-open .agent-panel-split .activity-panel-main,
 .live-shell.canvas-layout .agent-panel-split .activity-panel-main { flex: 1 1 0%; width: 100%; height: 100%; min-width: 0; }
@@ -1157,7 +1111,7 @@
 .live-shell .canvas-diff-code-title > svg { flex: none; }
 .live-shell .canvas-diff-code-title > [data-slot="badge"] { flex: none; }
 .live-shell .canvas-diff-code-actions { position: static; margin: 0; opacity: 1; }
-.live-shell .scene-desk-popover-anchor {
+.live-shell .scene-inspect-popover-anchor {
   position: fixed !important;
   z-index: -1;
   width: 1px !important;
@@ -1168,16 +1122,9 @@
   opacity: 0 !important;
   pointer-events: none !important;
 }
-.live-shell .scene-desk-popover { width: min(320px, calc(100vw - 24px)); }
 .live-shell .scene-inspect-popover { width: min(320px, calc(100vw - 24px)); }
 .live-shell .scene-inspect-popover > p { margin: 0; color: var(--muted-foreground); font-size: 0.875rem; line-height: 1.5; }
 .live-shell .world-inspect-hover { pointer-events: none; transform: translate(10px, 10px); }
-.live-shell .scene-desk-popover-copy { margin: -6px 4px 0; color: var(--muted-foreground); font-size: 0.875rem; line-height: 1.4; }
-.live-shell .scene-desk-assignee-list { display: grid; gap: 4px; max-height: min(42vh, 360px); overflow-y: auto; }
-.live-shell .scene-desk-assignee { display: flex; width: 100%; min-width: 0; justify-content: space-between; gap: 12px; text-align: left; }
-.live-shell .scene-desk-assignee > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-shell .scene-desk-assignee-status { flex: none; color: var(--muted-foreground); font-size: 0.8rem; }
-.live-shell .scene-desk-popover-footer { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .live-shell .canvas-diff-content { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; font-size: 12px; line-height: 1.55; }
 .live-shell .canvas-diff-lines { width: max-content; min-width: 100%; padding: 0 0 16px; }
 .live-shell .diff-line { display: grid; box-sizing: border-box; width: max-content; min-width: 100%; min-height: 1.55em; grid-template-columns: 3.25rem 3.25rem 1.5rem max-content; align-items: baseline; }
@@ -1384,91 +1331,11 @@
 .live-shell .canvas-tabber-button > svg { width: 16px; height: 16px; }
 .live-shell .canvas-branch-select { width: min(320px, 28vw); min-width: 180px; margin-left: auto; }.live-shell .agent-canvas-heading-actions { flex: 1 1 auto; }
 .live-shell .canvas-branch-picker { margin-left: auto; }
-.live-shell .agent-row-main { display: flex; align-items: center; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .live-shell .keyboard-agent-target { padding: 0; border: 0; background: transparent; color: inherit; }
 .live-shell .canvas-diff-file { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .live-shell .canvas-diff-file:hover { background: var(--muted); }
 .live-shell .canvas-diff-file.is-selected { background: var(--muted); }
 .live-shell .conversation-message-content { box-sizing: border-box; padding-inline: 8px; }
-
-/* The seating map scrolls as one relationship canvas, with its action row pinned. */
-.desk-choice-header {
-  flex: none;
-  gap: 8px !important;
-  padding: 20px 24px 12px;
-}
-.desk-choice-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.desk-choice-title-row [data-slot="dialog-title"] { min-width: 0; }
-.desk-choice-close { flex: none; }
-
-/* Keep the agent list as a set of full-width rows; long previews truncate inside the row. */
-.live-shell #system-panel .activity-scroll-shell,
-.live-shell #system-panel .activity-scroll,
-.live-shell #system-panel .conversations-list {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  overflow-x: hidden;
-}
-.live-shell #system-panel .conversations-list { padding-inline: 0; overflow-x: clip; }
-.live-shell #system-panel .agent-roster-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin: 0 16px 8px;
-}
-.live-shell #system-panel .agent-roster-search > svg {
-  position: absolute;
-  left: 10px;
-  z-index: 1;
-  width: 16px;
-  height: 16px;
-  color: var(--muted-foreground);
-  pointer-events: none;
-}
-.live-shell #system-panel .agent-roster-search input { min-width: 0; padding-left: 34px; }
-.live-shell #system-panel .agent-roster-search-clear {
-  position: absolute;
-  right: 4px;
-  width: 28px;
-  height: 28px;
-}
-.live-shell #system-panel .agent-roster-search-clear svg { width: 14px; height: 14px; }
-.live-shell #system-panel .conversation-row {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  gap: 8px;
-  overflow: hidden;
-  padding: 4px 16px;
-  border-radius: 0;
-}
-.live-shell #system-panel .conversation-row::before { border-radius: 0; }
-.live-shell #system-panel .agent-row-main {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  padding-inline: 0;
-}
-.live-shell #system-panel .conversation-row-text { min-width: 0; overflow: hidden; }
-.live-shell #system-panel .conversation-preview,
-.live-shell #system-panel .conversation-row-text small {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.live-shell #system-panel .agent-actions { flex: none; }
-
-/* Keep the shadcn tab list aligned with the management drawer content. */
-.live-shell .activity-tabs-shell { display: flex; width: 100%; min-width: 0; padding: 8px 16px 12px; }
-.live-shell .activity-tabs-list { width: 100%; min-width: 0; }
 
 /* Keep message groups flush with the conversation's inner edge; only the far edge
    of each bubble is inset, which preserves the alternating chat silhouette. */
@@ -1516,7 +1383,6 @@
 .live-shell .canvas-tabber-button:disabled { opacity: 1; }
 
 @media (max-width: 640px) {
-  .desk-choice-header { padding-inline: 16px; }
 }
 
 @media (max-width: 480px) {
@@ -1998,4 +1864,79 @@
 @media (max-width: 560px) {
   .live-shell .computer-preview-toolbar { align-items: flex-start; flex-direction: column; }
   .live-shell .computer-preview-toolbar > div { width: 100%; flex-wrap: wrap; }
+}
+
+.live-shell #system-panel .activity-scroll-shell,
+.live-shell #system-panel .activity-scroll {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+.live-shell #system-panel .activity-tabs-container { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; gap: 0; }
+.live-shell .panel-tabber { position: relative; display: flex; justify-content: flex-start; width: auto; height: auto; gap: 0; margin: 4px 16px 0; padding: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
+.live-shell .panel-tabber-item { position: relative; display: flex; flex: none; justify-content: center; min-width: 64px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 4px 4px 0 0; background: transparent; color: var(--muted-foreground); box-shadow: none; transition: color 160ms ease, background-color 160ms ease; }
+.live-shell .panel-tabber-item + .panel-tabber-item::before { content: "/"; position: absolute; left: 0; color: var(--border); font-weight: 400; }
+.live-shell .panel-tabber-item::after { content: ""; position: absolute; left: 18px; right: 18px; bottom: -1px; height: 2px; background: var(--foreground); opacity: 0; transform: scaleX(.55); transition: opacity 160ms ease, transform 200ms cubic-bezier(.16, 1, .3, 1); }
+.live-shell .panel-tabber-item:hover { background: var(--muted); color: var(--foreground); }
+.live-shell .panel-tabber-item[aria-selected="true"] { color: var(--foreground); }
+.live-shell .panel-tabber-item[aria-selected="true"]::after { opacity: 1; transform: scaleX(1); }
+.live-shell .panel-tabber-item:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+.panel-tabber-label { font-weight: 650; }
+.panel-tabber-hover { pointer-events: none; position: absolute; left: 0; bottom: 3px; height: 1px; background: var(--muted-foreground); opacity: 0; transition: opacity 150ms ease, transform 180ms cubic-bezier(.16, 1, .3, 1); }
+.live-shell #system-panel .agent-tabber { position: relative; isolation: isolate; flex: none; }
+.live-shell #system-panel .agent-tabber::before { content: ""; position: absolute; z-index: -1; inset: 0 -16px; background: var(--background); }
+.org-contractors { margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: .6875rem; }
+.org-contractors summary { cursor: pointer; border-radius: 4px; }
+.org-contractors summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.org-contractors summary > span { font-weight: 550; margin-inline: 4px; color: var(--foreground); }
+.org-contractors summary small { float: right; }
+.org-contractors ul { display: grid; gap: 7px; padding: 8px 2px 2px; margin: 0; list-style: none; }
+.org-contractors li { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.org-contractors li small { margin-left: auto; }
+.contractor-indicator { height: 7px; width: 7px; border-radius: 50%; background: var(--muted-foreground); }
+.contractor-indicator[data-status="running"] { background: #2989db; }
+.contractor-indicator[data-status="done"] { background: #47865c; }
+.contractor-indicator[data-status="error"] { background: var(--destructive); }
+@media (prefers-reduced-motion: reduce) {
+  .live-shell .panel-tabber-item, .live-shell .panel-tabber-item::after, .panel-tabber-hover { transition: none; }
+}
+.camera-tilt-control { position: absolute; z-index: 4; left: max(16px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; color: var(--muted-foreground); isolation: isolate; }
+.camera-tilt-control::before { content: ""; position: absolute; z-index: -1; inset: 0 7px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); box-shadow: 0 6px 20px color-mix(in srgb, var(--foreground) 8%, transparent); }
+.camera-tilt-control > svg { width: 16px; height: 16px; }
+.camera-tilt-control .camera-tilt-slider { width: 44px; height: 110px; display: flex; justify-content: center; cursor: pointer; }
+.camera-tilt-control .camera-tilt-slider > [data-orientation="vertical"] { min-height: 0; width: 44px; align-items: center; }
+.camera-tilt-control [data-slot="slider-thumb"] { width: 44px; height: 44px; border: 0; background: transparent; display: grid; place-items: center; }
+.camera-tilt-control [data-slot="slider-thumb"]::before { content: ""; width: 12px; height: 12px; border: 1px solid var(--ring); border-radius: 50%; background: var(--foreground); }
+@media (max-width: 540px) {
+  .live-shell .world-host { left: 72px; width: calc(100vw - 72px); }
+  .camera-tilt-control { left: max(10px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); }
+}
+@media (max-width: 380px) {
+  .live-shell .panel-tabber-item { padding-inline: 14px; }
+  .live-shell .panel-tabber-item::after { left: 14px; right: 14px; }
+}
+@media (max-width: 600px) {
+  .live-shell.canvas-open:not(.canvas-closing) #agent-panel-split { flex-direction: column !important; }
+  .live-shell.canvas-open:not(.canvas-closing) #agent-panel-split > .code-canvas-panel {
+    flex: 0 0 45% !important;
+    width: 100% !important;
+    min-height: 0;
+  }
+  .live-shell.canvas-open:not(.canvas-closing) #agent-panel-split > .conversation-panel {
+    flex: 1 1 0% !important;
+    width: 100% !important;
+    min-height: 0;
+  }
+  .live-shell.canvas-open #agent-panel-split > .canvas-resize-handle { display: none; }
+  .live-shell.canvas-open #system-panel .agent-canvas-heading {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 8px !important;
+  }
+  .live-shell.canvas-open .agent-canvas-heading > span { flex: none; white-space: nowrap; }
+  .live-shell.canvas-open #system-panel .agent-canvas-heading-actions { flex: 1 1 100%; min-width: 0; }
+  .live-shell.canvas-open #system-panel .canvas-branch-select { min-width: 0; }
 }

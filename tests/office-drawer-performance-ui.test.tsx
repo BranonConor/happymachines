@@ -7,7 +7,6 @@ import { test } from "node:test";
 import { build } from "vite";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
 import { inspectEnvironmentPackManifest } from "../agent-inc/game/environment-packs";
-import { openManageAgents } from "./open-team.js";
 
 test("production office remains interactive across drawers and a 16-agent night transition", {
   skip: process.env.HM_OFFICE_HARDWARE_STRESS !== "1" || !isTestBrowserAvailable,
@@ -26,7 +25,7 @@ test("production office remains interactive across drawers and a 16-agent night 
   const catalogStatuses: number[] = [];
   const workers: string[] = [];
   const fixture = {
-    schemaVersion: 44, revision: 1, workspace: "/tmp/fixture", connected: true, error: null,
+    schemaVersion: 44, revision: 1, workspace: "/tmp/fixture", connected: true, error: null, ceoAgentId: "agent-0",
     providerEntry: "complete", providerEntryGeneration: 0, modelProfiles: [],
     agents: Array.from({ length: 16 }, (_, index) => ({
       id: `agent-${index}`, personaId: `persona-${index}`, assignmentId: `assignment-${index}`,
@@ -95,7 +94,7 @@ test("production office remains interactive across drawers and a 16-agent night 
     await page.goto("http://office.test/");
     const canvas = page.locator(".world-host canvas").first();
     await canvas.waitFor({ state: "visible", timeout: 45_000 });
-    await page.waitForFunction(() => document.querySelectorAll(".keyboard-agent-actions:not([hidden])").length === 16,
+    await page.waitForFunction(() => document.querySelectorAll(".keyboard-agent-actions:not([hidden])").length === 1,
       undefined, { timeout: 45_000 });
     const renderer = await canvas.evaluate(element => {
       const gl = (element as HTMLCanvasElement).getContext("webgl2");
@@ -121,13 +120,11 @@ test("production office remains interactive across drawers and a 16-agent night 
         await overview.getByRole("tab", { name: "Settings", exact: true }).click();
         await overview.getByRole("combobox", { name: "Designated CEO" }).waitFor();
         await overview.getByRole("button", { name: "Close navigation" }).click({ timeout: 10_000 });
-        await openManageAgents(page);
-        await page.getByRole("button", { name: /Open Agent 0 conversation/ }).click();
+        await page.getByRole("button", { name: /Chat with your CEO, Agent 0/ }).click();
         await page.getByRole("button", { name: "Options for Agent 0" }).click();
         await page.getByText("Agent settings & more options", { exact: true }).click();
         await page.getByRole("button", { name: "Back to conversation" }).click();
-        await page.getByRole("button", { name: "Back to agents" }).click();
-        await page.getByRole("button", { name: "Close Manage" }).click();
+        await page.getByRole("button", { name: "Close conversation" }).click();
         await page.locator("#system-panel").waitFor({ state: "hidden" });
         if (iteration === 1 || iteration === 2) {
           now.setHours(iteration === 1 ? 8 : 17, 0, 0, 0);

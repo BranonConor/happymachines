@@ -10080,18 +10080,14 @@ esac
       await page.getByRole("button", { name: "Back to chat" }).click();
     }
     for (const teammate of [engineer, quality]) {
-      await page.getByRole("button", { name: "Show work details" }).first().click();
-      await page.getByRole("button", { name: new RegExp(`Review ${teammate.name}'s changes`) })
-        .click({ timeout: 15_000 });
-      await page.getByRole("button", { name: "Open task branch" }).click({ timeout: 10_000 });
-      await page.getByRole("button", { name: "Review result" }).click({ timeout: 10_000 });
+      await page.getByRole("region", { name: `${teammate.name} task needs attention` })
+        .getByRole("button", { name: "Review changes" }).click({ timeout: 15_000 });
+      await page.getByRole("heading", { name: "Review result" }).waitFor();
       await page.getByRole("button", { name: "Accept result" }).click();
       await page.getByRole("status").filter({ hasText: "Result accepted" })
         .waitFor({ state: "visible", timeout: 10_000 });
       assert.equal(office.state.tasks!.find(task => task.agentId === teammate.id)?.humanReview?.decision, "accepted");
       await page.getByRole("button", { name: "Back to chat" }).click();
-      const returnToCeo = page.getByRole("button", { name: "Return to CEO" });
-      if (await returnToCeo.isVisible()) await returnToCeo.click();
     }
     await page.getByRole("button", { name: /^Team update:/ }).click({ timeout: 15_000 });
     await page.getByRole("button", { name: `Open handoff for ${source.goal}` }).click({ timeout: 15_000 });

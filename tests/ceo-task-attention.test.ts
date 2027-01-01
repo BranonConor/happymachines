@@ -23,4 +23,6 @@ test("CEO attention only includes current reviewable or failed work", () => {
   assert.deepEqual(project([review, accepted, old, running, failed]).map(item =>
     [item.task.id, item.review, item.retry]), [["review", true, false], ["failed", false, true]]);
   assert.deepEqual(ceoTaskAttention({ agents: [{ ...agent, assignmentId: "new" }], tasks: [failed], workItems: [] }), []);
+  assert.equal(ceoTaskAttention({ agents: [{ ...agent, personaId: "other-persona" }],
+    tasks: [failed], workItems: [] })[0]?.agent.id, "worker");
 });

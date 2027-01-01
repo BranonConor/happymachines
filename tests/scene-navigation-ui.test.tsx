@@ -1,19 +1,18 @@
 import { launchTestBrowser, isTestBrowserAvailable } from "./test-browser.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { build } from "esbuild";
+import { build } from "vite";
 test("scene navigation focuses agents and restores camera follow after a pan", {
   skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
-  const bundle = await build({
-    entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
-    platform: "browser", format: "iife", loader: { ".css": "empty" },
-    define: { "process.env.NODE_ENV": '"production"' },
-  });
+  const output = await mkdtemp(join(tmpdir(), "happymachines-scene-navigation-"));
+  await build({ logLevel: "silent", build: { outDir: output, emptyOutDir: true } });
   const now = Date.now();
   const fixture = {
-    schemaVersion: 39, revision: 1, workspace: "/tmp/fixture", connected: true, error: null,
+    schemaVersion: 39, revision: 1, workspace: "/tmp/fixture", connected: true, error: null, ceoAgentId: "agent-1",
     agents: [{
       id: "agent-1", personaId: "persona-1", assignmentId: "assignment-1", sessionId: "session-1",
       deskIndex: 0, archived: false, workspace: "/tmp/fixture", workspaceKind: "scratch",
@@ -36,24 +35,25 @@ test("scene navigation focuses agents and restores camera follow after a pan", {
       await page.addInitScript({ content: `window.EventSource = class {
         onmessage = null; addEventListener() {} close() {}
       };` });
-      await page.route("http://office.test/**", route => {
+      await page.route("**/*", async route => {
         if (route.request().method() !== "GET") mutations.push(route.request().url());
-        const path = new URL(route.request().url()).pathname;
-        if (path === "/") return route.fulfill({
-          contentType: "text/html",
-          body: '<link rel="icon" href="data:,"><div id="root"></div><script src="/office.js"></script>',
-        });
-        if (path === "/office.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
+        const url = new URL(route.request().url());
+        if (url.origin !== "http://office.test" || route.request().method() !== "GET") return route.abort("blockedbyclient");
+        const path = url.pathname;
         if (path === "/api/state") return route.fulfill({ json: fixture });
         if (path === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
-        return route.fulfill({ status: 404, body: path });
+        if (path.startsWith("/api/")) return route.fulfill({ status: 404, body: path });
+        const file = resolve(output, path === "/" ? "index.html" : path.slice(1));
+        if (!file.startsWith(`${resolve(output)}/`)) return route.abort("blockedbyclient");
+        return route.fulfill({ body: await readFile(file), contentType: ({
+          ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+          ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2",
+        } as Record<string, string>)[extname(file)] ?? "application/octet-stream" });
       });
       await page.goto("http://office.test/");
-      await page.addStyleTag({ content: ["agent-inc/app/styles.css", "agent-inc-live/live.css",
-        "agent-inc-live/sdk-chat.css", "agent-inc-live/overview.css", "agent-inc-live/controls.css",
-        "agent-inc-live/design-system.css"].map(file => readFileSync(file, "utf8")).join("\n") });
-      const target = page.getByRole("button", { name: "Chat with Avery at desk 1" });
+      const target = page.locator(".keyboard-agent-target[data-agent-desk='0']");
       await target.waitFor({ state: "attached" });
+      assert.equal(await target.getAttribute("aria-label"), "Chat with Avery at desk 1");
       await page.waitForFunction(() => {
         const target = document.querySelector<HTMLElement>(".keyboard-agent-actions");
         return target && !target.hidden && target.style.left !== "";
@@ -81,7 +81,7 @@ test("scene navigation focuses agents and restores camera follow after a pan", {
       assert.equal(await target.evaluate(element => document.activeElement === element), true);
       await page.keyboard.press("Enter");
       await page.waitForTimeout(200);
-      await page.getByRole("button", { name: "Back to agents" }).waitFor();
+      await page.getByRole("button", { name: "Close conversation" }).waitFor();
       if (viewport.width >= 700) {
         const focused = await position();
         await drag();
@@ -95,14 +95,15 @@ test("scene navigation focuses agents and restores camera follow after a pan", {
         assert.ok(Math.hypot(refocused.x - focused.x, refocused.y - focused.y) < 3,
           "keyboard reselect should restore camera follow");
       }
-      await page.getByRole("button", { name: "Back to agents" }).focus();
+      await page.getByRole("button", { name: "Close conversation" }).focus();
       await page.keyboard.press("Enter");
-      await page.getByRole("heading", { name: "Agents", exact: true }).waitFor();
+      await page.getByRole("region", { name: "CEO conversation" }).waitFor({ state: "hidden" });
       assert.deepEqual(mutations, []);
       assert.deepEqual(errors, []);
       await context.close();
     }
   } finally {
     await browser.close();
+    await rm(output, { recursive: true, force: true });
   }
 });

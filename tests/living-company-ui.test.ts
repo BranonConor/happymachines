@@ -9,7 +9,7 @@ import { ACTIVE_ENVIRONMENT_KEY, ACTIVATE_ENVIRONMENT_KEY, ENVIRONMENT_ACTIVATIO
 import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 
-test("actual HUD mounts the island and selects real fixture identities on desktop and mobile", {
+test("actual HUD mounts the island and exposes only the CEO as a scene chat target", {
   skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "living-company-ui-"));
@@ -40,6 +40,12 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
   await build({ logLevel: "silent", plugins: [{
     name: "observe-island-notices", enforce: "pre",
     transform(code, id) {
+      if (id.endsWith("/agent-inc-live/src/office.tsx")) {
+        const marker = "        const workstations = projectRoomToWorkstations(snapshot, activeEnvironment);";
+        assert.equal(code.split(marker).length, 2);
+        return code.replace(marker, `${marker}
+          Object.assign(globalThis, { fixtureWorkstations: workstations.map(({ slot, actor }) => ({ slot, key: actor?.key })) });`);
+      }
       if (id.endsWith("/agent-inc/game/living-company-effects.ts")) {
         const marker = "  const composite = createLivingCompanyBloomComposite(bloomComposer.renderTarget2.texture);";
         assert.equal(code.split(marker).length, 2);
@@ -120,8 +126,9 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
         true, "the running World composite must read the rendered bloom texture");
       assert.equal(await page.locator(".context-lost").count(), 0);
       assert.equal(await page.locator(".world-canvas").getAttribute("aria-label"), "Island view of Living Company");
-      await page.waitForFunction(count => document.querySelectorAll(".keyboard-agent-target").length === count,
-        names.length, { timeout: 15_000 });
+      await page.waitForFunction(() => document.querySelectorAll(".keyboard-agent-target").length === 1,
+        undefined, { timeout: 15_000 });
+      assert.match(await page.locator(".keyboard-agent-target").getAttribute("aria-label") ?? "", /Avery/);
       assert.equal(await page.evaluate(key => localStorage.getItem(key), ACTIVE_ENVIRONMENT_KEY),
         viewport.width === 1280 ? "happymachines.office" : null);
       assert.equal(await page.getByRole("navigation", { name: "Campus zones" }).count(), 0);
@@ -215,14 +222,16 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
       await page.getByRole("button", { name: "Close conversation" }).click();
       await page.getByRole("complementary", { name: /Avery/ }).waitFor({ state: "hidden" });
       await page.waitForTimeout(200); // The panel restores focus on a delayed close timer.
-      const worker = page.locator('.keyboard-agent-target[aria-label^="Inspect Blair at desk"]');
-      await worker.waitFor({ state: "visible", timeout: 15_000 });
-      await worker.focus();
-      await worker.press("Enter");
-      const inspector = page.getByRole("complementary", { name: /Blair.*worker inspector/i });
-      await inspector.waitFor({ timeout: 10_000 });
-      assert.equal(await inspector.locator("textarea").count(), 0);
-      const slots = await Promise.all([ceo, worker].map(async target => Number(await target.getAttribute("data-agent-desk"))));
+      const slots = await page.evaluate(() => {
+        const workstations = (globalThis as typeof globalThis & {
+          fixtureWorkstations: { slot: number; key?: string }[];
+        }).fixtureWorkstations;
+        return ["session-0", "session-1"].map(key => {
+          const station = workstations.find(item => item.key === key);
+          if (!station) throw new Error(`Missing workstation for ${key}`);
+          return station.slot;
+        });
+      });
       const send = async (snapshot: typeof fixture) => page.evaluate(value => {
         const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
         feed.onmessage({ data: JSON.stringify(value) });
@@ -287,14 +296,12 @@ test("actual HUD mounts the island and selects real fixture identities on deskto
         const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
         feed.onmessage({ data: JSON.stringify(snapshot) });
       }, joined);
-      await page.getByRole("button", { name: /Inspect Ellis at desk/ }).waitFor({ timeout: 10_000 });
-      assert.equal(await page.locator(".keyboard-agent-target").count(), 16);
-      await page.getByRole("button", { name: /Inspect Blair at desk/ }).focus();
-      await page.keyboard.press("Enter");
-      await page.getByRole("complementary", { name: /Blair.*worker inspector/i }).waitFor({ timeout: 10_000 });
+      await page.waitForFunction(() => (globalThis as typeof globalThis & {
+        fixtureWorkstations?: { key?: string }[];
+      }).fixtureWorkstations?.some(station => station.key === "session-00"));
+      assert.equal(await page.locator(".keyboard-agent-target").count(), 1);
+      assert.equal(await page.getByRole("button", { name: /Inspect (Ellis|Blair) at desk/ }).count(), 0);
       if (viewport.width === 1280) {
-        await page.getByRole("button", { name: "Close conversation" }).click();
-        await page.waitForTimeout(200);
         const cameraState = () => page.evaluate(() => {
           const camera = (window as unknown as { fixtureIslandCamera: {
             position: { x: number; y: number; z: number }; zoom: number;

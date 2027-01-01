@@ -12,7 +12,6 @@ import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs.js";
 import { projectRoomToWorkstations } from "../agent-inc-live/src/world-projection";
 import { SELECTABLE_AGENT_CHARACTER_DEFINITION_IDS } from "../shared/agent-character-roster";
 import { livingCampusDraft } from "./fixtures/living-campus-draft";
-import { openManageAgents } from "./open-team.js";
 
 const hardwareProfile = process.env.HM_CAMPUS_HARDWARE_PROFILE === "1";
 const screenshotDirectory = process.env.HM_CAMPUS_SCREENSHOT_DIRECTORY ?? tmpdir();
@@ -43,7 +42,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
   const handoffAt = now;
   const fixture = {
     schemaVersion: 44, revision: 1, workspace: "/tmp/fixture", connected: true, error: null,
-    providerEntry: "complete", providerEntryGeneration: 0, modelProfiles: [],
+    providerEntry: "complete", providerEntryGeneration: 0, modelProfiles: [], ceoAgentId: "agent-1",
     agents: Array.from({ length: 16 }, (_, index) => ({
       id: `agent-${index + 1}`, personaId: `persona-${index + 1}`, assignmentId: `assignment-${index + 1}`,
       sessionId: `session-${index + 1}`, deskIndex: index, archived: false, workspace: "/tmp/fixture",
@@ -385,8 +384,7 @@ test("16-agent campus navigation and accepted handoff render at desktop and narr
         }
         await page.getByRole("complementary", { name: "Overview" }).getByRole("button", { name: "Close Overview" }).click();
       }
-      await openManageAgents(page);
-      await page.getByRole("button", { name: /Open Avery 1 conversation/ }).click();
+      await page.getByRole("button", { name: /Chat with your CEO, Avery 1/ }).click();
       const split = page.locator("#agent-panel-split");
       for (const theme of ["light", "dark"]) {
         await page.evaluate(value => document.documentElement.setAttribute("data-office-theme", value), theme);

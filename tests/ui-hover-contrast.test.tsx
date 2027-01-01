@@ -26,10 +26,10 @@ test("representative polished controls retain text contrast on hover and focus",
       await page.addScriptTag({ content: js.code });
       await page.getByRole("button", { name: "Primary" }).waitFor();
       const selectors = ["Primary", "Outline", "Secondary", "Ghost", "Other tab", "Settings disclosure",
-        "Objective details", "Agent name Agent status", "Agent status", "Changed file", "Asset library link"];
+        "Objective details", "Changed file", "Asset library link"];
       for (const name of selectors) {
-        const target = name.startsWith("Agent ") ? page.locator(".org-person") : page.getByText(name, { exact: true });
-        const text = name === "Agent status" ? target.locator("small") : target;
+        const target = page.getByText(name, { exact: true });
+        const text = target;
         for (const state of ["normal", "hover", "focus"]) {
           await page.mouse.move(0, 0);
           if (state === "hover") await target.hover();

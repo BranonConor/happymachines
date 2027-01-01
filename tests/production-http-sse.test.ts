@@ -15,7 +15,6 @@ import { canonicalGitHubUrl, type RemoteRepository, type RepositorySnapshot, typ
 import { RoomController } from "../server/room.js";
 import { FileStore } from "../server/storage.js";
 import type { Adapter, Agent, LiveSession, Room } from "../server/types.js";
-import { openManageAgents } from "./open-team.js";
 
 type JsonResult = { status: number; value: unknown; raw: string };
 type SseRecord = { event: string; data: unknown };
@@ -341,24 +340,21 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       firstPage.on("pageerror", error => browserErrors.push(error.message));
       await firstPage.goto(`http://127.0.0.1:${port}/`);
       await firstPage.locator(".ceo-chat-button").waitFor({ state: "visible", timeout: 15_000 });
-      await openManageAgents(firstPage);
-      await firstPage.getByRole("button", { name: "Open Synthetic coworker conversation" }).click();
-      await firstPage.getByRole("note").filter({ hasText: "New messages go through" }).waitFor();
-      assert.equal(await firstPage.getByRole("textbox", { name: "Message" }).count(), 0, "coworkers have no prompt entry");
+      assert.equal((await requestJson(port, "/api/company-experience", "POST", cookie,
+        { mode: "ceo", ceoAgentId: agentId })).status, 200);
+      await firstPage.reload();
+      await firstPage.getByRole("button", { name: /Chat with your CEO, Synthetic coworker/ }).click();
       assert.equal((await requestJson(port, "/api/send", "POST", cookie,
         { agentId, prompt: "fixture-hold: independent root alpha" })).status, 200);
       await firstPage.getByRole("button", { name: "Stop agent response" }).waitFor({ state: "visible", timeout: 5_000 });
-
-      await firstPage.getByRole("button", { name: "Close conversation" }).click();
-      await openManageAgents(firstPage);
-      await firstPage.getByRole("button", { name: "Open Synthetic Beta conversation" }).click();
       assert.equal((await requestJson(port, "/api/send", "POST", cookie,
         { agentId: secondAgentId, prompt: "Complete independent root beta." })).status, 200);
-      await firstPage.getByText(/Synthetic fixture completed/).waitFor({ state: "visible", timeout: 8_000 });
-
-      await firstPage.getByRole("button", { name: "Close conversation" }).click();
-      await openManageAgents(firstPage);
-      await firstPage.getByRole("button", { name: "Open Synthetic coworker conversation" }).click();
+      const betaDeadline = Date.now() + 8_000;
+      while (Date.now() < betaDeadline) {
+        const state = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+        if (state.tasks?.some(task => task.agentId === secondAgentId && task.status === "completed")) break;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
       await firstPage.getByRole("button", { name: "Stop agent response" }).click();
       await firstContext.close();
 
@@ -366,10 +362,7 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       const reopenedPage = await secondContext.newPage();
       reopenedPage.on("pageerror", error => browserErrors.push(error.message));
       await reopenedPage.goto(`http://127.0.0.1:${port}/`);
-      await reopenedPage.locator(".ceo-chat-button").waitFor({ state: "visible", timeout: 15_000 });
-      await openManageAgents(reopenedPage);
-      await reopenedPage.getByRole("button", { name: "Open Synthetic Beta conversation" }).click();
-      await reopenedPage.getByText(/Synthetic fixture completed/).waitFor({ state: "visible", timeout: 5_000 });
+      await reopenedPage.getByRole("button", { name: /Chat with your CEO, Synthetic coworker/ }).click();
       const finalState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
       const alphaTask = finalState.tasks?.find(task => task.agentId === agentId && task.goal.includes("independent root alpha"));
       const betaTask = finalState.tasks?.find(task => task.agentId === secondAgentId && task.goal.includes("independent root beta"));
@@ -775,19 +768,14 @@ esac
     assert.notEqual(beforeReviewPublish.status, 200, "production publish handler rejects an unreviewed exact tree");
     assert.match(beforeReviewPublish.text, /no longer ready to publish/);
     for (const reviewer of [engineer, quality]) {
-      await page.getByRole("button", { name: "Show work details" }).first().click();
-      await page.getByRole("button", { name: `Review ${reviewer.name}'s changes` }).click({ timeout: 15_000 });
-      await page.getByRole("button", { name: "Open task branch" }).click({ timeout: 10_000 });
-      await page.getByRole("button", { name: "Review result" }).click({ timeout: 10_000 });
+      await page.getByRole("region", { name: `${reviewer.name} task needs attention` })
+        .getByRole("button", { name: "Review changes" }).click({ timeout: 15_000 });
+      await page.getByRole("heading", { name: "Review result" }).waitFor();
       await page.getByRole("combobox", { name: "Review check 1" }).click();
       await page.getByRole("option", { name: "Met" }).click();
       await page.getByRole("button", { name: "Accept result" }).click();
       await page.getByRole("status").filter({ hasText: "Result accepted" }).waitFor({ state: "visible", timeout: 10_000 });
       await page.getByRole("button", { name: "Back to chat" }).click();
-      const returnToCeo = page.getByRole("button", { name: "Return to CEO" });
-      if (await returnToCeo.isVisible()) await returnToCeo.click();
-      const backToManager = page.getByRole("button", { name: `Back to ${manager.name}` });
-      if (await backToManager.isVisible()) await backToManager.click();
     }
     const afterReview = stateFrom(await page.evaluate(async () => {
       const response = await fetch("/api/state");

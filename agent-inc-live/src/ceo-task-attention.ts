@@ -15,7 +15,7 @@ export function ceoTaskAttention(room: Pick<Room, "agents" | "tasks" | "workItem
     const workItem = room.workItems?.find(item => item.id === (task.workItemId ?? task.runGroupId));
     const latestRun = workItem?.activeRunId ?? workItem?.runIds.at(-1);
     if (latestRun && latestRun !== task.id) return [];
-    const agent = room.agents.find(item => (item.personaId ?? item.id) === task.agentId &&
+    const agent = room.agents.find(item => item.id === task.agentId &&
       item.assignmentId === task.assignmentId && !item.archived);
     if (!agent) return [];
     const review = task.status === "completed" && !!task.repository && !!task.branch &&
