@@ -9,7 +9,6 @@ import { build } from "vite";
 import { RoomController } from "../server/room.js";
 import type { Store } from "../server/storage.js";
 import type { Adapter, LiveSession, Room } from "../server/types.js";
-import { openManageAgents } from "./open-team.js";
 
 const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : chromium.executablePath();
 
@@ -230,17 +229,17 @@ test("the top-right control opens the automatically started CEO chat; coworkers 
       await panel.getByRole("textbox", { name: "Message" }).waitFor();
       assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), ceo.name);
       await panel.getByRole("button", { name: "Close conversation" }).click();
-      await openManageAgents(page);
-      await panel.getByRole("button", { name: /Open Riley conversation/ }).click();
-      await panel.getByRole("note").filter({ hasText: "New messages go through" }).waitFor();
-      assert.equal(await panel.getByRole("textbox", { name: "Message" }).count(), 0);
-      assert.equal(await panel.getByRole("heading", { level: 2 }).textContent(), `${worker.name} · worker inspector`);
-      await shot("inspector");
-      await panel.getByRole("button", { name: "Return to CEO" }).click();
-      await panel.getByRole("textbox", { name: "Message" }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.classList.contains("ceo-chat-button"));
+      await page.getByRole("button", { name: /Open navigation/ }).click();
+      await page.waitForFunction(() => document.getElementById("workspace-navigation")?.getAttribute("aria-hidden") === "false");
+      assert.equal(await page.getByRole("button", { name: /Manage agents/ }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Add agent" }).count(), 0);
+      assert.equal(await page.getByRole("tab", { name: "People", exact: true }).count(), 0);
+      assert.equal(await page.getByRole("tab", { name: "Org", exact: true }).count(), 0);
+      await page.locator("#workspace-navigation").getByRole("button", { name: "Close navigation" }).click();
+      assert.equal(await page.locator(`.keyboard-agent-target[aria-label*="${worker.name}"]`).count(), 0);
 
       // The character in the scene takes the same route as the chat button.
-      await panel.getByRole("button", { name: "Close conversation" }).click();
       const target = page.locator(`.keyboard-agent-target[aria-label^="Chat with ${ceo.name} at desk"]`);
       if (await target.count()) {
         await target.evaluate((element: HTMLButtonElement) => element.click());

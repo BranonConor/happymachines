@@ -1,5 +1,4 @@
 import { contractorsFor, ContractorList } from "./contractors";
-import { Organization } from "./organization";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { CopilotSignIn } from "./copilot-sign-in";
@@ -633,44 +632,8 @@ function LiveOffice() {
   const [overviewTab, setOverviewTab] = useState<"office" | "settings" | "profile">("office");
   const overviewScroll = useRef<HTMLDivElement>(null);
   const overviewScrollPositions = useRef({ office: 0, settings: 0, profile: 0 });
-  const [rosterView, setRosterView] = useState<"people" | "organization">("people");
-  const [teamDrafts, setTeamDrafts] = useState<Record<string, TeamDraft>>({});
-  const [teamSaving, setTeamSaving] = useState(false);
-  const [orgMode, setOrgMode] = useState(false);
-  const [orgHelpOpen, setOrgHelpOpen] = useState(false);
-  const [orgSaveStatus, setOrgSaveStatus] = useState("");
   const [companyExperienceSaving, setCompanyExperienceSaving] = useState(false);
   const [companyProvisioningSaving, setCompanyProvisioningSaving] = useState(false);
-  const orgModeRef = useRef(false);
-  const orgReturnFocus = useRef(false);
-  const orgSaveLock = useRef(false);
-  orgModeRef.current = orgMode;
-  useEffect(() => {
-    if (!orgMode) return;
-    const timer = window.setTimeout(() => document.querySelector<HTMLElement>(".org-space-heading h1")?.focus({ preventScroll: true }), 0);
-    return () => window.clearTimeout(timer);
-  }, [orgMode]);
-  useEffect(() => {
-    if (!orgMode) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !teamSaving) {
-        event.preventDefault();
-        setTeamDrafts({});
-        setOrgMode(false);
-        setOrgSaveStatus("");
-        setRosterView("people");
-        setPanelOpen(true);
-      }
-    };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [orgMode, teamSaving]);
-  useEffect(() => {
-    if (!Object.keys(teamDrafts).length) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [teamDrafts]);
   const [tab, setTab] = useState<"store" | "agents" | "meetings">("agents");
   const [teamDrilldown, setTeamDrilldown] = useState<{ managerId: string; teammateId: string } | null>(null);
   const [handoffRoute, setHandoffRoute] = useState<HandoffRoute | null>(null);
@@ -993,7 +956,7 @@ function LiveOffice() {
     if (needsProviderEntry(next)) return;
     for (const agent of next.agents) {
       const requestId = agent.review?.id ?? agent.accessRequest?.id;
-      if (!orgModeRef.current && !agent.archived && requestId && !seenReviews.current.has(requestId)) {
+      if (!agent.archived && requestId && !seenReviews.current.has(requestId)) {
         seenReviews.current.add(requestId);
         const ceo = next.agents.find(item => item.id === next.ceoAgentId && !item.archived);
         selectActor((ceo ?? agent).sessionId);
@@ -1519,6 +1482,7 @@ function LiveOffice() {
     openTeamUpdate?: boolean; returnToHandoff?: HandoffRoute;
   } = {}) => {
     const agent = roomRef.current?.agents.find(item => item.sessionId === key);
+    if (!roomRef.current?.ceoAgentId || agent?.id !== roomRef.current.ceoAgentId) return;
     const projectedIndex = actorsRef.current.findIndex(actor => actor?.key === key);
     const index = projectedIndex >= 0 ? projectedIndex : agent ? sceneSlotFor(agent) ?? -1 : -1;
     if (!agent) return;
@@ -1565,8 +1529,7 @@ function LiveOffice() {
   const openCombinedChanges = (meeting: Meeting, origin: HandoffRoute | { managerId: string }) => {
     if (!meeting.integrationWorktree) return;
     const agents = roomRef.current?.agents ?? [];
-    const hostAgent = agents.find(agent => agent.id === meeting.sourceAgentId && isActive(agent)) ??
-      agents.find(agent => isActive(agent) && meeting.owners.some(owner => owner.agentId === agent.id));
+    const hostAgent = agents.find(agent => agent.id === roomRef.current?.ceoAgentId && isActive(agent));
     if (!hostAgent) {
       setActionError("Open the combined changes from an active teammate's computer.");
       return;
@@ -1920,44 +1883,8 @@ function LiveOffice() {
           const actor = actorsRef.current[slot];
           if (actor) selectActor(actor.key);
         },
-        onDeskHover(index, kind, affordance, _clientX, _clientY, placementId, deskId, workstationId) {
-          if (furnitureHoverTimer.current !== null) window.clearTimeout(furnitureHoverTimer.current);
-          const previous = sceneFurnitureHoverRef.current;
-          if ((index === null && previous === null) ||
-              (previous?.index === index && previous.placementId === placementId && previous.deskId === deskId &&
-                previous.kind === kind && previous.affordance === affordance)) return;
-          if (index === null) {
-            furnitureHoverTimer.current = window.setTimeout(() => {
-              if (!furnitureActionsRef.current?.matches(":hover")) {
-                sceneFurnitureHoverRef.current = null;
-                setFurnitureHover(null);
-              }
-            }, 180);
-            return;
-          }
-          if (!placementId || !deskId || !workstationId) return;
-          sceneFurnitureHoverRef.current = { index, placementId, deskId, workstationId, kind, affordance };
-          hoverDeskRef.current = null;
-          const position = world?.projectDesk(index);
-          if (!position) return;
-          setHover(null);
-          setFurnitureHover({ deskIndex: index, placementId, deskId, workstationId, kind, affordance, ...position });
-        },
-        onDeskSelect(index, _kind, affordance, clientX, clientY, _placementId, deskId, workstationId) {
-          const placement = activeEnvironment.desks.find(desk => desk.id === deskId && desk.workstationId === workstationId);
-          if (!placement) return;
-          index = placement.slot;
-          if (WORKSTATION_ACTIONS[affordance].behavior === "open-agent-computer") {
-            const occupantKey = actorsRef.current[index]?.key;
-            const occupant = roomRef.current?.agents.find(agent => isActive(agent) && agent.sessionId === occupantKey);
-            if (!occupant) return;
-            selectActor(occupant.sessionId);
-            setCanvasOpen(true);
-            setCanvasLayoutOpen(true);
-            return;
-          }
-          setSceneDeskPopover({ deskId: placement.id, workstationId: placement.workstationId, x: clientX, y: clientY });
-        },
+        onDeskHover() {},
+        onDeskSelect() {},
         onSpriteHover(spriteInteraction, clientX, clientY, placementId) {
           if (!spriteInteraction) {
             setInspectHover(null);
@@ -2322,7 +2249,6 @@ function LiveOffice() {
   const ceoAgent = sdkRoom?.ceoAgentId
     ? sdkRoom.agents.find(agent => agent.id === sdkRoom.ceoAgentId)
     : undefined;
-  const companyWorkerInspector = companyMode && !!selectedAgent && selectedAgent.id !== ceoAgent?.id;
   const selectedIsCeo = !!selectedAgent && selectedAgent.id === ceoAgent?.id;
   const selectedDormant = !!selectedAgent && isDormant(selectedAgent);
   const ceoName = ceoAgent ? agentName(sdkRoom, ceoAgent) : sdkRoom?.pendingCeo?.name;
@@ -3363,7 +3289,7 @@ function LiveOffice() {
   }, [sdkRoom?.revision, selected, activeEnvironment]);
   const daylight = sampleDaylight(sceneRef.current?.time ?? ((localClockTime() - activeEnvironment.daylightMotion.clockOffset + 1) % 1) * DAY_LENGTH_SECONDS, activeEnvironment.daylight, activeEnvironment.daylightMotion);
 
-  const showTeamUpdate = !companyWorkerInspector && !!selectedTeamStatus && !!selectedAgent &&
+  const showTeamUpdate = !!selectedTeamStatus && !!selectedAgent &&
     !selectedAgent.archived && !setupOpen && !settingsOpen;
   const showTeamStatusLabel = !!selectedTeamStatus && (selectedAgent?.phase === "idle" ||
     selectedTeamStatus.tone === "attention" || selectedTeamStatus.tone === "review" || selectedTeamStatus.tone === "result");
@@ -3372,187 +3298,6 @@ function LiveOffice() {
     <>
     <TabsContent value="office" keepMounted className="overview-tab-content">
       <section className="activity-view overview-list" aria-label="Office overview">
-              <div className="activity-row overview-office">
-                <div className="overview-metrics">
-                  <div><strong>{activeAgents.length}</strong><span>At desks</span></div>
-                  <div><strong>{deskCount - activeAgents.length}</strong><span>Open</span></div>
-                  <div><strong>{(sdkRoom?.agents.length ?? 0) - activeAgents.length}</strong><span>Archived</span></div>
-                  <div className={blocked ? "attention" : ""}><strong>{blocked}</strong><span>Attention</span></div>
-                </div>
-                {!sdkRoom && <p role="status">Connecting to the local office…</p>}
-                {sdkRoom && !activeAgents.length && <p>No agents yet. Add one at an empty desk or from navigation.</p>}
-              </div>
-              {sdkRoom && <section className="activity-row overview-team-pulse" aria-label="Team pulse">
-                <div className="activity-row-heading"><strong>Team pulse</strong>
-                  <span className="text-muted-foreground">Live work status</span>
-                </div>
-                <div className="overview-team-pulse-stats">
-                  <div><strong className={teamPulse.attention > 0 ? "text-destructive" : undefined}>{teamPulse.attention}</strong><span>Attention</span></div>
-                  <div><strong>{teamPulse.working}</strong><span>In motion</span></div>
-                  <div><strong>{teamPulse.waiting}</strong><span>In the queue</span></div>
-                  <div><strong>{teamPulse.review}</strong><span>Ready for you</span></div>
-                </div>
-                <p>{teamPulse.attention > 0
-                  ? `${teamPulse.attention} ${teamPulse.attention === 1 ? "item needs" : "items need"} attention.${teamPulse.waiting > 0
-                    ? ` Queued: ${queuedPulseSummary}` : ""}`
-                  : teamPulse.review > 0
-                  ? `Your team has finished work ready for your review.${teamPulse.waiting > 0
-                    ? ` Queued: ${queuedPulseSummary}` : ""}`
-                  : teamPulse.working > 0
-                    ? `Your team is working through its current assignments.${teamPulse.waiting > 0
-                      ? ` Queued: ${queuedPulseSummary}`
-                      : " You can follow along here or open a conversation for details."}`
-                    : teamPulse.waiting > 0
-                      ? `Queued work: ${queuedPulseSummary}`
-                      : "Your team is ready for its next assignment."}</p>
-                {firstAttentionWorkItem && firstAttentionSessionId && <Button type="button" size="sm" variant="destructive"
-                  onClick={() => firstAttentionManager
-                    ? selectActor(firstAttentionManager.sessionId, { openTeamUpdate: true })
-                    : selectActor(firstAttentionSessionId)}>
-                  {firstAttentionManager
-                    ? `Open ${agentName(sdkRoom, firstAttentionManager)}'s team update`
-                    : `Open ${firstAttentionWorkItem.name}'s chat`}
-                </Button>}
-                {overviewTeamManagers.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Manager team updates">
-                  {overviewTeamManagers.map(({ agent, status }) => {
-                    const deliveryMeeting = status.updates.flatMap(update => {
-                      const meeting = update.meetingId ? meetings.find(item => item.id === update.meetingId) : undefined;
-                      return meeting?.integrationWorktree ? [meeting] : [];
-                    }).sort((left, right) => right.createdAt - left.createdAt)[0];
-                    return <div key={agent.id} className="flex flex-wrap items-center gap-1.5">
-                      <Button type="button" size="sm"
-                        variant={status.tone === "attention" ? "destructive" : "outline"}
-                        title={status.updates.find(update => update.detail)?.detail ?? status.detail}
-                        aria-label={`Open ${agentName(sdkRoom, agent)} team update: ${status.detail}`}
-                        onClick={() => selectActor(agent.sessionId, { openTeamUpdate: true })}>
-                        <span className="max-w-36 truncate">{agentName(sdkRoom, agent)}</span>
-                        <span className="max-w-32 truncate text-muted-foreground">{status.shortLabel}</span>
-                      </Button>
-                      {deliveryMeeting && <Button type="button" size="sm" variant="ghost"
-                        aria-label={`Open combined changes for ${agentName(sdkRoom, agent)}'s team`}
-                        onClick={() => openCombinedChanges(deliveryMeeting, { managerId: agent.id })}>
-                        Review changes <ArrowUpRightIcon data-icon="inline-end" aria-hidden="true" />
-                      </Button>}
-                    </div>;
-                  })}
-                  {overflowTeamManagers.length > 0 && <details className="min-w-0">
-                    <summary className="cursor-pointer rounded-md px-2 py-1 text-sm text-muted-foreground hover:text-foreground">
-                      More teams · {overflowTeamManagers.length}
-                    </summary>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {overflowTeamManagers.map(({ agent, status }) => <Button key={agent.id} type="button" size="sm"
-                        variant={status.tone === "attention" ? "destructive" : "outline"}
-                        title={status.detail}
-                        aria-label={`Open ${agentName(sdkRoom, agent)} team update: ${status.detail}`}
-                        onClick={() => selectActor(agent.sessionId, { openTeamUpdate: true })}>
-                        <span className="max-w-36 truncate">{agentName(sdkRoom, agent)}</span>
-                        <span className="max-w-32 truncate text-muted-foreground">{status.shortLabel}</span>
-                      </Button>)}
-                    </div>
-                  </details>}
-                </div>}
-              </section>}
-              {recoveryItems.length > 0 && <div className="activity-row overview-recovery-section">
-                <Alert variant={recoveryItems.some(item => !item.stale) ? "destructive" : "default"} className="overview-recovery">
-                  <CircleAlertIcon aria-hidden="true" />
-                  <AlertTitle>{recoveryItems.some(item => !item.stale) ? "Work needs attention" : "Work is still running"}</AlertTitle>
-                  <AlertDescription className="overview-recovery-description">
-                    <ul>
-                      {recoveryItems.map(item => <li key={item.id}>
-                        <div className="overview-recovery-copy">
-                          <strong>{item.name} · {item.recovery}</strong>
-                          <span>{item.detail}</span>
-                        </div>
-                        <Button type="button" variant="ghost" size="sm" onClick={() => selectActor(item.sessionId)}>
-                          Open chat
-                        </Button>
-                        {item.canReconnect && <Button type="button" variant="outline" size="sm"
-                          disabled={recoveryRetryingId !== null}
-                          onClick={async () => {
-                            setRecoveryRetryingId(item.id);
-                            try {
-                              await act("retry", { agentId: item.id });
-                            } finally {
-                              setRecoveryRetryingId(null);
-                            }
-                          }}>
-                          {recoveryRetryingId === item.id ? "Reconnecting…" : "Reconnect"}
-                        </Button>}
-                      </li>)}
-                    </ul>
-                  </AlertDescription>
-                </Alert>
-              </div>}
-              {recentWorkItems.length > 0 && <section className="activity-row overview-recent-work" aria-label="Recent work">
-                <div className="activity-row-heading"><strong>Recent work</strong>
-                  <div className="overview-work-heading-actions">
-                    <span className="text-muted-foreground">{recentWorkItems.length} items</span>
-                    {recentWorkItems.length > 6 && <Button type="button" variant="ghost" size="sm"
-                      aria-expanded={showAllWork} onClick={() => setShowAllWork(value => !value)}>
-                      {showAllWork ? "Show recent" : "Show all"}
-                    </Button>}
-                  </div>
-                </div>
-                {showAllWork && recentWorkItems.length > 6 && <Input type="search" value={workSearch}
-                  onChange={event => setWorkSearch(event.currentTarget.value)}
-                  aria-label="Search saved work" placeholder="Find work by agent, goal, status or branch" />}
-                <ul>
-                  {visibleWorkItems.map(item => <li key={item.id}>
-                    <div className="overview-work-copy">
-                      <div className="overview-work-title"><strong>{item.name}</strong>
-                        <Badge variant={item.status === "Failed" || item.status === "Interrupted" || item.status === "Changes requested" ? "destructive" :
-                          ["In progress", "Waiting", "Queued", "Review again"].includes(item.status) ? "secondary" : "outline"}>{item.status}</Badge></div>
-                      <span className="overview-work-goal">{item.goal}</span>
-                      <span className="overview-work-detail">{item.detail}</span>
-                      <small className="overview-work-updated">
-                        <time dateTime={new Date(item.updatedAt).toISOString()}>{workUpdateLabel(item.updatedAt, recoveryNow)}</time>
-                      </small>
-                      <small>{[item.branch, item.files ? `${item.files} files · +${item.additions} / −${item.deletions}` : "",
-                        item.checks ? `${item.checks} checks reported` : ""].filter(Boolean).join(" · ") || "No code changes recorded"}</small>
-                      {item.latestVerification && <small className="overview-work-verification" role="status">
-                        Latest reported check: {item.latestVerification.result}
-                        {item.latestVerification.codeChangedAfter ? " · code changed afterward; rerun before relying on it" : ""}
-                        {item.latestVerification.summary ? ` · ${item.latestVerification.summary}` : ""}
-                      </small>}
-                    </div>
-                    {(item.sessionId || item.meetingId) && <Button type="button" variant="ghost" size="sm"
-                      onClick={() => {
-                        if (item.meetingId) {
-                          const meeting = meetings.find(candidate => candidate.id === item.meetingId);
-                          if (meeting) openTeamHandoff(meeting);
-                        } else if (item.branch) reviewWorkItem(item);
-                        else selectActor(item.sessionId!);
-                      }}>
-                      {item.meetingId ? "View handoff" : item.branch ? "Review" : "Open"}
-                    </Button>}
-                    {item.retryTaskId && item.retryAgentId && <Button type="button" variant="outline" size="sm"
-                      disabled={workRetryingTaskId !== null}
-                      onClick={async () => {
-                        setWorkRetryingTaskId(item.retryTaskId!);
-                        try {
-                          const requestId = workRetryRequestIds.current.get(item.retryTaskId!) ?? crypto.randomUUID();
-                          workRetryRequestIds.current.set(item.retryTaskId!, requestId);
-                          if (workRetryRequestIds.current.size > 20) {
-                            const oldest = workRetryRequestIds.current.keys().next().value;
-                            if (oldest && oldest !== item.retryTaskId) workRetryRequestIds.current.delete(oldest);
-                          }
-                          setSelectedDiffTaskId("");
-                          try { window.localStorage.removeItem(diffTaskPreferenceKey(item.retryAgentId!)); }
-                          catch { /* The current session still follows the new attempt. */ }
-                          const started = await act("send", { agentId: item.retryAgentId!, prompt: item.goal,
-                            requestId, retryOfTaskId: item.retryTaskId });
-                          if (started) workRetryRequestIds.current.delete(item.retryTaskId!);
-                        } finally {
-                          setWorkRetryingTaskId(null);
-                        }
-                      }}>
-                      {workRetryingTaskId === item.retryTaskId ? "Starting…" : "Try again"}
-                    </Button>}
-                  </li>)}
-                </ul>
-                {showAllWork && workSearch.trim() && !visibleWorkItems.length &&
-                  <p className="text-muted-foreground" role="status">No saved work matches that search.</p>}
-              </section>}
               <div className="activity-row overview-store-entry">
                 <div className="activity-row-heading"><strong>Store</strong>
                   <Badge variant="secondary" className="activity-tag">{career.balance} credits</Badge></div>
@@ -4018,73 +3763,13 @@ function LiveOffice() {
     </section>
   </main>;
 
-  const finishOrg = () => {
-    setOrgMode(false);
-    setOrgHelpOpen(false);
-    setOrgSaveStatus("");
-    setRosterView("people");
-    setPanelOpen(true);
-  };
-  const saveOrg = async () => {
-    if (orgSaveLock.current || officeFeedStatus.state !== "live") return;
-    const pending = Object.entries(teamDrafts);
-    orgSaveLock.current = true;
-    setTeamSaving(true);
-    setOrgSaveStatus("");
-    let completed = 0;
-    let requestInFlight = false;
-    try {
-      const validate = (personaId: string, draft: TeamDraft) => {
-        const current = roomRef.current;
-        const persona = current?.personas?.find(item => item.id === personaId);
-        const active = current?.agents.some(agent => !agent.archived && (agent.personaId ?? agent.id) === personaId);
-        if (!persona || !active) throw new Error("An edited agent is no longer active. Restore the agent or discard its draft.");
-        if (teamSnapshot(persona.teamMemberIds) !== draft.base) throw new Error(`${persona.name}'s team changed elsewhere. Discard its draft and review the latest team.`);
-      };
-      for (const [personaId, draft] of pending) validate(personaId, draft);
-      for (const [personaId, draft] of pending) {
-        validate(personaId, draft);
-        requestInFlight = true;
-        const next = await post("persona-delegation-team", {
-          personaId, memberIds: draft.scope === "office" ? null : draft.memberIds,
-          expectedMembers: JSON.parse(draft.base) as string[] | null,
-        });
-        requestInFlight = false;
-        updateRoom(next);
-        setTeamDrafts(currentDrafts => {
-          const remaining = { ...currentDrafts };
-          if (remaining[personaId] === draft) delete remaining[personaId];
-          return remaining;
-        });
-        completed++;
-      }
-      finishOrg();
-    } catch (error) {
-      setOrgSaveStatus(`${completed} of ${pending.length} teams confirmed saved. Remaining drafts were kept.${requestInFlight ? " The last request may have been applied; check the latest team before retrying." : ""} ${error instanceof Error ? error.message : String(error)}`);
-    } finally { orgSaveLock.current = false; setTeamSaving(false); }
-  };
   return (
-    <Drawer open={panelOpen} disablePointerDismissal onOpenChangeComplete={open => {
-      if (!open && orgModeRef.current) requestAnimationFrame(() => {
-        if (orgModeRef.current && !(document.activeElement instanceof Element &&
-          document.activeElement.closest(".org-space, .top-stats"))) {
-          document.querySelector<HTMLElement>(".org-space-heading h1")?.focus({ preventScroll: true });
-        }
-      });
-      if (open && orgReturnFocus.current) {
-        orgReturnFocus.current = false;
-        requestAnimationFrame(() => {
-          const peopleTab = document.querySelector<HTMLElement>(
-            '.panel-tabber[aria-label="Agent views"] [role="tab"][aria-label="People"]');
-          (peopleTab ?? navigationToggle.current)?.focus({ preventScroll: true });
-        });
-      }
-    }} onOpenChange={(open, details) => {
+    <Drawer open={panelOpen} disablePointerDismissal onOpenChange={(open, details) => {
       if (open) setPanelOpen(true);
       else if (details.reason === "escape-key" && tab === "store" && !selectedRef.current) backToOverview();
       else if (Date.now() >= preserveFocusUntil.current) closeActivity();
     }} modal={false} swipeDirection="right">
-    <main className={`shell live-shell ${orgMode ? "org-mode" : ""} ${panelOpen ? "activity-visible" : ""} ${canvasLayoutOpen ? "canvas-layout" : ""} ${canvasOpen ? "canvas-open" : ""}`}>
+    <main className={`shell live-shell ${panelOpen ? "activity-visible" : ""} ${canvasLayoutOpen ? "canvas-layout" : ""} ${canvasOpen ? "canvas-open" : ""}`}>
       <div className="drawer-portal-container" ref={attachDrawerPortal} />
       <Drawer open={leftMenuOpen} onOpenChange={setLeftMenuOpen} modal={false} swipeDirection="left">
       <style>{`
@@ -4144,7 +3829,7 @@ function LiveOffice() {
         .meeting-panel .meeting-owner-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       `}</style>
       <header className="topbar">
-        <div className="identity" aria-hidden={orgMode} inert={orgMode}>
+        <div className="identity">
           <DrawerTrigger render={<Button ref={navigationToggle} variant="ghost" size="icon" type="button" className="navigation-toggle hud-action" aria-expanded={leftMenuOpen}
             aria-controls="workspace-navigation" aria-label={leftMenuOpen ? "Close navigation" : `Open navigation${
               unreadAgents.size ? `, ${unreadAgents.size} agent${unreadAgents.size === 1 ? "" : "s"} with unread messages` : ""}${
@@ -4226,22 +3911,6 @@ function LiveOffice() {
           </div>
         </div>
         <div className="top-stats" aria-hidden={panelOpen} inert={panelOpen}>
-          {orgMode ? <>
-            <Popover open={orgHelpOpen} onOpenChange={setOrgHelpOpen}>
-              <PopoverTrigger render={<Button type="button" variant="ghost" size="icon" className="hud-action"
-                aria-label="Organization canvas help" />}><InfoIcon aria-hidden="true" /></PopoverTrigger>
-              <PopoverContent className="org-help-content" align="end" sideOffset={8} aria-label="Organization canvas help">
-                Connections go from the sender below to the recipient above, and control delegation, not reporting lines.
-                Repository grants are checked separately. Link changes are drafts until saved.
-                Move cards by dragging or using arrow keys; layout is local to this view, not saved.
-                Use Tab and the canvas arrow keys to reach offscreen nodes. Manage archived agents in People.
-              </PopoverContent>
-            </Popover>
-            <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Cancel organization changes"
-              title="Discard organization changes" disabled={teamSaving} onClick={() => { setTeamDrafts({}); finishOrg(); }}><XIcon /></Button>
-            <Button type="button" variant="ghost" size="icon" className="hud-action" aria-label="Save organization changes"
-              title="Save organization changes" disabled={teamSaving || officeFeedStatus.state !== "live"} onClick={() => void saveOrg()}>{teamSaving ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <CheckIcon />}</Button>
-          </> : <>
           <Button ref={activityToggle} type="button" variant="ghost" size="icon" className="ceo-chat-button hud-action"
             aria-controls="system-panel" aria-haspopup="dialog"
             aria-label={`${ceoName ? `Chat with your CEO, ${ceoName}` : "Set up your CEO chat"}${ceoUnread ? ", unread messages" : ""}${
@@ -4251,7 +3920,6 @@ function LiveOffice() {
             <MessageCircleIcon aria-hidden="true" />
             {ceoUnread && <span className="agent-unread-pulse" aria-hidden="true" />}
           </Button>
-          </>}
         </div>
       </header>
       <DrawerContent id="workspace-navigation" container={drawerPortalContainer}
@@ -4279,75 +3947,14 @@ function LiveOffice() {
             <TabberItem value="settings" aria-label="Settings">Settings</TabberItem>
             <TabberItem value="profile" aria-label="Profile">Profile</TabberItem>
           </Tabber>
-          {overviewTab === "office" && <div className="team-actions" role="group" aria-label="Team">
-            <Button type="button" variant="outline" size="sm" className="system-toggle"
-              aria-controls="system-panel"
-              aria-label={`Manage agents${unreadAgents.size ? `, ${unreadAgents.size} with unread messages` : ""}${blocked ? `: ${blocked} agent${blocked === 1 ? "" : "s"} need permission review` : ""}`}
-              onClick={() => {
-                openedFromNavigation.current = true;
-                setLeftMenuOpen(false);
-                if (!panelOpen) setRosterView("people");
-                setSelected("");
-                selectedRef.current = "";
-                unfocusActor();
-                closeCanvasImmediately();
-                setSettingsOpen(false);
-                setTab("agents");
-                setPanelOpen(true);
-              }}><UsersIcon aria-hidden="true" data-icon="inline-start" />Manage agents</Button>
-            <Button type="button" variant="outline" size="sm" className="add-agent-button" disabled={firstEmptyDesk === undefined}
-              aria-label={officeFull ? `${activeEnvironment.name} full (${deskCount} desks)` : "Add agent"}
-              title={officeFull ? `All ${deskCount} desks in ${activeEnvironment.name} are occupied` : "Create an agent and open its setup"}
-              onClick={() => { openedFromNavigation.current = true; setLeftMenuOpen(false); openNewHire(); }}>
-              <PlusIcon aria-hidden="true" data-icon="inline-start" />Add agent</Button>
-          </div>}
           <div ref={overviewScroll} className="workspace-navigation-content activity-scroll activity-list-scroll">
             {overviewContent}
           </div>
         </Tabs>
       </DrawerContent>
       </Drawer>
-      {orgMode && <div className="org-space" role="region" aria-label="Organization editor">
-        <div className="org-space-heading"><h1 tabIndex={-1}>Organization</h1>
-          {orgSaveStatus && <p className="org-space-error" role="alert">{orgSaveStatus}</p>}
-          {officeFeedStatus.state !== "live" && <p role="status">Office updates are disconnected. Drafts are kept; reconnect before saving.</p>}
-        </div>
-        {sdkRoom && <Organization immersive members={sdkRoom.agents.filter(agent => !agent.archived).map(agent => ({
-          id: personaFor(sdkRoom, agent)?.id ?? agent.id, agentId: agent.id, sessionId: agent.sessionId, name: agentName(sdkRoom, agent),
-          title: personaFor(sdkRoom, agent)?.profile.title ?? "", portrait: agentPortrait(agentArt(sdkRoom, agent)),
-          appearance: agentArt(sdkRoom, agent), characterId: effectiveAgentCharacterDefinitionId(personaFor(sdkRoom, agent) ?? {}),
-          phase: agent.phase, memberIds: personaFor(sdkRoom, agent)?.teamMemberIds,
-          contractors: contractorsFor(sdkRoom.tasks ?? [], agent.id), editable: !!personaFor(sdkRoom, agent),
-        }))} meetings={sdkRoom.meetings ?? []} open={selectActor} drafts={teamDrafts}
-          graphDisabled={teamSaving} onAdd={openNewHire} canAdd={false}
-          onConnect={(source, target) => setTeamDrafts(current => {
-            const persona = sdkRoom.personas?.find(item => item.id === source);
-            if (!persona) return current;
-            const existing = current[source];
-            if (existing && existing.base !== teamSnapshot(persona.teamMemberIds)) return current;
-            const ids = existing?.scope === "office" ? [] : existing?.memberIds ?? persona.teamMemberIds ?? [];
-            const nextIds = ids.includes(target) ? ids.filter(id => id !== target) : [...ids, target];
-            if (nextIds.length >= MAX_AGENTS) return current;
-            return { ...current, [source]: { scope: nextIds.length ? "team" : "office", memberIds: nextIds,
-              base: existing?.base ?? teamSnapshot(persona.teamMemberIds) } };
-          })}
-          renderEditor={id => {
-            const agent = sdkRoom.agents.find(item => (personaFor(sdkRoom, item)?.id ?? item.id) === id);
-            const persona = agent && personaFor(sdkRoom, agent);
-            if (!agent || !persona) return <p role="status">Agent profile is unavailable. Reconnect and try again.</p>;
-            return <OrganizationTeamEditor key={persona.id} manager={persona}
-              coworkers={teamCoworkers(persona, agent.id)}
-              draft={teamDrafts[persona.id]} onDraftChange={draft => setTeamDrafts(current => {
-                const next = { ...current };
-                if (draft) next[persona.id] = draft; else delete next[persona.id];
-                return next;
-              })} />;
-          }} />}
-        {sdkRoom && !sdkRoom.agents.some(agent => !agent.archived) && <p className="org-space-empty">
-          No active agents. Return to People to add or restore an agent.</p>}
-      </div>}
       <div className="layout">
-        <section className="world-panel" aria-label="Live Copilot office" aria-hidden={orgMode} inert={orgMode}>
+        <section className="world-panel" aria-label="Live Copilot office">
           {!sceneAvailability && <div className="camera-tilt-control">
             <CameraIcon aria-hidden="true" />
             <Slider className="camera-tilt-slider" orientation="vertical" min={0} max={100} step={1} value={[Math.round(cameraTilt * 100)]}
@@ -4360,7 +3967,7 @@ function LiveOffice() {
                 try { window.localStorage.setItem("hm:camera-tilt:v1", String(next)); } catch { /* Preference remains active for this session. */ }
               }} />
           </div>}
-          {!sceneAvailability && activeEnvironment.id !== "happymachines.office" && <Homes residents={(sdkRoom?.agents ?? []).filter(isActive)
+          {!sceneAvailability && activeEnvironment.id !== "happymachines.office" && <Homes residents={(sdkRoom?.agents ?? []).filter(agent => isActive(agent) && agent.id === sdkRoom?.ceoAgentId)
             .flatMap(agent => {
               const slot = sceneSlotFor(agent);
               if (slot === undefined || !isVisibleHome(homeProjection, sdkRoom!.revision, Date.now(),
@@ -4378,7 +3985,7 @@ function LiveOffice() {
                 <Button type="button" variant="outline" size="sm" onClick={() => setSceneAttempt(attempt => attempt + 1)}>
                   Reload 3D office
                 </Button>
-                <Button type="button" size="sm" onClick={() => { backToActivity(); setRosterView("people"); setPanelOpen(true); }}>Manage agents</Button>
+                <Button type="button" size="sm" onClick={openCeoChat}>Open CEO chat</Button>
               </div>
             </Alert>}
             {hover && <Badge ref={hoverLabelRef} variant="secondary" className="agent-hover" style={{ left: hover.x, top: hover.y }}>
@@ -4397,81 +4004,7 @@ function LiveOffice() {
                 <p>{sceneInspectPopover?.interaction.description}</p>
               </PopoverContent>
             </Popover>
-            <Popover open={!!sceneDeskPopover && !!sceneDeskPlacement} onOpenChange={open => { if (!open) setSceneDeskPopover(null); }}>
-              {sceneDeskPopover && sceneDeskPlacement && <PopoverTrigger tabIndex={-1}
-                aria-label={`${isCompanyCampus(activeEnvironment.id) ? "Workspace" : "Desk"} ${sceneDeskPlacement.slot + 1} assignment options`}
-                className="scene-desk-popover-anchor"
-                style={{ left: sceneDeskPopover.x, top: sceneDeskPopover.y }} />}
-              <PopoverContent className="scene-desk-popover" side="bottom" align="start" sideOffset={8}
-                aria-label={isCompanyCampus(activeEnvironment.id)
-                  ? `Workspace ${sceneDeskIndex === undefined ? "" : sceneDeskIndex + 1} assignment`
-                  : `Assign an agent to desk ${sceneDeskIndex === undefined ? "" : sceneDeskIndex + 1}`}>
-                <PopoverTitle>{isCompanyCampus(activeEnvironment.id) ? "Workspace" : "Desk"} {sceneDeskIndex === undefined ? "" : sceneDeskIndex + 1}</PopoverTitle>
-                <p className="scene-desk-popover-copy">Currently here: {sceneDeskOccupant
-                  ? agentName(sdkRoom, sceneDeskOccupant) : "Empty"}</p>
-                {isCompanyCampus(activeEnvironment.id) && <p className="scene-desk-popover-copy">
-                  {sceneDeskLogicalIndex === undefined ? "No saved home desk is available." :
-                    `Assigning changes saved home desk ${sceneDeskLogicalIndex + 1}. Suite placement follows each agent's department.`}
-                </p>}
-                <div className="scene-desk-assignee-list">
-                  {(sdkRoom?.agents ?? []).map(agent => {
-                    const currentDesk = sceneDeskOccupant?.id === agent.id;
-                    const occupant = activeAgents.find(candidate => candidate.deskIndex === sceneDeskLogicalIndex);
-                    return <AppButton key={agent.id} type="button" variant={currentDesk ? "secondary" : "outline"}
-                      className="scene-desk-assignee" disabled={deskBusy || currentDesk || sceneDeskLogicalIndex === undefined || (agent.archived && (officeFull || !!occupant))}
-                      onClick={async () => {
-                        if (!sceneDeskPopover || sceneDeskLogicalIndex === undefined || currentDesk) return;
-                        setDeskBusy(true);
-                        const moved = await act(agent.archived ? "restore" : "move-desk", { agentId: agent.id, deskIndex: sceneDeskLogicalIndex,
-                          expectedDeskIndex: agent.deskIndex ?? agent.lastDeskIndex ?? null, expectedOccupantId: occupant?.id ?? null });
-                        setDeskBusy(false);
-                        if (moved) setSceneDeskPopover(null);
-                      }}>
-                      <span>{agentName(sdkRoom, agent)}</span>
-                      <span className="scene-desk-assignee-status">{currentDesk ? "Here" : agent.archived
-                        ? isCompanyCampus(activeEnvironment.id) ? "Restore" : "Restore here"
-                        : `Desk ${(agent.deskIndex ?? 0) + 1}`}</span>
-                    </AppButton>;
-                  })}
-                </div>
-                <div className="scene-desk-popover-footer">
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setSceneDeskPopover(null)}>Cancel</Button>
-                </div>
-              </PopoverContent>
-            </Popover>
-            <div ref={furnitureActionsRef} className="scene-furniture-actions" hidden={!furnitureHover}
-              style={{ left: furnitureHover?.x, top: furnitureHover?.y }}
-              onPointerEnter={() => {
-                if (furnitureHoverTimer.current !== null) window.clearTimeout(furnitureHoverTimer.current);
-                furnitureHoverTimer.current = null;
-              }}
-              onPointerLeave={() => {
-                furnitureHoverTimer.current = window.setTimeout(() => {
-                  sceneFurnitureHoverRef.current = null;
-                  setFurnitureHover(null);
-                }, 160);
-              }}>
-              {furnitureHover && (() => {
-                const occupant = activeAgents.find(agent => sceneSlotFor(agent) === furnitureHover.deskIndex);
-                const firstName = occupant ? agentName(sdkRoom, occupant).trim().split(/\s+/)[0] : null;
-                const recoveryDetail = occupant && ["error", "interrupted"].includes(occupant.phase) ? occupant.activity : undefined;
-                return <div className="scene-furniture-control" role="group"
-                  data-affordance={furnitureHover.affordance} data-workstation-placement={furnitureHover.placementId}
-                  aria-label={`Desk ${furnitureHover.deskIndex + 1}`}>
-                  <Button type="button" size="sm" variant="outline" className="scene-desk-trigger"
-                    onClick={() => openSceneDeskPopover(furnitureHover.deskIndex)}>Desk {furnitureHover.deskIndex + 1}</Button>
-                  <Button type="button" size="sm" variant="outline" className="scene-computer-trigger" disabled={!occupant}
-                    title={recoveryDetail ? `${agentName(sdkRoom, occupant)}: ${recoveryDetail}` : undefined}
-                    onClick={() => {
-                      if (!occupant) return;
-                      selectActor(occupant.sessionId);
-                      setCanvasOpen(true);
-                      setCanvasLayoutOpen(true);
-                    }}>{firstName ? `${firstName}'s computer` : "Available computer"}</Button>
-                </div>;
-              })()}
-            </div>
-            {activeAgents.map(agent => {
+            {activeAgents.filter(agent => agent.id === ceoAgent?.id).map(agent => {
               const actor = actors.find(item => item.key === agent.sessionId);
               const slot = sceneSlotFor(agent);
               if (slot === undefined) return null;
@@ -4510,7 +4043,6 @@ function LiveOffice() {
         </section>
         <DrawerContent id="system-panel" container={drawerPortalContainer}
           finalFocus={() => {
-            if (orgModeRef.current) return document.querySelector<HTMLElement>(".org-space-heading h1") ?? false;
             if (!storeReturnClosing.current) return true;
             storeReturnClosing.current = false;
             const target = storeEntry.current;
@@ -4529,8 +4061,7 @@ function LiveOffice() {
             "--hm-canvas-panel-width": "calc(100vw - 24px)",
             "--hm-chat-column-width": `min(${preferredChatWidth}px, calc(100vw - 24px))` } as React.CSSProperties}
           role="complementary"
-          aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${companyWorkerInspector ? "worker inspector" :
-            setupOpen ? "profile setup" : settingsOpen ? "settings" : companyMode ? "CEO conversation" : "conversation"}` :
+          aria-label={selectedAgent ? `${selectedActor?.name ?? "Agent"} ${setupOpen ? "profile setup" : settingsOpen ? "settings" : companyMode ? "CEO conversation" : "conversation"}` :
             tab === "store" ? "Store" : tab === "meetings" ? "Handoff" : "Agents"}
           aria-hidden={!panelOpen} inert={!panelOpen}>
           <ResizablePanelGroup groupRef={canvasGroupRef} id="agent-panel-split" orientation="horizontal"
@@ -4825,11 +4356,9 @@ function LiveOffice() {
                   onClick={() => { if (newHireOpen) { setNewHireOpen(false); setActionError(""); } else backToOverview(); }}
                   aria-label={newHireOpen ? "Back to agents" : "Back to Overview"}><ArrowLeftIcon aria-hidden="true" /></IconButton>}
               <h2>{newHireOpen ? "Add agent" : selectedAgent ? settingsOpen ? "Agent settings" : setupOpen && selectedPersona?.setupCompleted !== false ?
-                "Edit agent" : companyWorkerInspector ? `${selectedActor?.name ?? "Agent"} · worker inspector` : selectedActor?.name :
+                "Edit agent" : selectedActor?.name :
                 tab === "store" ? "Store" : tab === "meetings" ? "Handoff" : "Agents"}</h2>
               {selectedIsCeo && !settingsOpen && !setupOpen && <Badge variant="outline" className="ceo-badge">CEO</Badge>}
-              {companyWorkerInspector && ceoAgent && !ceoAgent.archived && <Button type="button" size="sm" variant="outline"
-                onClick={() => selectActor(ceoAgent.sessionId)}>Return to CEO</Button>}
               {selectedAgent && !(showTeamUpdate && selectedAgent.phase === "idle") &&
                 <Badge variant="secondary" className={`activity-tag chat-status status-${selectedActor?.status}`}>
                   {selectedAgent.archived ? "Archived" :
@@ -4867,7 +4396,7 @@ function LiveOffice() {
                       </time> : null}
                     </PopoverDescription>
                   </PopoverHeader>
-                  {!companyWorkerInspector && selectedTeamStatus.updates.some(update => update.meetingId) &&
+                  {selectedTeamStatus.updates.some(update => update.meetingId) &&
                     <Button type="button" size="xs" variant="outline" className="self-start"
                       disabled={!connected || requestingTeamRecap || teamRecapQueued || teamRecapRunning ||
                         selectedAgent.sessionStartup === "failed" || selectedAgent.phase === "error"}
@@ -5151,7 +4680,7 @@ function LiveOffice() {
                 <Badge variant="secondary" className="activity-tag chat-stale-status" role="status"
                   aria-label="No recent update. The task is still running; long operations can be quiet."
                   title="The task is still running. Long operations can be quiet.">No recent update</Badge>}
-              {selectedAgent && !setupOpen && !settingsOpen && !companyWorkerInspector && <div className="chat-options" data-chat-options>
+              {selectedAgent && !setupOpen && !settingsOpen && <div className="chat-options" data-chat-options>
                 <DropdownMenu onOpenChange={open => { chatOptionsOpen.current = open; }}>
                   <DropdownMenuTrigger render={<IconButton ref={chatOptionsButton} type="button" className="chat-options-toggle"
                     aria-label={`Options for ${selectedActor?.name ?? "agent"}`} />}>
@@ -5187,25 +4716,9 @@ function LiveOffice() {
                 revisionAttempt={sdkRoom?.tasks?.find(task => task.retryOfTaskId === activeTaskReview.id)}
                 onSaveReview={(taskId, decision, criteria, note, requestId, version) =>
                   act("task-review", { taskId, decision, criteria, note, requestId, version })}
-                onStartRevision={companyMode && activeTaskReview.assignmentId !== ceoAgent?.assignmentId ? undefined :
-                  (taskId, requestId) => act("task-revision", { taskId, requestId })} />
+                onStartRevision={(taskId, requestId) => act("task-revision", { taskId, requestId })} />
             </Suspense></div>
-          </section> : <Tabs className="activity-tabs-container" value={rosterView} onValueChange={value => {
-            if (value !== "organization" && value !== "people") return;
-            if (value === "organization") {
-              setSceneDeskPopover(null); setSceneInspectPopover(null);
-              orgReturnFocus.current = true;
-              setLeftMenuOpen(false); setPanelOpen(false); setOrgMode(true);
-              return;
-            }
-            if (value !== rosterView && chatScroll.current) chatScroll.current.scrollTop = 0;
-            setRosterView(value);
-          }}>
-          {!selectedAgent && !newHireOpen && !agentCreationPending && tab === "agents" && sdkRoom &&
-            <Tabber className="agent-tabber" aria-label="Agent views">
-              <TabberItem value="people" aria-label="People">People</TabberItem>
-              <TabberItem value="organization" aria-label="Organization">Org</TabberItem>
-            </Tabber>}
+          </section> : <div className="activity-tabs-container">
           <MessageScrollerProvider key={selectedAgent ? selectedAgent.id : "activity-list"}
             autoScroll={!!selectedAgent && !setupOpen && !settingsOpen} defaultScrollPosition={selectedAgent ? "end" : "start"} scrollPreviousItemPeek={64}>
           <MessageScroller className="activity-scroll-shell">
@@ -5216,49 +4729,6 @@ function LiveOffice() {
               followTail.current = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 70;
             }}>
           <MessageScrollerContent className="!gap-0">
-            {newHireOpen && <section className="activity-view agent-setup new-agent-setup" aria-label="Add an agent">
-              <form className="persona-form panel-section" onSubmit={event => {
-                event.preventDefault();
-                if (firstEmptyDesk === undefined || agentCreationPending) return;
-                const { project: fullName, projectAccess, ...profile } = newHireDraft;
-                void createAgent(firstEmptyDesk, { ...profile, ...(fullName ? { project: { fullName, access: projectAccess } } : {}) });
-              }}>
-                <label>Name <Input maxLength={80} autoFocus value={newHireDraft.name} placeholder="Leave blank for a suggested name"
-                  onChange={event => setNewHireDraft({ ...newHireDraft, name: event.target.value })} /></label>
-                <label>Working style <Textarea rows={3} maxLength={2000} value={newHireDraft.workingStyle}
-                  placeholder="Thoughtful, direct, detail-oriented…"
-                  onChange={event => setNewHireDraft({ ...newHireDraft, workingStyle: event.target.value })} /></label>
-                <label>Instructions <Textarea rows={4} maxLength={600} value={newHireDraft.instructions}
-                  placeholder="What should this agent focus on?"
-                  onChange={event => setNewHireDraft({ ...newHireDraft, instructions: event.target.value })} /></label>
-                <section className="new-agent-project" aria-label="Repository access">
-                  <div className="new-agent-project-heading"><strong>Project access</strong><span>Optional</span></div>
-                  <p>Give this agent access to a verified office repository now. Edit access lets them create branches and change code when you ask.</p>
-                  <Select value={newHireDraft.project || "__no_project__"} onValueChange={value => {
-                    if (value === null) return;
-                    setNewHireDraft({ ...newHireDraft, project: value === "__no_project__" ? "" : value });
-                  }}>
-                    <SelectTrigger size="sm" aria-label="Choose an office repository"><SelectValue>{newHireDraft.project || "No project yet"}</SelectValue></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__no_project__">No project yet</SelectItem>
-                      {(sdkRoom?.projects ?? []).map(project => <SelectItem key={project.repository.fullName}
-                        value={project.repository.fullName}>{project.repository.fullName}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  {newHireDraft.project && <RepositoryAccessSwitch value={newHireDraft.projectAccess} disabled={agentCreationPending}
-                    repository={newHireDraft.project} onChange={projectAccess => setNewHireDraft({ ...newHireDraft, projectAccess })} />}
-                  {!sdkRoom?.projects?.length && <small>Add and verify a repository in agent settings to make it available here.</small>}
-                </section>
-                {actionError && <p className="agent-setup-error" role="alert">{actionError}</p>}
-                {agentCreationPending && <p className="agent-setup-progress" role="status"><LoaderCircleIcon aria-hidden="true" /> Starting their first conversation…</p>}
-                <div className="persona-actions">
-                  <AppButton type="button" variant="outline" disabled={agentCreationPending} onClick={backToActivity}>Cancel</AppButton>
-                  <Button type="submit" size="sm" disabled={agentCreationPending || firstEmptyDesk === undefined}>
-                    {agentCreationPending ? "Starting…" : "Create agent"}
-                  </Button>
-                </div>
-              </form>
-            </section>}
             {!selectedAgent && tab === "store" && (
               <section className="activity-view overview-list store-view" aria-label="Office Store">
                 <div className="activity-row upgrade-shop">
@@ -5589,168 +5059,6 @@ function LiveOffice() {
                 </div>}
               </section>
             )}
-            {!selectedAgent && !newHireOpen && !agentCreationPending && tab === "agents" && (
-              <section className="activity-view conversations-list" aria-label="Agents and conversations">
-                {!sdkRoom ? <div className="org-feed-status" role={officeFeedStatus.state === "interrupted" ? "alert" : "status"}>
-                  {officeFeedStatus.state === "interrupted"
-                    ? <><strong>Office roster unavailable</strong><p>{officeFeedStatus.message} Waiting for the office connection to recover.</p></>
-                    : <p>Loading office roster…</p>}
-                </div> : officeFeedStatus.state !== "live" && <div className="org-feed-status" role="status">
-                  <strong>Showing the last received office data</strong>
-                  <p>{officeFeedStatus.state === "interrupted" ? officeFeedStatus.message : "Connecting to live office updates…"}
-                    {" "}Agent status and team membership may have changed.</p>
-                </div>}
-                <TabsContent className="org-roster-content" value={rosterView}>
-                {rosterView === "people" && !!sdkRoom?.agents.length && <div className="agent-roster-search">
-                  <SearchIcon aria-hidden="true" />
-                  <Input type="search" value={agentSearch} onChange={event => setAgentSearch(event.target.value)}
-                    placeholder="Find an agent…" aria-label="Find an agent" />
-                  {agentSearch && <IconButton type="button" className="agent-roster-search-clear"
-                    onClick={() => setAgentSearch("")} aria-label="Clear agent search"><XIcon aria-hidden="true" /></IconButton>}
-                </div>}
-                {rosterView === "organization" && !!sdkRoom?.agents.length && !sdkRoom.agents.some(agent => !agent.archived) &&
-                  <p className="org-notice px-4">All agents are archived. Open People to restore them.</p>}
-                {sdkRoom && !sdkRoom.agents.length && <Empty className="agents-empty">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon"><MenuIcon aria-hidden="true" /></EmptyMedia>
-                    <EmptyTitle>Your office is ready for its first agent.</EmptyTitle>
-                    <EmptyDescription>Create an agent to start a conversation or assign work.</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>}
-                {rosterView === "people" && [...(sdkRoom?.agents ?? [])].sort((a, b) =>
-                  Number(a.archived) - Number(b.archived) ||
-                  (b.lastUserMessageAt ?? b.createdAt) - (a.lastUserMessageAt ?? a.createdAt) ||
-                  (a.deskIndex ?? a.lastDeskIndex ?? 0) - (b.deskIndex ?? b.lastDeskIndex ?? 0) ||
-                  a.id.localeCompare(b.id)).filter(agent =>
-                    agentMatchesRosterSearch(agent, agentSearch, agentName(sdkRoom, agent))).map(agent => {
-                  const actor = actors.find(item => item.key === agent.sessionId);
-                  const last = agent.messages.at(-1);
-                  const name = agentName(sdkRoom, agent);
-                  const teamStatus = teamCoordinationByAgent.get(agent.id);
-                  const persona = sdkRoom?.personas?.find(item => item.id === agent.personaId);
-                  const directReports = (persona?.teamMemberIds ?? []).flatMap(id => {
-                    const report = sdkRoom?.agents.find(candidate => candidate.id === id);
-                    return report ? [agentName(sdkRoom, report)] : [];
-                  });
-                  const teamLeads = (sdkRoom?.personas ?? []).filter(item =>
-                    item.id !== agent.personaId && item.teamMemberIds?.includes(agent.id));
-                  const teamRole = directReports.length ? "Delegates" : teamLeads.length ? "Teammate" : null;
-                  const teamRoleLabel = teamRole === "Delegates" ? `${teamRole} · ${directReports.length}` : teamRole;
-                  const teamRoleDescription = teamRole === "Delegates"
-                    ? `can delegate to ${directReports.length} selected teammate${directReports.length === 1 ? "" : "s"}`
-                    : teamRole === "Teammate"
-                      ? `selected teammate of ${teamLeads.map(item => item.name).join(", ")}` : "";
-                  const activityLabel = agent.activity.replace(/\s*·\s*[^\s·]+\/[^\s·]+(?:\s+\([^)]*\))?\s*$/, "");
-                  return <div className={`conversation-row ${agent.archived ? "agent-archived" : ""}`} key={agent.id}>
-                    <button type="button"
-                      className="agent-row-main h-auto min-h-0 w-full justify-start rounded-none px-0 py-3 text-left font-normal whitespace-normal"
-                      onClick={() => selectActor(agent.sessionId)}
-                      aria-label={`Open ${name}${agent.archived ? " archived" : ""} conversation${unreadAgents.has(agent.id) ? ", unread messages" : ""}${teamRoleDescription ? `, ${teamRoleDescription}` : ""}`}>
-                      <span className="worker-avatar" aria-hidden="true">
-                        <ResidentSprite appearance={agentArt(sdkRoom, agent)}
-                          characterId={effectiveAgentCharacterDefinitionId(personaFor(sdkRoom, agent) ?? {})} front head className="worker-headshot" /></span>
-                      <span className="conversation-row-text">
-                        <strong>{name}</strong>
-                        <span className="conversation-preview">{last ? <>
-                          {last.role === "user" && "You: "}
-                          <SafeMarkdown content={last.content} preview />
-                        </> : agent.archived ? "No messages in this assignment" : greetingForPersona(agentArt(sdkRoom, agent))}</span>
-                        <small>{agent.archived ? `Archived · former desk ${(agent.lastDeskIndex ?? 0) + 1}` :
-                          `Home desk ${agent.deskIndex! + 1} · ${activityLabel}`}</small>
-                        {agent.accessRequest && <small>Repository access request awaiting you</small>}
-                      </span>
-                      {unreadAgents.has(agent.id) && <span className="agent-unread-dot" aria-hidden="true" />}
-                      {teamStatus?.tone && <Badge variant="secondary" className="activity-tag activity-tag-team"
-                        data-team-state={teamStatus.tone} title={teamStatus.detail}>{teamStatus.shortLabel}</Badge>}
-                      {teamRole && <Badge variant="outline" className="activity-tag agent-team-role"
-                        title={teamRole === "Delegates" ? `Selected teammates: ${directReports.join(", ")}` :
-                          `Selected by: ${teamLeads.map(item => item.name).join(", ")}`}>
-                        {teamRoleLabel}
-                      </Badge>}
-                      {agent.review && <Badge variant="destructive" className="activity-tag activity-tag-warning">Review</Badge>}
-                    </button>
-                    <div className="agent-actions" data-agent-menu>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger render={<IconButton type="button" className="agent-menu-toggle"
-                          ref={button => { if (button) agentMenuTriggerRefs.current.set(agent.id, button); else agentMenuTriggerRefs.current.delete(agent.id); }}
-                          aria-label={`Actions for ${name}`}><MoreVerticalIcon aria-hidden="true" /></IconButton>} />
-                        <DropdownMenuContent align="end" className="agent-action-menu w-[min(285px,calc(100vw-68px))]">
-                          <DropdownMenuItem disabled={!canStartAssignment(agent)}
-                            onClick={() => { setAssignmentAgentId(agent.id); setAssignmentOutcome("");
-                              setAssignmentModelProfileId(sdkRoom?.assignments?.find(item => item.id === agent.assignmentId)?.modelProfileId ?? "copilot");
-                            }}>New assignment…</DropdownMenuItem>
-                          {agent.archived ?
-                            <DropdownMenuItem disabled={officeFull}
-                              onClick={() => openDeskChoice(agent.id)}>Restore to office…</DropdownMenuItem> :
-                            <>
-                              <DropdownMenuItem disabled={lifecycleBusy(agent)} onClick={() => void archiveAgent(agent)}>Archive · keep conversation</DropdownMenuItem>
-                            </>}
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem variant="destructive" disabled={lifecycleBusy(agent)}
-                            onClick={() => { confirmTriggerRef.current = agentMenuTriggerRefs.current.get(agent.id) ?? null;
-                              setConfirmAgentId(agent.id); setConfirmIdentity(""); setRetention("keep"); setConfirmError("");
-                          }}>Let agent go…</DropdownMenuItem>
-                          {lifecycleBusy(agent) && <div className="px-2 py-1 text-xs text-muted-foreground">Wait for the turn or decide the permission first.</div>}
-                          {agent.archived && officeFull && <div className="px-2 py-1 text-xs text-muted-foreground">Room full: archive another agent before restoring.</div>}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </div>;
-                })}
-                {!!agentSearch.trim() && !(sdkRoom?.agents ?? []).some(agent =>
-                  agentMatchesRosterSearch(agent, agentSearch, agentName(sdkRoom, agent))) && <Empty className="agents-empty" role="status">
-                  <EmptyHeader><EmptyMedia variant="icon"><SearchIcon aria-hidden="true" /></EmptyMedia>
-                    <EmptyTitle>No agents found</EmptyTitle>
-                    <EmptyDescription>Try a name, desk number, or recent message.</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>}
-                {formerPersonas.length > 0 && <>
-                  <h3 className="former-personas-title">Retired agents</h3>
-                  {formerPersonas.map(persona =>
-                    <Disclosure.Root className="former-persona" key={persona.id}>
-                      <Disclosure.Trigger><ResidentSprite appearance={persona.appearanceId ?? persona.artId}
-                        characterId={effectiveAgentCharacterDefinitionId(persona)} front head className="former-headshot" />
-                        <span>{persona.name} · {((sdkRoom?.assignments ?? [])
-                          .filter(assignment => assignment.personaId === persona.id)).length} preserved assignments</span></Disclosure.Trigger>
-                      <Disclosure.Panel className="ui-disclosure-panel persona-details">
-                        <div className="panel-section"><p>{[persona.profile.title, persona.profile.rank,
-                          appearanceName(persona.appearanceId ?? characterAppearanceFor(persona.artId).id)]
-                          .filter(Boolean).join(" · ")}</p>
-                        {persona.profile.workingStyle && <p><strong>Working style:</strong> {persona.profile.workingStyle}</p>}
-                        {!!persona.profile.specialties.length &&
-                          <p><strong>Specialties:</strong> {persona.profile.specialties.join(", ")}</p>}
-                        {profileEditingId === persona.id ? profileEditor(persona) :
-                          <AppButton type="button" onClick={() => startProfileEdit(persona)}>Edit profile</AppButton>}
-                        </div>
-                        {personaNotes(persona)}
-                        {personaCareer(persona)}
-                        {personaProjects(persona)}
-                        <div className="assignment-history panel-section"><h4>Preserved assignments</h4>
-                          <ul>{(sdkRoom?.assignments ?? []).filter(assignment => assignment.personaId === persona.id)
-                            .sort((a, b) => b.startedAt - a.startedAt).map(assignment =>
-                              <li key={assignment.id}><strong>{assignment.outcome || "Assignment"}</strong>
-                                <span>{assignment.status} · {new Date(assignment.startedAt).toLocaleString()}</span>
-                                <span>Model: {assignment.modelProfile?.model ?? "auto"} · profile {assignment.modelProfileId ?? "copilot"}</span>
-                                {assignment.retention && <span>SDK session: {assignment.retention === "keep" ? "retained" : "deleted by request"}</span>}
-                                <span>Workspace: <code>{assignment.workspace}</code></span>
-                                <span>{assignment.messages.length} messages preserved</span>
-                                {assignment.messages.length > 0 && <Disclosure.Root className="assignment-transcript">
-                                  <Disclosure.Trigger>Read preserved transcript</Disclosure.Trigger>
-                                  <Disclosure.Panel className="ui-disclosure-panel">
-                                  {assignment.messages.map(message => <div key={message.id}>
-                                    <strong>{message.role}</strong>
-                                    <SafeMarkdown content={message.content} />
-                                  </div>)}
-                                  </Disclosure.Panel>
-                                </Disclosure.Root>}
-                              </li>)}</ul>
-                        </div>
-                      </Disclosure.Panel>
-                    </Disclosure.Root>)}
-                </>}
-                </TabsContent>
-              </section>
-            )}
             {selectedAgent && setupOpen && selectedPersona && (
               <section className="activity-view agent-setup" aria-label={`${selectedPersona.name} profile setup`}>
                 <div className="agent-setup-intro panel-section">
@@ -5917,8 +5225,7 @@ function LiveOffice() {
               </section>
             )}
             {selectedAgent && !setupOpen && !settingsOpen && (
-              <section className="activity-view conversation-view" aria-label={companyWorkerInspector ? "Worker inspector" :
-                companyMode ? "CEO conversation" : "SDK conversation"}>
+              <section className="activity-view conversation-view" aria-label="CEO conversation">
                   {selectedIsCeo && (sdkRoom?.agents ?? []).filter(agent => !agent.archived && agent.id !== selectedAgent.id &&
                     (agent.review || agent.accessRequest || agent.phase === "error" || agent.sessionConnection === "paused"))
                     .map(agent => <WorkerAttention key={`${agent.id}:${agent.review?.id ?? agent.accessRequest?.id ?? "connection"}`}
@@ -5961,23 +5268,6 @@ function LiveOffice() {
                       {retry && !canRetry && <small>Reconnect the coworker or wait for its current work to finish before retrying.</small>}
                     </section>;
                   })}
-                  {companyWorkerInspector && <p className="activity-row overview-team-concurrency" role="note">
-                    Worker transcript and task history. New messages go through {ceoAgent?.name ?? "the CEO"} in the CEO conversation.
-                  </p>}
-                  {companyWorkerInspector && selectedAgent?.deskIndex !== null && selectedAgent?.deskIndex !== undefined &&
-                    <Disclosure.Root className="world-behavior-details">
-                      <Disclosure.Trigger>World presentation details</Disclosure.Trigger>
-                      <Disclosure.Panel className="ui-disclosure-panel">
-                        <p>Last scene rule resolution. This describes rendering only and is not task or provider status.</p>
-                        <dl>
-                          <div><dt>Rule</dt><dd>{selectedPresentationBehavior?.activeRuleId ?? "Not projected"}</dd></div>
-                          <div><dt>Action</dt><dd>{selectedPresentationBehavior?.action ?? "Not projected"}</dd></div>
-                          <div><dt>Attention overlay</dt><dd>{selectedPresentationBehavior?.overlay ?? "None"}</dd></div>
-                          <div><dt>Priority</dt><dd>{selectedPresentationBehavior?.priority ?? "—"}</dd></div>
-                          <div><dt>Fallback</dt><dd>{selectedPresentationBehavior?.fallbackUsed ? "Used" : "Not used"}</dd></div>
-                        </dl>
-                      </Disclosure.Panel>
-                    </Disclosure.Root>}
                   {selectedDormant && !selectedAgent.archived && <div className="ceo-activation">
                     <h3>{selectedIsCeo ? `Preparing ${agentName(sdkRoom, selectedAgent)}, your CEO` :
                       `${agentName(sdkRoom, selectedAgent)} has not been activated`}</h3>
@@ -6010,13 +5300,12 @@ function LiveOffice() {
                         if (!teammate) return;
                         if (task?.branch && !teammate.archived) reviewWorkItem({ sessionId: teammate.sessionId,
                           taskId: task.id, branch: task.branch, repository: task.repository });
-                        else selectActor(teammate.sessionId);
                       }}
                       reviewProfiles={sdkRoom?.modelProfiles ?? []}
                       reviewAssignments={sdkRoom?.assignments ?? []}
                       showThinking={!selectedAgent.accessRequest && !selectedAgent.review &&
                         ["thinking", "working"].includes(selectedAgent.phase)} setActionError={setActionError}
-                      onRetryTask={companyWorkerInspector ? undefined : async (task, requestId, freshWorktree) => {
+                      onRetryTask={async (task, requestId, freshWorktree) => {
                         if (["thinking", "working", "permission"].includes(selectedAgent.phase)) return false;
                         setSelectedDiffTaskId("");
                         try { window.localStorage.removeItem(diffTaskPreferenceKey(selectedAgent.id)); }
@@ -6030,6 +5319,7 @@ function LiveOffice() {
                       }}
                       onReviewTask={(task, showChecklist) => {
                         if (!task.branch) return;
+                        setReviewAgentId(selectedAgent.id);
                         setTaskReviewId(showChecklist ? task.id : null);
                         setSelectedDiffTaskId(task.id);
             try { window.localStorage.setItem(diffTaskPreferenceKey(selectedAgent.id), task.id); }
@@ -6045,7 +5335,7 @@ function LiveOffice() {
                         act("task-automated-review", { taskId, reviewerProfileId })}
                       onSaveTaskReview={(taskId, decision, criteria, note, requestId) =>
                         act("task-review", { taskId, decision, criteria, note, requestId })}
-                      onStartTaskRevision={companyWorkerInspector ? undefined : (taskId, requestId) =>
+                      onStartTaskRevision={(taskId, requestId) =>
                         act("task-revision", { taskId, requestId })} />
                     </Suspense>
                     {selectedAgent.accessRequest && <div className="conversation-message assistant access-message">
@@ -6140,7 +5430,7 @@ function LiveOffice() {
           </MessageScrollerViewport>
           <MessageScrollerButton direction="end" aria-label="Scroll to latest activity" />
           </MessageScroller>
-          </MessageScrollerProvider></Tabs>}
+          </MessageScrollerProvider></div>}
           {selectedAgent?.sessionConnection === "paused" && !selectedDormant && !selectedAgent.archived && !setupOpen && !settingsOpen && !activeTaskReview &&
             <div className="conversation-recovery">
               <p role="status">The provider session is paused. Reconnect to continue this conversation.</p>
@@ -6188,9 +5478,9 @@ function LiveOffice() {
             {/^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity) ? "Reconnecting…" :
               "Retry agent connection"}</AppButton>}
           {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && !activeTaskReview && !selectedDormant &&
-            <form className={`conversation-composer${companyWorkerInspector ? " conversation-controls-only" : ""}`} onSubmit={event => {
+            <form className="conversation-composer" onSubmit={event => {
             event.preventDefault();
-            if (companyWorkerInspector || !draft.trim() || goalMode && !isGoal(draft.trim())) return;
+            if (!draft.trim() || goalMode && !isGoal(draft.trim())) return;
             const prompt = draft;
             const requestKey = `${selectedAgent.id}:${prompt}`;
             const requestId = sendRequestIds.current.get(requestKey) ?? crypto.randomUUID();
@@ -6272,7 +5562,7 @@ function LiveOffice() {
                 </section>
               </details>}
             </section>
-            {!companyWorkerInspector && !goalMode && shouldRouteToTeamPlanner(draft) && <aside className="team-plan-suggestion" role="note">
+            {!goalMode && shouldRouteToTeamPlanner(draft) && <aside className="team-plan-suggestion" role="note">
               <div className="team-plan-suggestion-copy">
                 <strong>{hasAutomaticDelegates
                   ? `Let ${meetingName(selectedAgent.id)} decide whether to bring in the team.`
@@ -6282,16 +5572,6 @@ function LiveOffice() {
                   : `Send this to ${meetingName(selectedAgent.id)} to start.`}</span>
               </div>
             </aside>}
-            {companyWorkerInspector ? selectedAgentBusy && <div className="worker-controls">
-              <Button type="button" size="sm" variant="outline" aria-label="Stop agent response"
-                onClick={() => {
-                  const requestId = stopRequestIds.current.get(selectedAgent.id) ?? crypto.randomUUID();
-                  stopRequestIds.current.set(selectedAgent.id, requestId);
-                  void act("stop", { agentId: selectedAgent.id, requestId }).then(ok => {
-                    if (ok) stopRequestIds.current.delete(selectedAgent.id);
-                  });
-                }}><SquareIcon aria-hidden="true" data-icon="inline-start" />Stop current turn</Button>
-            </div> :
             <div className="conversation-input"><Textarea id="chat-prompt" aria-label="Message" value={draft} onChange={event => updateChatDraft(selectedAgent.id, event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -6314,7 +5594,7 @@ function LiveOffice() {
                   aria-label={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue message" : "Send message"}
                   title={selectedAgent.sessionStartup || selectedAgent.sessionConnection === "starting" ? "Queue for when the agent is ready" : "Send message"}>
                   <ArrowUpIcon aria-hidden="true" /></IconButton>}
-            </div>}
+            </div>
             {pendingQueuedPrompts.length > 0 && <div className="queued-prompts" role="status">
               <div className="queued-prompts-copy">
                 <span>{pendingQueuedPrompts.some(item => item.deliveryState === "needs-review")

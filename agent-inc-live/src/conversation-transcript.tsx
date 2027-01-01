@@ -521,9 +521,9 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
           {(owner.waitingReason || update) && <span className="conversation-team-rollup-update" title={owner.waitingReason ?? update}>
             {owner.waitingReason ?? (update!.length > 140 ? `${update!.slice(0, 137)}…` : update)}
           </span>}
-          {onOpenTeammate && <AppButton type="button" variant="ghost" size="xs"
-            aria-label={reviewTask ? `Review ${teammateName}'s changes` : `Open ${teammateName} conversation`}
-            onClick={() => onOpenTeammate(owner.agentId, reviewTask)}>{reviewTask ? "Review" : "Open"}</AppButton>}
+          {onOpenTeammate && reviewTask && <AppButton type="button" variant="ghost" size="xs"
+            aria-label={`Review ${teammateName}'s changes`}
+            onClick={() => onOpenTeammate(owner.agentId, reviewTask)}>Review</AppButton>}
         </div>;
       })}
     </section>}
@@ -566,9 +566,6 @@ function TaskProgress({ task, agentName, attemptCount, relatedTasks, relatedMeet
                   eventPresentation.status === "running" ? <LoaderCircleIcon className="animate-spin" /> : <CheckIcon />}</TraceIcon>
               <TraceTitle title={eventTitle}>{eventTitle}</TraceTitle>
               <TraceDescription>{eventStatus ?? eventPresentation.label}</TraceDescription>
-              {teammate && onOpenTeammate && <AppButton type="button" variant="ghost" size="xs"
-                aria-label={`Open ${relatedTaskNames?.get(teammate.agentId) ?? "teammate"} conversation`}
-                onClick={() => onOpenTeammate(teammate.agentId)}>Open teammate</AppButton>}
             </TraceLine>;
             if (event.planSteps?.length) return <TraceCollapsible key={event.id} className="conversation-trace-step conversation-plan-history-event">
               <TraceCollapsibleTrigger aria-label={`Show plan from event ${event.sequence}`}>
