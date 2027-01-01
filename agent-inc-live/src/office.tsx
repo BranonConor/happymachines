@@ -833,8 +833,6 @@ function LiveOffice() {
   const [sceneAttempt, setSceneAttempt] = useState(0);
   const activityToggle = useRef<HTMLButtonElement>(null);
   const openedFromNavigation = useRef(false);
-  const [ceoProfileDraft, setCeoProfileDraft] = useState("");
-  const [ceoActivating, setCeoActivating] = useState(false);
   const activityClose = useRef<HTMLButtonElement>(null);
   const navigationToggle = useRef<HTMLButtonElement>(null);
   const navigationClose = useRef<HTMLButtonElement>(null);
@@ -3934,7 +3932,7 @@ function LiveOffice() {
         <p>{sdkRoom.providerEntry === "signed-out" ? "Signed out of HappyMachines. Your team, workspaces and saved accounts are kept." :
           "Connect a provider to bring your team to work."}</p>
         {ceoName && <p className="provider-entry-ceo"><MessageCircleIcon aria-hidden="true" />
-          <span>{ceoName}, your CEO, is waiting. Sign in, then activate their chat.</span></p>}
+          <span>{ceoName}, your CEO, will be ready after you sign in.</span></p>}
       </header>
       <div className="provider-entry-providers" aria-label="Choose a provider">
         {([
@@ -4224,7 +4222,7 @@ function LiveOffice() {
           <Button ref={activityToggle} type="button" variant="ghost" size="icon" className="ceo-chat-button hud-action"
             aria-controls="system-panel" aria-haspopup="dialog"
             aria-label={`${ceoName ? `Chat with your CEO, ${ceoName}` : "Set up your CEO chat"}${ceoUnread ? ", unread messages" : ""}${
-              activeCeo && isDormant(activeCeo) ? ", needs activation" : !activeCeo ? ", needs setup" : ""}${!connected ? `; ${signLabel}` : ""}`}
+              activeCeo && isDormant(activeCeo) ? ", starting" : !activeCeo ? ", needs setup" : ""}${!connected ? `; ${signLabel}` : ""}`}
             title={ceoName ? `Chat with ${ceoName}, your CEO` : "Set up your CEO chat"}
             onClick={openCeoChat}>
             <MessageCircleIcon aria-hidden="true" />
@@ -5909,22 +5907,10 @@ function LiveOffice() {
                       </Disclosure.Panel>
                     </Disclosure.Root>}
                   {selectedDormant && !selectedAgent.archived && <div className="ceo-activation">
-                    <h3>{selectedIsCeo ? `Activate ${agentName(sdkRoom, selectedAgent)}, your CEO` :
+                    <h3>{selectedIsCeo ? `Preparing ${agentName(sdkRoom, selectedAgent)}, your CEO` :
                       `${agentName(sdkRoom, selectedAgent)} has not been activated`}</h3>
-                    <p>{selectedIsCeo ? "Activating starts their session with your provider. Nothing has been sent yet, and they have no repository access until you grant it." :
+                    <p role="status">{selectedIsCeo ? "Starting the provider session. No message is sent automatically, and repository access requires your permission." :
                       "Make them CEO again in Settings to activate them, or archive them from Agents."}</p>
-                    {selectedIsCeo && <>
-                      {(sdkRoom?.modelProfiles?.length ?? 0) > 1 && <SelectField id="ceo-model" label="Model"
-                        value={ceoProfileDraft || sdkRoom?.assignments?.find(item => item.id === selectedAgent.assignmentId)?.modelProfileId || ""}
-                        onValueChange={setCeoProfileDraft}
-                        options={(sdkRoom?.modelProfiles ?? []).map(profile => ({ value: profile.id, label: `${profile.kind} · ${profile.model}` }))} />}
-                      <Button type="button" disabled={!connected || ceoActivating} onClick={() => {
-                        setCeoActivating(true);
-                        void act("ceo-activate", ceoProfileDraft ? { modelProfileId: ceoProfileDraft } : {})
-                          .finally(() => setCeoActivating(false));
-                      }}>{ceoActivating ? "Activating…" : "Activate CEO"}</Button>
-                      {!connected && <p role="status">{signLabel}. Reconnect your provider before activating.</p>}
-                    </>}
                   </div>}
                   {(!selectedDormant || selectedAgent.messages.length > 0) && <div className="conversation-messages">
                     {selectedAgent.archived && selectedAgent.messages.length === 0 &&
@@ -6085,6 +6071,7 @@ function LiveOffice() {
           </MessageScrollerProvider></Tabs>}
           {selectedAgent?.sessionConnection === "paused" && !selectedDormant && !selectedAgent.archived && !setupOpen && !settingsOpen && !activeTaskReview &&
             <div className="conversation-recovery">
+              <p role="status">The provider session is paused. Reconnect to continue this conversation.</p>
               <Popover>
                 <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>Reconnect agent</PopoverTrigger>
                 <PopoverContent side="top" align="start" sideOffset={8} className="conversation-reconnect">
@@ -6121,13 +6108,13 @@ function LiveOffice() {
             <small>Expires in 90 seconds. Worktrees are not OS sandboxes; inspect paths and commands before allowing once.</small>
           </Alert>}
           {selectedAgent?.archived && <p className="archived-chat-notice">Archived · open Agents to restore this agent before sending a message.</p>}
-          {selectedAgent?.phase === "error" && selectedAgent.sessionConnection !== "paused" && !selectedCopilotAuthFailure &&
+          {selectedAgent?.phase === "error" && selectedAgent.sessionStartup !== "failed" && selectedAgent.sessionConnection !== "paused" && !selectedCopilotAuthFailure &&
             selectedAgent.sessionStartup !== "starting" && selectedAgent.sessionConnection !== "starting" &&
             !selectedAgent.archived && <AppButton type="button" className="focus-button"
             disabled={/^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity)}
             onClick={() => void act("retry", { agentId: selectedAgent.id })}>
             {/^(?:Connection interrupted · reconnecting|Reconnecting to provider)/.test(selectedAgent.activity) ? "Reconnecting…" :
-              selectedAgent.sessionStartup === "failed" ? "Retry agent setup" : "Retry agent connection"}</AppButton>}
+              "Retry agent connection"}</AppButton>}
           {selectedAgent && !setupOpen && !settingsOpen && !selectedAgent.archived && !activeTaskReview && !selectedDormant &&
             <form className={`conversation-composer${companyWorkerInspector ? " conversation-controls-only" : ""}`} onSubmit={event => {
             event.preventDefault();

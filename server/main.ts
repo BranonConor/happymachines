@@ -230,7 +230,6 @@ const server = createServer(async (request, response) => {
         if (body.provider === "copilot") {
           await selectCopilotProviderEntry(room, copilotSignIn, profile => adapter.listModels(profile), body);
         } else await selectProviderEntry(room, chatGPTSignIn, body);
-        void room.connect(true).catch(error => console.error("Selected provider connection:", error));
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/environment-packs" && request.method === "GET") {

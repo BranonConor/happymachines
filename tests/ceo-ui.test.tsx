@@ -41,7 +41,7 @@ async function assertUncovered(page: Page, selector: string) {
   }), true, `${selector} is visible and uncovered`);
 }
 
-test("the only top-right control opens the CEO chat, which activates explicitly; coworkers have no prompt entry", {
+test("the top-right control opens the automatically started CEO chat; coworkers have no prompt entry", {
   skip: !existsSync(chrome) && "A local Chromium installation is required", timeout: 180_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "happymachines-ceo-ui-"));
@@ -82,7 +82,7 @@ test("the only top-right control opens the CEO chat, which activates explicitly;
         if (process.env.CEO_SCREENSHOTS) await page.screenshot({ path: join(process.env.CEO_SCREENSHOTS, `${name}-${viewport.width}.png`) });
       };
       await page.goto("http://office.test/", { waitUntil: "domcontentloaded" });
-      const button = page.getByRole("button", { name: `Chat with your CEO, ${ceo.name}, needs activation` });
+      const button = page.getByRole("button", { name: `Chat with your CEO, ${ceo.name}`, exact: true });
       await button.waitFor();
       assert.equal(await page.locator(".top-stats button").count(), 1);
       for (const selector of [".navigation-toggle", ".theme-toggle", ".ceo-chat-button"]) await assertUncovered(page, selector);
@@ -92,14 +92,10 @@ test("the only top-right control opens the CEO chat, which activates explicitly;
       await button.focus();
       await page.keyboard.press("Enter");
       const panel = page.locator("#system-panel");
-      await panel.getByRole("button", { name: "Activate CEO" }).waitFor();
-      assert.equal(await panel.getByRole("textbox", { name: "Message" }).count(), 0);
+      await panel.getByRole("textbox", { name: "Message" }).waitFor();
+      assert.equal(await panel.getByRole("button", { name: "Activate CEO" }).count(), 0);
       assert.equal(await panel.getByRole("button", { name: "Reconnect agent" }).count(), 0);
       assert.deepEqual(posts.filter(item => item.path !== "/api/usage"), [], "opening the chat changes nothing");
-      await shot("activate");
-      await panel.getByRole("button", { name: "Activate CEO" }).click();
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await page.getByRole("button", { name: `Chat with your CEO, ${ceo.name}`, exact: true }).click();
       await panel.getByRole("textbox", { name: "Message" }).fill("Plan our launch");
       await panel.getByRole("button", { name: "Send message" }).click();
       await page.waitForTimeout(200);

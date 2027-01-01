@@ -2599,7 +2599,7 @@ export class RoomController {
   }
 
   /** The only path that lets a seeded CEO contact its provider. */
-  async activateCeo(modelProfileId?: string): Promise<void> {
+  async activateCeo(modelProfileId?: string, automatic = false): Promise<void> {
     this.requireEnteredOffice();
     if (this.shuttingDown) throw new Error("The local office is shutting down; try again after it restarts.");
     const agent = this.state.agents.find(item => item.id === this.state.ceoAgentId && !item.archived);
@@ -2607,13 +2607,13 @@ export class RoomController {
     // Repeated or concurrent requests share the first activation.
     if (!agent.sessionStartup || agent.sessionStartup === "starting") return;
     if (this.lifecycle.has(agent.id)) return;
-    const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
-    if (!assignment) throw new Error("The CEO's model assignment is unavailable; nothing was changed.");
-    const profile = this.profile(modelProfileId ?? assignment.modelProfileId!);
-    sessionModel(profile);
     this.lifecycle.add(agent.id);
     const operation = (async () => {
       try {
+        const assignment = this.state.assignments!.find(item => item.id === agent.assignmentId);
+        if (!assignment) throw new Error("The CEO's model assignment is unavailable; nothing was changed.");
+        const profile = this.profile(modelProfileId ?? assignment.modelProfileId!);
+        sessionModel(profile);
         assignment.modelProfileId = profile.id;
         assignment.modelProfile = structuredClone(profile);
         agent.sessionStartup = "starting";
@@ -2621,7 +2621,6 @@ export class RoomController {
         agent.phase = "thinking";
         agent.activity = "Starting your CEO's session";
         agent.updatedAt = Date.now();
-        this.startupRestorationPaused = false;
         await this.publish();
         await this.startAgentSession(agent, profile);
       } catch (error) {
@@ -2635,8 +2634,10 @@ export class RoomController {
       } finally {
         this.lifecycle.delete(agent.id);
       }
-      void this.dispatchQueuedPrompt(agent.id);
-      this.wakeQueuedTeamWork("CEO activated");
+      if (!automatic) {
+        void this.dispatchQueuedPrompt(agent.id);
+        this.wakeQueuedTeamWork("CEO activated");
+      }
     })();
     this.startupOperations.add(operation);
     try { await operation; }
@@ -3370,7 +3371,10 @@ export class RoomController {
     if (this.providerEntryLocked()) {
       return forceProbe ? Promise.reject(new Error("Choose a provider, account and model before entering the office.")) : Promise.resolve();
     }
-    if (this.startupRestorationPaused && !forceProbe) return Promise.resolve();
+    if (this.startupRestorationPaused && !forceProbe) {
+      const ceo = this.state.agents.find(agent => agent.id === this.state.ceoAgentId && !agent.archived);
+      return ceo && awaitingActivation(ceo) ? this.activateCeo(this.state.defaultModelProfileId, true) : Promise.resolve();
+    }
     if (forceProbe) {
       this.startupRestorationPaused = false;
       for (const agent of this.state.agents) {
@@ -3395,6 +3399,11 @@ export class RoomController {
   }
 
   private async connectSessions(forceProbe = false): Promise<void> {
+    const ceo = this.state.agents.find(agent => agent.id === this.state.ceoAgentId && !agent.archived);
+    if (ceo && awaitingActivation(ceo)) {
+      await this.activateCeo(this.state.defaultModelProfileId, true).catch(error =>
+        console.error("CEO session startup:", this.redact(error)));
+    }
     const pending = this.state.agents.filter(agent => !agent.archived && agent.sessionStartup !== "deferred" &&
       agent.sessionConnection !== "paused" && !this.lifecycle.has(agent.id) &&
       !agent.providerReconnect &&
@@ -3410,7 +3419,8 @@ export class RoomController {
     // agent through its own assigned profile below. Keep the explicit
     // connection check for an empty office, where there is no agent profile to
     // exercise as part of restoration.
-    if (!pending.length && forceProbe && !this.state.agents.some(agent => agent.sessionStartup === "deferred" && agent.provisioning)) {
+    if (!pending.length && forceProbe && !this.sessions.size && ceo?.sessionStartup !== "failed" &&
+      !this.state.agents.some(agent => agent.sessionStartup === "deferred" && agent.provisioning)) {
       try {
         await this.adapter.probe(this.profile(this.state.defaultModelProfileId!));
         this.state.connected = true;
@@ -3705,6 +3715,7 @@ export class RoomController {
       await this.saveProviderEntrySnapshot(snapshot);
       this.startupRestorationPaused = false;
     });
+    void this.connect().catch(error => console.error("CEO session startup:", this.redact(error)));
   }
 
   private async saveProviderEntrySnapshot(snapshot: Room): Promise<void> {

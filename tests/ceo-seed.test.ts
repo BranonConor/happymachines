@@ -39,8 +39,8 @@ class FakeAdapter implements Adapter {
   async deleteSession() { this.calls.push("delete"); }
   async stop() {}
 }
-const open = (adapter: Adapter, store: Store, seed = true) => RoomController.open(adapter, store, "/dedicated",
-  undefined, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, seed);
+const open = (adapter: Adapter, store: Store, seed = true, manual = false) => RoomController.open(adapter, store, "/dedicated",
+  undefined, undefined, undefined, undefined, undefined, undefined, undefined, manual, undefined, seed);
 const returning = async (store: MemoryStore) => {
   await store.write({ workspace: "/dedicated", agents: [], connected: false, error: null, revision: 0 });
 };
@@ -55,26 +55,22 @@ test("a new office holds one provider-unbound CEO identity and binds it at provi
   const restarted = await open(adapter, store);
   assert.deepEqual(restarted.state.pendingCeo, identity);
   await restarted.completeProviderEntry("account", "gpt-6.1-sol");
+  await restarted.connect();
   const ceo = ceoOf(restarted);
-  assert.deepEqual([ceo.id, ceo.name, ceo.sessionStartup, restarted.state.pendingCeo], [identity.id, identity.name, "deferred", undefined]);
+  assert.deepEqual([ceo.id, ceo.name, ceo.sessionStartup, restarted.state.pendingCeo], [identity.id, identity.name, undefined, undefined]);
   assert.equal(restarted.state.agents.length, 1);
-  await restarted.connect(true);
   const again = await open(adapter, store);
   await again.connect();
-  await again.connect(true);
   assert.equal(again.state.agents.length, 1);
-  assert.equal(ceoOf(again).sessionStartup, "deferred");
-  assert.equal(ceoOf(again).sessionConnection, "paused");
-  assert.ok(!adapter.calls.includes("create") && !adapter.calls.includes("resume"), "no session without activation");
-  await assert.rejects(again.send(identity.id, "hello"), /Activate your CEO/);
-  await assert.rejects(async () => again.retryAgent(identity.id), /not been activated/);
+  assert.equal(adapter.calls.filter(call => call === "create").length, 1);
+  assert.deepEqual(adapter.sent, [], "startup sends no prompt");
 });
 
-test("activation is explicit, idempotent under concurrency, and survives restart", async () => {
+test("startup is idempotent under concurrency and survives restart", async () => {
   const adapter = new FakeAdapter(), store = new MemoryStore();
   await returning(store);
   const room = await open(adapter, store);
-  await Promise.all([room.activateCeo(), room.activateCeo(), room.activateCeo()]);
+  await Promise.all([room.connect(), room.connect(), room.connect()]);
   assert.equal(adapter.calls.filter(call => call === "create").length, 1);
   const { id, sessionId, sessionStartup } = ceoOf(room);
   assert.equal(sessionStartup, undefined);
@@ -87,19 +83,34 @@ test("activation is explicit, idempotent under concurrency, and survives restart
   assert.equal(adapter.calls.filter(call => call === "create").length, 1);
 });
 
-test("failed activation is visible, restart-safe and retryable", async () => {
+test("manual startup creates a new CEO but never restores an existing session without reconnect", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const fresh = await open(adapter, store, true, true);
+  await fresh.connect();
+  assert.equal(adapter.calls.filter(call => call === "create").length, 1);
+  const restored = await open(adapter, store, true, true);
+  await restored.connect();
+  assert.equal(ceoOf(restored).sessionConnection, "paused");
+  assert.equal(adapter.calls.filter(call => call === "resume").length, 0);
+  await restored.retryAgent(ceoOf(restored).id);
+  assert.equal(adapter.calls.filter(call => call === "resume").length, 1);
+  assert.deepEqual(adapter.sent, []);
+});
+
+test("failed automatic startup is visible, restart-safe and retryable", async () => {
   const adapter = new FakeAdapter(), store = new MemoryStore();
   await returning(store);
   const room = await open(adapter, store);
   adapter.createError = new Error("Provider unavailable");
-  await assert.rejects(room.activateCeo(), /Provider unavailable/);
+  await room.connect();
   assert.equal(ceoOf(room).sessionStartup, "failed");
   assert.match(ceoOf(room).activity, /Provider unavailable/);
   const restarted = await open(adapter, store);
   await restarted.connect();
   assert.equal(adapter.calls.filter(call => call === "create").length, 1, "restart does not retry on its own");
   adapter.createError = undefined;
-  await restarted.activateCeo();
+  await restarted.retryAgent(ceoOf(restarted).id);
   assert.equal(ceoOf(restarted).sessionStartup, undefined);
 });
 
@@ -186,6 +197,7 @@ test("delegation never hands work to a dormant CEO, even when it holds the first
   const manager = room.state.agents.find(agent => agent.name === "Morgan")!;
   const riley = room.state.agents.find(agent => agent.name === "Riley")!;
   await room.connect(true);
+  ceoOf(room).sessionStartup = "deferred";
   await room.send(manager.id, "Plan a small release");
   await adapter.propose!({ rationale: "Split the work", tasks: [{ brief: "Draft notes" }] });
   const emit = adapter.listeners.get(manager.sessionId)!;

@@ -11,8 +11,9 @@ focus to its HUD control.
 
 Your office's **CEO** is your one point of contact. The chat bubble in the top
 right (or clicking the CEO in the scene) opens their conversation. A new CEO is
-dormant until you choose **Activate CEO**; activation starts a provider session
-and grants no repository access. Choose a different CEO in **Settings → Your
+started automatically after provider entry, without sending a message or granting
+repository access. If a saved provider session is paused, reconnect from the
+conversation. Choose a different CEO in **Settings → Your
 CEO**. An existing designated CEO is kept as-is. If all 16 desks are taken and
 no CEO is designated, appoint a coworker or free a desk. Coworker views are for
 inspecting work and answering permission requests, not for sending messages.
