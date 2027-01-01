@@ -626,6 +626,7 @@ function LiveOffice() {
   const [selectedDiffPath, setSelectedDiffPath] = useState("");
   const [selectedDiffBranch, setSelectedDiffBranch] = useState("");
   const [selectedDiffTaskId, setSelectedDiffTaskId] = useState("");
+  const [reviewAgentId, setReviewAgentId] = useState<string | null>(null);
   const selectedDiffBranchRef = useRef("");
   const [leftMenuOpen, setLeftMenuOpen] = useState(false);
   const [overviewTab, setOverviewTab] = useState<"office" | "settings" | "profile">("office");
@@ -1408,6 +1409,7 @@ function LiveOffice() {
   const closeCanvasImmediately = () => {
     setCombinedReviewMeetingId(null);
     setTaskReviewId(null);
+    setReviewAgentId(null);
     setCanvasOpen(false);
     setCanvasLayoutOpen(false);
   };
@@ -1424,6 +1426,7 @@ function LiveOffice() {
       }
       setTaskReviewId(null);
       setCombinedReviewMeetingId(null);
+      setReviewAgentId(null);
     }
     setCanvasOpen(nextOpen);
     setCanvasLayoutOpen(nextOpen);
@@ -1588,7 +1591,9 @@ function LiveOffice() {
       try { window.localStorage.setItem(diffTaskPreferenceKey(agent.id), item.taskId); }
       catch { /* Keep task selection session-only when storage is unavailable. */ }
     }
-    selectActor(item.sessionId, { returnToHandoff });
+    const ceo = roomRef.current?.agents.find(candidate => candidate.id === roomRef.current?.ceoAgentId && !candidate.archived);
+    selectActor((ceo ?? agent)?.sessionId ?? item.sessionId, { returnToHandoff });
+    setReviewAgentId(agent?.id ?? null);
     if (item.taskId) setSelectedDiffTaskId(item.taskId);
     if (item.branch) {
       selectedDiffBranchRef.current = item.branch;
@@ -2450,6 +2455,8 @@ function LiveOffice() {
     })();
   }, [sdkRoom?.revision, connected, selected]);
   const selectedPersona = personaFor(sdkRoom, selectedAgent);
+  const codeAgent = reviewAgentId ? sdkRoom?.agents.find(agent => agent.id === reviewAgentId) : selectedAgent;
+  const codePersona = personaFor(sdkRoom, codeAgent);
   const openNewHire = () => {
     if (firstEmptyDesk === undefined) return;
     setActionError("");
@@ -2464,42 +2471,42 @@ function LiveOffice() {
     setNewHireOpen(true);
     setPanelOpen(true);
   };
-  const writableRepositories = writableProjectsForAgent(sdkRoom, selectedAgent);
+  const writableRepositories = writableProjectsForAgent(sdkRoom, codeAgent);
   const latestCodeTask = [...(sdkRoom?.tasks ?? [])].reverse().find(task =>
-    (task.agentId === selectedAgent?.id || task.agentId === selectedAgent?.personaId) &&
+    (task.agentId === codeAgent?.id || task.agentId === codeAgent?.personaId) &&
     !!task.repository && writableRepositories.has(task.repository.toLowerCase()) && !!task.branch);
   const selectedDiffTask = selectedDiffTaskId ? (sdkRoom?.tasks ?? []).find(task => task.id === selectedDiffTaskId &&
-    (task.agentId === selectedAgent?.id || task.agentId === selectedAgent?.personaId) &&
+    (task.agentId === codeAgent?.id || task.agentId === codeAgent?.personaId) &&
     !!task.repository && writableRepositories.has(task.repository.toLowerCase()) && !!task.branch) : undefined;
   useEffect(() => {
-    if (!selectedAgent?.id || selectedDiffTask) return;
+    if (!codeAgent?.id || selectedDiffTask) return;
     if (selectedDiffTaskId) setSelectedDiffTaskId("");
     try {
-      const rememberedTaskId = window.localStorage.getItem(diffTaskPreferenceKey(selectedAgent.id));
+      const rememberedTaskId = window.localStorage.getItem(diffTaskPreferenceKey(codeAgent.id));
       if (!rememberedTaskId) return;
       const rememberedTask = (sdkRoom?.tasks ?? []).find(task => task.id === rememberedTaskId &&
-        (task.agentId === selectedAgent.id || task.agentId === selectedAgent.personaId) && !!task.repository && !!task.branch &&
+        (task.agentId === codeAgent.id || task.agentId === codeAgent.personaId) && !!task.repository && !!task.branch &&
         writableRepositories.has(task.repository.toLowerCase()));
       if (rememberedTask) setSelectedDiffTaskId(rememberedTask.id);
-      else window.localStorage.removeItem(diffTaskPreferenceKey(selectedAgent.id));
+      else window.localStorage.removeItem(diffTaskPreferenceKey(codeAgent.id));
     } catch { /* Keep the last-viewed task preference session-only when storage is unavailable. */ }
-  }, [selectedAgent?.id, selectedAgent?.personaId, sdkRoom?.tasks, sdkRoom?.projects, selectedDiffTask,
-    selectedDiffTaskId, selectedPersona?.repositoryPolicies]);
+  }, [codeAgent?.id, codeAgent?.personaId, sdkRoom?.tasks, sdkRoom?.projects, selectedDiffTask,
+    selectedDiffTaskId, codePersona?.repositoryPolicies]);
   const codeSourceTask = selectedDiffTask ?? latestCodeTask;
   const selectedCodeRepository = codeSourceTask?.repository?.toLowerCase() ??
-    selectedAgent?.repository?.remote?.fullName?.toLowerCase() ?? "";
-  const diffBranchStorageKey = selectedAgent?.id
-    ? diffBranchPreferenceKey(selectedAgent.id, selectedCodeRepository)
+    codeAgent?.repository?.remote?.fullName?.toLowerCase() ?? "";
+  const diffBranchStorageKey = codeAgent?.id
+    ? diffBranchPreferenceKey(codeAgent.id, selectedCodeRepository)
     : "";
   useEffect(() => {
     let rememberedBranch = selectedDiffTask?.branch ?? "";
-    if (selectedAgent?.id) {
+    if (codeAgent?.id) {
       try {
         rememberedBranch ||= window.localStorage.getItem(diffBranchStorageKey) ?? "";
         // Migrate the old agent-only preference once we know which repository
         // the code canvas is showing. Branch names are only unique per repo.
         if (!rememberedBranch && selectedCodeRepository) {
-          rememberedBranch = window.localStorage.getItem(`hm:agent-diff-branch:${selectedAgent.id}`) ?? "";
+          rememberedBranch = window.localStorage.getItem(`hm:agent-diff-branch:${codeAgent.id}`) ?? "";
           if (rememberedBranch) window.localStorage.setItem(diffBranchStorageKey, rememberedBranch);
         }
       } catch { /* Keep the branch preference session-only when storage is unavailable. */ }
@@ -2508,16 +2515,16 @@ function LiveOffice() {
     setSelectedDiffBranch(rememberedBranch);
     setSelectedDiffPath("");
     setComputerApp("code");
-  }, [selectedAgent?.id, selectedCodeRepository, diffBranchStorageKey, selectedDiffTask?.id]);
+  }, [codeAgent?.id, selectedCodeRepository, diffBranchStorageKey, selectedDiffTask?.id]);
   const displayedCodeBranch = selectedDiffBranch || agentDiff.snapshot?.branch || codeSourceTask?.branch;
   const activeCodeTask = combinedReviewMeetingId ? undefined : selectedDiffTask?.branch === displayedCodeBranch ? selectedDiffTask :
     [...(sdkRoom?.tasks ?? [])].reverse().find(task =>
-    (task.agentId === selectedAgent?.id || task.agentId === selectedAgent?.personaId) &&
+    (task.agentId === codeAgent?.id || task.agentId === codeAgent?.personaId) &&
     !!task.repository && task.repository.toLowerCase() === selectedCodeRepository && !!task.branch &&
     task.branch === displayedCodeBranch);
-  const codeCanvasAvailable = !!selectedAgent && (selectedAgent.repository?.scope === "edit" ||
-    effectiveProjectAccess(sdkRoom?.projects ?? [], selectedPersona?.repositoryPolicies).some(project => project.write));
-  const eligibleCodeReview = activeCodeTask?.status === "completed" && !selectedAgent?.archived &&
+  const codeCanvasAvailable = !!codeAgent && (codeAgent.repository?.scope === "edit" ||
+    effectiveProjectAccess(sdkRoom?.projects ?? [], codePersona?.repositoryPolicies).some(project => project.write));
+  const eligibleCodeReview = activeCodeTask?.status === "completed" && !codeAgent?.archived &&
     activeCodeTask.repository && writableRepositories.has(activeCodeTask.repository.toLowerCase()) &&
     activeCodeTask.branch && activeCodeTask.repositoryAccess !== "read" ? activeCodeTask : undefined;
   const reviewableCodeTask = eligibleCodeReview && (eligibleCodeReview.id === taskReviewId ||
@@ -2583,8 +2590,8 @@ function LiveOffice() {
   useEffect(() => {
     if (combinedReviewMeetingId) return;
     const canReviewCode = codeCanvasAvailable && (!!codeSourceTask ||
-      selectedAgent?.repository?.scope === "edit" && !!selectedAgent.repository.worktree);
-    if (!panelOpen || !selectedAgent || !canReviewCode) {
+      codeAgent?.repository?.scope === "edit" && !!codeAgent.repository.worktree);
+    if (!panelOpen || !codeAgent || !canReviewCode) {
       setAgentDiff({ snapshot: null, loading: false, error: null, updatedAt: null });
       setSelectedDiffPath("");
       return;
@@ -2602,7 +2609,7 @@ function LiveOffice() {
           ? await apiFetch("/api/task-diff", { method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ taskId: codeSourceTask!.id, ...(requestedBranch ? { branch: requestedBranch } : {}) }),
               signal: controller.signal })
-          : await apiFetch(`/api/agent-diff?${new URLSearchParams({ agentId: selectedAgent.id,
+          : await apiFetch(`/api/agent-diff?${new URLSearchParams({ agentId: codeAgent.id,
               ...(requestedBranch ? { branch: requestedBranch } : {}) })}`, { cache: "no-store", signal: controller.signal });
         const result = await response.json() as AgentDiffSnapshot & { error?: string };
         if (!response.ok) throw new Error(result.error ?? "Could not load code changes.");
@@ -2653,7 +2660,7 @@ function LiveOffice() {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 4000);
     return () => { live = false; controller.abort(); window.clearInterval(timer); };
-  }, [panelOpen, selectedAgent?.id, selectedAgent?.repository?.scope, selectedAgent?.repository?.worktree?.path,
+  }, [panelOpen, codeAgent?.id, codeAgent?.repository?.scope, codeAgent?.repository?.worktree?.path,
     codeSourceTask?.id, codeSourceTask?.repository, codeSourceTask?.branch, activeCodeTask?.id, activeCodeTask?.diffSnapshot?.updatedAt,
     codeCanvasAvailable, selectedDiffBranch, combinedReviewMeetingId]);
   const combinedHandoff = sdkRoom?.meetings?.find(meeting => meeting.id === combinedReviewMeetingId);
@@ -4619,11 +4626,11 @@ function LiveOffice() {
                       setTaskReviewId(null);
                       const nextBranch = branch;
                       const matchingTask = [...(sdkRoom?.tasks ?? [])].reverse().find(task =>
-                        (task.agentId === selectedAgent?.id || task.agentId === selectedAgent?.personaId) &&
+                        (task.agentId === codeAgent?.id || task.agentId === codeAgent?.personaId) &&
                         task.repository?.toLowerCase() === selectedCodeRepository && task.branch === nextBranch);
                       if (matchingTask) {
                         setSelectedDiffTaskId(matchingTask.id);
-                        try { window.localStorage.setItem(diffTaskPreferenceKey(selectedAgent!.id), matchingTask.id); }
+                        try { if (codeAgent) window.localStorage.setItem(diffTaskPreferenceKey(codeAgent.id), matchingTask.id); }
                         catch { /* Keep task selection session-only when storage is unavailable. */ }
                       }
                       selectedDiffBranchRef.current = nextBranch;
@@ -4641,7 +4648,7 @@ function LiveOffice() {
                         updatedAt: null,
                       }));
                       if (nextBranch) {
-                        try { window.localStorage.setItem(diffBranchPreferenceKey(selectedAgent!.id, selectedCodeRepository), nextBranch); } catch { /* Storage is optional. */ }
+                        try { if (codeAgent) window.localStorage.setItem(diffBranchPreferenceKey(codeAgent.id, selectedCodeRepository), nextBranch); } catch { /* Storage is optional. */ }
                       }
                     }}>
                     <SelectTrigger aria-label="Branch" size="sm" className="canvas-branch-select">
