@@ -1192,8 +1192,8 @@ export class RoomController {
   setGitHubActions(actions: GitHubActions): void {
     this.githubActions = actions;
     for (const task of this.state.tasks ?? []) {
-      const results = mergeGitHubOutcomes(task.githubCreatedRepository ? [task.githubCreatedRepository] : [],
-        task.githubCreatedRepositories, actions.creationResults(this.githubCreationReference(task)));
+      const results = mergeGitHubOutcomes(task.githubCreatedRepositories,
+        task.githubCreatedRepository ? [task.githubCreatedRepository] : [], actions.creationResults(this.githubCreationReference(task)));
       if (results.length) {
         task.githubCreatedRepositories = results;
         task.githubCreatedRepository = results.at(-1);
@@ -1450,8 +1450,8 @@ export class RoomController {
         const created: unknown = JSON.parse(result);
         if (sourceTask && created && typeof created === "object" && "url" in created && typeof created.url === "string") {
           sourceTask.githubCreatedRepositories = mergeGitHubOutcomes(
-            sourceTask.githubCreatedRepository ? [sourceTask.githubCreatedRepository] : [],
-            sourceTask.githubCreatedRepositories, this.githubActions.creationResults(this.githubCreationReference(sourceTask)),
+            sourceTask.githubCreatedRepositories, sourceTask.githubCreatedRepository ? [sourceTask.githubCreatedRepository] : [],
+            this.githubActions.creationResults(this.githubCreationReference(sourceTask)),
             [{ fullName: `${value.owner}/${value.name}`, url: created.url, visibility: value.visibility }]);
           sourceTask.githubCreatedRepository = sourceTask.githubCreatedRepositories.at(-1);
           await this.publish();
@@ -1997,7 +1997,7 @@ export class RoomController {
       }
       if (task.githubCreatedRepository || task.githubCreatedRepositories !== undefined) {
         task.githubCreatedRepositories = mergeGitHubOutcomes(
-          task.githubCreatedRepository ? [task.githubCreatedRepository] : [], task.githubCreatedRepositories);
+          task.githubCreatedRepositories, task.githubCreatedRepository ? [task.githubCreatedRepository] : []);
         task.githubCreatedRepository = task.githubCreatedRepositories.at(-1);
       }
       task.runGroupId ??= task.id;

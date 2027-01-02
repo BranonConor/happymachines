@@ -19,7 +19,6 @@ export function mergeGitHubOutcomes(...groups: unknown[]): GitHubCreationOutcome
     if (!Array.isArray(group) || group.length > 1000) throw new Error("Saved GitHub creation collection is invalid.");
     for (const item of group) {
       const result = validateGitHubOutcome(item);
-      results.delete(result.fullName.toLowerCase());
       results.set(result.fullName.toLowerCase(), result);
     }
   }

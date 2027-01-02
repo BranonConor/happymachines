@@ -381,3 +381,36 @@ test("room deserialization rejects malformed new outcome collections before prov
     assert.equal(adapter.sent.length, 0);
   }
 });
+
+test("mixed room and private history keeps latest room result across repeated reconciliation and restart", async t => {
+  const repositories: RepositorySource = {
+    lookup: async hint => [{ fullName: hint, url: `https://github.com/${hint}.git`,
+      defaultBranch: "main", privacy: "private", sizeKiB: 1 }],
+    provision: async () => { throw new Error("No external action"); }, verify: async () => {},
+  };
+  const { room, agent, root, saved } = await fixture(t, repositories);
+  const task = room.state.tasks!.find(item => item.status === "running")!;
+  const first = { fullName: "fixture/first", url: "https://github.com/fixture/first", visibility: "private" as const };
+  const second = { ...first, fullName: "fixture/second", url: "https://github.com/fixture/second" };
+  task.githubCreatedRepositories = [first, second]; task.githubCreatedRepository = second;
+  const store = new ConnectionStore(join(root, "ordering.json")); await store.init();
+  const reference = JSON.stringify([task.agentId, task.assignmentId, task.id]);
+  await store.reserveGitHubMutation("first", () => {});
+  await store.saveGitHubCreationResult("first", `${reference}:first`, first);
+  const actions = new GitHubActions(store, root, async () => { throw new Error("No GitHub action"); });
+  room.setGitHubActions(actions); room.setGitHubActions(actions);
+  assert.deepEqual(task.githubCreatedRepositories, [first, second]);
+  assert.equal(task.githubCreatedRepository?.fullName, second.fullName);
+  await room.adoptGitHubRepository(agent.id, task.id, "read", first.fullName);
+  await room.adoptGitHubRepository(agent.id, task.id, "read", second.fullName);
+  let snapshot = structuredClone(saved());
+  await room.close();
+  const recovered = await RoomController.open(new FixtureAdapter(), {
+    read: async () => structuredClone(snapshot), write: async next => { snapshot = structuredClone(next); },
+  }, root, undefined, repositories, undefined, undefined, undefined, undefined, undefined, false, undefined, true);
+  t.after(() => recovered.close());
+  recovered.setGitHubActions(actions); recovered.setGitHubActions(actions);
+  const restored = recovered.state.tasks!.find(item => item.id === task.id)!;
+  assert.deepEqual(restored.githubCreatedRepositories, [first, second]);
+  assert.equal(restored.githubCreatedRepository?.fullName, second.fullName);
+});

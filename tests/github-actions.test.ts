@@ -275,3 +275,14 @@ test("creation outcome validation rejects malformed and unbounded collections", 
     assert.throws(() => mergeGitHubOutcomes(value));
   }
 });
+
+test("reconciliation preserves room order for overlapping private outcomes and appends only missing results", () => {
+  const first = { fullName: "fixture/first", url: "https://github.com/fixture/first", visibility: "private" as const };
+  const second = { ...first, fullName: "fixture/second", url: "https://github.com/fixture/second" };
+  const third = { ...first, fullName: "fixture/third", url: "https://github.com/fixture/third" };
+  const room = [first, second];
+  const once = mergeGitHubOutcomes(room, [second], [first]);
+  const twice = mergeGitHubOutcomes(once, [second], [first]);
+  assert.deepEqual(twice, room);
+  assert.deepEqual(mergeGitHubOutcomes(twice, [first, third]), [first, second, third]);
+});
