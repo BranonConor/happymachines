@@ -49,6 +49,12 @@ Claude Code profile uses Anthropic's Agent SDK and a `claude setup-token`, but
 its presence does not establish approval for third-party subscription use.
 For private GitHub repositories
 and authenticated merged-PR verification, sign in separately with `gh auth login`.
+The provider-independent [GitHub capability](github-capability.md) appears in
+CEO chat and agent settings. It accepts only a verified keyring-backed CLI
+account, keeps GitHub access separate from model login, and does not silently
+grant project access. The current draft uses a supported terminal-login fallback
+when secure authentication is missing; single-click browser login is not yet
+enabled.
 
 ## Run the office
 

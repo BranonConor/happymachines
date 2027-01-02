@@ -4,6 +4,7 @@ export type { AgentTaskEventType } from "../shared/agent-task-events.js";
 
 export type Phase = "idle" | "thinking" | "working" | "permission" | "interrupted" | "error";
 export type Message = { id: string; role: "user" | "assistant" | "system"; content: string; pending?: boolean; taskId?: string };
+import type { GitHubAgentAction } from "./github-actions.js";
 export type StreamedAssistantMessage = { sessionId: string; message: Message & { role: "assistant"; pending: true } };
 export type AssistantStreamUpdate = StreamedAssistantMessage | { sessionId: string; discardedMessageId: string };
 export type Review = { id: string; kind: string; detail: string; tool: string };
@@ -295,6 +296,9 @@ export type Agent = {
   review?: Review;
   repository?: RepositoryGrant;
   accessRequest?: RepositoryRequest;
+  githubConnectionRequest?: { id: string; integration: "github"; taskId?: string; sessionId: string;
+    status: "required" | "connecting" | "connected" | "failed" | "cancelled" | "interrupted";
+    explanation: string };
   persona?: number;
   name?: string;
 };
@@ -420,12 +424,14 @@ export interface Adapter {
     sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     personaGuidance?: string,
-    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession>;
+    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>,
+    githubAction?: GitHubAgentAction): Promise<LiveSession>;
   resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     personaGuidance?: string,
-    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession>;
+    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>,
+    githubAction?: GitHubAgentAction): Promise<LiveSession>;
   deleteSession(id: string, profile?: ModelProfile): Promise<void>;
   stop(): Promise<void>;
 }

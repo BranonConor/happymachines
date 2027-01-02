@@ -1,0 +1,186 @@
+# GitHub capability: secure CLI foundation
+
+This stacked draft adds a provider-independent GitHub capability to the existing
+CEO conversation and agent settings. It is an incremental foundation, **not**
+completion of the full authenticated-autonomy acceptance scenarios.
+
+## Current architecture and boundaries
+
+`server/github-repositories.ts` already uses public metadata and authenticated
+`gh` for private lookup, cloning and publication checks. `server/room.ts` owns
+repository grants, verified task worktrees, publishing policy, pending decisions
+and task recovery. The Copilot, Codex and Claude adapters share application tools
+through the SDK or in-process MCP. Native worker observations are presentation
+records, not independently configured agents or security principals.
+
+Provider credentials remain in the existing private `ConnectionStore`.
+The GitHub capability records only connection identity, the local disconnect
+choice and mutation fingerprints there. **It does not store a GitHub token.**
+Switching providers does not remove this capability.
+
+The capability uses supported `gh auth status` JSON, explicitly projecting only
+`login`, `active`, `state` and `tokenSource`. It accepts an unambiguous successful
+account only when the CLI reports **keyring** storage. It then creates an
+owner-only `GH_CONFIG_DIR` containing identity metadata, not credentials, and
+verifies both status and `/user` through that exact profile. Subsequent operations
+use the same profile; switching the host's active account does not silently change
+the capability account. Changing the connected account requires disconnect and
+explicit reconnect.
+
+The subprocess environment is constructed from an allowlist, not copied from
+the provider process. It does not inherit `GH_TOKEN`, `GITHUB_TOKEN`, provider
+keys, SSH agents, proxy credentials, shell initialization or Node hooks.
+HappyMachines never invokes `gh auth token`, reads the personal gh configuration
+or accesses a keychain directly. The CLI itself uses its supported keyring lookup.
+This is a mediated server tool, not token injection into agent shells or MCP.
+
+Disconnect disables future capability operations and persists across restart.
+It does **not** run `gh auth logout`, revoke shared tokens, change other apps or
+disconnect the model provider. A mutation already dispatched may finish; its
+outcome must be checked.
+
+## Contextual connection and continuation
+
+`request_github_connection` creates a structured request on the CEO containing
+an ID, integration, task ID, session ID, status and explanation. It cannot accept
+credentials or executable inputs and does not start login.
+
+An already-connected CLI account returns immediately. Otherwise the original
+runtime tool waits, with a five-minute bound, while the existing chat displays
+**Connect GitHub**. Concurrent requests share the same card. A successful
+server-side check completes the waiting tool in the same original task; it does
+not restart a model session or replay the user's prompt. Cancellation, task stop,
+shutdown and changed assignment/session prevent continuation.
+
+In this draft, a missing account uses an explicit supported fallback: authenticate
+from the **server's terminal** with the OS keyring enabled, then choose
+**Check authorization and resume** in chat. The app refuses plaintext or
+environment-backed authentication rather than silently accepting it.
+
+After server restart, process-local waiters do not exist. Saved requests are
+marked interrupted; use existing task recovery after reviewing progress.
+Automatic restart-time continuation is not implemented, because replaying a
+partially completed workflow can duplicate external mutations.
+
+## Why single-click login is not enabled yet
+
+The installed GitHub CLI is **2.98.0**. Its versioned source confirms that
+`AuthConfig.Login` tries `keyring.Set`, but writes `oauth_token` into configuration
+if secure storage fails. The hidden `--secure-storage` login flag is explicitly
+a backwards-compatibility no-op. Checking a keyring before login does not prove
+the later credential write cannot fail. Passing an app-issued device token to
+`gh auth login --with-token` has the same fallback and cannot enforce secure
+storage. Writing into gh's private keyring service directly would introduce an
+unsupported credential-sharing mechanism.
+
+Therefore this draft does not start device authorization, acquire a token or
+fabricate a client secret. The supplied public OAuth App ID
+`Ov23ctqiw5rENStSkhey` is not reused for a competing auth store. A future supported
+secure-write-only CLI/broker can replace the terminal fallback without changing
+the structured request/continuation contract.
+
+Sources:
+
+- [GitHub CLI login manual](https://cli.github.com/manual/gh_auth_login)
+- [GitHub CLI status manual](https://cli.github.com/manual/gh_auth_status)
+- [gh 2.98.0 login flags and flow](https://github.com/cli/cli/blob/v2.98.0/pkg/cmd/auth/login/login.go)
+- [gh 2.98.0 secure storage and account resolution](https://github.com/cli/cli/blob/v2.98.0/internal/config/config.go)
+
+## Routine operations and authorization
+
+`run_github` accepts structured argument arrays, not a shell command. It supports
+repository discovery, public/authorized search, issue and PR operations, checks,
+runs and read-only release/project inspection. Explicit repository selection is
+controlled by the server. Token/auth/config commands, raw API calls, extensions,
+host overrides, file indirection, executable formatting and destructive commands
+are refused. Code search and repository operations require existing grants.
+
+Routine operations within a matching standing Read/Edit grant do not add an
+approval dialog. Task-specific Read restrictions still prohibit mutations.
+PR creation additionally requires the current verified task worktree and the
+existing exact publishing policy. Git branches, edits, commits, cloning and
+pushes continue through existing repository execution; this capability does not
+claim that it has replaced or authenticated those separate paths.
+
+`create_github_repository` validates owner, name, description and visibility
+(private by default), binds the action to the connected account, invokes
+`gh repo create`, then checks the real returned URL, repository identity and
+visibility. Public creation or creation without a standing grant still uses the
+existing scoped decision UI. This draft does **not** infer creation authority
+from free-form model text; a structured user-intent grant for a new repository
+is still needed to remove that additional confirmation safely.
+
+Creation does not adopt a project or grant arbitrary access. Add the repository
+through existing project/access settings and explicitly choose Read/Edit.
+Creation and non-idempotent create/comment attempts are durably reserved before
+dispatch and never automatically retried. Timeouts, conflicts or unexpected
+metadata require checking GitHub. Reservations are conservative across restart,
+including a crash immediately before dispatch; there is no automatic reset.
+
+Tools are supplied to Copilot, Codex and Claude independently of model login.
+Native runtime workers can use only the capabilities actually inherited by
+their provider, scoped to the parent task's callback. Projected employee
+observations receive no tools or credentials. Real native-worker inheritance is
+not established by the synthetic duplicate-request tests.
+
+## Copilot compatibility
+
+The repository pins `@github/copilot-sdk` and its platform runtime to **1.0.34**.
+The SDK exposes `getAuthStatus` and an `authType` of `gh-cli`. Official current
+[Copilot authentication documentation](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+describes gh as the lowest-priority fallback, and distinguishes supported OAuth
+tokens from unsupported classic PATs.
+
+HappyMachines' account-routed Copilot clients deliberately use
+`useLoggedInUser: false`, require an explicit provider connection and verify the
+real model catalog. This draft preserves those gates. It does not assume a
+keyring-backed gh account has the right token type or Copilot entitlement.
+The packaged runtime does not expose a standalone `--version` command.
+Unified Copilot single-sign-in is therefore unverified and not enabled.
+
+## Milestones and acceptance evidence
+
+| Area | Implemented evidence | Remaining |
+| --- | --- | --- |
+| 1. Foundation | Independent capability, supported status, isolated account/identity verification, secure-storage refusal | Unified provider entitlement resolution |
+| 2. Chat authorization | Structured card, same-task in-process continuation, cancellation and duplicate coalescing | Single-click secure browser/device login; restart-time continuation |
+| 3. Workflows | Policy-mediated gh discovery/issues/PRs/checks, private creation and mutation ledger | Real end-to-end development workflow; automatic new-repo intent/adoption |
+| 4. Copilot onboarding | Official/versioned compatibility findings; existing gates preserved | Verified single-sign-in |
+| 5. Campus | Existing real tool trace and permission state, no scene dependency or scene edits | Additional shipping/behavior mappings |
+| 6. Hardening | Local disconnect persistence, account isolation, errors, tests and management UI | Actual native-worker and recovery acceptance |
+
+| Scenario | Synthetic evidence | Actual acceptance |
+| --- | --- | --- |
+| A. Existing GitHub auth | Secure status/cache/profile tests | Only opt-in supported status and read-only identity check; no private-repo task |
+| B. New connection | Card and original-tool continuation | Blocked on secure single-click login |
+| C. Copilot single sign-in | Existing provider gates retained | Not verified/enabled |
+| D. Repository creation | Validation, approval, URL/identity, conflict/timeout, durable no-retry | No external repository created |
+| E. Autonomous PR workflow | CLI policy and exact-worktree guard | No live branch/push/PR workflow run |
+| F. Native subagents | Shared parent callback/duplicate requests | Provider-native inheritance not live verified |
+| G. Provider switch | Capability independent of provider credentials | No live model-provider switch |
+| H. Expiration | Refused stale/failed auth and no mutation replay | No live revocation performed |
+| I. Boundaries | Read/Edit denial, scoped creation, CLI override rejection | No unauthorized operation attempted |
+| J. Campus independence | No scene imports or animation dependency in broker | No live multi-agent rendering-disabled run |
+
+Focused verification:
+
+```sh
+npm test -- tests/github-actions.test.ts tests/github-capability-room.test.ts tests/github-provider-contract.test.ts tests/github-connection-ui.test.tsx
+npm run typecheck
+npm run build
+```
+
+The browser test uses only Playwright's headless shell, synthetic routes and
+desktop/mobile viewports; it never accesses a live authenticated page.
+The focused feature suite passed 26 tests, and a wider authentication,
+provider-runtime, repository and CEO server regression selection passed 110.
+Typecheck and production build passed. The separate existing full-campus
+`ceo-ui.test.tsx` timed out on both this feature and an untouched `eec3ef1`
+baseline; the baseline reached its 360-second test limit. No scene changes were
+made to work around that environmental/baseline failure.
+`tests/github-cli-live-status.test.ts` is separately opt-in with
+`HM_GITHUB_REAL_STATUS=1`, requires explicit permission for supported CLI status
+and read-only identity checks, and never logs a token, starts authorization or
+creates a resource. Synthetic success is not genuine authorization or mutation.
+That opt-in read-only status/identity check passed in the isolated profile;
+none of the live mutation or model-provider scenarios A-J were run.

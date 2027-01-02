@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { ConnectionStore } from "../server/connections.js";
+import { GitHubActions, githubCliEnvironment, validateGitHubCreate, validateGitHubRun,
+  type GitHubRunner } from "../server/github-actions.js";
+
+const account = (login = "fixture", tokenSource = "keyring") => JSON.stringify([{ login, active: true, state: "success", tokenSource }]);
+const create = { owner: "fixture", name: "app", description: "Synthetic application" };
+async function fixture(t: test.TestContext, override?: GitHubRunner) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "hm-github-actions-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ConnectionStore(join(root, "connections.json"));
+  await store.init();
+  const calls: { args: string[]; cwd: string; profile?: string }[] = [];
+  const run: GitHubRunner = async (args, cwd, profile) => {
+    calls.push({ args, cwd, profile });
+    if (override) return override(args, cwd, profile);
+    if (args[0] === "auth") return account();
+    if (args[0] === "api") return JSON.stringify({ login: "fixture", id: 123 });
+    if (args[0] === "repo" && args[1] === "create") return "https://github.com/fixture/app\n";
+    if (args[0] === "repo" && args[1] === "view") return JSON.stringify({ nameWithOwner: "fixture/app",
+      url: "https://github.com/fixture/app", isPrivate: true });
+    return "synthetic result";
+  };
+  return { root, store, calls, run, actions: new GitHubActions(store, root, run) };
+}
+
+test("secure capability detection projects metadata, pins execution identity and never inherits tokens", async t => {
+  const { actions, calls, root } = await fixture(t);
+  assert.equal((await actions.check()).status, "connected");
+  const count = calls.length;
+  await actions.check();
+  assert.equal(calls.length, count, "status is cached");
+  assert.equal(calls[0]!.profile, undefined, "only initial supported status uses the host profile");
+  assert.ok(calls[1]!.profile?.startsWith(root));
+  assert.equal(calls[2]!.profile, calls[1]!.profile, "identity and execution use the same profile");
+  const profile = calls[1]!.profile!;
+  const text = await readFile(join(profile, "hosts.yml"), "utf8");
+  assert.ok(text.includes("user: fixture"));
+  assert.ok(!text.includes("token"));
+  assert.equal((await stat(profile)).mode & 0o777, 0o700);
+  assert.equal((await stat(join(profile, "hosts.yml"))).mode & 0o777, 0o600);
+  const env = githubCliEnvironment("/synthetic/home", "/synthetic/bin");
+  for (const key of ["GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+    "GH_CONFIG_DIR", "NODE_OPTIONS", "HTTP_PROXY", "SSH_AUTH_SOCK"]) assert.equal(env[key], undefined);
+  assert.ok(calls.every(call => !call.args.includes("--show-token") && call.args[1] !== "token"));
+});
+
+for (const tokenSource of ["oauth_token", "GH_TOKEN", "default"]) {
+  test(`refuses ${tokenSource} storage without credentials or login`, async t => {
+    const { actions, calls } = await fixture(t, async () => account("fixture", tokenSource));
+    const status = await actions.check(true);
+    assert.equal(status.status, "failed");
+    assert.match(status.message, /secure keyring/);
+    assert.equal(calls.length, 1);
+    await assert.rejects(actions.create(create, async () => true), /secure keyring/);
+    assert.ok(calls.every(call => call.args[0] === "auth"));
+  });
+}
+
+test("rejects identity mismatch in the isolated execution environment", async t => {
+  const { actions } = await fixture(t, async args => args[0] === "auth" ? account() :
+    JSON.stringify({ login: "other", id: 456 }));
+  assert.match((await actions.check()).message, /identity/);
+});
+
+test("disconnect persists across restart without logging out shared gh", async t => {
+  const { actions, calls, store, root, run } = await fixture(t);
+  await actions.check();
+  await actions.disconnect();
+  const count = calls.length;
+  const next = new GitHubActions(store, root, run);
+  assert.equal((await next.check()).status, "disconnected");
+  assert.equal(calls.length, count);
+  assert.equal((await next.check(true)).status, "connected");
+  assert.ok(calls.every(call => call.args[1] !== "logout"));
+});
+
+test("disconnect during identity verification cannot restore capability", async t => {
+  let release!: () => void, started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const { actions, store } = await fixture(t, async args => {
+    if (args[0] === "auth") return account();
+    started(); await gate;
+    return JSON.stringify({ login: "fixture", id: 123 });
+  });
+  const checking = actions.check(true);
+  await ready;
+  await actions.disconnect();
+  release();
+  assert.equal((await checking).status, "disconnected");
+  assert.equal(store.gitHubCapability().disabled, true);
+});
+
+test("create defaults private, requires policy authorization and verifies returned identity", async t => {
+  const { actions, calls } = await fixture(t);
+  let detail = "";
+  await assert.rejects(actions.create(create, async () => false), /denied/);
+  assert.ok(!calls.some(call => call.args[1] === "create"));
+  const result = JSON.parse(await actions.create(create, async request => {
+    detail = request.detail;
+    assert.equal(request.highImpact, false);
+    return true;
+  }));
+  assert.match(detail, /Account: fixture[\s\S]*fixture\/app[\s\S]*private/);
+  assert.equal(result.url, "https://github.com/fixture/app");
+  assert.equal(result.adoptionRequired, true);
+  const mutation = calls.find(call => call.args[1] === "create")!;
+  assert.ok(mutation.args.includes("--private"));
+  assert.ok(mutation.profile);
+  await assert.rejects(actions.create(create, async () => true), /already attempted/);
+  assert.equal(calls.filter(call => call.args[1] === "create").length, 1);
+});
+
+for (const failure of ["timeout", "conflict", "unexpected-url", "identity"]) {
+  test(`creation ${failure} is not retried, including after restart`, async t => {
+    const { actions, calls, store, root, run } = await fixture(t, async args => {
+      if (args[0] === "auth") return account();
+      if (args[0] === "api") return JSON.stringify({ login: "fixture", id: 123 });
+      if (args[1] === "create") {
+        if (failure === "timeout" || failure === "conflict") throw new Error(failure);
+        return failure === "unexpected-url" ? "https://example.com/app" : "https://github.com/fixture/app";
+      }
+      return JSON.stringify({ nameWithOwner: "other/app", url: "https://github.com/other/app", isPrivate: false });
+    });
+    await assert.rejects(actions.create(create, async () => true), /uncertain/);
+    const next = new GitHubActions(store, root, run);
+    await assert.rejects(next.create(create, async () => true), /already attempted/);
+    assert.equal(calls.filter(call => call.args[1] === "create").length, 1);
+    assert.ok(!(await readFile(join(root, "connections.json"), "utf8")).includes("Synthetic application"),
+      "mutation audit stores no prompts or credentials");
+  });
+}
+
+test("revocation or cancellation after approval prevents mutation", async t => {
+  const { actions, calls } = await fixture(t);
+  await assert.rejects(actions.create(create, async () => { await actions.disconnect(); return true; }), /changed/);
+  assert.ok(!calls.some(call => call.args[1] === "create"));
+});
+
+test("repository creation validates explicit inputs", () => {
+  assert.equal(validateGitHubCreate(create).visibility, "private");
+  for (const value of [{ ...create, owner: "--help" }, { ...create, name: "../bad" },
+    { ...create, name: "x.git" }, { ...create, visibility: "internal" },
+    { ...create, description: "secret\ncommand" }, { ...create, token: "synthetic" }]) {
+    assert.throws(() => validateGitHubCreate(value));
+  }
+});
+
+test("structured CLI supports broad routine operations but refuses credential/host/shell bypasses", () => {
+  for (const args of [["repo", "list"], ["search", "repos", "app"], ["issue", "create", "--title", "Fix", "--body", "Details"],
+    ["pr", "checks"], ["run", "view", "123"]]) assert.ok(validateGitHubRun({ args, repository: "fixture/app" }));
+  for (const args of [["auth", "token"], ["api", "user"], ["extension", "exec", "x"],
+    ["repo", "delete", "fixture/app"], ["pr", "merge"], ["pr", "view", "--repo=other/app"],
+    ["pr", "view", "-Rother/app"], ["pr", "view", "--jq", "env"],
+    ["issue", "create", "--body-file", "/secret"], ["pr", "view", "--hostname", "example.com"]]) {
+    assert.throws(() => validateGitHubRun({ args, repository: "fixture/app" }));
+  }
+});
+
+test("routine CLI actions use existing policy and pinned execution, never bypass repository denial", async t => {
+  const { actions, calls } = await fixture(t);
+  const input = { repository: "fixture/app", args: ["issue", "list"] };
+  await assert.rejects(actions.execute(input, async () => false), /outside/);
+  assert.ok(!calls.some(call => call.args[0] === "issue"));
+  assert.equal(await actions.execute(input, async request => {
+    assert.equal(request.repository, "fixture/app"); assert.equal(request.write, false); return true;
+  }, () => true, "/synthetic/worktree"), "synthetic result");
+  const call = calls.find(item => item.args[0] === "issue")!;
+  assert.deepEqual(call.args, ["issue", "list", "--repo", "fixture/app"]);
+  assert.equal(call.cwd, "/synthetic/worktree");
+  assert.ok(call.profile);
+});

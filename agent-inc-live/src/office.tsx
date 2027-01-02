@@ -2,6 +2,7 @@ import { contractorsFor, ContractorList } from "./contractors";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { CopilotSignIn } from "./copilot-sign-in";
+import { GitHubConnection } from "./github-connection";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
@@ -4701,6 +4702,7 @@ function LiveOffice() {
             )}
             {selectedAgent && settingsOpen && !setupOpen && (
               <section className="activity-view agent-settings" aria-label={`${agentName(sdkRoom, selectedAgent)} settings`}>
+                  <GitHubConnection fetcher={apiFetch} />
                   {recoveredWorktrees.length > 0 && <section className="recovered-work panel-section"
                     aria-label="Recovered work that needs review">
                     <div className="recovered-work-heading">
@@ -5001,6 +5003,9 @@ function LiveOffice() {
                 selectedAgent.sessionStartup === "failed" ? "Retry setup" : "Retry agent connection"}
             </AppButton>
           </Alert>}
+          {selectedAgent?.githubConnectionRequest && !selectedAgent.archived && !settingsOpen && !setupOpen &&
+            <GitHubConnection requested requestStatus={selectedAgent.githubConnectionRequest.status} fetcher={apiFetch}
+              onDismiss={() => void act("connections/github/dismiss", { agentId: selectedAgent.id })} />}
           {selectedAgent?.review && !selectedAgent.archived && <Alert variant="destructive" className="permission-card"
             aria-label={`Tool permission request for ${selectedActor?.name ?? "agent"}`}>
             <AlertTitle>{selectedActor?.name} · permission needed · {selectedAgent.review.kind}</AlertTitle>

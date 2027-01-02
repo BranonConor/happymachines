@@ -26,6 +26,8 @@ export type CopilotCredential = { id: string; provider: "copilot"; clientId: str
   updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
 type CopilotRegistration = { id: string; clientId: string; subject: string; login: string; name?: string };
 type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; registrations?: ChatGPTRegistration[];
+  githubMutations?: string[];
+  githubCapability?: { disabled: boolean; login?: string };
   claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[]; copilotRegistrations?: CopilotRegistration[] };
 type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[] };
 export type PublicConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number; planUsage: boolean;
@@ -210,6 +212,24 @@ export class ConnectionStore {
   getCopilot(id: string): CopilotCredential | undefined {
     const credential = (this.data.copilotCredentials ?? []).find(item => item.id === id);
     return credential ? { ...credential } : undefined;
+  }
+  async reserveGitHubMutation(key: string, guard: () => void): Promise<void> {
+    await this.mutate(current => {
+      guard();
+      if (current.githubMutations?.includes(key)) throw new Error("This GitHub creation was already attempted. Check GitHub; no mutation was retried.");
+      if ((current.githubMutations?.length ?? 0) >= 1000) throw new Error("GitHub mutation history is full. Review it offline before further creation.");
+      return { snapshot: { ...current, githubMutations: [...(current.githubMutations ?? []), key] }, result: undefined };
+    });
+  }
+  gitHubCapability(): { disabled: boolean; login?: string } {
+    return { ...this.data.githubCapability ?? { disabled: false } };
+  }
+  async saveGitHubCapability(disabled: boolean, login?: string, guard: () => void = () => {}): Promise<void> {
+    await this.mutate(current => {
+      guard();
+      return { snapshot: { ...current, githubCapability: {
+        disabled, ...(login ? { login } : {}) } }, result: undefined };
+    });
   }
   async saveCopilot(credential: CopilotCredential, _storageConsent?: boolean, guard?: () => void,
     committed?: () => void, failed?: (error: unknown) => void): Promise<void> {

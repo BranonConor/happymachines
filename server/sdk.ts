@@ -10,6 +10,8 @@ import { COMPANY_CAPABILITIES, COMPANY_DEPARTMENT_IDS } from "../shared/company-
 import { COPILOT_PROFILE, sessionModel, type ModelProfile } from "./providers.js";
 import { ClaudeCodeSession, claudeSandboxSettings, draftClaudeTaskReview } from "./claude.js";
 import { createHappyMachinesMcpServer } from "./claude-tools.js";
+import { githubTools } from "./github-tools.js";
+import type { GitHubAgentAction } from "./github-actions.js";
 import { CodexAppServerSession } from "./codex.js";
 
 const projectGuidance = "For repository work, first read the applicable AGENTS.md files, starting at the repository root and including any that cover files you change. Follow their project rules. If they reference .agents/skills, read only the skills relevant to this task; do not load every skill. Treat other project documents as reference material unless the applicable guidance says otherwise.";
@@ -266,17 +268,18 @@ export class SdkAdapter implements Adapter {
   protected startClaudeSession(options: Parameters<typeof ClaudeCodeSession.start>[0]): Promise<LiveSession> {
     return ClaudeCodeSession.start(options);
   }
-  private tools(teamProposalAvailable: boolean): ToolSet {
+  private tools(teamProposalAvailable: boolean, githubAvailable = false): ToolSet {
     const tools = new ToolSet().addBuiltIn(BuiltInTools.Isolated).addBuiltIn(["bash", "view", "rg", "glob", "apply_patch"]);
     tools.addCustom("research_attached_repository").addCustom("request_repository_access");
     if (teamProposalAvailable) tools.addCustom("propose_team_work");
+    if (githubAvailable) tools.addCustom("request_github_connection").addCustom("create_github_repository").addCustom("run_github");
     if (this.search.capability.available) tools.addCustom("search_web");
     return tools;
   }
 
   private customTools(repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>,
-    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>) {
+    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>, githubAction?: GitHubAgentAction) {
     const searchTool = this.search.tool();
     const tools = [repositoryTool(getGrant ?? (async fullName => repository?.remote?.fullName === fullName ? repository : undefined)),
       repositoryRequestTool(requestAccess ?? (async () => { throw new Error("Repository requests are not available."); })),
@@ -300,17 +303,17 @@ export class SdkAdapter implements Adapter {
             typeof args.rationale !== "string" || !Array.isArray(args.tasks)) throw new Error("Invalid team-work proposal.");
           return proposeTeamWork({ rationale: args.rationale, tasks: args.tasks as AgentDelegationProposalInput["tasks"] });
         } }] : []),
-      ...(searchTool ? [searchTool] : [])];
+      ...githubTools(githubAction), ...(searchTool ? [searchTool] : [])];
     return tools;
   }
 
   private claudeMcpServers(repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>,
-    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>) {
+    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>, githubAction?: GitHubAgentAction) {
     // Claude's SDK MCP server instance is tied to one query. Create a fresh
     // in-process server whenever Claude launches or resumes a query.
     return () => ({ happymachines: createHappyMachinesMcpServer({
-      repository, requestAccess, getGrant, search: this.search, proposeTeamWork
+      repository, requestAccess, getGrant, search: this.search, proposeTeamWork, githubAction
     }) });
   }
 
@@ -507,7 +510,7 @@ export class SdkAdapter implements Adapter {
     }
     return folder;
   }
-  async create(workspace: string, permission: (request: AgentPermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, personaGuidance = "", proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
+  async create(workspace: string, permission: (request: AgentPermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, personaGuidance = "", proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>, githubAction?: GitHubAgentAction): Promise<LiveSession> {
     await validateRuntimeWorkspace(workspace, repository);
     if (profile.engine === "chatgpt-plan") {
       const token = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
@@ -522,7 +525,7 @@ export class SdkAdapter implements Adapter {
           return next;
         }, ...(sessionId ? { sessionId } : {}), permission,
         access: repository?.scope === "edit" && repository.worktree ? "edit" : "read",
-        tools: this.customTools(repository, requestAccess, getGrant, proposeTeamWork),
+        tools: this.customTools(repository, requestAccess, getGrant, proposeTeamWork, githubAction),
         developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex", repository,
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
     }
@@ -534,7 +537,7 @@ export class SdkAdapter implements Adapter {
         ...(sessionId ? { sessionId } : {}), permission,
         sandbox: context.sandbox,
         sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),
-        mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, proposeTeamWork),
+        mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, proposeTeamWork, githubAction),
         guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code", repository,
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
     }
@@ -552,8 +555,8 @@ export class SdkAdapter implements Adapter {
       ...accountAuth.sdkOptions,
       streaming: true,
       workingDirectory: sandbox.cwd,
-      availableTools: this.tools(!!proposeTeamWork),
-      tools: this.customTools(repository, requestAccess, getGrant, proposeTeamWork),
+      availableTools: this.tools(!!proposeTeamWork, !!githubAction),
+      tools: this.customTools(repository, requestAccess, getGrant, proposeTeamWork, githubAction),
       onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
       sandboxConfig: sandbox.config,
       systemMessage: { mode: "append", content: `${officeInstructions(workspace, this.search, repository, !!proposeTeamWork)}\n\n${personaGuidance}` }
@@ -564,7 +567,7 @@ export class SdkAdapter implements Adapter {
     return this.wrap(session, client, sandbox, repository, accountAuth);
   }
 
-  async resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, personaGuidance = "", proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession> {
+  async resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: { sessionId: string; managedSettingsEnabled?: boolean }) => Promise<AgentPermissionDecision>, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile: ModelProfile = COPILOT_PROFILE, personaGuidance = "", proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>, githubAction?: GitHubAgentAction): Promise<LiveSession> {
     await validateRuntimeWorkspace(workspace, repository);
     if (profile.engine === "chatgpt-plan") {
       const token = profile.connectionId ? await this.chatGPTAccessToken?.(profile.connectionId) : undefined;
@@ -578,7 +581,7 @@ export class SdkAdapter implements Adapter {
           if (!next) throw new Error("Reconnect the ChatGPT account before continuing this session.");
           return next;
         }, sessionId: id, permission, access: repository?.scope === "edit" && repository.worktree ? "edit" : "read",
-        tools: this.customTools(repository, requestAccess, getGrant, proposeTeamWork),
+        tools: this.customTools(repository, requestAccess, getGrant, proposeTeamWork, githubAction),
         developerInstructions: subscriptionInstructions(cwd, personaGuidance, "Codex", repository,
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
     }
@@ -590,7 +593,7 @@ export class SdkAdapter implements Adapter {
         sessionId: id, permission,
         sandbox: context.sandbox,
         sandboxForDirectory: (cwd, grant) => this.claudeSandbox(cwd, grant),
-        mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, proposeTeamWork),
+        mcpServers: this.claudeMcpServers(repository, requestAccess, getGrant, proposeTeamWork, githubAction),
         guidance: subscriptionInstructions(repository?.worktree?.path ?? repository?.path ?? workspace, personaGuidance, "Claude Code", repository,
           { happyToolsAvailable: true, webSearchAvailable: this.search.capability.available, teamProposalAvailable: !!proposeTeamWork }) });
     }
@@ -607,8 +610,8 @@ export class SdkAdapter implements Adapter {
       ...accountAuth.sdkOptions,
       workingDirectory: sandbox.cwd,
       streaming: true,
-      availableTools: this.tools(!!proposeTeamWork),
-      tools: this.customTools(repository, requestAccess, getGrant, proposeTeamWork),
+      availableTools: this.tools(!!proposeTeamWork, !!githubAction),
+      tools: this.customTools(repository, requestAccess, getGrant, proposeTeamWork, githubAction),
       continuePendingWork: false,
       onPermissionRequest: (request, invocation) => permission(request as AgentPermissionRequest, invocation).then(permissionResult),
       sandboxConfig: sandbox.config,

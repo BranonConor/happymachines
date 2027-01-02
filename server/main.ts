@@ -13,6 +13,7 @@ import { TaskPreviewManager } from "./task-preview.js";
 import { TaskCheckRunner } from "./task-checks.js";
 import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
+import { GitHubActions } from "./github-actions.js";
 import { providerCredentialLiterals } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
 import { CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
@@ -81,6 +82,7 @@ process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
 const connectionStore = await openPrivateConnectionStore(resolve(root, "../.local"), args.includes("--migrate-provider-store"));
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
+const githubActions = new GitHubActions(connectionStore, workspace);
 const copilotSignIn = new CopilotSignIn(connectionStore, {
   clientId: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID,
   clientSecret: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET
@@ -117,6 +119,7 @@ const releaseStateOwnership = await FileStore.acquireOwnership(statePath);
 const room = await RoomController.open(adapter, new FileStore(statePath),
   workspace, resolve(root, "../.local/worktrees"), repositories, undefined, undefined, maxTeamTasks, maxTaskHistory,
   undefined, args.includes("--manual-provider-startup"), connectionStore.outputRedactor, true);
+room.setGitHubActions(githubActions);
 const taskPreviews = new TaskPreviewManager();
 const taskChecks = new TaskCheckRunner();
 
@@ -603,6 +606,24 @@ const server = createServer(async (request, response) => {
         }
         await room.dismissDelegationProposal(body.taskId, body.proposalId);
         return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/connections/github/status" && request.method === "GET") return json(response, 200, githubActions.status());
+      if (request.method === "POST" && ["/api/connections/github/check", "/api/connections/github/disconnect",
+        "/api/connections/github/dismiss"].includes(url.pathname)) {
+        const body = await payload(request);
+        if (url.pathname.endsWith("/dismiss")) {
+          if (typeof body.agentId !== "string") throw new Error("Choose an agent.");
+          await room.dismissGitHubConnection(body.agentId);
+          return json(response, 200, room.state);
+        }
+        if (url.pathname.endsWith("/disconnect")) {
+          const status = await githubActions.disconnect();
+          await room.completeGitHubConnection(false, status.message);
+          return json(response, 200, status);
+        }
+        const status = await githubActions.check(true);
+        await room.completeGitHubConnection(status.status === "connected", status.message);
+        return json(response, 200, status);
       }
       if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
       if (url.pathname === "/api/connections/storage-policy" && request.method === "GET") {

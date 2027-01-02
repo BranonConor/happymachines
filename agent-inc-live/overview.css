@@ -155,6 +155,17 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   .provider-entry-signin:enabled:is(:hover, :focus-visible) .provider-entry-arrow { transform: none; }
 }
 .copilot-device-signin { display: grid; justify-items: start; gap: 12px; min-width: 0; }
+.github-connection { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.github-connection h3, .github-connection p { margin: 0; }
+.github-connection h3 { font-size: 1rem; font-weight: 600; }
+.live-shell .github-connection button { min-height: 44px; }
+.github-connection a { text-decoration: underline; text-underline-offset: 3px; }
+.github-connection a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.github-connected-account { display: grid; justify-items: start; gap: 8px; }
+.github-connected-account small { color: var(--muted-foreground); }
+.github-scope-consent { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.github-scope-consent input { flex: none; margin-top: 4px; accent-color: var(--primary); }
+.github-scope-consent input:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .copilot-device-code {
   display: grid;
   justify-items: start;

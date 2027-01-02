@@ -45,6 +45,7 @@ import { COMPANY_DEPARTMENTS, hasDepartmentAffinity, inferredOrganizationProfile
 import { MAX_AUTONOMOUS_TEAM_FOLLOWUPS, MAX_AUTONOMOUS_TEAM_FOLLOWUP_TASKS, TEAM_RECAP_PROMPT,
   TEAM_RECOVERY_PROMPT, TEAM_FOLLOWUP_PROMPT } from "../shared/team-recap.js";
 import { isSafeAutomaticDelegationRetry } from "./delegation-retry.js";
+import { validateGitHubCreate, validateGitHubRun, type GitHubActions, type GitHubAgentAction } from "./github-actions.js";
 
 const EXPIRE_MS = 90_000;
 const DEFAULT_MAX_AUTOMATIC_MEETING_FOLLOWUPS = 3;
@@ -744,6 +745,10 @@ const CEO_PROFILE = {
 function prepareRoomForStorage(room: Room): void {
   for (const agent of room.agents) {
     if (agent.sessionConnection === "paused") delete agent.sessionConnection;
+    if (agent.githubConnectionRequest && ["required", "connecting"].includes(agent.githubConnectionRequest.status)) {
+      agent.githubConnectionRequest.status = "interrupted";
+      agent.githubConnectionRequest.explanation = "Authorization was interrupted by a server restart. Check the original task before resuming; no GitHub operation was replayed.";
+    }
   }
   const activeAssignmentIds = new Set(room.agents.filter(agent => !agent.archived && !!agent.assignmentId)
     .map(agent => agent.assignmentId!));
@@ -1177,6 +1182,158 @@ export class RoomController {
   private meetingFollowUpScheduler: Promise<void> = Promise.resolve();
   private armedTaskGrants = new Set<string>();
   private permissionEpochs = new Map<string, string>();
+  private githubActions?: GitHubActions;
+  private githubWaiters = new Map<string, { resolve: (result: string) => void; active: () => boolean; timer: NodeJS.Timeout }[]>();
+  setGitHubActions(actions: GitHubActions): void { this.githubActions = actions; }
+  async completeGitHubConnection(connected: boolean, message: string): Promise<void> {
+    if (connected && this.githubActions?.status().status !== "connected") {
+      throw new Error("GitHub capability has not been verified by the server.");
+    }
+    for (const agent of this.state.agents) {
+      const request = agent.githubConnectionRequest;
+      if (!request || request.status === "cancelled") continue;
+      request.status = connected ? "connected" : "failed";
+      request.explanation = message;
+      if (connected) {
+        for (const waiter of this.githubWaiters.get(agent.id) ?? []) {
+          clearTimeout(waiter.timer);
+          waiter.resolve(waiter.active() ? "GitHub connected. Continue the original task within existing repository grants; no prompt repetition is needed." :
+            "The original task was cancelled or changed; do not resume it.");
+        }
+        this.githubWaiters.delete(agent.id);
+        if (agent.phase === "permission" && !agent.review && !agent.accessRequest) {
+          agent.phase = "thinking"; agent.activity = "GitHub authorization checked";
+        }
+      }
+    }
+    await this.publish();
+  }
+  dismissGitHubConnection(agentId: string): Promise<void> {
+    const agent = this.state.agents.find(item => item.id === agentId && !item.archived);
+    if (!agent) throw new Error("Choose an active agent.");
+    if (agent.githubConnectionRequest) agent.githubConnectionRequest.status = "cancelled";
+    for (const waiter of this.githubWaiters.get(agentId) ?? []) {
+      clearTimeout(waiter.timer); waiter.resolve("GitHub authorization was cancelled. Do not resume the blocked operation.");
+    }
+    this.githubWaiters.delete(agentId);
+    if (agent.phase === "permission" && !agent.review && !agent.accessRequest) {
+      agent.phase = "thinking"; agent.activity = "GitHub authorization cancelled";
+    }
+    return this.publish();
+  }
+  private githubActionHandler(agentId: string, assignmentId: string | undefined, epoch: string): GitHubAgentAction | undefined {
+    if (this.state.ceoAgentId !== agentId) return undefined;
+    return async (action, input, invokingSessionId) => {
+      const agent = this.state.agents.find(item => item.id === agentId);
+      const sessionId = agent?.sessionId;
+      const sourceTask = this.activeTask(agentId);
+      const active = () => !!agent && this.state.ceoAgentId === agentId && !agent.archived &&
+        agent.assignmentId === assignmentId && agent.sessionId === sessionId &&
+        this.permissionEpochs.get(agentId) === epoch && !this.shuttingDown &&
+        !this.stopping.has(agentId) && !this.stopped.has(agentId) && !this.lifecycle.has(agentId) &&
+        this.activeTask(agentId) === sourceTask;
+      if (!active() || !agent || invokingSessionId !== undefined && invokingSessionId !== sessionId) {
+        throw new Error("This CEO assignment is no longer active or this request came from another session.");
+      }
+      if (action === "connect") {
+        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) {
+          throw new Error("Connection request takes no credentials or executable inputs.");
+        }
+        if (!this.githubActions) throw new Error("GitHub capability is unavailable.");
+        const status = await this.githubActions.check();
+        if (status.status === "connected") return JSON.stringify(status);
+        if (!active()) throw new Error("This task is no longer active.");
+        const taskId = this.activeTask(agentId)?.id;
+        if (!agent.githubConnectionRequest || !["required", "connecting", "failed"].includes(agent.githubConnectionRequest.status)) {
+          agent.githubConnectionRequest = { id: randomUUID(), integration: "github", taskId, sessionId: agent.sessionId,
+            status: "required", explanation: status.message };
+        }
+        let resolveWaiter!: (result: string) => void;
+        const result = new Promise<string>(resolve => { resolveWaiter = resolve; });
+        const timer = setTimeout(() => {
+          const waiters = this.githubWaiters.get(agentId) ?? [];
+          this.githubWaiters.set(agentId, waiters.filter(waiter => waiter.resolve !== resolveWaiter));
+          resolveWaiter("GitHub authorization timed out. The operation did not run; reconnect and check task state before continuing.");
+          const request = agent.githubConnectionRequest;
+          if (request && request.taskId === taskId) {
+            request.status = "interrupted";
+            void this.publish().catch(error => this.report(error, agent));
+          }
+        }, 5 * 60_000);
+        this.githubWaiters.set(agentId, [...(this.githubWaiters.get(agentId) ?? []), { resolve: resolveWaiter, active, timer }]);
+        agent.phase = "permission";
+        agent.activity = "Waiting for GitHub authorization";
+        try { await this.publish(); }
+        catch (error) {
+          clearTimeout(timer);
+          this.githubWaiters.set(agentId, (this.githubWaiters.get(agentId) ?? []).filter(waiter => waiter.resolve !== resolveWaiter));
+          resolveWaiter("GitHub authorization request could not be saved. No operation was resumed.");
+          throw error;
+        }
+        return result;
+      }
+      if (!this.githubActions) throw new Error("GitHub action broker is unavailable.");
+      if (action === "create") validateGitHubCreate(input);
+      else validateGitHubRun(input);
+      if ((await this.githubActions.check()).status !== "connected") {
+        const requestConnection = this.githubActionHandler(agentId, assignmentId, epoch);
+        if (!requestConnection || !active()) throw new Error("The original CEO task is no longer active.");
+        await requestConnection("connect", {}, invokingSessionId);
+        if (!active() || this.githubActions.status().status !== "connected") {
+          throw new Error("GitHub authorization was cancelled or the task changed. No operation ran.");
+        }
+      }
+      if (action === "run") {
+        const request = validateGitHubRun(input);
+        if (request.args[0] === "pr" && request.args[1] === "create") {
+          const grant = agent.repository;
+          const task = this.activeTask(agentId);
+          const command = ["gh", ...request.args].map(arg => `"${arg}"`).join(" ");
+          if (!grant?.worktree || task?.repository?.toLowerCase() !== request.repository?.toLowerCase() ||
+            task?.branch !== grant.worktree.branch || grant.configuredProject?.toLowerCase() !== request.repository?.toLowerCase() ||
+            !await this.isAuthorizedPublishOperation(agentId, grant, { kind: "shell",
+              path: grant.worktree.path, fullCommandText: command })) {
+            throw new Error("PR creation requires the current verified task worktree and its exact publishing boundary.");
+          }
+        }
+      }
+      const authorize = async (request: import("./github-actions.js").GitHubAuthorization) => {
+        if (request.write && sourceTask?.repositoryAccess === "read") {
+          throw new Error("This task has Read access and cannot perform GitHub mutations.");
+        }
+        const fullName = request.repository;
+        if (!request.highImpact && !request.write && !fullName) return active();
+        if (!request.highImpact && fullName && (request.write ? this.canWrite(agent, fullName) : this.canRead(agent, fullName))) return active();
+        if (!active() || agent.review || agent.accessRequest) throw new Error("Another approval or access request is pending.");
+        const id = randomUUID();
+        let resolveDecision!: (decision: AgentPermissionDecision) => void;
+        const decision = new Promise<AgentPermissionDecision>(resolve => { resolveDecision = resolve; });
+        const timer = setTimeout(() => {
+          if (this.pending.has(id)) this.decide(agentId, id, false, true);
+        }, EXPIRE_MS);
+        this.pending.set(id, { agentId, timer, resolve: resolveDecision, authorize: active });
+        agent.review = { id, kind: "GitHub action", tool: action === "create" ? "create_github_repository" : "run_github",
+          detail: request.detail };
+        agent.phase = "permission";
+        agent.activity = "Waiting for repository creation approval";
+        try {
+          await this.publish();
+          return (await decision).kind === "approve" && active();
+        } finally {
+          clearTimeout(timer);
+          this.pending.delete(id);
+          if (agent.review?.id === id) { agent.review = undefined; agent.phase = "thinking"; }
+        }
+      };
+      return action === "create" ? this.githubActions.create(input, authorize, active) :
+        this.githubActions.execute(input, async request => {
+          if (request.repository && (request.write ? !this.canWrite(agent, request.repository) : !this.canRead(agent, request.repository))) {
+            throw new Error("Add the repository and choose Read/Edit access in project settings. GitHub authentication does not grant project access.");
+          }
+          return authorize(request);
+        }, active, agent.repository?.worktree?.path ?? agent.workspace);
+    };
+  }
   private clones = new Map<string, AbortController>();
   private lookups = new Map<string, number>();
   /** Coalesce repeat clicks while a bounded advisory reviewer is running. */
@@ -3860,7 +4017,7 @@ export class RoomController {
         intent => this.requestAccessForAssignment(agent.id, assignmentId, intent),
         fullName => this.researchGrant(agent.id, assignmentId, fullName), profile,
         this.assignmentGuidance(agent),
-        this.teamProposalHandler(agent.id, assignmentId, epoch));
+        this.teamProposalHandler(agent.id, assignmentId, epoch), this.githubActionHandler(agent.id, assignmentId, epoch));
       if (session.sessionId !== agent.sessionId) {
         await session.disconnect();
         throw new Error("SDK resumed a different session identity; repository access was not changed.");
@@ -3879,7 +4036,7 @@ export class RoomController {
         intent => this.requestAccessForAssignment(agent.id, assignmentId, intent),
         fullName => this.researchGrant(agent.id, assignmentId, fullName), profile,
         this.assignmentGuidance(agent),
-        this.teamProposalHandler(agent.id, assignmentId, epoch));
+        this.teamProposalHandler(agent.id, assignmentId, epoch), this.githubActionHandler(agent.id, assignmentId, epoch));
       if (profile.engine !== "chatgpt-plan" && session.sessionId !== agent.sessionId) {
         await session.disconnect();
         throw new Error("SDK returned a different identity for the empty-session recovery.");
@@ -3911,7 +4068,7 @@ export class RoomController {
       intent => this.requestAccessForAssignment(agent.id, assignmentId, intent),
       fullName => this.researchGrant(agent.id, assignmentId, fullName), profile,
       this.assignmentGuidance(agent),
-      this.teamProposalHandler(agent.id, assignmentId, epoch));
+      this.teamProposalHandler(agent.id, assignmentId, epoch), this.githubActionHandler(agent.id, assignmentId, epoch));
     if (this.shuttingDown) {
       await session.abort().catch(() => {});
       await session.disconnect().catch(() => {});
@@ -8231,7 +8388,7 @@ export class RoomController {
         (request, invocation) => this.permission(agentId, request, assignmentId, invocation, epoch),
         undefined, undefined, intent => this.requestAccessForAssignment(agentId, assignmentId, intent),
         fullName => this.researchGrant(agentId, assignmentId, fullName), profile,
-        guidance, this.teamProposalHandler(agentId, assignmentId, epoch));
+        guidance, this.teamProposalHandler(agentId, assignmentId, epoch), this.githubActionHandler(agentId, assignmentId, epoch));
       if (this.state.assignments!.some(item => item.sessionId === session.sessionId)) {
         throw new Error("SDK returned an existing session identity; assignment was not changed.");
       }
@@ -8910,6 +9067,13 @@ export class RoomController {
     if (!session) throw new Error("Agent SDK session is unavailable; cannot confirm cancellation.");
     this.lifecycle.add(agentId);
     this.stopping.add(agentId);
+    for (const waiter of this.githubWaiters.get(agentId) ?? []) {
+      clearTimeout(waiter.timer); waiter.resolve("The original task was stopped. Do not resume GitHub work.");
+    }
+    this.githubWaiters.delete(agentId);
+    if (agent.githubConnectionRequest && ["required", "connecting", "failed"].includes(agent.githubConnectionRequest.status)) {
+      agent.githubConnectionRequest.status = "cancelled";
+    }
     this.finishAssistantBuffer(agent, true);
     const objective = this.objectiveFor(task);
     const objectiveWorkItemId = task?.workItemId ?? task?.runGroupId;
@@ -10312,6 +10476,10 @@ ${delegationTeam}
 
   private async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    for (const waiters of this.githubWaiters.values()) for (const waiter of waiters) {
+      clearTimeout(waiter.timer); waiter.resolve("Server shutdown interrupted authorization. No blocked operation was resumed.");
+    }
+    this.githubWaiters.clear();
     for (const agent of this.state.agents) this.finishAssistantBuffer(agent, true);
     for (const timer of this.objectiveTimers.values()) clearTimeout(timer);
     this.objectiveTimers.clear();
