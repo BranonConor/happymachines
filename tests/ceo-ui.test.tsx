@@ -23,11 +23,13 @@ async function fixtureOffice() {
     deleteSession: async () => {}, stop: async () => {},
   };
   const room = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined, undefined,
-    undefined, undefined, undefined, false, undefined, true);
-  await room.connect();
+    undefined, undefined, undefined, false, undefined, false);
   const worker = await room.create(1, { name: "Riley" });
   while (room.state.agents.find(agent => agent.id === worker.id)?.sessionStartup) await new Promise(resolve => setTimeout(resolve, 5));
-  return { room, sent, worker };
+  const migrated = await RoomController.open(adapter, store, "/dedicated", undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, false, undefined, true);
+  await migrated.connect();
+  return { room: migrated, sent, worker };
 }
 
 async function assertUncovered(page: Page, selector: string) {

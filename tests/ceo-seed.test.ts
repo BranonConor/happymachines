@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { canonicalGitHubUrl } from "../server/github-repositories.js";
 import { RoomController } from "../server/room.js";
-import type { Store } from "../server/storage.js";
+import { FileStore, type Store } from "../server/storage.js";
 import { MAX_AGENTS, type Adapter, type LiveSession, type Room } from "../server/types.js";
 
 class MemoryStore implements Store {
@@ -18,6 +21,7 @@ class FakeAdapter implements Adapter {
   taskId?: string;
   listeners = new Map<string, (event: unknown) => void>();
   propose?: (proposal: unknown) => Promise<string>;
+  proposalsBySession = new Map<string, FakeAdapter["propose"]>();
   private session(id: string): LiveSession {
     return { sessionId: id, onEvent: (listener: (event: unknown) => void) => { this.listeners.set(id, listener); return () => {}; },
       send: async (prompt: string, taskId?: string) => { this.sent.push(prompt); this.taskId = taskId; },
@@ -29,11 +33,14 @@ class FakeAdapter implements Adapter {
     this.calls.push("create");
     this.propose = args[8] as FakeAdapter["propose"];
     if (this.createError) throw this.createError;
-    return this.session(`fake-${this.next++}`);
+    const id = `fake-${this.next++}`;
+    this.proposalsBySession.set(id, this.propose);
+    return this.session(id);
   }
   async resume(...args: unknown[]) {
     this.calls.push("resume");
     this.propose = args[8] as FakeAdapter["propose"];
+    this.proposalsBySession.set(args[0] as string, this.propose);
     return this.session(args[0] as string);
   }
   async deleteSession() { this.calls.push("delete"); }
@@ -45,6 +52,48 @@ const returning = async (store: MemoryStore) => {
   await store.write({ workspace: "/dedicated", agents: [], connected: false, error: null, revision: 0 });
 };
 const ceoOf = (room: RoomController) => room.state.agents.find(agent => agent.id === room.state.ceoAgentId)!;
+
+test("CEO office does not create persistent coworkers or offer new app-managed delegation", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const legacy = await open(adapter, store, false);
+  const worker = await legacy.create(1, { name: "Riley" });
+  while (worker.sessionStartup) await new Promise(resolve => setImmediate(resolve));
+  const savedWorker = structuredClone(legacy.state.agents.find(agent => agent.id === worker.id)!);
+  const room = await open(adapter, store);
+  await room.connect();
+  assert.deepEqual(room.state.agents.find(agent => agent.id === worker.id)?.messages, savedWorker.messages);
+  assert.equal(room.state.agents.find(agent => agent.id === worker.id)?.sessionId, savedWorker.sessionId);
+  assert.equal(adapter.proposalsBySession.get(ceoOf(room).sessionId), undefined, "CEO must not receive the app-managed team tool");
+  await assert.rejects(room.create(2, { name: "New coworker" }), /only.*CEO/i);
+  await assert.rejects(room.setCompanyProvisioningEnabled(true), /native subagents/i);
+  await room.send(ceoOf(room).id, "Plan the week");
+  assert.deepEqual(adapter.sent, ["Plan the week"]);
+});
+
+test("CEO startup preserves legacy coworker data in a saved room file", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "happymachines-legacy-ceo-"));
+  try {
+    const path = join(directory, "room.json");
+    const store = new FileStore(path);
+    await store.write({ workspace: "/dedicated", agents: [], connected: false, error: null, revision: 0 });
+    const adapter = new FakeAdapter();
+    const legacy = await open(adapter, store, false);
+    const worker = await legacy.create(1, { name: "Riley", instructions: "Keep the history." });
+    while (worker.sessionStartup) await new Promise(resolve => setImmediate(resolve));
+    await legacy.close();
+    const originalPersona = structuredClone(legacy.state.personas!.find(persona => persona.id === worker.personaId));
+    const originalAssignment = structuredClone(legacy.state.assignments!.find(assignment => assignment.id === worker.assignmentId));
+    const migrated = await open(adapter, new FileStore(path));
+    const reloaded = await new FileStore(path).read() as Room;
+    assert.equal(migrated.state.agents.find(agent => agent.id === worker.id)?.sessionId, worker.sessionId);
+    assert.deepEqual(reloaded.personas!.find(persona => persona.id === worker.personaId), originalPersona);
+    assert.deepEqual(reloaded.assignments!.find(assignment => assignment.id === worker.assignmentId), originalAssignment);
+    assert.notEqual(migrated.state.ceoAgentId, worker.id);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("a new office holds one provider-unbound CEO identity and binds it at provider entry", async () => {
   const adapter = new FakeAdapter(), store = new MemoryStore();

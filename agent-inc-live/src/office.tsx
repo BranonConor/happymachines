@@ -457,7 +457,6 @@ function LiveOffice() {
   const overviewScroll = useRef<HTMLDivElement>(null);
   const overviewScrollPositions = useRef({ office: 0, settings: 0, profile: 0 });
   const [companyExperienceSaving, setCompanyExperienceSaving] = useState(false);
-  const [companyProvisioningSaving, setCompanyProvisioningSaving] = useState(false);
   const [tab, setTab] = useState<"store" | "agents" | "meetings">("agents");
   const [teamDrilldown, setTeamDrilldown] = useState<{ managerId: string; teammateId: string } | null>(null);
   const [handoffRoute, setHandoffRoute] = useState<HandoffRoute | null>(null);
@@ -1252,11 +1251,6 @@ function LiveOffice() {
       }
     } finally { setCompanyExperienceSaving(false); }
   };
-  const saveCompanyProvisioning = async (enabled: boolean) => {
-    setCompanyProvisioningSaving(true);
-    try { await act("company-provisioning", { enabled }); }
-    finally { setCompanyProvisioningSaving(false); }
-  };
   const openCombinedChanges = (meeting: Meeting, origin: HandoffRoute | { managerId: string }) => {
     if (!meeting.integrationWorktree) return;
     const agents = roomRef.current?.agents ?? [];
@@ -1856,8 +1850,6 @@ function LiveOffice() {
   const signLabel = connected ? "SDK online" : sdkRoom?.error ? "SDK needs attention" :
     signKind === "connecting" ? "Connecting…" : "SDK offline";
   const selectedAgent = sdkRoom?.agents.find(agent => agent.sessionId === selected);
-  const companyExperience = sdkRoom?.companyExperience ?? "legacy";
-  const companyProvisioningEnabled = sdkRoom?.companyProvisioningEnabled ?? false;
   // Every office with a seeded or designated CEO has one front door, whatever its saved company experience.
   const companyMode = !!sdkRoom && (!!sdkRoom.ceoAgentId || !!sdkRoom.pendingCeo);
   const ceoAgent = sdkRoom?.ceoAgentId
@@ -2893,30 +2885,9 @@ function LiveOffice() {
                 </Alert>}
                 {companyExperienceSaving && <p role="status">Saving your CEO…</p>}
               </div>
-              <div className="activity-row overview-team-concurrency">
-                <div className="activity-row-heading"><strong>Automatic worker provisioning</strong></div>
-                <p>Off by default. When enabled in CEO mode, HappyMachines may create up to two workers for one goal and four across active team work. A new provider session starts only after its no-repository task is queued. New workers receive no repository grants; repository work stays waiting for a separately authorized coworker.</p>
-                <Select value={companyProvisioningEnabled ? "on" : "off"}
-                  itemToStringLabel={value => value === "on" ?
-                    "On · bounded and no access inheritance" : "Off · existing roster only"}
-                  disabled={!sdkRoom || companyExperience !== "ceo" || !ceoAgent || ceoAgent.archived ||
-                    companyProvisioningSaving || companyExperienceSaving}
-                  onValueChange={value => {
-                    if (value === "on" || value === "off") void saveCompanyProvisioning(value === "on");
-                  }}>
-                  <SelectTrigger size="sm" aria-label="Automatic worker provisioning" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    <SelectItem value="off">Off · existing roster only</SelectItem>
-                    <SelectItem value="on">On · bounded and no access inheritance</SelectItem>
-                  </SelectContent>
-                </Select>
-                {companyProvisioningSaving && <p role="status">Saving provisioning policy…</p>}
-              </div>
-              <div className="activity-row overview-team-concurrency">
+              {sdkRoom?.agents.some(agent => agent.id !== sdkRoom.ceoAgentId && !agent.archived) && <div className="activity-row overview-team-concurrency">
                 <div className="activity-row-heading"><strong>Team work at once</strong></div>
-                <p>Maximum teammate tasks HappyMachines runs at once. Lowering this lets current work finish before starting more.</p>
+                <p>Maximum legacy teammate tasks running at once. Lowering this lets current work finish before starting more.</p>
                 <Select value={String(sdkRoom?.teamConcurrency ?? 3)} disabled={!sdkRoom}
                   onValueChange={value => { void act("team-concurrency", { value: Number(value) }); }}>
                   <SelectTrigger size="sm" aria-label="Team tasks running at once" className="w-full">
@@ -2927,7 +2898,7 @@ function LiveOffice() {
                       <SelectItem key={value} value={String(value)}>{value} {value === 1 ? "task" : "tasks"}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </div>
+              </div>}
               <div className="activity-row overview-team-concurrency">
                 <div className="activity-row-heading"><strong>Provider reconnect pace</strong></div>
                 <p>Controls how quickly the app retries a dropped provider connection. It never restarts an unfinished task.</p>
@@ -5019,7 +4990,7 @@ function LiveOffice() {
                 </section>
               </details>}
             </section>
-            {!goalMode && shouldRouteToTeamPlanner(draft) && <aside className="team-plan-suggestion" role="note">
+            {!selectedIsCeo && !goalMode && shouldRouteToTeamPlanner(draft) && <aside className="team-plan-suggestion" role="note">
               <div className="team-plan-suggestion-copy">
                 <strong>{hasAutomaticDelegates
                   ? `Let ${meetingName(selectedAgent.id)} decide whether to bring in the team.`
