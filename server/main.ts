@@ -608,6 +608,23 @@ const server = createServer(async (request, response) => {
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/connections/github/status" && request.method === "GET") return json(response, 200, githubActions.status());
+      if (request.method === "POST" && ["/api/connections/github/recover", "/api/connections/github/intent",
+        "/api/connections/github/adopt"].includes(url.pathname)) {
+        const body = await payload(request);
+        if (typeof body.agentId !== "string") throw new Error("Choose the CEO.");
+        if (url.pathname.endsWith("/recover")) {
+          if (typeof body.requestId !== "string") throw new Error("Choose the original authorization request.");
+          await room.recoverGitHubTask(body.agentId, body.requestId);
+        } else {
+          if (typeof body.taskId !== "string") throw new Error("Choose the original task.");
+          if (url.pathname.endsWith("/intent")) await room.setGitHubCreateIntent(body.agentId, body.taskId, body.input);
+          else {
+            if (body.access !== "read" && body.access !== "edit") throw new Error("Choose Read or Edit access.");
+            await room.adoptGitHubRepository(body.agentId, body.taskId, body.access);
+          }
+        }
+        return json(response, 200, room.state);
+      }
       if (request.method === "POST" && ["/api/connections/github/check", "/api/connections/github/disconnect",
         "/api/connections/github/dismiss"].includes(url.pathname)) {
         const body = await payload(request);

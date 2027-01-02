@@ -22,13 +22,17 @@ test("GitHub card verifies desktop/mobile states without login, credential input
       page.setDefaultTimeout(10_000);
       const errors: string[] = [];
       const posts: string[] = [];
+      const bodies: Record<string, unknown>[] = [];
       let connected = false;
       let failure = false;
       page.on("pageerror", error => errors.push(error.message));
       await context.route("http://office.test/**", async route => {
         const path = new URL(route.request().url()).pathname;
         if (path.startsWith("/api/")) {
-          if (route.request().method() === "POST") posts.push(path);
+          if (route.request().method() === "POST") {
+            posts.push(path);
+            bodies.push(JSON.parse(route.request().postData() || "{}"));
+          }
           if (failure) return route.fulfill({ status: 503, json: { error: "Synthetic status unavailable." } });
           if (path.endsWith("/disconnect")) connected = false;
           return route.fulfill({ json: { configured: true, secureStorage: connected,
@@ -69,6 +73,32 @@ test("GitHub card verifies desktop/mobile states without login, credential input
         await card.getByRole("button", { name: "Cancel GitHub request" }).click();
         assert.ok(posts.includes("/api/connections/github/dismiss"));
         assert.ok(posts.every(path => !/start|login|token|create/.test(path)));
+        connected = true;
+        await page.goto("http://office.test/?recovery=1");
+        await page.getByText(/server lost the pending tool/).waitFor();
+        const beforeRecovery = posts.length;
+        await Promise.all([page.waitForResponse("**/api/connections/github/recover"),
+          page.getByRole("button", { name: "Resume linked task" }).click()]);
+        assert.deepEqual(posts.slice(beforeRecovery), ["/api/connections/github/recover"]);
+        await page.goto("http://office.test/?actions=1");
+        await page.getByRole("button", { name: "Repository creation intent", exact: true }).click();
+        await page.getByRole("textbox", { name: "Owner", exact: true }).fill("fixture");
+        await page.getByRole("textbox", { name: "Repository name", exact: true }).fill("app");
+        await page.getByRole("textbox", { name: "Description", exact: true }).fill("Synthetic");
+        const beforeIntent = posts.length;
+        await page.getByRole("button", { name: "Save exact task intent" }).click();
+        await page.getByText("Authorized fixture/app (private) as fixture for this task only.").waitFor();
+        assert.deepEqual(posts.slice(beforeIntent), ["/api/connections/github/intent"]);
+        assert.deepEqual(bodies.at(-1)?.input, { owner: "fixture", name: "app", description: "Synthetic", visibility: "private" });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.goto("http://office.test/?adopt=1");
+        await page.getByRole("link", { name: "fixture/app", exact: true }).waitFor();
+        const beforeAdopt = posts.length;
+        await Promise.all([page.waitForResponse("**/api/connections/github/adopt"),
+          page.getByRole("button", { name: "Add project with Read access" }).click()]);
+        assert.deepEqual(posts.slice(beforeAdopt), ["/api/connections/github/adopt"]);
+        assert.equal(bodies.at(-1)?.access, "read");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(errors, []);
         if (process.env.HM_GITHUB_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_GITHUB_SCREENSHOTS, `github-${viewport.width}.png`) });
       } finally { await context.close(); }

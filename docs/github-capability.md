@@ -62,6 +62,16 @@ marked interrupted; use existing task recovery after reviewing progress.
 Automatic restart-time continuation is not implemented, because replaying a
 partially completed workflow can duplicate external mutations.
 
+The follow-up adds **Resume linked task** after a verified connection for a
+persisted interrupted request. This is an explicit user-driven recovery attempt,
+not restoration of the lost tool invocation. It reuses the existing task retry
+path, original goal, work-item history, branch checks and a stable request ID;
+repeated clicks resolve to one accepted attempt. A changed session/assignment,
+cancelled card, disconnected/different account, newer task attempt or live task
+is refused. Connecting alone never replays the original prompt. Inspect progress
+and any external mutation before choosing recovery. Durable mutation reservations
+remain in force across the new attempt.
+
 ## Why single-click login is not enabled yet
 
 The installed GitHub CLI is **2.98.0**. Its versioned source confirms that
@@ -106,12 +116,25 @@ claim that it has replaced or authenticated those separate paths.
 (private by default), binds the action to the connected account, invokes
 `gh repo create`, then checks the real returned URL, repository identity and
 visibility. Public creation or creation without a standing grant still uses the
-existing scoped decision UI. This draft does **not** infer creation authority
-from free-form model text; a structured user-intent grant for a new repository
-is still needed to remove that additional confirmation safely.
+existing scoped decision UI unless a matching structured private creation intent
+was saved by the user. The optional **Repository creation intent** disclosure in
+the existing CEO chat records exact owner/name/description/visibility against the
+active task and connected account. Saving it does not execute anything. A matching
+private creation consumes it durably once without redundant approval; changed
+details/account and public visibility still require the existing scoped decision.
+Read-only tasks cannot save mutation intent. No free-form model text is treated as
+authorization. Unconsumed intent can follow the existing linked retry history;
+consumed intent is not renewed or transferred.
 
 Creation does not adopt a project or grant arbitrary access. Add the repository
 through existing project/access settings and explicitly choose Read/Edit.
+The verified result also has a compact **Add project with Read/Edit access**
+action in CEO chat. Only this explicit user action invokes existing repository
+discovery/identity validation, adds a catalog entry with office-wide sharing off,
+then records the selected CEO's persona policy. It does not clone, prepare a
+worktree, grant employees access or loosen the current task's Read restriction.
+If discovery fails, no access is granted; a catalog-only entry can remain if the
+assignment changes between catalog adoption and access assignment.
 Creation and non-idempotent create/comment attempts are durably reserved before
 dispatch and never automatically retried. Timeouts, conflicts or unexpected
 metadata require checking GitHub. Reservations are conservative across restart,
@@ -143,8 +166,8 @@ Unified Copilot single-sign-in is therefore unverified and not enabled.
 | Area | Implemented evidence | Remaining |
 | --- | --- | --- |
 | 1. Foundation | Independent capability, supported status, isolated account/identity verification, secure-storage refusal | Unified provider entitlement resolution |
-| 2. Chat authorization | Structured card, same-task in-process continuation, cancellation and duplicate coalescing | Single-click secure browser/device login; restart-time continuation |
-| 3. Workflows | Policy-mediated gh discovery/issues/PRs/checks, private creation and mutation ledger | Real end-to-end development workflow; automatic new-repo intent/adoption |
+| 2. Chat authorization | Structured card, same-task in-process continuation, cancellation/coalescing, explicit idempotent linked restart recovery | Single-click secure browser/device login; restoration of lost pending-tool invocation |
+| 3. Workflows | Policy-mediated gh operations, private creation/ledger, exact user task intent, explicit verified CEO-only adoption | Real end-to-end development workflow; fully automatic user-intent capture/adoption |
 | 4. Copilot onboarding | Official/versioned compatibility findings; existing gates preserved | Verified single-sign-in |
 | 5. Campus | Existing real tool trace and permission state, no scene dependency or scene edits | Additional shipping/behavior mappings |
 | 6. Hardening | Local disconnect persistence, account isolation, errors, tests and management UI | Actual native-worker and recovery acceptance |
@@ -154,11 +177,11 @@ Unified Copilot single-sign-in is therefore unverified and not enabled.
 | A. Existing GitHub auth | Secure status/cache/profile tests | Only opt-in supported status and read-only identity check; no private-repo task |
 | B. New connection | Card and original-tool continuation | Blocked on secure single-click login |
 | C. Copilot single sign-in | Existing provider gates retained | Not verified/enabled |
-| D. Repository creation | Validation, approval, URL/identity, conflict/timeout, durable no-retry | No external repository created |
+| D. Repository creation | Validation, approval/structured intent, URL/identity, conflict/timeout, durable no-retry, explicit Read adoption | No external repository created |
 | E. Autonomous PR workflow | CLI policy and exact-worktree guard | No live branch/push/PR workflow run |
 | F. Native subagents | Shared parent callback/duplicate requests | Provider-native inheritance not live verified |
 | G. Provider switch | Capability independent of provider credentials | No live model-provider switch |
-| H. Expiration | Refused stale/failed auth and no mutation replay | No live revocation performed |
+| H. Expiration | Refused stale/failed auth, no mutation replay and idempotent linked restart recovery | No live revocation; lost pending tool cannot be restored |
 | I. Boundaries | Read/Edit denial, scoped creation, CLI override rejection | No unauthorized operation attempted |
 | J. Campus independence | No scene imports or animation dependency in broker | No live multi-agent rendering-disabled run |
 
@@ -172,7 +195,9 @@ npm run build
 
 The browser test uses only Playwright's headless shell, synthetic routes and
 desktop/mobile viewports; it never accesses a live authenticated page.
-The focused feature suite passed 26 tests, and a wider authentication,
+The initial snapshot's focused feature suite passed 26 tests; the follow-up's
+focused suite passed 33, including restart, exact-intent, failed persistence and explicit adoption.
+A wider authentication,
 provider-runtime, repository and CEO server regression selection passed 110.
 Typecheck and production build passed. The separate existing full-campus
 `ceo-ui.test.tsx` timed out on both this feature and an untouched `eec3ef1`

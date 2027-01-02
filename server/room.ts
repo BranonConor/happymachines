@@ -745,8 +745,9 @@ const CEO_PROFILE = {
 function prepareRoomForStorage(room: Room): void {
   for (const agent of room.agents) {
     if (agent.sessionConnection === "paused") delete agent.sessionConnection;
-    if (agent.githubConnectionRequest && ["required", "connecting"].includes(agent.githubConnectionRequest.status)) {
+    if (agent.githubConnectionRequest && ["required", "connecting", "failed"].includes(agent.githubConnectionRequest.status)) {
       agent.githubConnectionRequest.status = "interrupted";
+      agent.githubConnectionRequest.recoveryRequired = true;
       agent.githubConnectionRequest.explanation = "Authorization was interrupted by a server restart. Check the original task before resuming; no GitHub operation was replayed.";
     }
   }
@@ -1184,7 +1185,78 @@ export class RoomController {
   private permissionEpochs = new Map<string, string>();
   private githubActions?: GitHubActions;
   private githubWaiters = new Map<string, { resolve: (result: string) => void; active: () => boolean; timer: NodeJS.Timeout }[]>();
+  private githubIntentSaves = new Map<string, Promise<void>>();
   setGitHubActions(actions: GitHubActions): void { this.githubActions = actions; }
+  async recoverGitHubTask(agentId: string, requestId: string): Promise<void> {
+    const agent = this.agent(agentId);
+    const request = agent.githubConnectionRequest;
+    const task = this.state.tasks?.find(item => item.id === request?.taskId);
+    if (!request || request.id !== requestId || !request.recoveryRequired || request.status !== "connected" ||
+      !task || task.agentId !== agentId || task.assignmentId !== agent.assignmentId ||
+      request.sessionId !== agent.sessionId || this.state.ceoAgentId !== agentId || agent.archived) {
+      throw new Error("This GitHub recovery request no longer belongs to the current CEO task.");
+    }
+    const status = await this.githubActions?.check();
+    if (status?.status !== "connected" || status.login !== request.login) {
+      throw new Error("Reconnect the same GitHub account before reviewing this task recovery.");
+    }
+    if (agent.githubConnectionRequest !== request || request.status !== "connected" ||
+      agent.sessionId !== request.sessionId || agent.assignmentId !== task.assignmentId || agent.archived) {
+      throw new Error("The original task or authorization request changed while recovery was checked.");
+    }
+    const accepted = this.state.tasks?.find(item => item.requestId === requestId);
+    if (accepted?.retryOfTaskId === task.id && accepted.agentId === agentId) return;
+    if (task.status !== "interrupted" || this.githubWaiters.has(agentId)) {
+      throw new Error("Review the interrupted original task first. Live or completed work cannot be replayed.");
+    }
+    // The existing retry path preserves work-item history and mutation reservations.
+    // This is a user-requested linked attempt, not restoration of a lost provider tool.
+    await this.send(agentId, task.goal, undefined, requestId, task.id);
+  }
+  async setGitHubCreateIntent(agentId: string, taskId: string, input: unknown): Promise<void> {
+    const agent = this.agent(agentId);
+    const task = this.activeTask(agentId);
+    const value = validateGitHubCreate(input);
+    if (this.redact(JSON.stringify(value)) !== JSON.stringify(value)) {
+      throw new Error("Repository creation intent contains a configured credential; remove it before saving.");
+    }
+    const status = await this.githubActions?.check();
+    if (agentId !== this.state.ceoAgentId || !task || task.id !== taskId || task.repositoryAccess === "read" ||
+      status?.status !== "connected" || !status.login || agent.archived || this.stopping.has(agentId) ||
+      this.activeTask(agentId) !== task || task.assignmentId !== agent.assignmentId) {
+      throw new Error("Choose the active CEO task with mutation authority and connect GitHub first.");
+    }
+    if (task.githubCreateIntent?.consumed) throw new Error("This task's repository creation intent was already consumed.");
+    if (this.githubIntentSaves.has(taskId)) throw new Error("This task's repository creation intent is being saved.");
+    const previous = task.githubCreateIntent;
+    task.githubCreateIntent = { input: value, login: status.login, consumed: false };
+    const saved = this.publish();
+    this.githubIntentSaves.set(taskId, saved);
+    try { await saved; }
+    catch (error) { task.githubCreateIntent = previous; throw error; }
+    finally { this.githubIntentSaves.delete(taskId); }
+  }
+  async adoptGitHubRepository(agentId: string, taskId: string, access: "read" | "edit"): Promise<void> {
+    const agent = this.agent(agentId);
+    const task = this.state.tasks?.find(item => item.id === taskId);
+    if (!task?.githubCreatedRepository || task.agentId !== agentId || task.assignmentId !== agent.assignmentId ||
+      agentId !== this.state.ceoAgentId || agent.archived || !agent.personaId || !["read", "edit"].includes(access)) {
+      throw new Error("Choose this CEO's verified created repository and explicit Read/Edit access.");
+    }
+    const created = task.githubCreatedRepository;
+    const candidates = await this.lookupProject(created.fullName);
+    const repository = candidates.find(item => item.fullName.toLowerCase() === created.fullName.toLowerCase() &&
+      item.url.replace(/\.git$/, "") === created.url && item.privacy === created.visibility);
+    if (!repository) throw new Error("Look up the created repository again; its identity or visibility could not be verified.");
+    if (agent.archived || task.assignmentId !== agent.assignmentId || this.state.ceoAgentId !== agentId) {
+      throw new Error("The CEO assignment changed. No access was granted.");
+    }
+    if (!this.project(repository.fullName)) await this.addProject(repository, false, false);
+    if (agent.archived || task.assignmentId !== agent.assignmentId || this.state.ceoAgentId !== agentId) {
+      throw new Error("The assignment changed while adding the project. No CEO access was granted.");
+    }
+    await this.setPersonaProject(agent.personaId, repository.fullName, access === "edit" ? "write" : "read");
+  }
   async completeGitHubConnection(connected: boolean, message: string): Promise<void> {
     if (connected && this.githubActions?.status().status !== "connected") {
       throw new Error("GitHub capability has not been verified by the server.");
@@ -1195,6 +1267,12 @@ export class RoomController {
       request.status = connected ? "connected" : "failed";
       request.explanation = message;
       if (connected) {
+        if (request.login && request.login !== this.githubActions?.status().login) {
+          request.status = "failed";
+          request.explanation = "The connected account changed. Review the original task; no recovery was started.";
+          continue;
+        }
+        request.login = this.githubActions?.status().login;
         for (const waiter of this.githubWaiters.get(agent.id) ?? []) {
           clearTimeout(waiter.timer);
           waiter.resolve(waiter.active() ? "GitHub connected. Continue the original task within existing repository grants; no prompt repetition is needed." :
@@ -1244,7 +1322,9 @@ export class RoomController {
         if (status.status === "connected") return JSON.stringify(status);
         if (!active()) throw new Error("This task is no longer active.");
         const taskId = this.activeTask(agentId)?.id;
-        if (!agent.githubConnectionRequest || !["required", "connecting", "failed"].includes(agent.githubConnectionRequest.status)) {
+        if (!agent.githubConnectionRequest || agent.githubConnectionRequest.taskId !== taskId ||
+          agent.githubConnectionRequest.sessionId !== agent.sessionId ||
+          !["required", "connecting", "failed"].includes(agent.githubConnectionRequest.status)) {
           agent.githubConnectionRequest = { id: randomUUID(), integration: "github", taskId, sessionId: agent.sessionId,
             status: "required", explanation: status.message };
         }
@@ -1257,6 +1337,7 @@ export class RoomController {
           const request = agent.githubConnectionRequest;
           if (request && request.taskId === taskId) {
             request.status = "interrupted";
+            request.recoveryRequired = true;
             void this.publish().catch(error => this.report(error, agent));
           }
         }, 5 * 60_000);
@@ -1298,10 +1379,21 @@ export class RoomController {
         }
       }
       const authorize = async (request: import("./github-actions.js").GitHubAuthorization) => {
+        if (sourceTask) await this.githubIntentSaves.get(sourceTask.id);
         if (request.write && sourceTask?.repositoryAccess === "read") {
           throw new Error("This task has Read access and cannot perform GitHub mutations.");
         }
         const fullName = request.repository;
+        const intent = sourceTask?.githubCreateIntent;
+        if (action === "create" && intent && JSON.stringify(intent.input) === JSON.stringify(validateGitHubCreate(input)) &&
+          intent.login === this.githubActions?.status().login && active()) {
+          if (intent.consumed) throw new Error("The exact repository creation intent was already consumed. Inspect GitHub before retrying.");
+          if (!request.highImpact) {
+            intent.consumed = true;
+            await this.publish();
+            return active();
+          }
+        }
         if (!request.highImpact && !request.write && !fullName) return active();
         if (!request.highImpact && fullName && (request.write ? this.canWrite(agent, fullName) : this.canRead(agent, fullName))) return active();
         if (!active() || agent.review || agent.accessRequest) throw new Error("Another approval or access request is pending.");
@@ -1318,15 +1410,31 @@ export class RoomController {
         agent.activity = "Waiting for repository creation approval";
         try {
           await this.publish();
-          return (await decision).kind === "approve" && active();
+          const approved = (await decision).kind === "approve" && active();
+          if (approved && action === "create" && intent &&
+            JSON.stringify(intent.input) === JSON.stringify(validateGitHubCreate(input)) &&
+            intent.login === this.githubActions?.status().login) {
+            intent.consumed = true;
+            await this.publish();
+          }
+          return approved && active();
         } finally {
           clearTimeout(timer);
           this.pending.delete(id);
           if (agent.review?.id === id) { agent.review = undefined; agent.phase = "thinking"; }
         }
       };
-      return action === "create" ? this.githubActions.create(input, authorize, active) :
-        this.githubActions.execute(input, async request => {
+      if (action === "create") {
+        const result = await this.githubActions.create(input, authorize, active);
+        const value = validateGitHubCreate(input);
+        const created: unknown = JSON.parse(result);
+        if (sourceTask && created && typeof created === "object" && "url" in created && typeof created.url === "string") {
+          sourceTask.githubCreatedRepository = { fullName: `${value.owner}/${value.name}`, url: created.url, visibility: value.visibility };
+          await this.publish();
+        }
+        return result;
+      }
+      return this.githubActions.execute(input, async request => {
           if (request.repository && (request.write ? !this.canWrite(agent, request.repository) : !this.canRead(agent, request.repository))) {
             throw new Error("Add the repository and choose Read/Edit access in project settings. GitHub authentication does not grant project access.");
           }
@@ -1857,6 +1965,21 @@ export class RoomController {
       }
     }
     for (const task of state.tasks ?? []) {
+      if (task.githubCreateIntent) {
+        const intent = task.githubCreateIntent;
+        if (typeof intent.login !== "string" || !/^[a-zA-Z0-9-]{1,39}$/.test(intent.login) ||
+          typeof intent.consumed !== "boolean") throw new Error("Saved GitHub creation intent is invalid.");
+        validateGitHubCreate(intent.input);
+      }
+      if (task.githubCreatedRepository) {
+        const created = task.githubCreatedRepository;
+        const parts = typeof created.fullName === "string" ? created.fullName.split("/") : [];
+        validateGitHubCreate({ owner: parts[0], name: parts[1], description: "", visibility: created.visibility });
+        if (parts.length !== 2 || typeof created.url !== "string" ||
+          created.url.toLowerCase() !== `https://github.com/${created.fullName}`.toLowerCase()) {
+          throw new Error("Saved created GitHub repository identity is invalid.");
+        }
+      }
       task.runGroupId ??= task.id;
       task.workItemId ??= task.runGroupId;
       task.attempt ??= 1;
@@ -9439,6 +9562,8 @@ export class RoomController {
       goal: retryParent?.goal ?? prompt, ...(requestId ? { requestId, requestFingerprint } : {}), runGroupId: retryParent?.runGroupId ?? retryParent?.id ?? taskId,
       workItemId, reviewCriteria,
       attempt: (retryParent?.attempt ?? 0) + 1, ...(retryParent ? { retryOfTaskId: retryParent.id } : {}),
+      ...(retryParent?.githubCreateIntent && !retryParent.githubCreateIntent.consumed
+        ? { githubCreateIntent: structuredClone(retryParent.githubCreateIntent) } : {}),
       ...(handoffParent ? { handoffFromTaskId: handoffParent.id } : {}),
       ...(freshWorktree ? { freshWorktree: true } : {}),
       ...(taskSourceMeetingId ? { sourceMeetingId: taskSourceMeetingId } : {}),

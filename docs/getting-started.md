@@ -55,6 +55,9 @@ account, keeps GitHub access separate from model login, and does not silently
 grant project access. The current draft uses a supported terminal-login fallback
 when secure authentication is missing; single-click browser login is not yet
 enabled.
+Interrupted GitHub requests offer explicit linked task recovery after connection;
+they do not replay a lost tool automatically. CEO chat also supports optional exact
+repository-creation intent and a separate verified Read/Edit adoption action.
 
 ## Run the office
 

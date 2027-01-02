@@ -4,7 +4,7 @@ export type { AgentTaskEventType } from "../shared/agent-task-events.js";
 
 export type Phase = "idle" | "thinking" | "working" | "permission" | "interrupted" | "error";
 export type Message = { id: string; role: "user" | "assistant" | "system"; content: string; pending?: boolean; taskId?: string };
-import type { GitHubAgentAction } from "./github-actions.js";
+import type { GitHubAgentAction, GitHubCreateInput } from "./github-actions.js";
 export type StreamedAssistantMessage = { sessionId: string; message: Message & { role: "assistant"; pending: true } };
 export type AssistantStreamUpdate = StreamedAssistantMessage | { sessionId: string; discardedMessageId: string };
 export type Review = { id: string; kind: string; detail: string; tool: string };
@@ -154,6 +154,8 @@ export type AgentTask = {
   id: string; agentId: string; assignmentId: string; userMessageId: string; goal: string; requestId?: string;
   /** Hash of the accepted send intent, used to reject request-ID reuse after reconnect. */
   requestFingerprint?: string; stopRequestId?: string;
+  githubCreateIntent?: { input: GitHubCreateInput; login: string; consumed: boolean };
+  githubCreatedRepository?: { fullName: string; url: string; visibility: "private" | "public" };
   /** Stable, at-most-once request for the manager's automatic post-handoff recap. */
   teamRecapRequestId?: string;
   /** Initial automatic team recap plus one retry for a failed turn that produced no reply. */
@@ -298,7 +300,7 @@ export type Agent = {
   accessRequest?: RepositoryRequest;
   githubConnectionRequest?: { id: string; integration: "github"; taskId?: string; sessionId: string;
     status: "required" | "connecting" | "connected" | "failed" | "cancelled" | "interrupted";
-    explanation: string };
+    explanation: string; recoveryRequired?: boolean; login?: string };
   persona?: number;
   name?: string;
 };

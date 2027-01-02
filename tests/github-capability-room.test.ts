@@ -8,6 +8,7 @@ import { ConnectionStore } from "../server/connections.js";
 import { RoomController } from "../server/room.js";
 import type { Adapter, LiveSession, Room } from "../server/types.js";
 import type { Store } from "../server/storage.js";
+import type { RepositorySource } from "../server/github-repositories.js";
 
 class FixtureAdapter implements Adapter {
   action?: GitHubAgentAction;
@@ -34,13 +35,17 @@ class FixtureAdapter implements Adapter {
   async stop() {}
 }
 
-async function fixture(t: test.TestContext) {
+async function fixture(t: test.TestContext, repositories?: RepositorySource) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "hm-github-room-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   let saved: Room = { workspace: root, agents: [], connected: false, error: null, revision: 0 };
-  const storage: Store = { read: async () => structuredClone(saved), write: async next => { saved = structuredClone(next); } };
+  let failNextWrite = false;
+  const storage: Store = { read: async () => structuredClone(saved), write: async next => {
+    if (failNextWrite) { failNextWrite = false; throw new Error("Synthetic durable save failed."); }
+    saved = structuredClone(next);
+  } };
   const adapter = new FixtureAdapter();
-  const room = await RoomController.open(adapter, storage, root, undefined, undefined, undefined, undefined,
+  const room = await RoomController.open(adapter, storage, root, undefined, repositories, undefined, undefined,
     undefined, undefined, undefined, false, undefined, true);
   t.after(() => room.close());
   await room.connect();
@@ -48,18 +53,24 @@ async function fixture(t: test.TestContext) {
   const store = new ConnectionStore(join(root, "connections.json"));
   await store.init();
   let ready = false;
+  let allowCreation = false;
   const calls: string[][] = [];
   const actions = new GitHubActions(store, root, async args => {
     calls.push(args);
     if (args[0] === "auth") return JSON.stringify(ready ? [{ login: "fixture", active: true, state: "success", tokenSource: "keyring" }] : []);
     if (args[0] === "api") return JSON.stringify({ login: "fixture", id: 123 });
+    if (allowCreation && args[0] === "repo" && args[1] === "create") return `https://github.com/${args[2]}`;
+    if (allowCreation && args[0] === "repo" && args[1] === "view") return JSON.stringify({
+      nameWithOwner: args[2], url: `https://github.com/${args[2]}`, isPrivate: true });
     throw new Error("No external mutation is permitted by this fixture.");
   });
   room.setGitHubActions(actions);
   await room.send(agent.id, "Find my repository and implement the original request.");
   const action = adapter.actions.get(agent.sessionId)!;
   assert.ok(action, "CEO receives provider-neutral capability callback");
-  return { room, adapter, agent, action, actions, calls, setReady: () => { ready = true; }, saved: () => saved };
+  return { room, adapter, agent, action, actions, calls, root, storage,
+    setReady: () => { ready = true; }, enableCreation: () => { allowCreation = true; },
+    failNextSave: () => { failNextWrite = true; }, saved: () => saved };
 }
 
 test("structured auth request pauses the same task and verified completion continues the pending tool", async t => {
@@ -149,6 +160,142 @@ test("task-level Read restriction refuses remote mutation despite successful aut
   setReady(); await actions.check(true);
   const task = room.state.tasks?.find(item => item.status === "running");
   assert.ok(task); task.repositoryAccess = "read";
+  await assert.rejects(room.setGitHubCreateIntent(room.state.ceoAgentId!, task.id,
+    { owner: "fixture", name: "app", description: "" }), /mutation authority/);
   await assert.rejects(action("create", { owner: "fixture", name: "app", description: "Synthetic" }), /Read access/);
+  assert.ok(!calls.some(args => args[1] === "create"));
+});
+
+test("restart exposes explicit idempotent linked recovery, never replays the lost tool automatically", async t => {
+  const { room, agent, action, actions, setReady, saved, root } = await fixture(t);
+  const pending = action("connect", {});
+  for (let tries = 0; !agent.githubConnectionRequest && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 5));
+  const snapshot = structuredClone(saved());
+  const originalTask = snapshot.tasks!.find(item => item.status === "running")!;
+  const requestId = agent.githubConnectionRequest!.id;
+  await room.close(); await pending;
+  let recoveredState = snapshot;
+  const adapter = new FixtureAdapter();
+  const recovered = await RoomController.open(adapter, {
+    read: async () => structuredClone(recoveredState),
+    write: async state => { recoveredState = structuredClone(state); },
+  }, root, undefined, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, true);
+  t.after(() => recovered.close());
+  recovered.setGitHubActions(actions);
+  await recovered.connect();
+  const recoveredAgent = recovered.state.agents.find(item => item.id === agent.id)!;
+  assert.equal(recoveredAgent.githubConnectionRequest?.recoveryRequired, true);
+  assert.equal(adapter.sent.length, 0, "opening and reconnecting never replay the prompt");
+  await assert.rejects(recovered.recoverGitHubTask(agent.id, requestId), /no longer belongs/);
+  setReady(); const status = await actions.check(true);
+  await recovered.completeGitHubConnection(true, status.message);
+  assert.equal(adapter.sent.length, 0, "auth check alone cannot replay interrupted work");
+  await recovered.recoverGitHubTask(agent.id, requestId);
+  await recovered.recoverGitHubTask(agent.id, requestId);
+  const retries = recovered.state.tasks!.filter(item => item.retryOfTaskId === originalTask.id);
+  assert.equal(retries.length, 1);
+  assert.equal(retries[0]!.runGroupId, originalTask.runGroupId);
+  assert.equal(adapter.sent.length, 1, "explicit recovery starts one linked attempt");
+});
+
+test("recovery refuses stale session, cancelled request and disconnected account", async t => {
+  const { room, agent, actions, setReady } = await fixture(t);
+  const task = room.state.tasks!.find(item => item.status === "running")!;
+  task.status = "interrupted";
+  setReady(); await actions.check(true);
+  agent.githubConnectionRequest = { id: "00000000-0000-4000-8000-000000000001", integration: "github",
+    taskId: task.id, sessionId: "stale", status: "connected", recoveryRequired: true, login: "fixture", explanation: "" };
+  await assert.rejects(room.recoverGitHubTask(agent.id, agent.githubConnectionRequest.id), /no longer belongs/);
+  agent.githubConnectionRequest.sessionId = agent.sessionId;
+  agent.githubConnectionRequest.status = "cancelled";
+  await assert.rejects(room.recoverGitHubTask(agent.id, agent.githubConnectionRequest.id), /no longer belongs/);
+  agent.githubConnectionRequest.status = "connected";
+  await actions.disconnect();
+  await assert.rejects(room.recoverGitHubTask(agent.id, agent.githubConnectionRequest.id), /same GitHub account/);
+});
+
+test("exact user-authored private creation intent is account/task bound and consumed once without repeat approval", async t => {
+  const { room, agent, action, actions, setReady, enableCreation, calls, saved } = await fixture(t);
+  const task = room.state.tasks!.find(item => item.status === "running")!;
+  const input = { owner: "fixture", name: "intent-app", description: "Synthetic", visibility: "private" as const };
+  await assert.rejects(room.setGitHubCreateIntent(agent.id, task.id, input), /connect GitHub/);
+  setReady(); await actions.check(true); enableCreation();
+  await assert.rejects(room.setGitHubCreateIntent(agent.id, "stale-task", input), /active CEO task/);
+  await room.setGitHubCreateIntent(agent.id, task.id, input);
+  assert.equal(calls.some(args => args[1] === "create"), false, "saving intent is not executable");
+  const result = JSON.parse(await action("create", input));
+  assert.equal(result.url, "https://github.com/fixture/intent-app");
+  assert.equal(agent.review, undefined, "exact private user intent avoids redundant approval");
+  assert.equal(task.githubCreateIntent?.consumed, true);
+  assert.equal(saved().tasks!.find(item => item.id === task.id)?.githubCreateIntent?.consumed, true);
+  assert.equal(task.githubCreatedRepository?.url, result.url);
+  assert.equal(agent.repository, undefined);
+  assert.deepEqual(room.state.projects, [], "creation never silently adopts a project");
+  await assert.rejects(action("create", input), /already attempted/);
+  await assert.rejects(room.setGitHubCreateIntent(agent.id, task.id, input), /already consumed/);
+});
+
+test("changed intent details or account and public visibility retain scoped approval", async t => {
+  const { room, agent, action, actions, setReady, calls } = await fixture(t);
+  const task = room.state.tasks!.find(item => item.status === "running")!;
+  setReady(); await actions.check(true);
+  const input = { owner: "fixture", name: "intent-app", description: "", visibility: "private" as const };
+  await room.setGitHubCreateIntent(agent.id, task.id, input);
+  for (const variant of [{ ...input, name: "changed" }, { ...input, visibility: "public" as const }, input]) {
+    if (variant === input) task.githubCreateIntent!.login = "another-account";
+    const pending = action("create", variant);
+    for (let tries = 0; !agent.review && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.ok(agent.review);
+    room.decide(agent.id, agent.review.id, false);
+    await assert.rejects(pending, /denied/);
+  }
+  assert.ok(!calls.some(args => args[1] === "create"));
+});
+
+test("adoption refuses uncreated repositories and refuses access without existing verified project discovery", async t => {
+  const { room, agent } = await fixture(t);
+  const task = room.state.tasks!.find(item => item.status === "running")!;
+  await assert.rejects(room.adoptGitHubRepository(agent.id, task.id, "read"), /verified created repository/);
+  task.githubCreatedRepository = { fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" };
+  await assert.rejects(room.adoptGitHubRepository(agent.id, task.id, "edit"), /unavailable/);
+  assert.equal(agent.repository, undefined);
+  assert.deepEqual(room.state.projects, []);
+});
+
+test("explicit adoption reuses verified project rules and grants only chosen CEO Read access", async t => {
+  let lookups = 0;
+  const { room, agent } = await fixture(t, {
+    lookup: async () => { lookups++; return [{ fullName: "fixture/app", url: "https://github.com/fixture/app.git",
+      defaultBranch: "main", privacy: "private", sizeKiB: 1 }]; },
+    provision: async () => { throw new Error("Adoption must not clone or edit."); },
+    verify: async () => { throw new Error("Adoption must not prepare a worktree."); },
+  });
+
+  const task = room.state.tasks!.find(item => item.status === "running")!;
+  task.githubCreatedRepository = { fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" };
+  assert.equal(room.state.projects?.length, 0);
+  await room.adoptGitHubRepository(agent.id, task.id, "read");
+  assert.ok(lookups >= 2, "existing verified addProject performs fresh identity verification");
+  assert.equal(room.state.projects![0]!.sharedRead, false);
+  assert.equal(room.state.projects![0]!.sharedWrite, false);
+  const persona = room.state.personas!.find(item => item.id === agent.personaId)!;
+  assert.deepEqual(persona.repositoryPolicies, [{ fullName: "fixture/app", read: true, excluded: false }]);
+  assert.equal(agent.repository, undefined, "adoption does not clone or change the current worktree");
+  assert.ok(room.state.personas!.filter(item => item.id !== persona.id).every(item =>
+    !item.repositoryPolicies?.some(policy => policy.fullName === "fixture/app")));
+});
+
+test("failed intent persistence cannot authorize creation from process-local state", async t => {
+  const { room, agent, action, actions, setReady, failNextSave, calls } = await fixture(t);
+  const task = room.state.tasks!.find(item => item.status === "running")!;
+  const input = { owner: "fixture", name: "failed-save", description: "", visibility: "private" as const };
+  setReady(); await actions.check(true); failNextSave();
+  await assert.rejects(room.setGitHubCreateIntent(agent.id, task.id, input), /durable save failed/);
+  assert.equal(task.githubCreateIntent, undefined);
+  const pending = action("create", input);
+  for (let tries = 0; !agent.review && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(agent.review);
+  room.decide(agent.id, agent.review.id, false);
+  await assert.rejects(pending, /denied/);
   assert.ok(!calls.some(args => args[1] === "create"));
 });
