@@ -63,9 +63,11 @@ specifies app-registration permissions instead of OAuth scopes (with only
 `offline_access` supported as a scope), so those two app types are not
 interchangeable for this implementation.
 
-The operator must register an OAuth App with device flow enabled and set
-`HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID`. A client secret is not required for
-OAuth device-code exchange or refresh of a device-flow token. GitHub's
+The server defaults to the public HappyMachines OAuth App client ID. An operator
+may instead set `HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID` to a device-flow-enabled
+OAuth App; an explicitly empty or invalid override disables sign-in. A client
+secret is not required for OAuth device-code exchange or refresh of a
+device-flow token. GitHub's
 [OAuth App authorization guide](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
 states that both web and device flows support expiring tokens; requesting
 `offline_access` opts an individual authorization into an eight-hour access
@@ -94,9 +96,8 @@ must review connected accounts and explicitly acknowledge the uncertainty;
 acknowledging clears only the local reference. A credential rename followed by
 a directory-sync failure is reported as connected with durability unconfirmed.
 
-The product operator's one-time app registration supplies the client ID; each
-end user does not create their own OAuth App. Operator registration steps are
-in GitHub's [Create an OAuth
+The default public client ID means each end user does not create their own OAuth
+App. Operators who want a separate registration can follow GitHub's [Create an OAuth
 App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
 guide: under GitHub Settings → Developer settings → OAuth Apps, choose **New
 OAuth App**, enter the actual public application name, homepage URL, and
