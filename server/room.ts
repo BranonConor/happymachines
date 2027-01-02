@@ -1642,6 +1642,15 @@ export class RoomController {
       if (worker.status === "working" || worker.status === "starting") worker.status = "unknown";
     }
     if ((state.nativeWorkers?.length ?? 0) > 2048) throw new Error("Saved native workforce exceeds its limit; state was not changed.");
+    if ((state.schemaVersion ?? 0) < 49 && state.nativeWorkforceHistory === undefined) {
+      state.nativeWorkforceHistory = { peakObserved: 0,
+        observedDepartures: (state.nativeWorkers ?? []).filter(worker => worker.status === "released").length };
+    }
+    const workforceHistory = state.nativeWorkforceHistory;
+    if (!workforceHistory || !Number.isSafeInteger(workforceHistory.peakObserved) || workforceHistory.peakObserved < 0 ||
+      !Number.isSafeInteger(workforceHistory.observedDepartures) || workforceHistory.observedDepartures < 0) {
+      throw new Error("Saved workforce history is invalid; state was not changed.");
+    }
     if (state.companyProvisioningEnabled === undefined) state.companyProvisioningEnabled = false;
     state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
     if (state.companyExperience !== "legacy" && state.companyExperience !== "ceo" ||
@@ -9679,6 +9688,7 @@ ${delegationTeam}
         const existing = workers.find(worker => worker.provider === event.data.provider &&
           worker.sessionId === agent.sessionId && worker.workerId === event.data.workerId);
         const now = Date.now();
+        const previouslyReleased = existing?.status === "released";
         if (existing) {
           if (existing.status === "released" && !event.data.identityConfirmed) return;
           existing.status = event.data.status;
@@ -9694,6 +9704,14 @@ ${delegationTeam}
             agentId, sessionId: agent.sessionId, taskId: activeAttempt.id,
             firstObservedAt: now, updatedAt: now });
         }
+        const history = this.state.nativeWorkforceHistory!;
+        if (event.data.status === "released" && !previouslyReleased) {
+          if (history.observedDepartures < Number.MAX_SAFE_INTEGER) history.observedDepartures++;
+          else console.error("Native workforce departure count reached its safe integer limit.");
+        }
+        const observedActive = workers.filter(worker => worker.agentId === agentId && worker.sessionId === agent.sessionId &&
+          worker.taskId === activeAttempt.id && (worker.status === "starting" || worker.status === "working")).length;
+        history.peakObserved = Math.max(history.peakObserved, observedActive);
         break;
       }
       case "assistant.message_delta": {

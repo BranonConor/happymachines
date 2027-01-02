@@ -35,6 +35,7 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
     })),
     assignments: [], progression: [], projects: [], worktrees: [], meetings: [], tasks: [],
+    nativeWorkforceHistory: { peakObserved: 0, observedDepartures: 0 },
   };
   let instrumented = false;
   await build({ logLevel: "silent", plugins: [{
@@ -148,6 +149,8 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       assert.match(JSON.stringify(crossTabActivation), /"applied":false/);
       assert.equal(await page.locator(".world-canvas").getAttribute("aria-label"), "Island view of Living Company");
       await page.getByRole("button", { name: "Open navigation" }).click();
+      assert.equal(await page.getByText("Company history", { exact: true }).isVisible(), true);
+      assert.equal(await page.getByText("At least 0 observed at once · at least 0 confirmed departures").isVisible(), true);
       await page.getByRole("tab", { name: "Settings", exact: true }).click();
       await page.getByRole("combobox", { name: "Designated CEO" }).waitFor();
       assert.equal(await page.getByRole("combobox", { name: "Office world" }).count(), 0);

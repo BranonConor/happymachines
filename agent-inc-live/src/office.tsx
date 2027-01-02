@@ -61,6 +61,7 @@ import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
 import { LIVING_COMPANY_ID, isCompanyCampus, companyCampusSlots, livingCompanyManagedAgents } from "./campus-placement";
 import { nativeEmployeeId, observedCodexEmployees, projectObservedEmployees } from "./native-workforce";
+import { companyHistory } from "./company-history";
 import { Homes } from "./homes";
 import { ResidentSprite } from "./resident-sprite";
 import { applyShift, homeEligible, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
@@ -1901,6 +1902,7 @@ function LiveOffice() {
   const activeCeo = ceoAgent && !ceoAgent.archived ? ceoAgent : undefined;
   const visibleEmployees = sdkRoom?.connected
     ? observedCodexEmployees(activeCeo, sdkRoom.nativeWorkers ?? [], sdkRoom.tasks ?? []) : [];
+  const history = sdkRoom ? companyHistory(sdkRoom) : undefined;
   const inspectedWorker = employeeInspector && sdkRoom?.nativeWorkers?.find(worker =>
     nativeEmployeeId(worker) === employeeInspector.id);
   const employeeStatus = inspectedWorker?.status === "starting" ? "Starting" :
@@ -2879,6 +2881,17 @@ function LiveOffice() {
     <>
     <TabsContent value="office" keepMounted className="overview-tab-content">
       <section className="activity-view overview-list" aria-label="Office overview">
+              {companyMode && <div className="activity-row">
+                <div className="activity-row-heading"><strong>Company history</strong></div>
+                {history ? <>
+                  <p>{connected ? `${visibleEmployees.length} currently observed` : "Current workforce unavailable"} · {history.recordedHires} recorded hires</p>
+                  {history.peakObserved !== undefined && history.observedDepartures !== undefined
+                    ? <p>At least {history.peakObserved} observed at once · at least {history.observedDepartures} confirmed departures</p>
+                    : <p>Workforce history unavailable.</p>}
+                  <p>{history.verifiedGoals} recorded user-verified goals · {history.verifiedMergedPrs} recorded verified merged pull requests</p>
+                  <small>Provider visibility is incomplete; unconfirmed activity is not counted.</small>
+                </> : <p>Company history is unavailable while connecting.</p>}
+              </div>}
               <div className="activity-row overview-store-entry">
                 <div className="activity-row-heading"><strong>Store</strong>
                   <Badge variant="secondary" className="activity-tag">{career.balance} credits</Badge></div>

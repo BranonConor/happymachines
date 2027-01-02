@@ -132,6 +132,8 @@ test("native worker observations survive restart without inventing a live sessio
   assert.equal(room.state.nativeWorkers?.length, 1);
   assert.equal(room.state.nativeWorkers?.[0].status, "starting");
   observation("released");
+  observation("released");
+  assert.deepEqual(room.state.nativeWorkforceHistory, { peakObserved: 1, observedDepartures: 1 });
   emit({ type: "native_worker.observed", taskId: adapter.taskId,
     data: { provider: "codex", workerId: "worker-1", status: "unknown", identityConfirmed: false } });
   assert.equal(room.state.nativeWorkers?.[0].status, "released", "an unconfirmed lookup cannot undo release evidence");
@@ -149,8 +151,55 @@ test("native worker observations survive restart without inventing a live sessio
   const reloaded = await open(adapter, store);
   assert.equal(reloaded.state.nativeWorkers?.[0].status, "unknown");
   assert.equal(reloaded.state.nativeWorkers?.[0].workerId, "worker-1");
+  assert.deepEqual(reloaded.state.nativeWorkforceHistory, { peakObserved: 1, observedDepartures: 1 });
   assert.equal(reloaded.state.agents.length, 1);
   await reloaded.close();
+});
+
+test("workforce history retains peak concurrency and counts distinct release transitions", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const room = await open(adapter, store);
+  await room.connect();
+  const ceo = ceoOf(room);
+  await room.send(ceo.id, "Delegate work");
+  const emit = adapter.listeners.get(ceo.sessionId)!;
+  const observe = (workerId: string, status: "working" | "released") => emit({
+    type: "native_worker.observed", taskId: adapter.taskId,
+    data: { provider: "codex", workerId, status, identityConfirmed: true },
+  });
+  observe("a", "working");
+  observe("b", "working");
+  observe("a", "released");
+  observe("a", "released");
+  observe("a", "working");
+  observe("a", "released");
+  assert.deepEqual(room.state.nativeWorkforceHistory, { peakObserved: 2, observedDepartures: 2 });
+  await room.close();
+  const reloaded = await open(adapter, store);
+  assert.deepEqual(reloaded.state.nativeWorkforceHistory, { peakObserved: 2, observedDepartures: 2 });
+  await reloaded.close();
+});
+
+test("schema 48 workforce history migrates without discarding observations", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const room = await open(adapter, store);
+  await room.connect();
+  const ceo = ceoOf(room);
+  await room.send(ceo.id, "Delegate work");
+  adapter.listeners.get(ceo.sessionId)!({ type: "native_worker.observed", taskId: adapter.taskId,
+    data: { provider: "codex", workerId: "released-worker", status: "released", identityConfirmed: true } });
+  await room.close();
+  store.saved!.schemaVersion = 48;
+  delete store.saved!.nativeWorkforceHistory;
+  const migrated = await open(adapter, store);
+  assert.equal(migrated.state.nativeWorkers?.[0].workerId, "released-worker");
+  assert.deepEqual(migrated.state.nativeWorkforceHistory, { peakObserved: 0, observedDepartures: 1 });
+  await migrated.close();
+  store.saved!.schemaVersion = 48;
+  store.saved!.nativeWorkforceHistory = null as never;
+  await assert.rejects(open(adapter, store), /Saved workforce history is invalid/);
 });
 
 test("a new office holds one provider-unbound CEO identity and binds it at provider entry", async () => {
