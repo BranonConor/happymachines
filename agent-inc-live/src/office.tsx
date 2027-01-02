@@ -5017,7 +5017,7 @@ function LiveOffice() {
                 (item.githubCreatedRepository || item.status === "running" && item.repositoryAccess !== "read"));
               return task ? <GitHubTaskActions key={task.id} task={task}
                 onIntent={input => act("connections/github/intent", { agentId: selectedAgent.id, taskId: task.id, input })}
-                onAdopt={access => act("connections/github/adopt", { agentId: selectedAgent.id, taskId: task.id, access })} /> : null;
+                onAdopt={(access, fullName) => act("connections/github/adopt", { agentId: selectedAgent.id, taskId: task.id, access, fullName })} /> : null;
             })()}
           {selectedAgent?.review && !selectedAgent.archived && <Alert variant="destructive" className="permission-card"
             aria-label={`Tool permission request for ${selectedActor?.name ?? "agent"}`}>

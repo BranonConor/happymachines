@@ -156,6 +156,7 @@ export type AgentTask = {
   requestFingerprint?: string; stopRequestId?: string;
   githubCreateIntent?: { input: GitHubCreateInput; login: string; consumed: boolean };
   githubCreatedRepository?: { fullName: string; url: string; visibility: "private" | "public" };
+  githubCreatedRepositories?: { fullName: string; url: string; visibility: "private" | "public" }[];
   /** Stable, at-most-once request for the manager's automatic post-handoff recap. */
   teamRecapRequestId?: string;
   /** Initial automatic team recap plus one retry for a failed turn that produced no reply. */

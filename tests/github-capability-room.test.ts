@@ -333,3 +333,34 @@ test("verified creation survives room save failure and restart for adoption with
   assert.equal(calls.filter(args => args[0] === "repo" && args[1] === "create").length, 1);
   assert.equal(recovered.state.projects?.length, 1);
 });
+
+test("two creations in one task retain independent durable outcomes and explicit adoption", async t => {
+    const repositories: RepositorySource = {
+      lookup: async hint => [{ fullName: hint, url: `https://github.com/${hint}.git`,
+        defaultBranch: "main", privacy: "private", sizeKiB: 1 }],
+      provision: async () => { throw new Error("No clone"); }, verify: async () => {},
+    };
+    const { room, agent, action, actions, setReady, enableCreation, root, calls, saved } = await fixture(t, repositories);
+    const task = room.state.tasks!.find(item => item.status === "running")!;
+    setReady(); await actions.check(true); enableCreation();
+    for (const name of ["first", "second"]) {
+      const input = { owner: "fixture", name, description: "" };
+      await room.setGitHubCreateIntent(agent.id, task.id, input);
+      await action("create", input);
+    }
+    let snapshot = structuredClone(saved());
+    await room.close();
+    const recovered = await RoomController.open(new FixtureAdapter(), {
+      read: async () => structuredClone(snapshot), write: async next => { snapshot = structuredClone(next); },
+    }, root, undefined, repositories, undefined, undefined, undefined, undefined, undefined, false, undefined, true);
+    t.after(() => recovered.close());
+    const store = new ConnectionStore(join(root, "connections.json")); await store.init();
+    recovered.setGitHubActions(new GitHubActions(store, root, async () => { throw new Error("No replay"); }));
+    assert.deepEqual(recovered.state.tasks!.find(item => item.id === task.id)?.githubCreatedRepositories?.map(item => item.fullName),
+      ["fixture/first", "fixture/second"]);
+    for (const name of ["first", "second"]) {
+      await recovered.adoptGitHubRepository(agent.id, task.id, "read", `fixture/${name}`);
+      assert.equal(calls.filter(args => args[1] === "create" && args[2] === `fixture/${name}`).length, 1);
+    }
+    assert.equal(recovered.state.projects?.length, 2);
+});

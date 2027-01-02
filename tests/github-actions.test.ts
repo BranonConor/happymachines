@@ -174,6 +174,11 @@ test("operation errors expire only on authoritative failed status, not status-ch
     await actions.check(true);
     await assert.rejects(actions.execute({ repository: "fixture/app", args: ["issue", "list"] }, async () => true), /operation failure/);
     assert.equal(actions.status().status, mode === "revoked" ? "expired" : mode === "disconnect" ? "disconnected" : "connected");
+    if (mode === "offline") {
+      assert.equal((await actions.check()).status, "connected", "normal refresh cannot infer expiry from transport failure");
+      await assert.rejects(actions.execute({ repository: "fixture/app", args: ["issue", "list"] }, async () => true), /operation failure/);
+      assert.equal(actions.status().status, "connected");
+    }
     if (mode === "disconnect") assert.equal(store.gitHubCapability().disabled, true);
   }
 });
@@ -210,4 +215,16 @@ test("routine CLI actions use existing policy and pinned execution, never bypass
   assert.deepEqual(call.args, ["issue", "list", "--repo", "fixture/app"]);
   assert.equal(call.cwd, "/synthetic/worktree");
   assert.ok(call.profile);
+});
+
+test("legacy single outcome and per-mutation results coexist without losing either repository", async t => {
+  const { actions, store } = await fixture(t);
+  const reference = JSON.stringify(["ceo", "assignment", "task"]);
+  await store.reserveGitHubMutation("legacy", () => {});
+  await store.saveGitHubCreationResult("legacy", reference, { fullName: "fixture/legacy",
+    url: "https://github.com/fixture/legacy", visibility: "private" });
+  await store.reserveGitHubMutation("new", () => {});
+  await store.saveGitHubCreationResult("new", `${reference}:new`, { fullName: "fixture/new",
+    url: "https://github.com/fixture/new", visibility: "private" });
+  assert.deepEqual(actions.creationResults(reference).map(result => result.fullName), ["fixture/legacy", "fixture/new"]);
 });

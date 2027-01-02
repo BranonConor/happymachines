@@ -617,7 +617,8 @@ const server = createServer(async (request, response) => {
           if (url.pathname.endsWith("/intent")) await room.setGitHubCreateIntent(body.agentId, body.taskId, body.input);
           else {
             if (body.access !== "read" && body.access !== "edit") throw new Error("Choose Read or Edit access.");
-            await room.adoptGitHubRepository(body.agentId, body.taskId, body.access);
+            if (body.fullName !== undefined && typeof body.fullName !== "string") throw new Error("Choose a created repository.");
+            await room.adoptGitHubRepository(body.agentId, body.taskId, body.access, body.fullName);
           }
         }
         return json(response, 200, room.state);

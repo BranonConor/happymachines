@@ -149,7 +149,11 @@ metadata require checking GitHub. Reservations are conservative across restart,
 including a crash immediately before dispatch; there is no automatic reset.
 
 Verified creation results are additionally saved beside the mutation reservation
-in the existing private store, bound to the original agent/assignment/task.
+in the existing private store, bound to the original agent/assignment/task and
+account/repository mutation key. Multiple creations in one task have independent
+outcomes; the chat selector defaults to the latest and can explicitly adopt any
+verified result. Legacy single-result records remain readable alongside the new
+collection. No one-repository-per-task limit is introduced.
 If saving the room fails afterwards, the storage error remains visible and
 restart reconciles the verified URL into that exact task for explicit adoption,
 without another external command or mutation. If the private-store outcome save
@@ -220,6 +224,9 @@ Review reproductions cover approval/disconnect persistence, operation failures
 with valid/revoked/unavailable auth evidence, and room-save failure followed by
 restart, verified-outcome retrieval and explicit adoption with one external
 creation attempt. These remain deterministic synthetic tests, not live mutations.
+Common connection refreshes also preserve last verified status on transport,
+parse or incomplete identity-probe errors instead of inferring expiration.
+Authoritative failed auth/account evidence still expires the capability.
 Typecheck and production build passed. The separate existing full-campus
 `ceo-ui.test.tsx` timed out on both this feature and an untouched `eec3ef1`
 baseline; the baseline reached its 360-second test limit. No scene changes were

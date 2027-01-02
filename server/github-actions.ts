@@ -93,6 +93,7 @@ export class GitHubActions {
     secureStorage: false, configured: true };
   private epoch = 0;
   private checkedAt = 0;
+  private verificationSequence = 0;
   private checking?: Promise<GitHubStatus>;
   private boundLogin?: string;
   private profile?: string;
@@ -145,6 +146,7 @@ export class GitHubActions {
     if (this.checking) return this.checking;
     const epoch = this.epoch;
     this.checking = (async () => {
+      let invalidAuthorization = false;
       try {
         // Explicit projection excludes the token field, even masked tokens.
         if (this.boundLogin && !this.profile) this.profile = await this.isolatedProfile(this.boundLogin);
@@ -152,25 +154,39 @@ export class GitHubActions {
           "--jq", '.hosts["github.com"] | map({login,active,state,tokenSource})'];
         const output = await this.run(statusArgs, this.cwd, this.profile);
         const accounts: unknown = JSON.parse(output);
-        if (!Array.isArray(accounts) || accounts.length !== 1) throw new Error("No unambiguous active GitHub account. Run gh auth login in this server's terminal, then check again.");
+        if (!Array.isArray(accounts) || accounts.length !== 1) {
+          invalidAuthorization = Array.isArray(accounts);
+          throw new Error("No unambiguous active GitHub account. Run gh auth login in this server's terminal, then check again.");
+        }
         const a = accounts[0] as Record<string, unknown>;
         if (a.active !== true || a.state !== "success" || typeof a.login !== "string" ||
           !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(a.login)) {
+          invalidAuthorization = typeof a.state === "string" && a.state !== "success";
           throw new Error("GitHub authorization is missing or revoked. Run gh auth login in this server's terminal, then check again.");
         }
-        if (a.tokenSource !== "keyring") throw new Error("GitHub CLI is not using secure keyring storage. Configure the OS credential store and authenticate with gh; plaintext/environment credentials are not accepted.");
+        if (a.tokenSource !== "keyring") {
+          invalidAuthorization = typeof a.tokenSource === "string";
+          throw new Error("GitHub CLI is not using secure keyring storage. Configure the OS credential store and authenticate with gh; plaintext/environment credentials are not accepted.");
+        }
         if (this.boundLogin && a.login.toLowerCase() !== this.boundLogin.toLowerCase()) {
+          invalidAuthorization = true;
           throw new Error("The active GitHub account changed. Disconnect and explicitly reconnect to use the new account.");
         }
         const profile = await this.isolatedProfile(a.login);
         const isolated: unknown = JSON.parse(await this.run(statusArgs, this.cwd, profile));
         if (!Array.isArray(isolated) || isolated.length !== 1 || isolated[0]?.login !== a.login ||
           isolated[0]?.state !== "success" || isolated[0]?.active !== true || isolated[0]?.tokenSource !== "keyring") {
+          invalidAuthorization = Array.isArray(isolated) && (isolated.length === 0 || isolated.length === 1 &&
+            (typeof isolated[0]?.state === "string" && isolated[0].state !== "success" ||
+              typeof isolated[0]?.login === "string" && isolated[0].login !== a.login ||
+              typeof isolated[0]?.tokenSource === "string" && isolated[0].tokenSource !== "keyring"));
           throw new Error("The isolated GitHub execution profile cannot use this account securely. Sign in with the OS keyring and retry.");
         }
         const user: unknown = JSON.parse(await this.run(["api", "user", "--jq", "{login,id}"], this.cwd, profile));
         if (!user || typeof user !== "object" || !("login" in user) || user.login !== a.login ||
           !("id" in user) || typeof user.id !== "number" || !Number.isSafeInteger(user.id) || user.id <= 0) {
+          invalidAuthorization = !!user && typeof user === "object" && "login" in user &&
+            typeof user.login === "string" && user.login !== a.login;
           throw new Error("GitHub account identity could not be verified.");
         }
         if (epoch !== this.epoch) return this.status();
@@ -179,11 +195,14 @@ export class GitHubActions {
         });
         if (epoch !== this.epoch) return this.status();
         this.boundLogin = a.login; this.profile = profile; this.checkedAt = this.now();
+        this.verificationSequence++;
         this.connection = { status: "connected", login: a.login, message: `GitHub connected as ${a.login}.`,
           secureStorage: true, configured: true };
       } catch (error) {
-        if (epoch === this.epoch) this.connection = { status: this.boundLogin ? "expired" : "failed",
-          message: error instanceof Error ? error.message : "GitHub connection failed.", secureStorage: false, configured: true };
+        if (epoch === this.epoch) this.connection = { ...this.connection,
+          status: invalidAuthorization ? this.boundLogin ? "expired" : "failed" : this.connection.status,
+          message: error instanceof Error ? error.message : "GitHub connection failed.",
+          secureStorage: invalidAuthorization ? false : this.connection.secureStorage, configured: true };
       }
       return this.status();
     })();
@@ -206,8 +225,10 @@ export class GitHubActions {
     const v = validateGitHubRun(input);
     const account = await this.connected();
     if (v.write) {
+      const sequence = this.verificationSequence;
       const status = await this.check(false, true);
-      if (status.status !== "connected" || status.login !== account.login || account.epoch !== this.epoch) {
+      if (this.verificationSequence === sequence || status.status !== "connected" ||
+        status.login !== account.login || account.epoch !== this.epoch) {
         throw new Error("GitHub account or authorization changed before the operation.");
       }
     }
@@ -249,6 +270,7 @@ export class GitHubActions {
     }
   }
   creationResult(reference: string) { return this.store.gitHubCreationResult(reference); }
+  creationResults(reference: string) { return this.store.gitHubCreationResults(reference); }
   async create(input: unknown, authorize: (request: GitHubAuthorization) => Promise<boolean>, active = () => true,
     reference?: string) {
     const v = validateGitHubCreate(input);
@@ -259,8 +281,9 @@ export class GitHubActions {
     if (!await authorize({ repository: fullName, write: true, highImpact: v.visibility === "public",
       detail: `Create GitHub repository\nAccount: ${account.login}\nOwner/repository: ${fullName}\nVisibility: ${v.visibility}\nDescription: ${v.description || "(none)"}\nNo project access is granted.` })) throw new Error("Repository creation was denied or cancelled.");
     if (!active() || account.epoch !== this.epoch) throw new Error("GitHub identity or task changed. No repository was created.");
+    const sequence = this.verificationSequence;
     await this.check(false, true);
-    if (!active() || this.connection.status !== "connected" || account.epoch !== this.epoch ||
+    if (this.verificationSequence === sequence || !active() || this.connection.status !== "connected" || account.epoch !== this.epoch ||
       this.connection.login !== account.login) throw new Error("GitHub identity or task changed. No repository was created.");
     await this.store.reserveGitHubMutation(key, () => {
       if (!active() || account.epoch !== this.epoch) throw new Error("GitHub action was cancelled.");
@@ -284,7 +307,7 @@ export class GitHubActions {
       throw new Error(`Repository creation outcome is uncertain. Check https://github.com/${fullName}; do not retry the mutation. The attempt is durably recorded.`);
     }
     if (reference) {
-      try { await this.store.saveGitHubCreationResult(key, reference, result); }
+      try { await this.store.saveGitHubCreationResult(key, `${reference}:${key}`, result); }
       catch {
         throw new Error(`GitHub verified creation at ${result.url}, but saving its recovery record failed. Inspect the repository and use existing project settings; do not retry creation.`);
       }

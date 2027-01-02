@@ -242,6 +242,13 @@ export class ConnectionStore {
         ...current.githubCreationResults, [reference]: { ...result } } }, result: undefined };
     });
   }
+  gitHubCreationResults(reference: string): { fullName: string; url: string; visibility: "private" | "public" }[] {
+    const results = Object.keys(this.data.githubCreationResults ?? {})
+      .filter(key => key === reference || key.startsWith(`${reference}:`))
+      .map(key => this.gitHubCreationResult(key)!)
+      .filter(Boolean);
+    return [...new Map(results.map(result => [result.fullName.toLowerCase(), result])).values()];
+  }
   async saveGitHubCapability(disabled: boolean, login?: string, guard: () => void = () => {}): Promise<void> {
     await this.mutate(current => {
       guard();

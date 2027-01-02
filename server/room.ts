@@ -1192,8 +1192,11 @@ export class RoomController {
   setGitHubActions(actions: GitHubActions): void {
     this.githubActions = actions;
     for (const task of this.state.tasks ?? []) {
-      const result = actions.creationResult(this.githubCreationReference(task));
-      if (result) task.githubCreatedRepository = result;
+      const results = actions.creationResults(this.githubCreationReference(task));
+      if (results.length) {
+        task.githubCreatedRepositories = results;
+        task.githubCreatedRepository = results.at(-1);
+      }
     }
   }
   async recoverGitHubTask(agentId: string, requestId: string): Promise<void> {
@@ -1235,7 +1238,11 @@ export class RoomController {
       this.activeTask(agentId) !== task || task.assignmentId !== agent.assignmentId) {
       throw new Error("Choose the active CEO task with mutation authority and connect GitHub first.");
     }
-    if (task.githubCreateIntent?.consumed) throw new Error("This task's repository creation intent was already consumed.");
+    if (task.githubCreateIntent?.consumed &&
+      task.githubCreateIntent.input.owner.toLowerCase() === value.owner.toLowerCase() &&
+      task.githubCreateIntent.input.name.toLowerCase() === value.name.toLowerCase()) {
+      throw new Error("This task's repository creation intent was already consumed.");
+    }
     if (this.githubIntentSaves.has(taskId)) throw new Error("This task's repository creation intent is being saved.");
     const previous = task.githubCreateIntent;
     task.githubCreateIntent = { input: value, login: status.login, consumed: false };
@@ -1245,14 +1252,16 @@ export class RoomController {
     catch (error) { task.githubCreateIntent = previous; throw error; }
     finally { this.githubIntentSaves.delete(taskId); }
   }
-  async adoptGitHubRepository(agentId: string, taskId: string, access: "read" | "edit"): Promise<void> {
+  async adoptGitHubRepository(agentId: string, taskId: string, access: "read" | "edit", fullName?: string): Promise<void> {
     const agent = this.agent(agentId);
     const task = this.state.tasks?.find(item => item.id === taskId);
     if (!task?.githubCreatedRepository || task.agentId !== agentId || task.assignmentId !== agent.assignmentId ||
       agentId !== this.state.ceoAgentId || agent.archived || !agent.personaId || !["read", "edit"].includes(access)) {
       throw new Error("Choose this CEO's verified created repository and explicit Read/Edit access.");
     }
-    const created = task.githubCreatedRepository;
+    const created = fullName ? (task.githubCreatedRepositories ?? [task.githubCreatedRepository])
+      .find(item => item.fullName.toLowerCase() === fullName.toLowerCase()) : task.githubCreatedRepository;
+    if (!created) throw new Error("Choose a verified repository created by this task.");
     const candidates = await this.lookupProject(created.fullName);
     const repository = candidates.find(item => item.fullName.toLowerCase() === created.fullName.toLowerCase() &&
       item.url.replace(/\.git$/, "") === created.url && item.privacy === created.visibility);
@@ -1440,6 +1449,7 @@ export class RoomController {
         const created: unknown = JSON.parse(result);
         if (sourceTask && created && typeof created === "object" && "url" in created && typeof created.url === "string") {
           sourceTask.githubCreatedRepository = { fullName: `${value.owner}/${value.name}`, url: created.url, visibility: value.visibility };
+          sourceTask.githubCreatedRepositories = this.githubActions.creationResults(this.githubCreationReference(sourceTask));
           await this.publish();
         }
         return result;

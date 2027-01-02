@@ -13,15 +13,19 @@ function Fixture() {
   const [task, setTask] = useState<AgentTask>({ id: "fixture-task", agentId: "ceo", assignmentId: "fixture-assignment",
     userMessageId: "fixture-message", goal: "Create the requested repository", status: "running", startedAt: 0, updatedAt: 0,
     trace: [], traceIds: [], ...(params.has("adopt") ? { githubCreatedRepository: {
-      fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" as const } } : {}) });
+      fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" as const },
+      ...(params.has("multi") ? { githubCreatedRepositories: [
+        { fullName: "fixture/first", url: "https://github.com/fixture/first", visibility: "private" as const },
+        { fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" as const },
+      ] } : {}) } : {}) });
   return <div className="live-shell" style={{ width: "100%", minHeight: "100vh", padding: 16 }}>
   <div style={{ maxWidth: 440, margin: "0 auto" }}>
     {params.has("actions") || params.has("adopt") ? <GitHubTaskActions task={task} onIntent={async input => {
       await fetch("/api/connections/github/intent", { method: "POST", body: JSON.stringify({ agentId: "ceo", taskId: task.id, input }) });
       setTask(current => ({ ...current, githubCreateIntent: { input, login: "fixture", consumed: false } }));
       return true;
-    }} onAdopt={async access => {
-      await fetch("/api/connections/github/adopt", { method: "POST", body: JSON.stringify({ agentId: "ceo", taskId: task.id, access }) });
+    }} onAdopt={async (access, fullName) => {
+      await fetch("/api/connections/github/adopt", { method: "POST", body: JSON.stringify({ agentId: "ceo", taskId: task.id, access, fullName }) });
       return true;
     }} /> : <GitHubConnection requested fetcher={fetch} recoveryRequired={params.has("recovery")} requestStatus={params.has("recovery") ? "connected" : undefined}
       onRecover={() => { void fetch("/api/connections/github/recover", { method: "POST", body: "{}" }); }} onDismiss={() => {

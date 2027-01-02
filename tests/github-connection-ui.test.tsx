@@ -98,6 +98,13 @@ test("GitHub card verifies desktop/mobile states without login, credential input
           page.getByRole("button", { name: "Add project with Read access" }).click()]);
         assert.deepEqual(posts.slice(beforeAdopt), ["/api/connections/github/adopt"]);
         assert.equal(bodies.at(-1)?.access, "read");
+        await page.goto("http://office.test/?adopt=1&multi=1");
+        await page.getByRole("combobox", { name: "Created repository", exact: true }).click();
+        await page.getByRole("option", { name: "fixture/first" }).click();
+        await page.getByRole("link", { name: "fixture/first", exact: true }).waitFor();
+        await Promise.all([page.waitForResponse("**/api/connections/github/adopt"),
+          page.getByRole("button", { name: "Add project with Read access" }).click()]);
+        assert.equal(bodies.at(-1)?.fullName, "fixture/first");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(errors, []);
         if (process.env.HM_GITHUB_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_GITHUB_SCREENSHOTS, `github-${viewport.width}.png`) });

@@ -73,7 +73,7 @@ export function GitHubConnection({ fetcher, requested = false, requestStatus, on
 
 export function GitHubTaskActions({ task, onIntent, onAdopt }: {
   task: AgentTask; onIntent: (input: { owner: string; name: string; description: string; visibility: "private" | "public" }) => Promise<boolean>;
-  onAdopt: (access: "read" | "edit") => Promise<boolean>;
+  onAdopt: (access: "read" | "edit", fullName?: string) => Promise<boolean>;
 }) {
   const [owner, setOwner] = useState("");
   const [name, setName] = useState("");
@@ -81,16 +81,20 @@ export function GitHubTaskActions({ task, onIntent, onAdopt }: {
   const [visibility, setVisibility] = useState<"private" | "public">("private");
   const [access, setAccess] = useState<"read" | "edit">("read");
   const [busy, setBusy] = useState(false);
-  const created = task.githubCreatedRepository;
+  const outcomes = task.githubCreatedRepositories ?? (task.githubCreatedRepository ? [task.githubCreatedRepository] : []);
+  const [selected, setSelected] = useState("");
+  const created = outcomes.find(item => item.fullName === selected) ?? outcomes.at(-1);
   return <section className="agent-setup-card panel-section github-connection" aria-label="GitHub task actions">
     {created ? <>
       <h3>Repository created</h3>
+      {outcomes.length > 1 && <SelectField label="Created repository" value={created.fullName}
+        onValueChange={setSelected} options={outcomes.map(item => ({ value: item.fullName, label: item.fullName }))} />}
       <a href={created.url} target="_blank" rel="noopener noreferrer">{created.fullName}</a>
       <p>{created.visibility} · Creation has not granted project access. Choose access for this CEO only; the current task's restrictions remain unchanged.</p>
       <SelectField label="Created repository access" value={access} onValueChange={setAccess} disabled={busy}
         options={[{ value: "read", label: "Read" }, { value: "edit", label: "Edit" }]} />
       <AppButton type="button" variant="outline" disabled={busy} onClick={() => {
-        setBusy(true); void onAdopt(access).finally(() => setBusy(false));
+        setBusy(true); void onAdopt(access, created.fullName).finally(() => setBusy(false));
       }}>Add project with {access === "read" ? "Read" : "Edit"} access</AppButton>
     </> : task.status === "running" && task.repositoryAccess !== "read" && <Disclosure.Root>
       <Disclosure.Trigger>Repository creation intent</Disclosure.Trigger>
