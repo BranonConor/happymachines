@@ -1633,13 +1633,13 @@ export class RoomController {
         typeof worker.agentId !== "string" || !worker.agentId || worker.agentId.length > 200 ||
         typeof worker.sessionId !== "string" || !worker.sessionId || worker.sessionId.length > 200 ||
         typeof worker.taskId !== "string" || !worker.taskId || worker.taskId.length > 200 ||
-        !["unknown", "working", "completed", "failed", "interrupted", "released"].includes(worker.status) ||
+        !["unknown", "starting", "working", "completed", "failed", "interrupted", "released"].includes(worker.status) ||
         !Number.isFinite(worker.firstObservedAt) || !Number.isFinite(worker.updatedAt) ||
         worker.firstObservedAt < 0 || worker.updatedAt < worker.firstObservedAt || nativeWorkerKeys.has(key)) {
         throw new Error("Saved native workforce is invalid; state was not changed.");
       }
       nativeWorkerKeys.add(key);
-      if (worker.status === "working") worker.status = "unknown";
+      if (worker.status === "working" || worker.status === "starting") worker.status = "unknown";
     }
     if ((state.nativeWorkers?.length ?? 0) > 2048) throw new Error("Saved native workforce exceeds its limit; state was not changed.");
     if (state.companyProvisioningEnabled === undefined) state.companyProvisioningEnabled = false;
@@ -9640,7 +9640,7 @@ ${delegationTeam}
   private markNativeWorkersUnconfirmed(agentId: string, sessionId: string, taskId: string): void {
     for (const worker of this.state.nativeWorkers ?? []) {
       if (worker.agentId === agentId && worker.sessionId === sessionId &&
-        worker.taskId === taskId && worker.status === "working") {
+        worker.taskId === taskId && (worker.status === "working" || worker.status === "starting")) {
         worker.status = "unknown";
         worker.updatedAt = Math.max(worker.updatedAt, Date.now());
       }

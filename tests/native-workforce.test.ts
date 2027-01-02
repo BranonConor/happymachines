@@ -27,6 +27,17 @@ test("only running, identity-bearing Codex worker observations create scene empl
   assert.deepEqual(observedCodexEmployees(ceo, [worker("worker-a")], [{ ...first, assignmentId: "other" }]), []);
 });
 
+test("a confirmed initializing worker appears without claiming it is working", () => {
+  const employees = observedCodexEmployees(ceo, [worker("a", "starting")], [task("running", "a")]);
+  assert.equal(employees[0]?.status, "starting");
+  const stations: WorkstationActorProjection[] = [{
+    slot: 1, workstationRecipeId: "seat", destination: { x: 0, z: 0 }, actor: null,
+  }];
+  assert.equal(projectObservedEmployees(stations, employees, new Map()).workstations[0].actor?.activity, "Starting delegated work");
+  assert.equal(projectObservedEmployees(stations, employees, new Map()).workstations[0].actor?.status, "thinking");
+  assert.deepEqual(observedCodexEmployees(ceo, [worker("a", "unknown")], [task("running", "a")]), []);
+});
+
 test("observed employees retain seats across reorder without replacing a real actor", () => {
   const employees = observedCodexEmployees(ceo, [worker("a"), worker("b")], [task("running", "a"), task("running", "b")]);
   const workstations: WorkstationActorProjection[] = [0, 1, 2].map(slot => ({

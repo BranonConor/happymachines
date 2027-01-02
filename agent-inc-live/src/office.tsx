@@ -1903,7 +1903,8 @@ function LiveOffice() {
     ? observedCodexEmployees(activeCeo, sdkRoom.nativeWorkers ?? [], sdkRoom.tasks ?? []) : [];
   const inspectedWorker = employeeInspector && sdkRoom?.nativeWorkers?.find(worker =>
     nativeEmployeeId(worker) === employeeInspector.id);
-  const employeeStatus = inspectedWorker?.status === "working" ? "Working" :
+  const employeeStatus = inspectedWorker?.status === "starting" ? "Starting" :
+    inspectedWorker?.status === "working" ? "Working" :
     inspectedWorker?.status === "completed" ? "Assignment completed; availability unconfirmed" :
       inspectedWorker?.status === "released" ? "Released by the runtime" :
         inspectedWorker?.status === "failed" ? "Work reported an error" :

@@ -26,7 +26,7 @@ export class CodexWorkerObservations {
       if (!/^[\w-]{1,100}$/.test(workerId) || !value || typeof value !== "object" || Array.isArray(value)) continue;
       const rawStatus = (value as Record<string, unknown>).status;
       const status: NativeWorkerStatus | undefined =
-        rawStatus === "pendingInit" ? "unknown" :
+        rawStatus === "pendingInit" ? "starting" :
         rawStatus === "running" ? "working" :
         rawStatus === "completed" ? "completed" :
         rawStatus === "errored" ? "failed" :

@@ -124,12 +124,13 @@ test("native worker observations survive restart without inventing a live sessio
   emit({ type: "native_worker.observed", taskId: adapter.taskId,
     data: { provider: "codex", workerId: "not-found", status: "unknown", identityConfirmed: false } });
   assert.equal(room.state.nativeWorkers?.length, 0, "an unconfirmed ID does not create a worker");
-  const observation = (status: "working" | "completed" | "released") => emit({
+  const observation = (status: "starting" | "working" | "completed" | "released") => emit({
     type: "native_worker.observed", taskId: adapter.taskId,
     data: { provider: "codex", workerId: "worker-1", status, identityConfirmed: true },
   });
-  observation("working");
+  observation("starting");
   assert.equal(room.state.nativeWorkers?.length, 1);
+  assert.equal(room.state.nativeWorkers?.[0].status, "starting");
   observation("released");
   emit({ type: "native_worker.observed", taskId: adapter.taskId,
     data: { provider: "codex", workerId: "worker-1", status: "unknown", identityConfirmed: false } });
@@ -137,12 +138,12 @@ test("native worker observations survive restart without inventing a live sessio
   observation("working");
   observation("completed");
   assert.equal(room.state.nativeWorkers?.[0].status, "completed");
-  observation("working");
+  observation("starting");
   assert.equal(room.state.nativeWorkers?.length, 1);
   emit({ type: "session.idle", taskId: adapter.taskId, data: {} });
   assert.equal(room.state.nativeWorkers?.[0].status, "unknown", "end of turn does not prove release");
   await room.send(ceo.id, "Continue the task");
-  observation("working");
+  observation("starting");
   assert.equal(room.state.nativeWorkers?.length, 1, "resumption does not create another employee");
   await room.close();
   const reloaded = await open(adapter, store);

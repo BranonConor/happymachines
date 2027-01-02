@@ -6,6 +6,7 @@ export type ObservedEmployee = {
   id: string;
   name: string;
   startedAt: number;
+  status: "starting" | "working";
 };
 
 export function nativeEmployeeId(worker: Pick<NativeWorker, "provider" | "sessionId" | "workerId">): string {
@@ -25,9 +26,9 @@ export function observedCodexEmployees(
     task.assignmentId === ceo.assignmentId && task.status === "running").map(task => task.id));
   return workers.flatMap(worker => {
     if (worker.provider !== "codex" || worker.agentId !== ceo.id || worker.sessionId !== ceo.sessionId ||
-      worker.status !== "working" || !activeTaskIds.has(worker.taskId)) return [];
+      (worker.status !== "working" && worker.status !== "starting") || !activeTaskIds.has(worker.taskId)) return [];
     const id = nativeEmployeeId(worker);
-    return [{ id, name: agentName(id), startedAt: worker.firstObservedAt }];
+    return [{ id, name: agentName(id), startedAt: worker.firstObservedAt, status: worker.status }];
   }).sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -58,7 +59,8 @@ export function projectObservedEmployees(
     workstations: workstations.map(station => {
       const employee = bySlot.get(station.slot);
       return employee ? { ...station, actor: { key: employee.id, name: employee.name,
-        sessionTitle: "Native subagent", status: "tool", activity: "Delegated work",
+        sessionTitle: "Native subagent", status: employee.status === "starting" ? "thinking" : "tool",
+        activity: employee.status === "starting" ? "Starting delegated work" : "Delegated work",
         helper: true, updatedAt: employee.startedAt } } : station;
     }),
     slots,

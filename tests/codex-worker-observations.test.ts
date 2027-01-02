@@ -25,7 +25,7 @@ test("Codex worker observations distinguish completion, resumption and release",
     type: "native_worker.observed", data: { provider: "codex", workerId: "worker", status: "unknown", identityConfirmed: false },
   }]);
   assert.deepEqual(status("initializing", "pendingInit"), [{
-    type: "native_worker.observed", data: { provider: "codex", workerId: "worker", status: "unknown", identityConfirmed: true },
+    type: "native_worker.observed", data: { provider: "codex", workerId: "worker", status: "starting", identityConfirmed: true },
   }]);
   assert.deepEqual(status("new-turn", "running"), expected("working"));
 });
