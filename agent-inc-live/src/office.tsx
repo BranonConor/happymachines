@@ -59,7 +59,7 @@ import type { World } from "../../agent-inc/game/world";
 import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
-import { LIVING_COMPANY_ID, isCompanyCampus, companyCampusSlots } from "./campus-placement";
+import { LIVING_COMPANY_ID, isCompanyCampus, companyCampusSlots, livingCompanyManagedAgents } from "./campus-placement";
 import { Homes } from "./homes";
 import { ResidentSprite } from "./resident-sprite";
 import { applyShift, homeEligible, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
@@ -1493,18 +1493,21 @@ function LiveOffice() {
     const syncScene = (savedSnapshot: SdkRoom, updateAppearance = true) => {
       if (worldFailureReported) return;
       try {
+        const sceneSnapshot = activeEnvironment.id === LIVING_COMPANY_ID
+          ? { ...savedSnapshot, agents: livingCompanyManagedAgents(savedSnapshot.agents, savedSnapshot.ceoAgentId) }
+          : savedSnapshot;
         const slots = isCompanyCampus(activeEnvironment.id)
-          ? companyCampusSlots(savedSnapshot, activeEnvironment, previousCampusSlots) : null;
+          ? companyCampusSlots(sceneSnapshot, activeEnvironment, previousCampusSlots) : null;
         if (slots) previousCampusSlots = slots;
         setSceneSlots(previous => {
           const next = slots ?? new Map<string, number>();
           return previous.size === next.size && [...next].every(([id, slot]) => previous.get(id) === slot)
             ? previous : next;
         });
-        const snapshot: SdkRoom = slots ? { ...savedSnapshot, agents: savedSnapshot.agents.map(agent => {
+        const snapshot: SdkRoom = slots ? { ...sceneSnapshot, agents: sceneSnapshot.agents.map(agent => {
           const slot = slots.get(agent.id);
           return slot === undefined ? agent : { ...agent, deskIndex: slot };
-        }) } : savedSnapshot;
+        }) } : sceneSnapshot;
         const now = Date.now();
         world?.capturePositions();
         const workstations = projectRoomToWorkstations(snapshot, activeEnvironment);

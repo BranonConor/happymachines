@@ -69,6 +69,8 @@ test("CEO office does not create persistent coworkers or offer new app-managed d
   await assert.rejects(room.setCompanyProvisioningEnabled(true), /native subagents/i);
   await room.send(ceoOf(room).id, "Plan the week");
   assert.deepEqual(adapter.sent, ["Plan the week"]);
+  await assert.rejects(room.proposeTeamWork(ceoOf(room).id,
+    { rationale: "Ask a coworker", tasks: [{ brief: "Draft notes" }] }), /native subagent/i);
 });
 
 test("CEO startup preserves legacy coworker data in a saved room file", async () => {

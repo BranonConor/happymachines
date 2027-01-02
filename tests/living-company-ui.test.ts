@@ -226,7 +226,7 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
         const workstations = (globalThis as typeof globalThis & {
           fixtureWorkstations: { slot: number; key?: string }[];
         }).fixtureWorkstations;
-        return ["session-0", "session-1"].map(key => {
+        return ["session-0"].map(key => {
           const station = workstations.find(item => item.key === key);
           if (!station) throw new Error(`Missing workstation for ${key}`);
           return station.slot;
@@ -260,7 +260,7 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       });
       Object.assign(active, { tasks: [task(0, "task.delegated", "Delegated"), task(1, "tool.started", "Frobulator")] });
       await send(active);
-      await expectCues(["delegating", "working"]);
+      await expectCues(["delegating"]);
       const stopped = structuredClone(active);
       stopped.revision++;
       stopped.agents[0]!.phase = "permission";
@@ -269,21 +269,21 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       Object.assign(stopped, { tasks: [task(0, "task.delegated", "Delegated"),
         { ...task(1, "tool.started", "Frobulator"), status: "cancelled", completedAt: Date.now() }] });
       await send(stopped);
-      await expectCues(["blocked", "idle"]);
+      await expectCues(["blocked"]);
       const finished = structuredClone(stopped);
       finished.revision++;
       finished.agents[0]!.phase = "error";
       Object.assign(finished, { tasks: [task(0, "task.failed", "Failed"),
         { ...task(1, "task.completed", "Completed"), status: "completed", completedAt: Date.now() }] });
       await send(finished);
-      await expectCues(["blocked", "complete"]);
+      await expectCues(["blocked"]);
       active.revision = 5;
       stopped.revision = 6;
       await page.evaluate(snapshots => {
         const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
         for (const snapshot of snapshots) feed.onmessage({ data: JSON.stringify(snapshot) });
       }, [active, stopped]);
-      await expectCues(["blocked", "idle"]);
+      await expectCues(["blocked"]);
       const joined = structuredClone(fixture);
       joined.revision = 7;
       joined.agents.forEach(agent => { agent.idleSince = Date.now(); });
@@ -296,9 +296,13 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
         const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
         feed.onmessage({ data: JSON.stringify(snapshot) });
       }, joined);
-      await page.waitForFunction(() => (globalThis as typeof globalThis & {
-        fixtureWorkstations?: { key?: string }[];
-      }).fixtureWorkstations?.some(station => station.key === "session-00"));
+      await page.waitForFunction(() => {
+        const stations = (globalThis as typeof globalThis & {
+          fixtureWorkstations?: { key?: string }[];
+        }).fixtureWorkstations;
+        return stations?.some(station => station.key === "session-0") &&
+          !stations.some(station => station.key === "session-00" || station.key === "session-1");
+      });
       assert.equal(await page.locator(".keyboard-agent-target").count(), 1);
       assert.equal(await page.getByRole("button", { name: /Inspect (Ellis|Blair) at desk/ }).count(), 0);
       if (viewport.width === 1280) {

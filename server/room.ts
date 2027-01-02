@@ -4548,6 +4548,9 @@ export class RoomController {
 
   /** Save a bounded team-work suggestion. The scheduler turns it into a handoff after this turn completes. */
   async proposeTeamWork(agentId: string, input: AgentDelegationProposalInput): Promise<string> {
+    if (this.seedsCeo && agentId === this.state.ceoAgentId) {
+      throw new Error("The CEO delegates through native subagent tools, not application-managed coworkers.");
+    }
     const agent = this.agent(agentId);
     const task = this.activeTask(agentId);
     if (this.objectiveFor(task)) {

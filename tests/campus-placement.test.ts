@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { campusResidentsFromRoom, placeCampusResidents, type CampusResident, type CampusSeat } from "../agent-inc-live/src/campus-placement";
+import { campusResidentsFromRoom, livingCompanyManagedAgents, placeCampusResidents, type CampusResident, type CampusSeat } from "../agent-inc-live/src/campus-placement";
 
 const seats: CampusSeat[] = [
   { id: "ceo", ceoOnly: true },
@@ -14,6 +14,14 @@ const residents: CampusResident[] = [
   { id: "b", sessionId: "s-b", logicalSlot: 2 },
   { id: "d", sessionId: "s-d", logicalSlot: 9, homeDepartmentId: "design" },
 ];
+
+test("living company shows only the CEO from the legacy managed roster", () => {
+  const agents = [{ id: "ceo", sessionId: "one" }, { id: "legacy", sessionId: "two" }];
+  const before = structuredClone(agents);
+  assert.deepEqual(livingCompanyManagedAgents(agents, "ceo"), [agents[0]]);
+  assert.deepEqual(livingCompanyManagedAgents(agents, undefined), []);
+  assert.deepEqual(agents, before, "the presentation does not alter saved coworkers");
+});
 
 test("CEO identity, home and capacity are presentation-only and deterministic", () => {
   const before = structuredClone(residents);
