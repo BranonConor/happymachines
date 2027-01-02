@@ -137,7 +137,7 @@ async function verifyCodexVersion(binary: string, codexHome: string, scratchDire
     });
     version = result.stdout.trim();
   } catch {
-    throw new Error(`Could not verify the Codex CLI version. HappyMachines permission profiles require exactly ${SUPPORTED_CODEX_VERSION}.`);
+    throw new Error(`Could not start the Codex CLI version check. Restore HappyMachines dependencies, including optional platform packages, or repair HAPPYMACHINES_CODEX_PATH. Permission profiles require exactly ${SUPPORTED_CODEX_VERSION}; no legacy sandbox fallback is available.`);
   }
   if (version !== SUPPORTED_CODEX_VERSION) {
     throw new Error(`Codex CLI ${version || "with an unknown version"} is unsupported. HappyMachines permission profiles require exactly ${SUPPORTED_CODEX_VERSION}; no legacy sandbox fallback is available.`);

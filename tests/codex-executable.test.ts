@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { codexExecutable } from "../server/codex-executable.js";
+import { CodexAppServerSession } from "../server/codex.js";
 
 test("runtime manifest and lock pin the supported Codex package", async () => {
   const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
@@ -39,4 +40,30 @@ test("missing packaged Codex fails explicitly instead of selecting a host CLI", 
   const binary = await executable(t);
   await assert.rejects(codexExecutable({ configuredPath: "", bundledPath: `${binary}-missing` }),
     /packaged Codex CLI is unavailable.*optional platform packages/);
+});
+
+test("official wrapper without its optional platform package reports app-owned repair guidance", async t => {
+  const root = await mkdtemp(join(tmpdir(), "hm-codex-optional-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const modules = join(root, "node_modules");
+  await mkdir(join(modules, "@openai"), { recursive: true });
+  await mkdir(join(modules, ".bin"));
+  await cp(new URL("../node_modules/@openai/codex", import.meta.url), join(modules, "@openai/codex"), { recursive: true });
+  const wrapper = join(modules, ".bin/codex");
+  await symlink("../@openai/codex/bin/codex.js", wrapper);
+  assert.equal(await codexExecutable({ configuredPath: "", bundledPath: wrapper }), wrapper);
+  const original = process.env.HAPPYMACHINES_CODEX_PATH;
+  process.env.HAPPYMACHINES_CODEX_PATH = wrapper;
+  try {
+    await assert.rejects(CodexAppServerSession.checkAvailable(), error => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /Restore HappyMachines dependencies.*optional platform packages/);
+      assert.match(error.message, /0\.138\.0/);
+      assert.doesNotMatch(error.message, /install -g|@latest/);
+      return true;
+    });
+  } finally {
+    if (original === undefined) delete process.env.HAPPYMACHINES_CODEX_PATH;
+    else process.env.HAPPYMACHINES_CODEX_PATH = original;
+  }
 });
