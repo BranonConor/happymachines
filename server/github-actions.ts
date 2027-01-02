@@ -8,6 +8,21 @@ import { ConnectionStore } from "./connections.js";
 import { parseRepoHint, canonicalGitHubUrl } from "./github-repositories.js";
 
 const exec = promisify(execFile);
+export function githubAuthEvidence(value: unknown, expectedLogin?: string): "valid" | "invalid" | "unknown" {
+  if (!Array.isArray(value)) return "unknown";
+  if (value.length === 0) return "invalid";
+  if (value.length !== 1) return "unknown";
+  const row: unknown = value[0];
+  if (!row || typeof row !== "object" || Array.isArray(row)) return "unknown";
+  const v = row as Record<string, unknown>;
+  if (typeof v.login !== "string" || !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(v.login) ||
+    typeof v.active !== "boolean" || (v.state !== "success" && v.state !== "failure") ||
+    typeof v.tokenSource !== "string" || !["keyring", "oauth_token", "GH_TOKEN", "GITHUB_TOKEN", "default"].includes(v.tokenSource)) {
+    return "unknown";
+  }
+  return v.active && v.state === "success" && v.tokenSource === "keyring" &&
+    (!expectedLogin || v.login.toLowerCase() === expectedLogin.toLowerCase()) ? "valid" : "invalid";
+}
 export type GitHubStatus = { status: "required" | "connected" | "failed" | "expired" | "disconnected";
   login?: string; message: string; secureStorage: boolean; configured: boolean };
 export type GitHubAgentAction = (action: "connect" | "create" | "run", input: unknown, sessionId?: string) => Promise<string>;
@@ -154,32 +169,26 @@ export class GitHubActions {
           "--jq", '.hosts["github.com"] | map({login,active,state,tokenSource})'];
         const output = await this.run(statusArgs, this.cwd, this.profile);
         const accounts: unknown = JSON.parse(output);
+        invalidAuthorization = githubAuthEvidence(accounts, this.boundLogin) === "invalid";
         if (!Array.isArray(accounts) || accounts.length !== 1) {
-          invalidAuthorization = Array.isArray(accounts);
           throw new Error("No unambiguous active GitHub account. Run gh auth login in this server's terminal, then check again.");
         }
         const a = accounts[0] as Record<string, unknown>;
         if (a.active !== true || a.state !== "success" || typeof a.login !== "string" ||
           !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(a.login)) {
-          invalidAuthorization = typeof a.state === "string" && a.state !== "success";
           throw new Error("GitHub authorization is missing or revoked. Run gh auth login in this server's terminal, then check again.");
         }
         if (a.tokenSource !== "keyring") {
-          invalidAuthorization = typeof a.tokenSource === "string";
           throw new Error("GitHub CLI is not using secure keyring storage. Configure the OS credential store and authenticate with gh; plaintext/environment credentials are not accepted.");
         }
         if (this.boundLogin && a.login.toLowerCase() !== this.boundLogin.toLowerCase()) {
-          invalidAuthorization = true;
           throw new Error("The active GitHub account changed. Disconnect and explicitly reconnect to use the new account.");
         }
         const profile = await this.isolatedProfile(a.login);
         const isolated: unknown = JSON.parse(await this.run(statusArgs, this.cwd, profile));
+        invalidAuthorization = githubAuthEvidence(isolated, a.login) === "invalid";
         if (!Array.isArray(isolated) || isolated.length !== 1 || isolated[0]?.login !== a.login ||
           isolated[0]?.state !== "success" || isolated[0]?.active !== true || isolated[0]?.tokenSource !== "keyring") {
-          invalidAuthorization = Array.isArray(isolated) && (isolated.length === 0 || isolated.length === 1 &&
-            (typeof isolated[0]?.state === "string" && isolated[0].state !== "success" ||
-              typeof isolated[0]?.login === "string" && isolated[0].login !== a.login ||
-              typeof isolated[0]?.tokenSource === "string" && isolated[0].tokenSource !== "keyring"));
           throw new Error("The isolated GitHub execution profile cannot use this account securely. Sign in with the OS keyring and retry.");
         }
         const user: unknown = JSON.parse(await this.run(["api", "user", "--jq", "{login,id}"], this.cwd, profile));
@@ -255,9 +264,7 @@ export class GitHubActions {
         try {
           const accounts: unknown = JSON.parse(await this.run(["auth", "status", "--active", "--hostname", "github.com",
             "--json", "hosts", "--jq", '.hosts["github.com"] | map({login,active,state,tokenSource})'], this.cwd, account.profile));
-          if (Array.isArray(accounts) && (accounts.length === 0 || accounts.length === 1 &&
-            (accounts[0]?.state !== "success" || accounts[0]?.login !== account.login ||
-              accounts[0]?.active !== true || accounts[0]?.tokenSource !== "keyring"))) {
+          if (githubAuthEvidence(accounts, account.login) === "invalid") {
             if (account.epoch === this.epoch) this.connection = { ...this.connection, status: "expired", secureStorage: false,
               message: "GitHub authorization is no longer valid. Reconnect and inspect any mutation outcome before retrying." };
           }

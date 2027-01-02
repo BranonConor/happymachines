@@ -22,7 +22,9 @@ function Fixture() {
   <div style={{ maxWidth: 440, margin: "0 auto" }}>
     {params.has("actions") || params.has("adopt") ? <GitHubTaskActions task={task} onIntent={async input => {
       await fetch("/api/connections/github/intent", { method: "POST", body: JSON.stringify({ agentId: "ceo", taskId: task.id, input }) });
-      setTask(current => ({ ...current, githubCreateIntent: { input, login: "fixture", consumed: false } }));
+      setTask(current => ({ ...current, githubCreateIntent: { input, login: "fixture", consumed: params.has("consume") },
+        ...(params.has("consume") ? { githubCreatedRepository: {
+          fullName: `${input.owner}/${input.name}`, url: `https://github.com/${input.owner}/${input.name}`, visibility: input.visibility } } : {}) }));
       return true;
     }} onAdopt={async (access, fullName) => {
       await fetch("/api/connections/github/adopt", { method: "POST", body: JSON.stringify({ agentId: "ceo", taskId: task.id, access, fullName }) });

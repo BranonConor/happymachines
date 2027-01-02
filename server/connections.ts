@@ -227,10 +227,7 @@ export class ConnectionStore {
   }
   gitHubCreationResult(reference: string): { fullName: string; url: string; visibility: "private" | "public" } | undefined {
     const result = this.data.githubCreationResults?.[reference];
-    if (result && (typeof result.fullName !== "string" || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(result.fullName) ||
-      result.url?.toLowerCase() !== `https://github.com/${result.fullName}`.toLowerCase() ||
-      !["private", "public"].includes(result.visibility))) throw new Error("Saved GitHub creation outcome is invalid.");
-    return result ? { ...result } : undefined;
+    return result ? validateGitHubOutcome(result) : undefined;
   }
   async saveGitHubCreationResult(key: string, reference: string,
     result: { fullName: string; url: string; visibility: "private" | "public" }): Promise<void> {
@@ -648,3 +645,4 @@ export class ChatGPTSignIn {
     });
   }
 }
+import { validateGitHubOutcome } from "./github-outcomes.js";

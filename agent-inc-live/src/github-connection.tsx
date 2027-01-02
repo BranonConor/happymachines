@@ -85,7 +85,7 @@ export function GitHubTaskActions({ task, onIntent, onAdopt }: {
   const [selected, setSelected] = useState("");
   const created = outcomes.find(item => item.fullName === selected) ?? outcomes.at(-1);
   return <section className="agent-setup-card panel-section github-connection" aria-label="GitHub task actions">
-    {created ? <>
+    {created && <>
       <h3>Repository created</h3>
       {outcomes.length > 1 && <SelectField label="Created repository" value={created.fullName}
         onValueChange={setSelected} options={outcomes.map(item => ({ value: item.fullName, label: item.fullName }))} />}
@@ -96,7 +96,8 @@ export function GitHubTaskActions({ task, onIntent, onAdopt }: {
       <AppButton type="button" variant="outline" disabled={busy} onClick={() => {
         setBusy(true); void onAdopt(access, created.fullName).finally(() => setBusy(false));
       }}>Add project with {access === "read" ? "Read" : "Edit"} access</AppButton>
-    </> : task.status === "running" && task.repositoryAccess !== "read" && <Disclosure.Root>
+    </>}
+    {task.status === "running" && task.repositoryAccess !== "read" && <Disclosure.Root>
       <Disclosure.Trigger>Repository creation intent</Disclosure.Trigger>
       <Disclosure.Panel>
         <p>Optionally authorize these exact details for this task and connected account. This does not create a repository or grant access. Private creation needs no repeat approval; public creation still requires higher-impact approval.</p>
@@ -109,7 +110,9 @@ export function GitHubTaskActions({ task, onIntent, onAdopt }: {
           <label>Description<Input value={description} onChange={event => setDescription(event.target.value)} maxLength={350} disabled={busy} /></label>
           <SelectField label="Repository visibility" value={visibility} onValueChange={setVisibility} disabled={busy}
             options={[{ value: "private", label: "Private" }, { value: "public", label: "Public" }]} />
-          <AppButton type="submit" disabled={busy || task.githubCreateIntent?.consumed}>Save exact task intent</AppButton>
+          <AppButton type="submit" disabled={busy || !!task.githubCreateIntent?.consumed &&
+            task.githubCreateIntent.input.owner.toLowerCase() === owner.toLowerCase() &&
+            task.githubCreateIntent.input.name.toLowerCase() === name.toLowerCase()}>Save exact task intent</AppButton>
         </form>
         {task.githubCreateIntent && <p role="status">{task.githubCreateIntent.consumed ? "Intent consumed. Inspect GitHub before any retry." :
           `Authorized ${task.githubCreateIntent.input.owner}/${task.githubCreateIntent.input.name} (${task.githubCreateIntent.input.visibility}) as ${task.githubCreateIntent.login} for this task only.`}</p>}

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { ConnectionStore } from "../server/connections.js";
 import { GitHubActions, githubCliEnvironment, validateGitHubCreate, validateGitHubRun,
-  type GitHubRunner } from "../server/github-actions.js";
+  githubAuthEvidence, type GitHubRunner } from "../server/github-actions.js";
+import { mergeGitHubOutcomes } from "../server/github-outcomes.js";
 
 const account = (login = "fixture", tokenSource = "keyring") => JSON.stringify([{ login, active: true, state: "success", tokenSource }]);
 const create = { owner: "fixture", name: "app", description: "Synthetic application" };
@@ -227,4 +228,50 @@ test("legacy single outcome and per-mutation results coexist without losing eith
   await store.saveGitHubCreationResult("new", `${reference}:new`, { fullName: "fixture/new",
     url: "https://github.com/fixture/new", visibility: "private" });
   assert.deepEqual(actions.creationResults(reference).map(result => result.fullName), ["fixture/legacy", "fixture/new"]);
+});
+
+test("one auth classifier treats incomplete evidence consistently across refresh and operation errors", async t => {
+  const valid = { login: "fixture", active: true, state: "success", tokenSource: "keyring" };
+  const cases: { value: unknown; evidence: "valid" | "invalid" | "unknown" }[] = [
+    { value: [valid], evidence: "valid" }, { value: [], evidence: "invalid" },
+    ...[null, {}, [null], [{}], [valid, valid]].map(value => ({ value, evidence: "unknown" as const })),
+    ...Object.keys(valid).flatMap(key => {
+      const missing: Record<string, unknown> = { ...valid }; delete missing[key];
+      return [{ value: [missing], evidence: "unknown" as const },
+        { value: [{ ...valid, [key]: null }], evidence: "unknown" as const }];
+    }),
+    ...["oauth_token", "GH_TOKEN", "default"].map(tokenSource => ({ value: [{ ...valid, tokenSource }], evidence: "invalid" as const })),
+    { value: [{ ...valid, state: "failure" }], evidence: "invalid" },
+    { value: [{ ...valid, login: "other" }], evidence: "invalid" },
+    { value: [{ ...valid, state: "unrecognized" }], evidence: "unknown" },
+    { value: [{ ...valid, tokenSource: "unrecognized" }], evidence: "unknown" },
+  ];
+  for (const entry of cases) {
+    assert.equal(githubAuthEvidence(entry.value, "fixture"), entry.evidence);
+    for (const path of ["refresh", "operation"] as const) {
+      let changed = false;
+      const { actions, calls } = await fixture(t, async args => {
+        if (args[0] === "auth") return changed ? JSON.stringify(entry.value) : account();
+        if (args[0] === "api") return JSON.stringify({ login: "fixture", id: 123 });
+        throw new Error("Synthetic operation failed");
+      });
+      await actions.check(true); changed = true;
+      if (path === "refresh") await actions.check(false, true);
+      else await assert.rejects(actions.execute({ repository: "fixture/app", args: ["issue", "list"] }, async () => true), /operation failed/);
+      assert.equal(actions.status().status, entry.evidence === "invalid" ? "expired" : "connected", `${path} ${JSON.stringify(entry.value)}`);
+      if (entry.evidence === "unknown") {
+        await assert.rejects(actions.create(create, async () => true), /changed/);
+        assert.ok(!calls.some(call => call.args[1] === "create"));
+      }
+    }
+  }
+});
+
+test("creation outcome validation rejects malformed and unbounded collections", () => {
+  const valid = { fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" };
+  for (const value of [null, {}, [null], [1], [{ ...valid, url: "javascript:bad" }],
+    [{ ...valid, fullName: "fixture/../bad" }], [{ ...valid, visibility: "internal" }],
+    [{ ...valid, token: "synthetic" }], Array(1001).fill(valid)]) {
+    assert.throws(() => mergeGitHubOutcomes(value));
+  }
 });

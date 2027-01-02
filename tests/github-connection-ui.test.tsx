@@ -105,6 +105,17 @@ test("GitHub card verifies desktop/mobile states without login, credential input
         await Promise.all([page.waitForResponse("**/api/connections/github/adopt"),
           page.getByRole("button", { name: "Add project with Read access" }).click()]);
         assert.equal(bodies.at(-1)?.fullName, "fixture/first");
+        await page.goto("http://office.test/?actions=1&consume=1");
+        await page.getByRole("button", { name: "Repository creation intent", exact: true }).click();
+        await page.getByRole("textbox", { name: "Owner", exact: true }).fill("fixture");
+        await page.getByRole("textbox", { name: "Repository name", exact: true }).fill("first");
+        await page.getByRole("button", { name: "Save exact task intent" }).click();
+        await page.getByRole("link", { name: "fixture/first", exact: true }).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Save exact task intent" }).isDisabled(), true);
+        await page.getByRole("textbox", { name: "Repository name", exact: true }).fill("second");
+        await page.getByRole("button", { name: "Save exact task intent" }).click();
+        await page.getByRole("link", { name: "fixture/second", exact: true }).waitFor();
+        assert.equal((bodies.at(-1)?.input as { name: string }).name, "second");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(errors, []);
         if (process.env.HM_GITHUB_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_GITHUB_SCREENSHOTS, `github-${viewport.width}.png`) });

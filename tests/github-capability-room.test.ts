@@ -343,6 +343,7 @@ test("two creations in one task retain independent durable outcomes and explicit
     const { room, agent, action, actions, setReady, enableCreation, root, calls, saved } = await fixture(t, repositories);
     const task = room.state.tasks!.find(item => item.status === "running")!;
     setReady(); await actions.check(true); enableCreation();
+    task.githubCreatedRepository = { fullName: "fixture/legacy", url: "https://github.com/fixture/legacy", visibility: "private" };
     for (const name of ["first", "second"]) {
       const input = { owner: "fixture", name, description: "" };
       await room.setGitHubCreateIntent(agent.id, task.id, input);
@@ -357,10 +358,26 @@ test("two creations in one task retain independent durable outcomes and explicit
     const store = new ConnectionStore(join(root, "connections.json")); await store.init();
     recovered.setGitHubActions(new GitHubActions(store, root, async () => { throw new Error("No replay"); }));
     assert.deepEqual(recovered.state.tasks!.find(item => item.id === task.id)?.githubCreatedRepositories?.map(item => item.fullName),
-      ["fixture/first", "fixture/second"]);
+      ["fixture/legacy", "fixture/first", "fixture/second"]);
+    await recovered.adoptGitHubRepository(agent.id, task.id, "read", "fixture/legacy");
     for (const name of ["first", "second"]) {
       await recovered.adoptGitHubRepository(agent.id, task.id, "read", `fixture/${name}`);
       assert.equal(calls.filter(args => args[1] === "create" && args[2] === `fixture/${name}`).length, 1);
     }
-    assert.equal(recovered.state.projects?.length, 2);
+    assert.equal(recovered.state.projects?.length, 3);
+});
+
+test("room deserialization rejects malformed new outcome collections before provider startup", async t => {
+  const { saved, root } = await fixture(t);
+  const valid = { fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" };
+  for (const value of [{}, null, [null], [{ ...valid, url: "javascript:bad" }], Array(1001).fill(valid)]) {
+    const snapshot = structuredClone(saved());
+    Object.assign(snapshot.tasks![0]!, { githubCreatedRepositories: value });
+    const adapter = new FixtureAdapter();
+    await assert.rejects(RoomController.open(adapter, {
+      read: async () => snapshot, write: async () => { throw new Error("Invalid state cannot be saved"); },
+    }, root, undefined, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, true),
+    /GitHub creation/);
+    assert.equal(adapter.sent.length, 0);
+  }
 });

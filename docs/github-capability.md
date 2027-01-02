@@ -220,6 +220,13 @@ focused suite passed 33, including restart, exact-intent, failed persistence and
 A wider authentication,
 provider-runtime, repository and CEO server regression selection passed 110.
 The combined approved-OAuth-default and review-fix selection passed 54 tests.
+The subsequent coherent status/outcome/intent review delta passed 59 combined
+focused tests, typecheck and build. A single authoritative auth-evidence classifier
+is shared across common refresh and post-operation checks; missing/null/unknown
+fields do not establish revocation. Room-only historical outcomes are validated
+and merged with private per-mutation results, never replaced. Bounded collection
+validation also runs on room deserialization. Chat adoption and creation intent
+are independent surfaces, so a new exact target remains authorable after creation.
 Review reproductions cover approval/disconnect persistence, operation failures
 with valid/revoked/unavailable auth evidence, and room-save failure followed by
 restart, verified-outcome retrieval and explicit adoption with one external
