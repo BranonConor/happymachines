@@ -60,7 +60,7 @@ import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
 import { LIVING_COMPANY_ID, isCompanyCampus, companyCampusSlots, livingCompanyManagedAgents } from "./campus-placement";
-import { observedCodexEmployees, projectObservedEmployees } from "./native-workforce";
+import { nativeEmployeeId, observedCodexEmployees, projectObservedEmployees } from "./native-workforce";
 import { Homes } from "./homes";
 import { ResidentSprite } from "./resident-sprite";
 import { applyShift, homeEligible, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
@@ -403,6 +403,7 @@ function LiveOffice() {
   const [workRetryingTaskId, setWorkRetryingTaskId] = useState<string | null>(null);
   const activeEnvironment = LIVE_ENVIRONMENT;
   const [sceneSlots, setSceneSlots] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [employeeSlots, setEmployeeSlots] = useState<ReadonlyMap<string, number>>(() => new Map());
   const sceneSlotFor = (agent: SdkAgent) => isCompanyCampus(activeEnvironment.id)
     ? sceneSlots.get(agent.id) : agent.deskIndex ?? undefined;
   const sceneClockRef = useRef<number | null>(null);
@@ -488,6 +489,9 @@ function LiveOffice() {
   const [sceneInspectPopover, setSceneInspectPopover] = useState<{
     interaction: Extract<SpriteInteractionDefinition, { affordance: "inspect" }>;
     placementId: string; x: number; y: number;
+  } | null>(null);
+  const [employeeInspector, setEmployeeInspector] = useState<{
+    id: string; name: string; x: number; y: number;
   } | null>(null);
   const [chatDrafts, setChatDrafts] = useState(() => new Map<string, string>());
   const updateChatDraft = (agentId: string, text: string, restoreIfEmpty = false) => {
@@ -1215,6 +1219,7 @@ function LiveOffice() {
   } = {}) => {
     const agent = roomRef.current?.agents.find(item => item.sessionId === key);
     if (!roomRef.current?.ceoAgentId || agent?.id !== roomRef.current.ceoAgentId) return;
+    setEmployeeInspector(null);
     const projectedIndex = actorsRef.current.findIndex(actor => actor?.key === key);
     const index = projectedIndex >= 0 ? projectedIndex : agent ? sceneSlotFor(agent) ?? -1 : -1;
     if (!agent) return;
@@ -1241,6 +1246,17 @@ function LiveOffice() {
     setPanelOpen(true);
     setTab("agents");
     chatOptionsOpen.current = false;
+  };
+  const inspectEmployee = (slot: number) => {
+    const actor = actorsRef.current[slot];
+    if (!actor?.helper) return;
+    try {
+      const position = worldRef.current?.projectAgent(slot);
+      if (position) {
+        setSceneInspectPopover(null);
+        setEmployeeInspector({ id: actor.key, name: actor.name, ...position });
+      }
+    } catch (error) { reportSceneFailure.current?.(error); }
   };
   const saveCompanyExperience = async (mode: "legacy" | "ceo", requestedCeoAgentId?: string | null) => {
     setCompanyExperienceSaving(true);
@@ -1519,6 +1535,9 @@ function LiveOffice() {
           ? observedCodexEmployees(ceoForWorkers, savedSnapshot.nativeWorkers ?? [], savedSnapshot.tasks ?? []) : [];
         const projectedEmployees = projectObservedEmployees(baseWorkstations, employees, previousEmployeeSlots);
         previousEmployeeSlots = projectedEmployees.slots;
+        setEmployeeSlots(previous => previous.size === previousEmployeeSlots.size &&
+          [...previousEmployeeSlots].every(([id, slot]) => previous.get(id) === slot)
+          ? previous : new Map(previousEmployeeSlots));
         setUnplacedEmployees(projectedEmployees.unplaced);
         const workstations = projectedEmployees.workstations;
         const actors: (DeskActor | null)[] = [];
@@ -1619,11 +1638,13 @@ function LiveOffice() {
         },
         onAgentSelect(index) {
           const actor = actorsRef.current[index];
-          if (actor) selectActor(actor.key);
+          if (actor?.helper) inspectEmployee(index);
+          else if (actor) selectActor(actor.key);
         },
         onWorkstationNoticeSelect(slot) {
           const actor = actorsRef.current[slot];
-          if (actor) selectActor(actor.key);
+          if (actor?.helper) inspectEmployee(slot);
+          else if (actor) selectActor(actor.key);
         },
         onDeskHover() {},
         onDeskSelect() {},
@@ -1641,6 +1662,7 @@ function LiveOffice() {
           setHover(null);
             },
         onSpriteSelect(spriteInteraction, clientX, clientY, placementId) {
+          setEmployeeInspector(null);
           setSceneInspectPopover({ interaction: spriteInteraction, placementId, x: clientX, y: clientY });
         },
         onEmptySelect(clientX, clientY) {
@@ -1877,6 +1899,15 @@ function LiveOffice() {
   const selectedDormant = !!selectedAgent && isDormant(selectedAgent);
   const ceoName = ceoAgent ? agentName(sdkRoom, ceoAgent) : sdkRoom?.pendingCeo?.name;
   const activeCeo = ceoAgent && !ceoAgent.archived ? ceoAgent : undefined;
+  const visibleEmployees = sdkRoom?.connected
+    ? observedCodexEmployees(activeCeo, sdkRoom.nativeWorkers ?? [], sdkRoom.tasks ?? []) : [];
+  const inspectedWorker = employeeInspector && sdkRoom?.nativeWorkers?.find(worker =>
+    nativeEmployeeId(worker) === employeeInspector.id);
+  const employeeStatus = inspectedWorker?.status === "working" ? "Working" :
+    inspectedWorker?.status === "completed" ? "Assignment completed; availability unconfirmed" :
+      inspectedWorker?.status === "released" ? "Released by the runtime" :
+        inspectedWorker?.status === "failed" ? "Work reported an error" :
+          inspectedWorker?.status === "interrupted" ? "Work interrupted" : "Status unconfirmed";
   const ceoUnread = !!activeCeo && unreadAgents.has(activeCeo.id);
   const pendingCeoTasks = useMemo(() => sdkRoom ? ceoTaskAttention(sdkRoom) : [], [sdkRoom]);
   const attentionCoworkers = (sdkRoom?.agents ?? []).filter(agent => !agent.archived && agent.id !== ceoAgent?.id &&
@@ -3518,6 +3549,38 @@ function LiveOffice() {
                 <p>{sceneInspectPopover?.interaction.description}</p>
               </PopoverContent>
             </Popover>
+            <Popover open={!!employeeInspector} onOpenChange={open => { if (!open) setEmployeeInspector(null); }}>
+              {employeeInspector && <PopoverTrigger tabIndex={-1}
+                aria-label={`Inspect ${employeeInspector.name}`}
+                className="scene-inspect-popover-anchor"
+                style={{ left: employeeInspector.x, top: employeeInspector.y }} />}
+              <PopoverContent className="scene-inspect-popover" side="bottom" align="start" sideOffset={8}
+                aria-label={employeeInspector ? `${employeeInspector.name} employee details` : "Employee details"}>
+                <PopoverTitle>{employeeInspector?.name}</PopoverTitle>
+                <p>Codex native subagent · {employeeStatus}</p>
+                <p>Detailed worker actions are not available from this connection.</p>
+              </PopoverContent>
+            </Popover>
+            {visibleEmployees.map(employee => {
+              const slot = employeeSlots.get(employee.id);
+              if (slot === undefined) return null;
+              return <div key={employee.id} hidden className="keyboard-agent-actions" ref={target => {
+                if (target) agentFocusTargets.current.set(slot, target);
+                else agentFocusTargets.current.delete(slot);
+              }}>
+                <button type="button" className="keyboard-agent-target" data-agent-desk={slot}
+                  aria-label={`Inspect ${employee.name} at desk ${slot + 1}`}
+                  onFocus={() => {
+                    try {
+                      const point = worldRef.current?.projectAgent(slot);
+                      hoverDeskRef.current = slot;
+                      if (point) setHover({ sessionId: employee.id, name: employee.name, ...point });
+                    } catch (error) { reportSceneFailure.current?.(error); }
+                  }}
+                  onBlur={() => { hoverDeskRef.current = null; setHover(null); }}
+                  onClick={() => inspectEmployee(slot)} />
+              </div>;
+            })}
             {activeAgents.filter(agent => agent.id === ceoAgent?.id).map(agent => {
               const actor = actors.find(item => item.key === agent.sessionId);
               const slot = sceneSlotFor(agent);

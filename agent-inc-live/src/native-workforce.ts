@@ -8,6 +8,10 @@ export type ObservedEmployee = {
   startedAt: number;
 };
 
+export function nativeEmployeeId(worker: Pick<NativeWorker, "provider" | "sessionId" | "workerId">): string {
+  return `${worker.provider}:${worker.sessionId}:${worker.workerId}`;
+}
+
 /**
  * Only provider-normalized worker observations establish individual identity.
  */
@@ -22,7 +26,7 @@ export function observedCodexEmployees(
   return workers.flatMap(worker => {
     if (worker.provider !== "codex" || worker.agentId !== ceo.id || worker.sessionId !== ceo.sessionId ||
       worker.status !== "working" || !activeTaskIds.has(worker.taskId)) return [];
-    const id = `codex:${worker.sessionId}:${worker.workerId}`;
+    const id = nativeEmployeeId(worker);
     return [{ id, name: agentName(id), startedAt: worker.firstObservedAt }];
   }).sort((a, b) => a.id.localeCompare(b.id));
 }

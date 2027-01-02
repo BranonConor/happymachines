@@ -320,16 +320,27 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       await page.waitForFunction(() => (globalThis as typeof globalThis & {
         fixtureWorkstations?: { key?: string }[];
       }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1"));
+      const employeeButton = page.getByRole("button", { name: /^Inspect .* at desk/ });
+      await employeeButton.waitFor({ state: "visible", timeout: 10_000 });
+      await employeeButton.focus();
+      await employeeButton.press("Enter");
+      await page.getByText("Codex native subagent · Working").waitFor({ timeout: 10_000 });
+      const employeeDetails = page.locator('[aria-label$="employee details"]');
+      assert.equal(await employeeDetails.getByRole("textbox").count(), 0);
       if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
         path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-active-${viewport.width}.png`),
       });
       const nativeFinished = structuredClone(nativeWorking);
       nativeFinished.revision = 9;
-      Object.assign(nativeFinished, { tasks: [{ ...task(0, "task.completed", "Completed"), status: "completed" }] });
+      Object.assign(nativeFinished, { tasks: [{ ...task(0, "task.completed", "Completed"), status: "completed" }],
+        nativeWorkers: [{ provider: "codex", workerId: "worker-1", agentId: "agent-0", sessionId: "session-0",
+          status: "completed", firstObservedAt: now, updatedAt: now, taskId: "task-0" }] });
       await send(nativeFinished);
       await page.waitForFunction(() => !(globalThis as typeof globalThis & {
         fixtureWorkstations?: { key?: string }[];
       }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1"));
+      await page.getByText("Codex native subagent · Assignment completed; availability unconfirmed").waitFor();
+      await page.keyboard.press("Escape");
       if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
         path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-unconfirmed-${viewport.width}.png`),
       });
