@@ -29,6 +29,14 @@ class FixtureSession {
   }
 
   async send(prompt, taskId) {
+    if (prompt === "fixture-check-team-tool") {
+      this.later(() => this.emit({
+        type: "assistant.message", ...(taskId ? { taskId } : {}),
+        data: { content: this.proposeTeamWork ? "Fixture team tool available." : "Fixture team tool unavailable." },
+      }), 20);
+      this.later(() => this.emit({ type: "session.idle", ...(taskId ? { taskId } : {}), data: {} }), 30);
+      return;
+    }
     if (prompt === "fixture-native-observation") {
       for (const [status, delay] of [["starting", 50], ["working", 200], ["completed", 600], ["released", 2000]]) {
         this.later(() => this.emit({
@@ -196,8 +204,9 @@ export class SdkAdapter {
     return session;
   }
 
-  async resume(sessionId) {
-    const session = this.sessions.get(sessionId) ?? new FixtureSession(sessionId);
+  async resume(sessionId, _workspace, _permission, _repository, _requestAccess, _getGrant,
+    _profile, _personaGuidance, proposeTeamWork) {
+    const session = this.sessions.get(sessionId) ?? new FixtureSession(sessionId, proposeTeamWork);
     this.sessions.set(sessionId, session);
     return session;
   }

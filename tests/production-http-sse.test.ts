@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { build } from "vite";
@@ -32,6 +33,25 @@ class SeedAdapter implements Adapter {
   }
   async deleteSession(): Promise<void> {}
   async stop(): Promise<void> {}
+}
+
+class HistoricalSeedAdapter extends SeedAdapter {
+  private nextSession = 0;
+  override async create(_workspace: string, _permission: Parameters<Adapter["create"]>[1],
+    sessionId?: string): Promise<LiveSession> {
+    return {
+      sessionId: sessionId ?? `historical-fixture-${++this.nextSession}`,
+      async send() {}, async abort() {}, async setWorkingDirectory() {},
+      async getUsage() { return { tokens: 0, calls: 0, filesChanged: 0, startedAt: new Date(0).toISOString() }; },
+      onEvent() { return () => {}; }, async disconnect() {},
+    };
+  }
+}
+
+async function waitForHistoricalStartup(agent: Agent): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (agent.sessionStartup && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(!agent.sessionStartup, `Historical fixture session did not start: ${agent.name}`);
 }
 
 class EventStreamTap {
@@ -229,8 +249,13 @@ test("production HTTP/SSE native observations do not create managed employees or
       ready = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
     }
     assert.ok(ready.agents.some(agent => agent.id === agentId && agent.sessionConnection === "ready"));
-    const sent = await requestJson(port, "/api/send", "POST", cookie,
+    let sent = await requestJson(port, "/api/send", "POST", cookie,
       { agentId, prompt: "fixture-native-observation" });
+    while (sent.status === 422 && sent.raw.includes("not active in the office") && Date.now() < readyDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      sent = await requestJson(port, "/api/send", "POST", cookie,
+        { agentId, prompt: "fixture-native-observation" });
+    }
     assert.equal(sent.status, 200, sent.raw);
     const observed = await stream.waitFor(record => record.event === "message" &&
       !!(record.data as Room).nativeWorkers?.some(worker =>
@@ -259,6 +284,14 @@ test("production HTTP/SSE native observations do not create managed employees or
     assert.deepEqual(afterDenials.projects, ready.projects);
     const stopped = await requestJson(port, "/api/stop", "POST", cookie, { agentId });
     assert.equal(stopped.status, 200, stopped.raw);
+    const teamProbe = await requestJson(port, "/api/send", "POST", cookie,
+      { agentId, prompt: "fixture-check-team-tool" });
+    assert.equal(teamProbe.status, 200, teamProbe.raw);
+    const teamProbeResult = await stream.waitFor(record => record.event === "message" &&
+      !!(record.data as Room).agents.find(agent => agent.id === agentId)?.messages.some(message =>
+        message.content === "Fixture team tool unavailable."), 10_000);
+    assert.ok(!stateFrom(teamProbeResult.data).agents.find(agent => agent.id === agentId)?.messages.some(message =>
+      message.content === "Fixture team tool available."));
   } finally {
     stream?.close();
     if (serverProcess?.exitCode === null && serverProcess.signalCode === null) {
@@ -272,7 +305,7 @@ test("production HTTP/SSE native observations do not create managed employees or
   }
 });
 
-test("production HTTP/SSE reconnect replays fresh state and redacts synthetic provider output", {
+test("production HTTP/SSE reconnect replays and redacts historical manager output", {
   timeout: 180_000,
 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "production-http-sse-"));
@@ -314,10 +347,17 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       { env: tempEnvironment });
 
     const statePath = join(root, ".local", "room-state.json");
-    const seedRoom = await RoomController.open(new SeedAdapter(), new FileStore(statePath),
+    const seedRoom = await RoomController.open(new HistoricalSeedAdapter(), new FileStore(statePath),
       workspace, join(root, ".local/worktrees"), undefined,
       undefined, undefined, undefined, undefined, undefined, true);
     await seedRoom.completeProviderEntryProfile(COPILOT_PROFILE);
+    for (const [desk, name] of [[1, "Synthetic coworker"], [2, "Synthetic Beta"],
+      [3, "Synthetic Gamma"], [4, "Synthetic Delta"]] as const) {
+      const historicalAgent = await seedRoom.create(desk, {
+        name, workingStyle: "Test fixture", instructions: "Use only synthetic fixture behavior.",
+      });
+      await waitForHistoricalStartup(historicalAgent);
+    }
     await seedRoom.close();
 
     const port = await unusedPort();
@@ -364,16 +404,13 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
     assert.equal(initialState.providerEntry, "complete");
     const initialRevision = initialState.revision ?? 0;
 
-    const created = await requestJson(port, "/api/create", "POST", cookie, {
-      deskIndex: 1,
-      profile: { name: "Synthetic coworker", workingStyle: "Test fixture", instructions: "Use only synthetic fixture behavior." },
-    });
-    assert.equal(created.status, 200, created.raw);
-    const createdState = stateFrom(created.value);
-    const agentId = createdState.agents.find(agent => agent.name === "Synthetic coworker")?.id;
+    const agentId = initialState.agents.find(agent => agent.name === "Synthetic coworker")?.id;
     assert.ok(agentId);
+    assert.notEqual(agentId, initialState.ceoAgentId, "historical manager is not the CEO");
+    const reconnected = await requestJson(port, "/api/retry", "POST", cookie, { agentId });
+    assert.equal(reconnected.status, 200, reconnected.raw);
     const readyDeadline = Date.now() + 5_000;
-    let readyState = createdState;
+    let readyState = stateFrom(reconnected.value);
     while (Date.now() < readyDeadline && !readyState.agents.some(agent => agent.id === agentId && agent.sessionConnection === "ready")) {
       await new Promise(resolve => setTimeout(resolve, 25));
       readyState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
@@ -439,13 +476,10 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
     assert.ok(!reconnectStream.rawText.includes(fixtureSecret));
     assert.doesNotMatch(serverOutput, /Provider network access is disabled/);
 
-    const secondCreated = await requestJson(port, "/api/create", "POST", cookie, {
-      deskIndex: 2,
-      profile: { name: "Synthetic Beta", workingStyle: "Test fixture", instructions: "Use only synthetic fixture behavior." },
-    });
-    assert.equal(secondCreated.status, 200, secondCreated.raw);
-    const secondAgentId = stateFrom(secondCreated.value).agents.find(agent => agent.deskIndex === 2)?.id;
+    const secondAgentId = initialState.agents.find(agent => agent.name === "Synthetic Beta")?.id;
     assert.ok(secondAgentId);
+    const secondCreated = await requestJson(port, "/api/retry", "POST", cookie, { agentId: secondAgentId });
+    assert.equal(secondCreated.status, 200, secondCreated.raw);
     const secondReadyDeadline = Date.now() + 5_000;
     let secondReadyState = stateFrom(secondCreated.value);
     while (Date.now() < secondReadyDeadline &&
@@ -463,13 +497,8 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       firstPage.on("pageerror", error => browserErrors.push(error.message));
       await firstPage.goto(`http://127.0.0.1:${port}/`);
       await firstPage.locator(".ceo-chat-button").waitFor({ state: "visible", timeout: 15_000 });
-      assert.equal((await requestJson(port, "/api/company-experience", "POST", cookie,
-        { mode: "ceo", ceoAgentId: agentId })).status, 200);
-      await firstPage.reload();
-      await firstPage.getByRole("button", { name: /Chat with your CEO, Synthetic coworker/ }).click();
       assert.equal((await requestJson(port, "/api/send", "POST", cookie,
         { agentId, prompt: "fixture-hold: independent root alpha" })).status, 200);
-      await firstPage.getByRole("button", { name: "Stop agent response" }).waitFor({ state: "visible", timeout: 5_000 });
       assert.equal((await requestJson(port, "/api/send", "POST", cookie,
         { agentId: secondAgentId, prompt: "Complete independent root beta." })).status, 200);
       const betaDeadline = Date.now() + 8_000;
@@ -478,14 +507,13 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
         if (state.tasks?.some(task => task.agentId === secondAgentId && task.status === "completed")) break;
         await new Promise(resolve => setTimeout(resolve, 25));
       }
-      await firstPage.getByRole("button", { name: "Stop agent response" }).click();
+      assert.equal((await requestJson(port, "/api/stop", "POST", cookie, { agentId })).status, 200);
       await firstContext.close();
 
       const secondContext = await browser.newContext();
       const reopenedPage = await secondContext.newPage();
       reopenedPage.on("pageerror", error => browserErrors.push(error.message));
       await reopenedPage.goto(`http://127.0.0.1:${port}/`);
-      await reopenedPage.getByRole("button", { name: /Chat with your CEO, Synthetic coworker/ }).click();
       const finalState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
       const alphaTask = finalState.tasks?.find(task => task.agentId === agentId && task.goal.includes("independent root alpha"));
       const betaTask = finalState.tasks?.find(task => task.agentId === secondAgentId && task.goal.includes("independent root beta"));
@@ -497,15 +525,10 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       await browser.close();
     }
 
-    const companyMode = await requestJson(port, "/api/company-experience", "POST", cookie, {
-      mode: "ceo", ceoAgentId: agentId,
-    });
-    assert.equal(companyMode.status, 200, companyMode.raw);
-    const createCoworker = async (deskIndex: number, name: string) => {
-      const result = await requestJson(port, "/api/create", "POST", cookie, {
-        deskIndex,
-        profile: { name, workingStyle: "Test fixture", instructions: "Use only synthetic fixture behavior." },
-      });
+    const reconnectHistoricalAgent = async (deskIndex: number, name: string) => {
+      const historical = initialState.agents.find(agent => agent.deskIndex === deskIndex && agent.name === name);
+      assert.ok(historical);
+      const result = await requestJson(port, "/api/retry", "POST", cookie, { agentId: historical.id });
       assert.equal(result.status, 200, result.raw);
       const id = stateFrom(result.value).agents.find(agent => agent.deskIndex === deskIndex)?.id;
       assert.ok(id);
@@ -519,8 +542,8 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       assert.ok(state.agents.some(agent => agent.id === id && agent.sessionConnection === "ready"));
       return id;
     };
-    await createCoworker(3, "Synthetic Gamma");
-    await createCoworker(4, "Synthetic Delta");
+    await reconnectHistoricalAgent(3, "Synthetic Gamma");
+    await reconnectHistoricalAgent(4, "Synthetic Delta");
     const companyBrowser = await launchTestBrowser();
     const companyBrowserErrors: string[] = [];
     try {
@@ -528,11 +551,8 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       const companyPage = await companyContext.newPage();
       companyPage.on("pageerror", error => companyBrowserErrors.push(error.message));
       await companyPage.goto(`http://127.0.0.1:${port}/`);
-      await companyPage.locator(".ceo-chat-button").click();
       const alphaPrompt = `fixture-ceo:alpha:${fixtureSecret.slice(-6)}`;
-      await companyPage.getByRole("textbox", { name: "Message" }).fill(alphaPrompt);
-      await companyPage.getByRole("button", { name: "Send message" }).click();
-      await companyPage.getByText("Synthetic alpha root was delegated.").waitFor({ state: "visible", timeout: 10_000 });
+      assert.equal((await requestJson(port, "/api/send", "POST", cookie, { agentId, prompt: alphaPrompt })).status, 200);
       const alphaRootDeadline = Date.now() + 5_000;
       let alphaState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
       while (Date.now() < alphaRootDeadline &&
@@ -541,12 +561,16 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
         alphaState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
       }
       const alphaRoot = alphaState.workItems?.find(item => item.agentId === agentId && item.goal.includes(alphaPrompt));
-      assert.ok(alphaRoot, "the CEO root persists in production room state");
+      assert.ok(alphaRoot, "the historical manager root persists in production room state");
+      while (Date.now() < alphaRootDeadline && !alphaState.tasks?.some(task =>
+        task.id === alphaRoot.runIds[0] && task.status === "completed")) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        alphaState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+      }
+      assert.ok(alphaState.tasks?.some(task => task.id === alphaRoot.runIds[0] && task.status === "completed"));
 
       const betaPrompt = `fixture-ceo:beta:${fixtureSecret.slice(-4)}`;
-      await companyPage.getByRole("textbox", { name: "Message" }).fill(betaPrompt);
-      await companyPage.getByRole("button", { name: "Send message" }).click();
-      await companyPage.getByText("Synthetic beta root was delegated.").waitFor({ state: "visible", timeout: 10_000 });
+      assert.equal((await requestJson(port, "/api/send", "POST", cookie, { agentId, prompt: betaPrompt })).status, 200);
       const betaDeadline = Date.now() + 8_000;
       let betaState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
       let betaRoot = betaState.workItems?.find(item => item.agentId === agentId && item.goal.includes(betaPrompt));
@@ -560,9 +584,7 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
       assert.ok(betaState.tasks?.some(task => task.handoffFromTaskId === betaRoot!.runIds[0] && task.status === "completed"),
         "Beta's delegated task completes independently");
 
-      await companyPage.getByRole("button", { name: /^Team update:/ }).click();
-      const alphaUpdate = companyPage.locator("li").filter({ hasText: alphaPrompt });
-      await alphaUpdate.getByRole("button", { name: "Stop team request" }).click();
+      assert.equal((await requestJson(port, "/api/team-stop", "POST", cookie, { workItemId: alphaRoot.id })).status, 200);
       const stopDeadline = Date.now() + 8_000;
       let stoppedState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
       const alphaDescendantStopped = () => stoppedState.tasks?.some(task =>
@@ -601,7 +623,7 @@ test("production HTTP/SSE reconnect replays fresh state and redacts synthetic pr
   }
 });
 
-test("production browser CEO research delivery, review and fake publication use isolated HTTP handlers", {
+test("historical non-CEO research delivery, review and fake publication use production HTTP handlers", {
   timeout: 240_000,
 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "production-company-review-")));
@@ -657,17 +679,22 @@ test("production browser CEO research delivery, review and fake publication use 
       },
       async verify() {},
     };
-    room = await RoomController.open(new SeedAdapter(), new FileStore(statePath), workspace, worktreeRoot, repositorySource,
+    room = await RoomController.open(new HistoricalSeedAdapter(), new FileStore(statePath), workspace, worktreeRoot, repositorySource,
       undefined, undefined, undefined, undefined, undefined, true);
     await room.completeProviderEntryProfile(COPILOT_PROFILE);
-    const waitFor = async (predicate: () => boolean, description: string, timeoutMs = 12_000) => {
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline && !predicate()) await new Promise(resolve => setTimeout(resolve, 20));
-      assert.ok(predicate(), `Timed out waiting for ${description}.`);
-    };
     const [verifiedRepository] = await room.lookupProject(repoFullName);
     assert.ok(verifiedRepository);
     await room.addProject(verifiedRepository, true, true);
+    for (const [desk, name, access] of [
+      [1, "Synthetic Review Manager", "edit"], [2, "Synthetic Review Engineer", "edit"],
+      [3, "Synthetic Review Quality", "edit"], [4, "Synthetic Review Research", "read"],
+    ] as const) {
+      const historicalAgent = await room.create(desk, {
+        name, workingStyle: "Synthetic fixture teammate", instructions: "Use only the isolated fixture.",
+        project: { fullName: repoFullName, access },
+      });
+      await waitForHistoricalStartup(historicalAgent);
+    }
     await room.close();
     room = undefined;
 
@@ -763,16 +790,16 @@ esac
         header ? resolve(header.split(";")[0]!) : reject(new Error("Missing isolated production-server session cookie."));
       }).on("error", reject);
     });
-    const createReadyAgent = async (deskIndex: number, name: string, access: "read" | "edit"): Promise<Agent> => {
-      const created = await requestJson(port, "/api/create", "POST", cookie, {
-        deskIndex,
-        profile: { name, workingStyle: "Synthetic fixture teammate", instructions: "Use only the isolated fixture.",
-          project: { fullName: repoFullName, access } },
-      });
+    const reconnectReadyAgent = async (deskIndex: number, name: string): Promise<Agent> => {
+      const before = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+      const historical = before.agents.find(agent => agent.deskIndex === deskIndex && agent.name === name);
+      assert.ok(historical, `${name} was preserved from the historical office.`);
+      assert.notEqual(historical.id, before.ceoAgentId);
+      const created = await requestJson(port, "/api/retry", "POST", cookie, { agentId: historical.id });
       assert.equal(created.status, 200, created.raw);
       let state = stateFrom(created.value);
       const createdAgent = state.agents.find(agent => agent.deskIndex === deskIndex);
-      assert.ok(createdAgent, `${name} was created through the production HTTP route.`);
+      assert.ok(createdAgent, `${name} was reconnected through the production HTTP route.`);
       const readyDeadline = Date.now() + 10_000;
       while (Date.now() < readyDeadline &&
         !state.agents.some(agent => agent.id === createdAgent.id && agent.sessionConnection === "ready")) {
@@ -783,10 +810,10 @@ esac
         `${name} synthetic session did not become ready: ${JSON.stringify(state.agents.find(agent => agent.id === createdAgent.id))}\n${serverOutput}`);
       return state.agents.find(agent => agent.id === createdAgent.id)!;
     };
-    const manager = await createReadyAgent(1, "Synthetic Review Manager", "edit");
-    const engineer = await createReadyAgent(2, "Synthetic Review Engineer", "edit");
-    const quality = await createReadyAgent(3, "Synthetic Review Quality", "edit");
-    const researcher = await createReadyAgent(4, "Synthetic Review Research", "read");
+    const manager = await reconnectReadyAgent(1, "Synthetic Review Manager");
+    const engineer = await reconnectReadyAgent(2, "Synthetic Review Engineer");
+    const quality = await reconnectReadyAgent(3, "Synthetic Review Quality");
+    const researcher = await reconnectReadyAgent(4, "Synthetic Review Research");
     const post = async (path: string, body: object) => {
       const result = await requestJson(port, path, "POST", cookie, body);
       assert.equal(result.status, 200, result.raw);
@@ -800,7 +827,6 @@ esac
     await post("/api/persona-delegation-team", {
       personaId: manager.id, memberIds: [engineer.id, quality.id, researcher.id],
     });
-    await post("/api/company-experience", { mode: "ceo", ceoAgentId: manager.id });
     const goal = `fixture-ceo:delivery:prod-e2e for an isolated production review in ${repoFullName}.`;
 
     browser = await launchTestBrowser();
@@ -812,9 +838,7 @@ esac
     });
     page.on("pageerror", error => { browserRequests.push(`pageerror:${error.message}`); });
     await page.goto(`http://127.0.0.1:${port}/`);
-    await page.locator(".ceo-chat-button").click();
-    await page.getByRole("textbox", { name: "Message" }).fill(goal);
-    await page.getByRole("button", { name: "Send message" }).click();
+    await post("/api/send", { agentId: manager.id, prompt: goal });
     const stageDeadline = Date.now() + 30_000;
     let deliveryState = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
     let sourceTask = deliveryState.tasks?.find(task => task.agentId === manager.id && task.goal === goal);
@@ -873,8 +897,6 @@ esac
     const ownerTasks = [implementationTask, qualityTask];
     assert.equal(meeting.owners.length, 3);
 
-    await page.getByText("Synthetic prod-e2e research, implementation and quality work was delegated.")
-      .waitFor({ state: "visible", timeout: 10_000 });
     const createIntegration = await page.evaluate(async meetingId => {
       const response = await fetch("/api/meeting-integration-create", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId }),
@@ -890,15 +912,23 @@ esac
     }, meeting.id);
     assert.notEqual(beforeReviewPublish.status, 200, "production publish handler rejects an unreviewed exact tree");
     assert.match(beforeReviewPublish.text, /no longer ready to publish/);
-    for (const reviewer of [engineer, quality]) {
-      await page.getByRole("region", { name: `${reviewer.name} task needs attention` })
-        .getByRole("button", { name: "Review changes" }).click({ timeout: 15_000 });
-      await page.getByRole("heading", { name: "Review result" }).waitFor();
-      await page.getByRole("combobox", { name: "Review check 1" }).click();
-      await page.getByRole("option", { name: "Met" }).click();
-      await page.getByRole("button", { name: "Accept result" }).click();
-      await page.getByRole("status").filter({ hasText: "Result accepted" }).waitFor({ state: "visible", timeout: 10_000 });
-      await page.getByRole("button", { name: "Back to chat" }).click();
+    for (const task of ownerTasks) {
+      const diff = await page.evaluate(async taskId => {
+        const response = await fetch("/api/task-diff", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ taskId }),
+        });
+        return { status: response.status, value: await response.json() };
+      }, task.id);
+      assert.equal(diff.status, 200);
+      assert.equal(diff.value.available, true);
+      const review = await page.evaluate(async payload => {
+        const response = await fetch("/api/task-review", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+        });
+        return { status: response.status, text: await response.text() };
+      }, { taskId: task.id, decision: "accepted", criteria: task.reviewCriteria?.map(() => "met") ?? [],
+        note: "", requestId: randomUUID(), version: diff.value });
+      assert.equal(review.status, 200, review.text);
     }
     const afterReview = stateFrom(await page.evaluate(async () => {
       const response = await fetch("/api/state");
@@ -912,12 +942,20 @@ esac
         "the production UI records acceptance against the exact saved branch commit");
     }
 
-    await page.getByRole("button", { name: /^Team update:/ }).click({ timeout: 15_000 });
-    await page.getByRole("button", { name: `Open handoff for ${goal}` }).click({ timeout: 15_000 });
-    await page.getByRole("button", { name: "Check team changes" }).click({ timeout: 15_000 });
-    await page.getByText("Ready to publish").waitFor({ state: "visible", timeout: 15_000 });
-    await page.getByRole("button", { name: "Publish team pull request" }).click();
-    await page.getByText("Team work published").waitFor({ state: "visible", timeout: 15_000 });
+    const preview = await page.evaluate(async meetingId => {
+      const response = await fetch("/api/meeting-integration-preview", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId }),
+      });
+      return { status: response.status, text: await response.text() };
+    }, meeting.id);
+    assert.equal(preview.status, 200, preview.text);
+    const publish = await page.evaluate(async meetingId => {
+      const response = await fetch("/api/meeting-integration-publish", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId }),
+      });
+      return { status: response.status, text: await response.text() };
+    }, meeting.id);
+    assert.equal(publish.status, 200, publish.text);
     await context.close();
 
     const reopenedContext = await browser.newContext();
@@ -928,10 +966,6 @@ esac
     });
     reopenedPage.on("pageerror", error => { browserRequests.push(`pageerror:${error.message}`); });
     await reopenedPage.goto(`http://127.0.0.1:${port}/`);
-    await reopenedPage.locator(".ceo-chat-button").click();
-    await reopenedPage.getByRole("button", { name: /^Team update:/ }).click({ timeout: 15_000 });
-    await reopenedPage.getByRole("button", { name: `Open handoff for ${goal}` }).click({ timeout: 15_000 });
-    await reopenedPage.getByText("Team work published").waitFor({ state: "visible", timeout: 10_000 });
     const publishedState = stateFrom(await reopenedPage.evaluate(async () => {
       const response = await fetch("/api/state");
       if (!response.ok) throw new Error(`Could not read the reopened fixture state (${response.status}).`);
