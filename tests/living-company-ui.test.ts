@@ -41,7 +41,7 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
     name: "observe-island-notices", enforce: "pre",
     transform(code, id) {
       if (id.endsWith("/agent-inc-live/src/office.tsx")) {
-        const marker = "        const workstations = projectRoomToWorkstations(snapshot, activeEnvironment);";
+        const marker = "        const workstations = projectedEmployees.workstations;";
         assert.equal(code.split(marker).length, 2);
         return code.replace(marker, `${marker}
           Object.assign(globalThis, { fixtureWorkstations: workstations.map(({ slot, actor }) => ({ slot, key: actor?.key })) });`);
@@ -305,6 +305,32 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       });
       assert.equal(await page.locator(".keyboard-agent-target").count(), 1);
       assert.equal(await page.getByRole("button", { name: /Inspect (Ellis|Blair) at desk/ }).count(), 0);
+      const nativeWorking = structuredClone(fixture);
+      nativeWorking.revision = 8;
+      Object.assign(nativeWorking, {
+        assignments: [{ id: "assignment-0", sessionId: "session-0", modelProfile: { engine: "chatgpt-plan" } }],
+        tasks: [{ ...task(0, "tool.started", "Delegated work"), trace: [{
+          id: "native-trace", toolCallId: "codex-contractor:worker-1", toolName: "task",
+          title: "Delegated work", status: "running", startedAt: now,
+        }] }],
+      });
+      await send(nativeWorking);
+      await page.waitForFunction(() => (globalThis as typeof globalThis & {
+        fixtureWorkstations?: { key?: string }[];
+      }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1"));
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-active-${viewport.width}.png`),
+      });
+      const nativeFinished = structuredClone(nativeWorking);
+      nativeFinished.revision = 9;
+      Object.assign(nativeFinished, { tasks: [{ ...task(0, "task.completed", "Completed"), status: "completed" }] });
+      await send(nativeFinished);
+      await page.waitForFunction(() => !(globalThis as typeof globalThis & {
+        fixtureWorkstations?: { key?: string }[];
+      }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1"));
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-unconfirmed-${viewport.width}.png`),
+      });
       if (viewport.width === 1280) {
         const cameraState = () => page.evaluate(() => {
           const camera = (window as unknown as { fixtureIslandCamera: {

@@ -60,6 +60,7 @@ import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
 import { LIVING_COMPANY_ID, isCompanyCampus, companyCampusSlots, livingCompanyManagedAgents } from "./campus-placement";
+import { observedCodexEmployees, projectObservedEmployees } from "./native-workforce";
 import { Homes } from "./homes";
 import { ResidentSprite } from "./resident-sprite";
 import { applyShift, homeEligible, isOfficeHours, isVisibleHome, localClockTime, nextShiftChange, shiftProjectionDue, type HomeProjection } from "./commute";
@@ -597,6 +598,7 @@ function LiveOffice() {
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const host = useRef<HTMLDivElement>(null);
   const [sceneAvailability, setSceneAvailability] = useState<"context-lost" | "unavailable" | null>(null);
+  const [unplacedEmployees, setUnplacedEmployees] = useState(0);
   const [sceneAttempt, setSceneAttempt] = useState(0);
   const activityToggle = useRef<HTMLButtonElement>(null);
   const openedFromNavigation = useRef(false);
@@ -1442,6 +1444,7 @@ function LiveOffice() {
     let projectedOfficeHours: boolean | null = null;
     let world: World | undefined;
     let previousCampusSlots = new Map<string, number>();
+    let previousEmployeeSlots = new Map<string, number>();
     let ceoStroll: CeoStroll | undefined;
     let strollSlot: number | undefined;
     let strollIdle = false;
@@ -1510,7 +1513,14 @@ function LiveOffice() {
         }) } : sceneSnapshot;
         const now = Date.now();
         world?.capturePositions();
-        const workstations = projectRoomToWorkstations(snapshot, activeEnvironment);
+        const baseWorkstations = projectRoomToWorkstations(snapshot, activeEnvironment);
+        const ceoForWorkers = savedSnapshot.agents.find(agent => agent.id === savedSnapshot.ceoAgentId && !agent.archived);
+        const employees = activeEnvironment.id === LIVING_COMPANY_ID && savedSnapshot.connected
+          ? observedCodexEmployees(ceoForWorkers, savedSnapshot.assignments ?? [], savedSnapshot.tasks ?? []) : [];
+        const projectedEmployees = projectObservedEmployees(baseWorkstations, employees, previousEmployeeSlots);
+        previousEmployeeSlots = projectedEmployees.slots;
+        setUnplacedEmployees(projectedEmployees.unplaced);
+        const workstations = projectedEmployees.workstations;
         const actors: (DeskActor | null)[] = [];
         for (const workstation of workstations) actors[workstation.slot] = workstation.actor;
         if (slots) for (const workstation of workstations) {
@@ -1572,6 +1582,11 @@ function LiveOffice() {
         );
         if (updateAppearance && world) {
           updatePersonas(world, snapshot, activeEnvironment.id === LIVING_COMPANY_ID);
+          for (const [identity, slot] of previousEmployeeSlots) {
+            void world.setLivingCompanyIdentity(slot, identity).catch((error: unknown) => {
+              console.warn("Could not load native employee art.", error);
+            });
+          }
           world.setUpgrades((snapshot.progression ?? []).filter(event => event.kind === "purchase").map(event => event.upgradeId));
         }
       } catch (error) { failWorldPresentation(error); }
@@ -3484,6 +3499,9 @@ function LiveOffice() {
                 <Button type="button" size="sm" onClick={openCeoChat}>Open CEO chat</Button>
               </div>
             </Alert>}
+            {unplacedEmployees > 0 && <Badge variant="secondary" role="status">
+              {unplacedEmployees} active native {unplacedEmployees === 1 ? "worker is" : "workers are"} not shown; campus is full.
+            </Badge>}
             {hover && <Badge ref={hoverLabelRef} variant="secondary" className="agent-hover" style={{ left: hover.x, top: hover.y }}>
               {hover.name}
             </Badge>}
