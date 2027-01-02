@@ -283,6 +283,7 @@ export class GitHubRepositorySignIn {
       await this.store.saveGitHubRefreshPending(true, () => {
         if (epoch !== this.epoch || this.store.gitHubCapability().disabled) throw new Error("GitHub disconnected.");
       });
+      if (epoch !== this.epoch || this.store.gitHubCapability().disabled) throw new Error("GitHub disconnected.");
       let next: Credential | undefined;
       try {
       const data = await this.request(TOKEN, new URLSearchParams({ client_id: credential.clientId,

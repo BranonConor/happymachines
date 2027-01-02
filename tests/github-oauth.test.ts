@@ -31,8 +31,12 @@ async function fixture(t: test.TestContext) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "hm-github-oauth-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   let saveFailure = false;
+  let beforeRename: (() => Promise<void>) | undefined;
   const file = join(root, "connections.json");
-  const store = new ConnectionStore(file, undefined, async () => { if (saveFailure) throw new Error("Synthetic save failure."); });
+  const store = new ConnectionStore(file, undefined, async () => {
+    if (saveFailure) throw new Error("Synthetic save failure.");
+    await beforeRename?.();
+  });
   await store.init();
   const secrets = new Secrets();
   const calls: { url: string; options?: RequestInit }[] = [];
@@ -72,7 +76,7 @@ async function fixture(t: test.TestContext) {
     token: (value: unknown) => { tokenResult = value; }, scope: (value: string) => { scopes = value; },
     login: (value: string) => { login = value; }, userStatus: (value: number) => { userStatus = value; },
     createStatus: (value: number) => { createStatus = value; }, hook: (value: typeof hook) => { hook = value; },
-    failSave: () => { saveFailure = true; } };
+    failSave: () => { saveFailure = true; }, beforeRename: (value: typeof beforeRename) => { beforeRename = value; } };
 }
 
 test("initial GitHub status never probes storage, checks host auth, or initiates consent", async t => {
@@ -336,6 +340,26 @@ test("disconnect racing a rotating-token response stays authoritative for all si
   assert.equal(f.store.gitHubCapability().disabled, true);
   assert.equal(f.secrets.records.size, 0);
   assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 1);
+});
+test("disconnect during pending-marker persistence prevents the refresh exchange", async t => {
+  const f = await fixture(t); await f.connect(); f.advance(7_200_000);
+  let ready!: () => void; let release!: () => void;
+  const started = new Promise<void>(resolve => { ready = resolve; });
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  f.beforeRename(async () => { f.beforeRename(undefined); ready(); await paused; });
+  const refreshing = f.auth.accessToken();
+  const result = Promise.allSettled([refreshing]);
+  await started;
+  const disconnecting = f.actions.disconnect();
+  release();
+  const [outcome] = await result;
+  await disconnecting;
+  assert.equal(outcome?.status, "rejected");
+  assert.equal(f.store.gitHubCapability().disabled, true);
+  assert.equal(f.secrets.records.size, 0);
+  const nextStore = new ConnectionStore(f.file); await nextStore.init();
+  assert.equal(nextStore.gitHubCapability().disabled, true);
+  assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 0);
 });
 test("refresh cannot exchange before its marker is durable, and cannot retry after marker-clear failure", async t => {
   const f = await fixture(t); await f.connect(); f.advance(7_200_000);
