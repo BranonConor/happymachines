@@ -97,6 +97,22 @@ test("CEO startup preserves legacy coworker data in a saved room file", async ()
   }
 });
 
+test("a legacy team tool cannot delegate after its session becomes CEO", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const legacy = await open(adapter, store, false);
+  const worker = await legacy.create(1, { name: "Riley" });
+  while (worker.sessionStartup) await new Promise(resolve => setImmediate(resolve));
+  await legacy.close();
+  const room = await open(adapter, store);
+  await room.connect();
+  const handler = adapter.proposalsBySession.get(worker.sessionId);
+  assert.ok(handler, "the running legacy session received its team tool");
+  await room.setCompanyExperience("ceo", worker.id);
+  await assert.rejects(handler({ rationale: "Ask a coworker", tasks: [{ brief: "Draft notes" }] }), /native subagent/i);
+  await room.close();
+});
+
 test("a new office holds one provider-unbound CEO identity and binds it at provider entry", async () => {
   const adapter = new FakeAdapter(), store = new MemoryStore();
   const first = await open(adapter, store);
