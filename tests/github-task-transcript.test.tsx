@@ -3,45 +3,47 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConversationTranscript } from "../agent-inc-live/src/conversation-transcript";
-import { selectGitHubActionTasks } from "../agent-inc-live/src/github-task-actions";
+import { selectGitHubActionMessages } from "../agent-inc-live/src/github-task-actions";
 import { MessageScroller, MessageScrollerProvider } from "../agent-inc-live/src/components/ui/message-scroller";
-import type { AgentTask } from "../server/types";
+import { visibleConversationMessages } from "../agent-inc-live/src/visible-conversation-messages";
+import type { AgentTask, Message } from "../server/types";
 
-const task: AgentTask = { id: "objective-retry", agentId: "ceo", assignmentId: "assignment", userMessageId: "system-prompt",
+const task: AgentTask = { id: "task", agentId: "ceo", assignmentId: "assignment", userMessageId: "prompt",
   goal: "Create the requested repository", status: "running", startedAt: 1, updatedAt: 1, trace: [], traceIds: [] };
 const agent = { id: "ceo", assignmentId: "assignment" };
 
-test("production selector exposes first exact intent on an eligible CEO task before any result", () => {
-  assert.deepEqual(selectGitHubActionTasks([task], agent, "ceo"), [task]);
-  assert.deepEqual(selectGitHubActionTasks([task], agent, "another-ceo"), []);
-  assert.deepEqual(selectGitHubActionTasks([{ ...task, repositoryAccess: "read" }], agent, "ceo"), []);
-  assert.deepEqual(selectGitHubActionTasks([{ ...task, agentId: "employee" }], agent, "ceo"), []);
-  assert.deepEqual(selectGitHubActionTasks([{ ...task, assignmentId: "older" }], agent, "ceo"), []);
-  assert.deepEqual(selectGitHubActionTasks([task], { ...agent, archived: true }, "ceo"), []);
+test("production selection retains event history but does not give stale tasks controls", () => {
+  const message: Message = { id: "event", role: "assistant", content: "Connect.", taskId: task.id,
+    githubAction: { id: "action", kind: "connection", status: "pending" } };
+  assert.equal(selectGitHubActionMessages([message], [task], agent)[0]?.task, task);
+  assert.equal(selectGitHubActionMessages([message], [{ ...task, assignmentId: "older" }], agent)[0]?.task, undefined);
+  assert.equal(selectGitHubActionMessages([message], [{ ...task, agentId: "employee" }], agent)[0]?.task, undefined);
+  assert.equal(selectGitHubActionMessages([message], [], agent)[0]?.message, message);
 });
 
-for (const content of ["Objective · attempt 2", "Checking whether focused team follow-ups can complete the request."]) {
-  test(`system task prompt anchors production connection, approval and result actions: ${content}`, () => {
-    const created = { fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" as const };
-    const current = { ...task, githubCreatedRepository: created };
-    const request = { id: "connect", integration: "github" as const, taskId: task.id, sessionId: "session",
-      status: "interrupted" as const, explanation: "Connect GitHub.", recoveryRequired: true };
-    const selected = selectGitHubActionTasks([current], { ...agent, githubConnectionRequest: request }, "ceo");
+for (const role of ["user", "system"] as const) {
+  test(`${role} task actions stay at their event position after terminal updates and restart`, () => {
+    const messages: Message[] = [{ id: "prompt", role, content: "Original task" },
+      { id: "before", role: "assistant", content: "Before action" },
+      { id: "event", role: "assistant", content: "Connection completed", taskId: task.id,
+        githubAction: { id: "action", kind: "connection", status: "completed" } },
+      { id: "after", role: "assistant", content: "After action" }];
     const html = renderToStaticMarkup(<MessageScrollerProvider><MessageScroller>
-      <ConversationTranscript sessionId="session" name="CEO" artId={0}
-        messages={[{ id: "older", role: "user", content: "Original request" },
-          { id: task.userMessageId, role: "system", content }, { id: "later", role: "system", content: "Later context" }]}
-        tasks={[current]} taskActions={new Map(selected.map(item => [item.id,
-          <section>CEO GitHub connection request · GitHub action approval · Repository created</section>]))}
+      <ConversationTranscript sessionId="session" name="CEO" artId={0} messages={structuredClone(messages)}
+        tasks={[task]} messageActions={new Map([["event", <button>Event control</button>]])}
         showThinking={false} setActionError={() => {}} onReviewTask={() => {}}
         onRunAutomatedReview={async () => false} onSaveTaskReview={async () => false} />
     </MessageScroller></MessageScrollerProvider>);
-    const prompt = html.indexOf(content);
-    const connect = html.indexOf("CEO GitHub connection request");
-    const approval = html.indexOf("GitHub action approval");
-    const result = html.indexOf("Repository created");
-    assert.ok(prompt >= 0 && prompt < connect && connect < approval && approval < result && result < html.indexOf("Later context"));
-    assert.match(html, /CEO task actions/);
+    assert.ok(html.indexOf("Before action") < html.indexOf("Connection completed"));
+    assert.ok(html.indexOf("Connection completed") < html.indexOf("Event control"));
+    assert.ok(html.indexOf("Event control") < html.indexOf("After action"));
+    assert.match(html, /data-slot="trace-line"/);
     assert.doesNotMatch(html, /role="dialog"/);
   });
 }
+
+test("identical terminal feedback from distinct actions remains in history", () => {
+  const messages: Message[] = ["one", "two"].map(id => ({ id, role: "assistant", content: "GitHub action approved once.",
+    taskId: task.id, githubAction: { id, kind: "approval", status: "completed" } }));
+  assert.deepEqual(visibleConversationMessages(messages).map(message => message.id), ["one", "two"]);
+});

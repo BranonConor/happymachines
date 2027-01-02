@@ -1,39 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppButton, Disclosure, SelectField } from "./controls";
 import { Banner } from "./components/ui/banner";
-import { Input } from "./components/ui/input";
-import type { AgentTask, Review, Agent } from "../../server/types";
+import type { AgentTask, Review, Agent, Message } from "../../server/types";
 import type { GitHubStatus } from "../../server/github-actions";
-import { canSetGitHubIntent } from "./github-task-actions";
 
-export function GitHubTaskMessage({ task, request, review, fetcher, onDismiss, onRecover, onDecision, onIntent, onAdopt }: {
-  task: AgentTask; request?: Agent["githubConnectionRequest"]; review?: Review; fetcher: typeof fetch;
+export function GitHubEventMessage({ message, task, request, review, fetcher, onDismiss, onRecover, onDecision, onAdopt }: {
+  message: Message; task?: AgentTask; request?: Agent["githubConnectionRequest"]; review?: Review; fetcher: typeof fetch;
   onDismiss: () => void; onRecover: () => void; onDecision: (allow: boolean) => void;
-  onIntent: (input: { owner: string; name: string; description: string; visibility: "private" | "public" }) => Promise<boolean>;
   onAdopt: (access: "read" | "edit", fullName?: string) => Promise<boolean>;
 }) {
+  const currentConnection = !!task && message.githubAction?.kind === "connection" &&
+    (request?.eventId ?? request?.id) === message.githubAction.id && !!request &&
+    request.taskId === task.id && request.status !== "cancelled" && (request.status !== "connected" || request.recoveryRequired);
   return <>
-    {request?.taskId === task.id && <GitHubConnection requested fetcher={fetcher} requestStatus={request.status}
+    {message.githubAction?.status === "failed" && !currentConnection && message.githubAction.detail &&
+      <Disclosure.Root><Disclosure.Trigger>Details</Disclosure.Trigger><Disclosure.Panel>
+        <p>{message.githubAction.detail}</p>
+      </Disclosure.Panel></Disclosure.Root>}
+    {currentConnection && request && task &&
+      <GitHubConnection requested fetcher={fetcher} requestStatus={request.status}
+      requestId={request.id}
+      initialError={message.githubAction?.status === "failed" ? message.githubAction.detail : undefined}
       recoveryRequired={request.recoveryRequired} onDismiss={onDismiss}
       onRecover={task.status === "interrupted" ? onRecover : undefined} />}
-    {review && <section className="github-connection" aria-label="GitHub action approval">
-      <h3>Allow this GitHub action?</h3>
+    {task?.status === "running" && review && review.id === message.githubAction?.id && <section className="github-connection" aria-label="Action approval">
       <pre>{review.detail}</pre>
       <AppButton type="button" variant="outline" onClick={() => onDecision(false)}>Deny</AppButton>
       <AppButton type="button" onClick={() => onDecision(true)}>Allow once</AppButton>
     </section>}
-    {(canSetGitHubIntent(task) || task.githubCreateIntent || task.githubCreatedRepository || task.githubCreatedRepositories?.length) &&
-      <GitHubTaskActions task={task} onIntent={onIntent} onAdopt={onAdopt} />}
+    {task && message.githubAction?.kind === "repository" && message.githubAction.repository &&
+      <GitHubTaskActions task={task} initialSelection={message.githubAction.repository.fullName} onAdopt={onAdopt} />}
+    {!task && message.githubAction?.repository && <a href={message.githubAction.repository.url}
+      target="_blank" rel="noreferrer">View repository</a>}
   </>;
 }
 
-export function GitHubConnection({ fetcher, requested = false, requestStatus, onDismiss, recoveryRequired, onRecover }: {
+export function GitHubConnection({ fetcher, requested = false, requestStatus, onDismiss, recoveryRequired, onRecover, initialError, requestId }: {
   fetcher: typeof fetch; requested?: boolean; requestStatus?: string; onDismiss?: () => void;
   recoveryRequired?: boolean; onRecover?: () => void;
+  initialError?: string;
+  requestId?: string;
 }) {
   const [status, setStatus] = useState<GitHubStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError ?? "");
   const [attempt, setAttempt] = useState<{ attemptId: string; userCode: string; verificationUri: string;
     expiresAt: number; intervalSeconds: number } | null>(null);
   const owner = useRef("");
@@ -52,13 +62,14 @@ export function GitHubConnection({ fetcher, requested = false, requestStatus, on
   const deviceRequest = useCallback(async (path: string, id: string, keepalive = false) => {
     const response = await fetcher(`/api/connections/github/${path}`, {
       method: "POST", headers: { "content-type": "application/json" }, keepalive,
-      body: JSON.stringify({ browserId: owner.current, attemptId: id, ...(path === "start" ? { repositoryConsent: true } : {}) })
+      body: JSON.stringify({ browserId: owner.current, attemptId: id, ...(path === "start" ?
+        { repositoryConsent: true, ...(requestId ? { requestId } : {}) } : {}) })
     });
     const value = await response.json() as { error?: string; status?: string; retryAfterMs?: number;
       attemptId?: string; userCode?: string; verificationUri?: string; expiresAt?: number; intervalSeconds?: number };
     if (!response.ok) throw new Error(value.error ?? "Could not connect GitHub.");
     return value;
-  }, [fetcher]);
+  }, [fetcher, requestId]);
   useEffect(() => {
     mounted.current = true;
     owner.current = crypto.randomUUID();
@@ -157,14 +168,13 @@ export function GitHubConnection({ fetcher, requested = false, requestStatus, on
   };
   return <section className={requested ? "github-connection" : "agent-setup-card panel-section github-connection"}
     aria-label={requested ? "CEO GitHub connection request" : "GitHub integration"}>
-    <h3>GitHub{status?.login ? ` · ${status.login}` : ""}</h3>
-    {status?.status !== "connected" && <p>GitHub will ask for access to your public and private repositories. Task approvals still apply.</p>}
-    <p role="status">{attempt ? "Waiting for GitHub approval…" : busy ? "Connecting GitHub…" :
+    {!requested && <h3>GitHub{status?.login ? ` · ${status.login}` : ""}</h3>}
+    {(!requested || busy || attempt) && <p role="status">{attempt ? "Waiting for GitHub approval…" : busy ? "Connecting…" :
       status?.status === "connected" ? "GitHub connected." : status?.status === "disconnected" ? "GitHub disconnected." :
-      status?.status === "expired" ? "GitHub access expired. Connect again." : "Connect GitHub to continue."}</p>
+      status?.status === "expired" ? "GitHub access expired. Connect again." : "Connect GitHub to continue."}</p>}
     {status?.status === "connected" ? <AppButton type="button" variant="outline" disabled={busy}
       onClick={() => void disconnect()}>Disconnect GitHub</AppButton> :
-      !attempt && !pending.current && <AppButton type="button" disabled={busy || requestStatus === "cancelled"} onClick={() => void connect()}>Connect GitHub</AppButton>}
+      !error && !attempt && !pending.current && <AppButton type="button" disabled={busy || requestStatus === "cancelled"} onClick={() => void connect()}>Connect GitHub</AppButton>}
     {(attempt || pending.current) && <div className="github-connected-account">
       {attempt && <>
         <p>Enter code <strong>{attempt.userCode}</strong> on GitHub.</p>
@@ -173,21 +183,22 @@ export function GitHubConnection({ fetcher, requested = false, requestStatus, on
       <AppButton type="button" variant="ghost" onClick={() => void cancelSignIn()}>Cancel sign-in</AppButton>
     </div>}
     {requested && onDismiss && !busy && !attempt && (requestStatus !== "connected" || recoveryRequired) && requestStatus !== "cancelled" &&
-      <AppButton type="button" variant="ghost" disabled={busy} onClick={onDismiss}>Cancel GitHub request</AppButton>}
+      <AppButton type="button" variant="ghost" disabled={busy} onClick={onDismiss}>Cancel</AppButton>}
     {requestStatus === "cancelled" && <Banner variant="info">Cancelled. Your task will not continue.</Banner>}
     {recoveryRequired && <Banner variant="info">
       This task was interrupted. Review its progress before resuming.
       {status?.status === "connected" && onRecover && requestStatus !== "cancelled" &&
         <AppButton type="button" variant="outline" disabled={busy} onClick={onRecover}>Resume linked task</AppButton>}
     </Banner>}
-    {error && <Banner variant="error" actions={!attempt && !pending.current && <AppButton type="button" variant="outline" disabled={busy}
-      onClick={() => void connect()}>Try again</AppButton>}>{attempt || pending.current ?
-        "Couldn’t connect GitHub. Cancel sign-in, then try again." : "Couldn’t connect GitHub. Try again."}
+    {error && <div role="alert" className="github-connection-error">
+      {!requested && <p>{attempt || pending.current ? "Couldn’t connect. Cancel sign-in, then retry." : "Couldn’t connect. Try again."}</p>}
+      {!attempt && !pending.current && <AppButton type="button" variant="outline" disabled={busy}
+        onClick={() => void connect()}>Try again</AppButton>}
       <Disclosure.Root><Disclosure.Trigger>Details</Disclosure.Trigger><Disclosure.Panel>
         <p>{error}</p><a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer">Manage GitHub access</a>
       </Disclosure.Panel></Disclosure.Root>
-    </Banner>}
-    {!attempt && !busy && <Disclosure.Root><Disclosure.Trigger>Connection details</Disclosure.Trigger><Disclosure.Panel>
+    </div>}
+    {!requested && !attempt && !busy && <Disclosure.Root><Disclosure.Trigger>Connection details</Disclosure.Trigger><Disclosure.Panel>
       <p>{status?.message ?? "Browser consent connects GitHub independently of your model provider."}</p>
       <AppButton type="button" variant="outline" disabled={requestStatus === "cancelled"} onClick={() => void check()}>Check existing connection</AppButton>
       <a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer">Manage GitHub access</a>
@@ -195,22 +206,17 @@ export function GitHubConnection({ fetcher, requested = false, requestStatus, on
   </section>;
 }
 
-export function GitHubTaskActions({ task, onIntent, onAdopt }: {
-  task: AgentTask; onIntent: (input: { owner: string; name: string; description: string; visibility: "private" | "public" }) => Promise<boolean>;
+export function GitHubTaskActions({ task, initialSelection = "", onAdopt }: {
+  task: AgentTask; initialSelection?: string;
   onAdopt: (access: "read" | "edit", fullName?: string) => Promise<boolean>;
 }) {
-  const [owner, setOwner] = useState("");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<"private" | "public">("private");
   const [access, setAccess] = useState<"read" | "edit">("read");
   const [busy, setBusy] = useState(false);
   const outcomes = task.githubCreatedRepositories ?? (task.githubCreatedRepository ? [task.githubCreatedRepository] : []);
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(initialSelection);
   const created = outcomes.find(item => item.fullName === selected) ?? outcomes.at(-1);
   return <section className="github-connection" aria-label="GitHub task actions">
     {created && <>
-      <h3>Repository created</h3>
       {outcomes.length > 1 && <SelectField label="Created repository" value={created.fullName}
         onValueChange={setSelected} options={outcomes.map(item => ({ value: item.fullName, label: item.fullName }))} />}
       <a href={created.url} target="_blank" rel="noopener noreferrer">{created.fullName}</a>
@@ -221,26 +227,5 @@ export function GitHubTaskActions({ task, onIntent, onAdopt }: {
         setBusy(true); void onAdopt(access, created.fullName).finally(() => setBusy(false));
       }}>Add project with {access === "read" ? "Read" : "Edit"} access</AppButton>
     </>}
-    {canSetGitHubIntent(task) && <Disclosure.Root>
-      <Disclosure.Trigger>Repository creation intent</Disclosure.Trigger>
-      <Disclosure.Panel>
-        <p>Authorize these exact details for this task only. Saving does not create a repository or grant project access.</p>
-        <form onSubmit={event => {
-          event.preventDefault(); setBusy(true);
-          void onIntent({ owner, name, description, visibility }).finally(() => setBusy(false));
-        }}>
-          <label>Owner<Input value={owner} onChange={event => setOwner(event.target.value)} required maxLength={39} disabled={busy} /></label>
-          <label>Repository name<Input value={name} onChange={event => setName(event.target.value)} required maxLength={100} disabled={busy} /></label>
-          <label>Description<Input value={description} onChange={event => setDescription(event.target.value)} maxLength={350} disabled={busy} /></label>
-          <SelectField label="Repository visibility" value={visibility} onValueChange={setVisibility} disabled={busy}
-            options={[{ value: "private", label: "Private" }, { value: "public", label: "Public" }]} />
-          <AppButton type="submit" disabled={busy || !!task.githubCreateIntent?.consumed &&
-            task.githubCreateIntent.input.owner.toLowerCase() === owner.toLowerCase() &&
-            task.githubCreateIntent.input.name.toLowerCase() === name.toLowerCase()}>Save exact task intent</AppButton>
-        </form>
-        {task.githubCreateIntent && <p role="status">{task.githubCreateIntent.consumed ? "Intent consumed. Inspect GitHub before any retry." :
-          `Authorized ${task.githubCreateIntent.input.owner}/${task.githubCreateIntent.input.name} (${task.githubCreateIntent.input.visibility}) as ${task.githubCreateIntent.login} for this task only.`}</p>}
-      </Disclosure.Panel>
-    </Disclosure.Root>}
   </section>;
 }

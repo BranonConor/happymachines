@@ -9,7 +9,7 @@ export function visibleConversationMessages(messages: readonly Message[]): Messa
       message.content.startsWith("Trusted-local autonomy enabled") ||
       message.content.startsWith("Trusted-local autoapproval:")) continue;
     if (message.role === "user") legacyReplies = new Set<string>();
-    if (message.role === "assistant" && !message.pending) {
+    if (message.role === "assistant" && !message.pending && !message.githubAction) {
       const key = message.content.normalize("NFKC").replace(/[\u00a0\s]+/g, " ").trim();
       if (!key) continue;
       let replies = legacyReplies;

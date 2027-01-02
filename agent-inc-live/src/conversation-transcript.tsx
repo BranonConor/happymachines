@@ -61,14 +61,14 @@ type Props = {
   onStartTaskRevision?: (taskId: string, requestId: string) => Promise<boolean>;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
-  taskActions?: ReadonlyMap<string, ReactNode>;
+  messageActions?: ReadonlyMap<string, ReactNode>;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
   sessionId, messages, name, artId, characterId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
   onReviewTask, onRunAutomatedReview, onSaveTaskReview, onStartTaskRevision,
   onDismissDelegationProposal, onOpenTeammate, onMessageSeen, chatVisible,
-  taskActions,
+  messageActions,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -118,10 +118,12 @@ export const ConversationTranscript = memo(function ConversationTranscript({
   for (const message of conversationMessages) {
     const previousRun = messageRuns.at(-1);
     const isTaskRequest = message.role !== "assistant" && taskByPrompt.has(message.id);
+    const isAction = !!message.githubAction;
     const previousRunHasTaskRequest = previousRun?.task !== undefined;
     const changedAssistantTask = message.role === "assistant" && previousRun?.role === "assistant" &&
       previousRun.messages.at(-1)?.taskId !== message.taskId;
-    if (previousRun?.role === message.role && !isTaskRequest && !previousRunHasTaskRequest && !changedAssistantTask) previousRun.messages.push(message);
+    if (previousRun?.role === message.role && !isTaskRequest && !previousRunHasTaskRequest && !changedAssistantTask &&
+      !isAction && !previousRun.messages.at(-1)?.githubAction) previousRun.messages.push(message);
     else messageRuns.push({ role: message.role, messages: [message],
       task: isTaskRequest ? taskByPrompt.get(message.id) : undefined });
   }
@@ -145,6 +147,18 @@ export const ConversationTranscript = memo(function ConversationTranscript({
       messageId={run.messages[0].id} scrollAnchor={run.role === "user"}>
       <MessageGroup className="conversation-message-group">
       {run.messages.map((message, index) => {
+        if (message.githubAction && message.githubAction.status !== "pending") return <div key={message.id}
+          className="conversation-action-history" data-action-id={message.githubAction.id}>
+          <Trace className="conversation-trace" aria-label="Action result">
+            <TraceLine status={message.githubAction.status === "failed" ? "error" : undefined}>
+              <TraceIcon>{message.githubAction.status === "completed" ? <CheckIcon /> :
+                message.githubAction.status === "failed" ? <CircleAlertIcon /> : <CircleStopIcon />}</TraceIcon>
+              <TraceTitle>{message.content}</TraceTitle>
+            </TraceLine>
+          </Trace>
+          {onMessageSeen && <SeenMessage sessionId={sessionId} messageId={message.id} visible={!!chatVisible} onSeen={onMessageSeen} />}
+          {messageActions?.get(message.id)}
+        </div>;
         const isTaskAnchor = !!message.taskId && !taskMessageAnchors.has(message.taskId);
         if (isTaskAnchor) taskMessageAnchors.add(message.taskId!);
         const continuesSpeaker = index > 0 || run.role === "assistant" && messageRuns[runIndex - 1]?.role === "assistant";
@@ -176,6 +190,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
           {onMessageSeen && message.role === "assistant" && !message.pending && message.content.trim() !== "" &&
             <SeenMessage sessionId={sessionId} messageId={message.id} visible={!!chatVisible} onSeen={onMessageSeen} />}
           {copiedId === message.id && <span className="sr-only" role="status">Message copied</span>}
+          {messageActions?.get(message.id)}
           </MessageContent>
         </ShadcnMessage>;
       })}
@@ -189,12 +204,6 @@ export const ConversationTranscript = memo(function ConversationTranscript({
         onOpenTeammate={onOpenTeammate}
         onDismissDelegationProposal={onDismissDelegationProposal}
         onRetry={onRetryTask} onReview={onReviewTask} onSaveReview={onSaveTaskReview} onStartRevision={onStartTaskRevision} />}
-      {run.task && taskActions?.get(run.task.id) && <ShadcnMessage className="conversation-message assistant" aria-label={`${name} task actions`}>
-        <div className="conversation-message-author"><span>{name}</span></div>
-        <MessageContent className="conversation-message-content">
-          <Bubble variant="secondary"><BubbleContent>{taskActions.get(run.task.id)}</BubbleContent></Bubble>
-        </MessageContent>
-      </ShadcnMessage>}
       {run === traceAnchorRun && visibleTrace && <LiveActivityTrace step={visibleTrace} />}
       {run === traceAnchorRun && thinkingWithoutMessage && <Trace className="conversation-trace" aria-label="Agent progress">
         <TraceLine className="conversation-thinking-trace" status="running">

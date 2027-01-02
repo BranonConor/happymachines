@@ -2,8 +2,8 @@ import { contractorsFor, ContractorList } from "./contractors";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { CopilotSignIn } from "./copilot-sign-in";
-import { GitHubConnection, GitHubTaskMessage } from "./github-connection";
-import { selectGitHubActionTasks } from "./github-task-actions";
+import { GitHubConnection, GitHubEventMessage } from "./github-connection";
+import { selectGitHubActionMessages } from "./github-task-actions";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
@@ -4838,16 +4838,15 @@ function LiveOffice() {
                       onDismissDelegationProposal={async (taskId, proposalId) =>
                         act("delegation-proposal-dismiss", { taskId, proposalId })}
                       tasks={sdkRoom?.tasks?.filter(task => task.agentId === selectedAgent.id && task.assignmentId === selectedAgent.assignmentId)}
-                      taskActions={new Map(selectGitHubActionTasks(sdkRoom?.tasks ?? [], selectedAgent, sdkRoom?.ceoAgentId)
-                        .map(task => [task.id, <GitHubTaskMessage key={task.id} task={task}
+                      messageActions={new Map(selectGitHubActionMessages(displayedMessages, sdkRoom?.tasks ?? [], selectedAgent)
+                        .map(({ message, task }) => [message.id, <GitHubEventMessage key={message.id} message={message} task={task}
                           fetcher={apiFetch} request={selectedAgent.githubConnectionRequest}
-                          review={task.status === "running" && /github/i.test(selectedAgent.review?.tool ?? "") ? selectedAgent.review : undefined}
+                          review={task?.status === "running" && /github/i.test(selectedAgent.review?.tool ?? "") ? selectedAgent.review : undefined}
                           onDismiss={() => void act("connections/github/dismiss", { agentId: selectedAgent.id })}
                           onRecover={() => void act("connections/github/recover", { agentId: selectedAgent.id,
                             requestId: selectedAgent.githubConnectionRequest!.id })}
                           onDecision={allow => void act("decision", { agentId: selectedAgent.id, id: selectedAgent.review!.id, allow })}
-                          onIntent={input => act("connections/github/intent", { agentId: selectedAgent.id, taskId: task.id, input })}
-                          onAdopt={(access, fullName) => act("connections/github/adopt", { agentId: selectedAgent.id, taskId: task.id, access, fullName })} />]))}
+                          onAdopt={(access, fullName) => task ? act("connections/github/adopt", { agentId: selectedAgent.id, taskId: task.id, access, fullName }) : Promise.resolve(false)} />]))}
                       relatedTasks={sdkRoom?.tasks}
                       relatedMeetings={sdkRoom?.meetings}
                       relatedTaskNames={relatedTaskNames}

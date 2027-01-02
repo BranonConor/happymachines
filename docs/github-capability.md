@@ -131,10 +131,23 @@ only verified secure persistence clears it. Lost responses, malformed responses,
 GitHub errors or a process restart during exchange quarantine that credential
 and require reconnect instead of submitting a possibly consumed token again.
 Disconnect remains authoritative through the exchange and persistence guards.
-Eligible running CEO tasks expose the first exact-intent editor through the
-production task selector, before any saved intent/result. System-authored objective
-retries and team follow-ups anchor actions to their actual task prompt in the
-transcript, just like user-authored tasks; ownership/assignment checks still apply.
+Connection, approval and result actions are durable assistant-message events
+inserted where the harness requests the interaction, not prepended to the task
+prompt. Their stable IDs and position survive status updates and restart.
+Pending actions remain inline controls; completed, cancelled and failed actions
+become compact trace rows. Failed connections retain inline retry and collapsed
+diagnostics. Task/assignment ownership gates controls without deleting history.
+Retries retain previous terminal failure/cancellation rows and append their new
+outcome at its actual position; the active inline control keeps its place while
+consent is pending.
+User and system task prompts use the same event path. No manual creation-intent
+editor or intent-based authorization exists.
+
+The Keychain adapter uses documented `deleteCredential`: `true` means deleted,
+`false` means absent, and rejection blocks consent. Probe failures preserve both
+write/read stage and cleanup failures using bounded, allowlisted error codes;
+raw native exception messages and probe values never enter chat/logs. Generic
+live cleanup failure evidence does not establish the underlying native cause.
 
 The implementation and native bindings are fixture-tested, **not live Keychain,
 OAuth authorization or repository-creation acceptance**. No real authorization or
@@ -171,16 +184,11 @@ claim that it has replaced or authenticated those separate paths.
 GitHub's server-side repository REST endpoint for browser connections (no gh
 installation required), or `gh repo create` for legacy connections, then checks
 the real returned URL, repository identity and
-visibility. Public creation or creation without a standing grant still uses the
-existing scoped decision UI unless a matching structured private creation intent
-was saved by the user. The optional **Repository creation intent** disclosure in
-the existing CEO chat records exact owner/name/description/visibility against the
-active task and connected account. Saving it does not execute anything. A matching
-private creation consumes it durably once without redundant approval; changed
-details/account and public visibility still require the existing scoped decision.
-Read-only tasks cannot save mutation intent. No free-form model text is treated as
-authorization. Unconsumed intent can follow the existing linked retry history;
-consumed intent is not renewed or transferred.
+visibility. Every creation requires the existing scoped Allow once/Deny decision
+showing the exact account/owner/repository/visibility, including private creation
+and existing grants. Read-only tasks refuse mutations. Free-form model text is
+never authorization. Legacy saved creation-intent metadata is discarded during
+recovery and never grants authority or transfers to a retry.
 
 Creation does not adopt a project or grant arbitrary access. Add the repository
 through existing project/access settings and explicitly choose Read/Edit.
@@ -239,7 +247,7 @@ Unified Copilot single-sign-in is therefore unverified and not enabled.
 | --- | --- | --- |
 | 1. Foundation | Independent capability, supported status, isolated account/identity verification, secure-storage refusal | Unified provider entitlement resolution |
 | 2. Chat authorization | Inline transcript card, secure macOS browser/device consent, same-task continuation, cancellation/coalescing, explicit linked restart recovery | Live native/OAuth acceptance; restoration of lost pending-tool invocation |
-| 3. Workflows | Policy-mediated gh operations, private creation/ledger, exact user task intent, explicit verified CEO-only adoption | Real end-to-end development workflow; fully automatic user-intent capture/adoption |
+| 3. Workflows | Policy-mediated operations, scoped creation/ledger, explicit verified CEO-only adoption | Real end-to-end development workflow; automatic adoption |
 | 4. Copilot onboarding | Official/versioned compatibility findings; existing gates preserved | Verified single-sign-in |
 | 5. Campus | Existing real tool trace and permission state, no scene dependency or scene edits | Additional shipping/behavior mappings |
 | 6. Hardening | Local disconnect persistence, account isolation, errors, tests and management UI | Actual native-worker and recovery acceptance |
@@ -249,7 +257,7 @@ Unified Copilot single-sign-in is therefore unverified and not enabled.
 | A. Existing GitHub auth | Secure status/cache/profile tests | Only opt-in supported status and read-only identity check; no private-repo task |
 | B. New connection | App-scoped native-store/device lifecycle fixtures, inline transcript actions and original-tool continuation | No live Keychain or OAuth sign-in performed; macOS-only backend |
 | C. Copilot single sign-in | Existing provider gates retained | Not verified/enabled |
-| D. Repository creation | Validation, approval/structured intent, URL/identity, conflict/timeout, durable no-retry, explicit Read adoption | No external repository created |
+| D. Repository creation | Validation, scoped approval, URL/identity, conflict/timeout, durable no-retry, explicit Read adoption | No external repository created |
 | E. Autonomous PR workflow | CLI policy and exact-worktree guard | No live branch/push/PR workflow run |
 | F. Native subagents | Shared parent callback/duplicate requests | Provider-native inheritance not live verified |
 | G. Provider switch | Capability independent of provider credentials | No live model-provider switch |
@@ -268,7 +276,7 @@ npm run build
 The browser test uses only Playwright's headless shell, synthetic routes and
 desktop/mobile viewports; it never accesses a live authenticated page.
 The initial snapshot's focused feature suite passed 26 tests; the follow-up's
-focused suite passed 33, including restart, exact-intent, failed persistence and explicit adoption.
+focused suite passed 33 at that historical candidate, including restart, the then-present intent feature, failed persistence and explicit adoption.
 A wider authentication,
 provider-runtime, repository and CEO server regression selection passed 110.
 The combined approved-OAuth-default and review-fix selection passed 54 tests.
@@ -277,7 +285,7 @@ focused tests, typecheck and build. A single authoritative auth-evidence classif
 is shared across common refresh and post-operation checks; missing/null/unknown
 fields do not establish revocation. Room-only historical outcomes are validated
 and merged with private per-mutation results, never replaced. Bounded collection
-validation also runs on room deserialization. Chat adoption and creation intent
+validation also runs on room deserialization. Chat adoption and scoped creation approval
 are independent surfaces, so a new exact target remains authorable after creation.
 Review reproductions cover approval/disconnect persistence, operation failures
 with valid/revoked/unavailable auth evidence, and room-save failure followed by

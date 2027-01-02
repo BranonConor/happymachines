@@ -60,8 +60,8 @@ fail explicitly rather than storing tokens in plaintext. An existing-keyring CLI
 check remains available under Connection details. Git cloning/publishing retain
 their separate authentication and exact-worktree policy.
 Interrupted GitHub requests offer explicit linked task recovery after connection;
-they do not replay a lost tool automatically. CEO chat also supports optional exact
-repository-creation intent and a separate verified Read/Edit adoption action.
+they do not replay a lost tool automatically. Every repository creation requires
+exact scoped approval; verified results have a separate Read/Edit adoption action.
 
 ## Run the office
 

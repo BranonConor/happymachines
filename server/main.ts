@@ -616,18 +616,31 @@ const server = createServer(async (request, response) => {
           typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.attemptId)) throw new Error("Invalid GitHub sign-in attempt.");
         if (url.pathname.endsWith("/start")) {
           if (body.repositoryConsent !== true) throw new Error("Approve GitHub repository permission before connecting.");
-          return json(response, 200, await githubRepositorySignIn.start(body.browserId, body.attemptId));
+          if (body.requestId !== undefined) {
+            if (typeof body.requestId !== "string") throw new Error("Choose the current connection request.");
+            await room.beginGitHubConnection(body.requestId, body.attemptId);
+          }
+          try { return json(response, 200, await githubRepositorySignIn.start(body.browserId, body.attemptId)); }
+          catch (error) {
+            await room.completeGitHubConnection(false, connectionStore.outputRedactor.finish(error instanceof Error ? error.message : "Could not connect."));
+            throw error;
+          }
         }
         const outcome = url.pathname.endsWith("/cancel") ? await githubRepositorySignIn.cancel(body.browserId, body.attemptId) :
           await githubRepositorySignIn.poll(body.browserId, body.attemptId);
         if (outcome.status === "completed") {
           const status = await githubActions.check(false, true);
-          if (status.status !== "connected") return json(response, 200, { status: "failed", error: status.message });
+          if (status.status !== "connected") {
+            await room.completeGitHubConnection(false, status.message);
+            return json(response, 200, { status: "failed", error: status.message });
+          }
           await room.completeGitHubConnection(true, "GitHub connected. Continue the original task within its existing permissions.");
         }
+        if (outcome.status === "failed") await room.completeGitHubConnection(false, outcome.error ?? "Could not connect.");
+        if (outcome.status === "cancelled") await room.cancelGitHubAttempt(body.attemptId);
         return json(response, 200, outcome);
       }
-      if (request.method === "POST" && ["/api/connections/github/recover", "/api/connections/github/intent",
+      if (request.method === "POST" && ["/api/connections/github/recover",
         "/api/connections/github/adopt"].includes(url.pathname)) {
         const body = await payload(request);
         if (typeof body.agentId !== "string") throw new Error("Choose the CEO.");
@@ -636,8 +649,7 @@ const server = createServer(async (request, response) => {
           await room.recoverGitHubTask(body.agentId, body.requestId);
         } else {
           if (typeof body.taskId !== "string") throw new Error("Choose the original task.");
-          if (url.pathname.endsWith("/intent")) await room.setGitHubCreateIntent(body.agentId, body.taskId, body.input);
-          else {
+          {
             if (body.access !== "read" && body.access !== "edit") throw new Error("Choose Read or Edit access.");
             if (body.fullName !== undefined && typeof body.fullName !== "string") throw new Error("Choose a created repository.");
             await room.adoptGitHubRepository(body.agentId, body.taskId, body.access, body.fullName);

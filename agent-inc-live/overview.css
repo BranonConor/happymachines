@@ -156,6 +156,8 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
 }
 .copilot-device-signin { display: grid; justify-items: start; gap: 12px; min-width: 0; }
 .github-connection { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.conversation-action-history { display: grid; gap: 8px; min-width: 0; }
+.github-connection-error { display: grid; gap: 8px; min-width: 0; }
 .github-connection h3, .github-connection p { margin: 0; }
 .github-connection h3 { font-size: 1rem; font-weight: 600; }
 .github-connection pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
