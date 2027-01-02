@@ -158,6 +158,7 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
 .github-connection { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
 .github-connection h3, .github-connection p { margin: 0; }
 .github-connection h3 { font-size: 1rem; font-weight: 600; }
+.github-connection pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .live-shell .github-connection button { min-height: 44px; }
 .github-connection a { text-decoration: underline; text-underline-offset: 3px; }
 .github-connection a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }

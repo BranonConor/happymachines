@@ -2,7 +2,7 @@ import { contractorsFor, ContractorList } from "./contractors";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { CopilotSignIn } from "./copilot-sign-in";
-import { GitHubConnection, GitHubTaskActions } from "./github-connection";
+import { GitHubConnection, GitHubTaskMessage } from "./github-connection";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
@@ -4837,6 +4837,20 @@ function LiveOffice() {
                       onDismissDelegationProposal={async (taskId, proposalId) =>
                         act("delegation-proposal-dismiss", { taskId, proposalId })}
                       tasks={sdkRoom?.tasks?.filter(task => task.assignmentId === selectedAgent.assignmentId)}
+                      taskActions={new Map((sdkRoom?.tasks ?? []).filter(task => task.agentId === selectedAgent.id &&
+                        task.assignmentId === selectedAgent.assignmentId &&
+                        !selectedAgent.archived && (task.id === selectedAgent.githubConnectionRequest?.taskId ||
+                          task.githubCreateIntent || task.githubCreatedRepository || task.githubCreatedRepositories?.length ||
+                          task.status === "running" && /github/i.test(selectedAgent.review?.tool ?? "")))
+                        .map(task => [task.id, <GitHubTaskMessage key={task.id} task={task}
+                          fetcher={apiFetch} request={selectedAgent.githubConnectionRequest}
+                          review={task.status === "running" && /github/i.test(selectedAgent.review?.tool ?? "") ? selectedAgent.review : undefined}
+                          onDismiss={() => void act("connections/github/dismiss", { agentId: selectedAgent.id })}
+                          onRecover={() => void act("connections/github/recover", { agentId: selectedAgent.id,
+                            requestId: selectedAgent.githubConnectionRequest!.id })}
+                          onDecision={allow => void act("decision", { agentId: selectedAgent.id, id: selectedAgent.review!.id, allow })}
+                          onIntent={input => act("connections/github/intent", { agentId: selectedAgent.id, taskId: task.id, input })}
+                          onAdopt={(access, fullName) => act("connections/github/adopt", { agentId: selectedAgent.id, taskId: task.id, access, fullName })} />]))}
                       relatedTasks={sdkRoom?.tasks}
                       relatedMeetings={sdkRoom?.meetings}
                       relatedTaskNames={relatedTaskNames}
@@ -5003,23 +5017,7 @@ function LiveOffice() {
                 selectedAgent.sessionStartup === "failed" ? "Retry setup" : "Retry agent connection"}
             </AppButton>
           </Alert>}
-          {selectedAgent?.githubConnectionRequest && !selectedAgent.archived && !settingsOpen && !setupOpen &&
-            <GitHubConnection requested requestStatus={selectedAgent.githubConnectionRequest.status} fetcher={apiFetch}
-              recoveryRequired={selectedAgent.githubConnectionRequest.recoveryRequired}
-              onRecover={sdkRoom?.tasks?.some(task => task.id === selectedAgent.githubConnectionRequest!.taskId &&
-                task.status === "interrupted") ? () => void act("connections/github/recover", { agentId: selectedAgent.id,
-                requestId: selectedAgent.githubConnectionRequest!.id }) : undefined}
-              onDismiss={() => void act("connections/github/dismiss", { agentId: selectedAgent.id })} />}
-          {selectedAgent && selectedAgent.id === sdkRoom?.ceoAgentId && !selectedAgent.archived && !settingsOpen && !setupOpen &&
-            (() => {
-              const task = [...(sdkRoom.tasks ?? [])].reverse().find(item => item.agentId === selectedAgent.id &&
-                item.assignmentId === selectedAgent.assignmentId &&
-                (item.githubCreatedRepository || item.status === "running" && item.repositoryAccess !== "read"));
-              return task ? <GitHubTaskActions key={task.id} task={task}
-                onIntent={input => act("connections/github/intent", { agentId: selectedAgent.id, taskId: task.id, input })}
-                onAdopt={(access, fullName) => act("connections/github/adopt", { agentId: selectedAgent.id, taskId: task.id, access, fullName })} /> : null;
-            })()}
-          {selectedAgent?.review && !selectedAgent.archived && <Alert variant="destructive" className="permission-card"
+          {selectedAgent?.review && !/github/i.test(selectedAgent.review.tool) && !selectedAgent.archived && <Alert variant="destructive" className="permission-card"
             aria-label={`Tool permission request for ${selectedActor?.name ?? "agent"}`}>
             <AlertTitle>{selectedActor?.name} · permission needed · {selectedAgent.review.kind}</AlertTitle>
             <AlertDescription>Review the complete request before allowing this tool once.</AlertDescription>

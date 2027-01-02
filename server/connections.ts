@@ -25,10 +25,12 @@ export type CopilotCredential = { id: string; provider: "copilot"; clientId: str
   name?: string; accessToken: string; refreshToken: string; expiresAt: number; refreshExpiresAt: number;
   updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
 type CopilotRegistration = { id: string; clientId: string; subject: string; login: string; name?: string };
+export type GitHubOAuthRegistration = { reference: string; clientId: string; subject: string; login: string };
 type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; registrations?: ChatGPTRegistration[];
   githubMutations?: string[];
   githubCreationResults?: Record<string, { fullName: string; url: string; visibility: "private" | "public" }>;
   githubCapability?: { disabled: boolean; login?: string };
+  githubOAuth?: GitHubOAuthRegistration;
   claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[]; copilotRegistrations?: CopilotRegistration[] };
 type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[] };
 export type PublicConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number; planUsage: boolean;
@@ -224,6 +226,16 @@ export class ConnectionStore {
   }
   gitHubCapability(): { disabled: boolean; login?: string } {
     return { ...this.data.githubCapability ?? { disabled: false } };
+  }
+  gitHubOAuth(): GitHubOAuthRegistration | undefined {
+    return this.data.githubOAuth ? { ...this.data.githubOAuth } : undefined;
+  }
+  async saveGitHubOAuth(registration: GitHubOAuthRegistration | undefined, guard: () => void = () => {}): Promise<void> {
+    await this.mutate(current => {
+      guard();
+      return { snapshot: { ...current, githubOAuth: registration,
+        ...(registration ? { githubCapability: { disabled: false, login: registration.login } } : {}) }, result: undefined };
+    });
   }
   gitHubCreationResult(reference: string): { fullName: string; url: string; visibility: "private" | "public" } | undefined {
     const result = this.data.githubCreationResults?.[reference];

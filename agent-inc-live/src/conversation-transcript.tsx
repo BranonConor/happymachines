@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { AgentPlanStep, AgentTask, AgentTaskEventType, AgentTraceStep, Meeting, Message } from "../../server/types";
 import type { ModelProfile } from "../../server/providers";
 import { taskHasReviewableChanges, taskReviewHasLaterCodeChanges, taskVerificationSequence, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
@@ -61,12 +61,14 @@ type Props = {
   onStartTaskRevision?: (taskId: string, requestId: string) => Promise<boolean>;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
+  taskActions?: ReadonlyMap<string, ReactNode>;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
   sessionId, messages, name, artId, characterId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
   onReviewTask, onRunAutomatedReview, onSaveTaskReview, onStartTaskRevision,
   onDismissDelegationProposal, onOpenTeammate, onMessageSeen, chatVisible,
+  taskActions,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -187,6 +189,12 @@ export const ConversationTranscript = memo(function ConversationTranscript({
         onOpenTeammate={onOpenTeammate}
         onDismissDelegationProposal={onDismissDelegationProposal}
         onRetry={onRetryTask} onReview={onReviewTask} onSaveReview={onSaveTaskReview} onStartRevision={onStartTaskRevision} />}
+      {run.task && taskActions?.get(run.task.id) && <ShadcnMessage className="conversation-message assistant" aria-label={`${name} task actions`}>
+        <div className="conversation-message-author"><span>{name}</span></div>
+        <MessageContent className="conversation-message-content">
+          <Bubble variant="secondary"><BubbleContent>{taskActions.get(run.task.id)}</BubbleContent></Bubble>
+        </MessageContent>
+      </ShadcnMessage>}
       {run === traceAnchorRun && visibleTrace && <LiveActivityTrace step={visibleTrace} />}
       {run === traceAnchorRun && thinkingWithoutMessage && <Trace className="conversation-trace" aria-label="Agent progress">
         <TraceLine className="conversation-thinking-trace" status="running">

@@ -47,14 +47,15 @@ required to start it. Existing offices can also configure BYOM profiles, whose
 endpoints must support the model's streaming and tool calls. The existing
 Claude Code profile uses Anthropic's Agent SDK and a `claude setup-token`, but
 its presence does not establish approval for third-party subscription use.
-For private GitHub repositories
-and authenticated merged-PR verification, sign in separately with `gh auth login`.
 The provider-independent [GitHub capability](github-capability.md) appears in
-CEO chat and agent settings. It accepts only a verified keyring-backed CLI
-account, keeps GitHub access separate from model login, and does not silently
-grant project access. The current draft uses a supported terminal-login fallback
-when secure authentication is missing; single-click browser login is not yet
-enabled.
+CEO transcript messages and agent settings. On macOS, **Connect GitHub** starts
+GitHub's browser/device consent after verifying app-owned Keychain storage.
+It requests public/private repository permission separately from model login;
+task approvals and project grants still apply. No terminal setup or gh installation
+is needed for browser connection or repository creation. Other platforms currently
+fail explicitly rather than storing tokens in plaintext. An existing-keyring CLI
+check remains available under Connection details. Git cloning/publishing retain
+their separate authentication and exact-worktree policy.
 Interrupted GitHub requests offer explicit linked task recovery after connection;
 they do not replay a lost tool automatically. CEO chat also supports optional exact
 repository-creation intent and a separate verified Read/Edit adoption action.

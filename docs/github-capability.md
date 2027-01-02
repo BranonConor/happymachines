@@ -1,4 +1,4 @@
-# GitHub capability: secure CLI foundation
+# GitHub capability: browser consent and scoped actions
 
 This stacked draft adds a provider-independent GitHub capability to the existing
 CEO conversation and agent settings. It is an incremental foundation, **not**
@@ -14,11 +14,17 @@ through the SDK or in-process MCP. Native worker observations are presentation
 records, not independently configured agents or security principals.
 
 Provider credentials remain in the existing private `ConnectionStore`.
-The GitHub capability records only connection identity, the local disconnect
-choice and mutation fingerprints there. **It does not store a GitHub token.**
+The GitHub capability records connection identity, an app-owned Keychain reference,
+the local disconnect choice and mutation fingerprints there. **JSON never stores
+a repository OAuth token.** Repository credentials use the documented
+`@napi-rs/keyring` 2.1.3 `AsyncEntry` API under the service
+`com.happymachines.github-repositories`, keyed by this store's host identity.
+This is separate from gh's private entries and from model-provider credentials.
 Switching providers does not remove this capability.
 
-The capability uses supported `gh auth status` JSON, explicitly projecting only
+Browser connections verify `/user`, the immutable account ID, and GitHub's
+`X-OAuth-Scopes` evidence before accepting repository access. The legacy
+existing-keyring check uses supported `gh auth status` JSON, explicitly projecting only
 `login`, `active`, `state` and `tokenSource`. It accepts an unambiguous successful
 account only when the CLI reports **keyring** storage. It then creates an
 owner-only `GH_CONFIG_DIR` containing identity metadata, not credentials, and
@@ -30,18 +36,28 @@ explicit reconnect.
 The subprocess environment is constructed from an allowlist, not copied from
 the provider process. It does not inherit `GH_TOKEN`, `GITHUB_TOKEN`, provider
 keys, SSH agents, proxy credentials, shell initialization or Node hooks.
-HappyMachines never invokes `gh auth token`, reads the personal gh configuration
-or accesses a keychain directly. The CLI itself uses its supported keyring lookup.
-This is a mediated server tool, not token injection into agent shells or MCP.
+HappyMachines never invokes `gh auth token` or reads personal gh configuration or
+another application's Keychain items. Legacy CLI connections let gh use its
+supported keyring lookup. For app-owned browser connections, supported mediated
+gh commands receive `GH_TOKEN` only in their server-owned `execFile` environment.
+It is never inherited by an agent shell, provider runtime, employee or MCP.
+Known Homebrew installation paths are included in CLI discovery even with an
+isolated server PATH; discovery inspects executables, not credentials.
 
 Disconnect disables future capability operations and persists across restart.
 Internal pre-mutation identity checks never reconnect or clear that choice;
-only the explicit connection-check action can do so. Failed repository/issue
+only explicit browser consent or the existing-connection check can do so. Failed repository/issue
 operations are not evidence of expired authentication: only authoritative
 projected auth status can expire it. A failed status probe preserves the current
 connection and surfaces the inability to recheck alongside the operation error.
 It does **not** run `gh auth logout`, revoke shared tokens, change other apps or
-disconnect the model provider. A mutation already dispatched may finish; its
+disconnect the model provider. App-owned OAuth credentials are deleted on
+disconnect. Remote token revocation is attempted only when a configured client
+secret supports GitHub's documented token-revocation endpoint. With the supplied
+public client ID alone, remote revocation requires the user to visit
+[GitHub Settings → Applications](https://github.com/settings/applications).
+Local disable remains durable if Keychain deletion fails; the error requires
+unlocking Keychain and repeating disconnect. A mutation already dispatched may finish; its
 outcome must be checked.
 
 ## Contextual connection and continuation
@@ -52,15 +68,20 @@ credentials or executable inputs and does not start login.
 
 An already-connected CLI account returns immediately. Otherwise the original
 runtime tool waits, with a five-minute bound, while the existing chat displays
-**Connect GitHub**. Concurrent requests share the same card. A successful
+**Connect GitHub** inside the original task's transcript message. Concurrent requests share the same card. A successful
 server-side check completes the waiting tool in the same original task; it does
 not restart a model session or replay the user's prompt. Cancellation, task stop,
 shutdown and changed assignment/session prevent continuation.
 
-In this draft, a missing account uses an explicit supported fallback: authenticate
-from the **server's terminal** with the OS keyring enabled, then choose
-**Check authorization and resume** in chat. The app refuses plaintext or
-environment-backed authentication rather than silently accepting it.
+The inline action starts browser/device consent after a user-initiated
+write/read/delete probe of one random app-owned Keychain test item. It requests
+`repo read:user offline_access` from the approved app. GitHub's OAuth `repo` scope
+is broad public/private repository authorization, not a per-repository grant;
+the inline consent copy states this and existing task policy still gates actions.
+The device code and GitHub link are the only authorization values sent to the
+browser. Tokens stay server-side. Pending, cancellation, failure and retry stay
+in the same transcript; technical details are collapsed. No toast or modal takes
+over the conversation. An existing-keyring check remains under Connection details.
 
 After server restart, process-local waiters do not exist. Saved requests are
 marked interrupted; use existing task recovery after reviewing progress.
@@ -77,7 +98,7 @@ is refused. Connecting alone never replays the original prompt. Inspect progress
 and any external mutation before choosing recovery. Durable mutation reservations
 remain in force across the new attempt.
 
-## Why single-click login is not enabled yet
+## Secure browser storage and current limits
 
 The installed GitHub CLI is **2.98.0**. Its versioned source confirms that
 `AuthConfig.Login` tries `keyring.Set`, but writes `oauth_token` into configuration
@@ -88,14 +109,26 @@ the later credential write cannot fail. Passing an app-issued device token to
 storage. Writing into gh's private keyring service directly would introduce an
 unsupported credential-sharing mechanism.
 
-Therefore this draft does not start device authorization, acquire a token or
-fabricate a client secret. The supplied public OAuth App ID
-`Ov23ctqiw5rENStSkhey` is now the approved default for the separate Copilot
-onboarding configuration, merged from parent `ca5c7fe`. That configuration
-does not authorize the GitHub capability or imply Copilot entitlement. It is
-not reused for a competing auth store. A future supported
-secure-write-only CLI/broker can replace the terminal fallback without changing
-the structured request/continuation contract.
+The browser path never invokes gh login or writes its configuration. It uses
+the supplied public OAuth App ID `Ov23ctqiw5rENStSkhey`, independently of the
+separate Copilot `read:user offline_access` flow and entitlement checks. No client
+secret is fabricated. Empty/invalid OAuth configuration disables consent.
+
+The native adapter currently supports **macOS only** and fails explicitly
+elsewhere, or when the native package/Keychain is unavailable. No plaintext
+fallback exists. The availability probe runs only on a user action, never startup.
+Failed token writes/readbacks/metadata commits discard the credential and surface
+cleanup/revocation instructions. Expiring tokens rotate in the same Keychain slot;
+failed post-exchange rotation durably disables further refresh instead of blindly
+retrying a consumed refresh token. Attempts are bounded, paced and cleared on
+cancellation, expiry, disconnect and shutdown. A native Keychain operation already
+started cannot be forcibly cancelled by this library; dismiss any OS permission
+prompt to complete cancellation. Post-operation guards prevent late authorization.
+
+The implementation and native bindings are fixture-tested, **not live Keychain,
+OAuth authorization or repository-creation acceptance**. No real authorization or
+external mutation was performed by the coding agent. GitHub device consent still
+requires entering GitHub's code; it is not an automatic authorization bypass.
 
 Sources:
 
@@ -103,6 +136,8 @@ Sources:
 - [GitHub CLI status manual](https://cli.github.com/manual/gh_auth_status)
 - [gh 2.98.0 login flags and flow](https://github.com/cli/cli/blob/v2.98.0/pkg/cmd/auth/login/login.go)
 - [gh 2.98.0 secure storage and account resolution](https://github.com/cli/cli/blob/v2.98.0/internal/config/config.go)
+- [Documented native Keychain API and error semantics](https://github.com/Brooooooklyn/keyring-node)
+- [GitHub OAuth device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
 
 ## Routine operations and authorization
 
@@ -122,7 +157,9 @@ claim that it has replaced or authenticated those separate paths.
 
 `create_github_repository` validates owner, name, description and visibility
 (private by default), binds the action to the connected account, invokes
-`gh repo create`, then checks the real returned URL, repository identity and
+GitHub's server-side repository REST endpoint for browser connections (no gh
+installation required), or `gh repo create` for legacy connections, then checks
+the real returned URL, repository identity and
 visibility. Public creation or creation without a standing grant still uses the
 existing scoped decision UI unless a matching structured private creation intent
 was saved by the user. The optional **Repository creation intent** disclosure in
@@ -143,6 +180,10 @@ then records the selected CEO's persona policy. It does not clone, prepare a
 worktree, grant employees access or loosen the current task's Read restriction.
 If discovery fails, no access is granted; a catalog-only entry can remain if the
 assignment changes between catalog adoption and access assignment.
+Private adoption metadata is read through the connected app account in the
+existing repository-discovery service. This does not authorize git cloning,
+pushes or arbitrary agent shell authentication; those retain their existing
+execution/publishing boundaries.
 Creation and non-idempotent create/comment attempts are durably reserved before
 dispatch and never automatically retried. Timeouts, conflicts or unexpected
 metadata require checking GitHub. Reservations are conservative across restart,
@@ -186,7 +227,7 @@ Unified Copilot single-sign-in is therefore unverified and not enabled.
 | Area | Implemented evidence | Remaining |
 | --- | --- | --- |
 | 1. Foundation | Independent capability, supported status, isolated account/identity verification, secure-storage refusal | Unified provider entitlement resolution |
-| 2. Chat authorization | Structured card, same-task in-process continuation, cancellation/coalescing, explicit idempotent linked restart recovery | Single-click secure browser/device login; restoration of lost pending-tool invocation |
+| 2. Chat authorization | Inline transcript card, secure macOS browser/device consent, same-task continuation, cancellation/coalescing, explicit linked restart recovery | Live native/OAuth acceptance; restoration of lost pending-tool invocation |
 | 3. Workflows | Policy-mediated gh operations, private creation/ledger, exact user task intent, explicit verified CEO-only adoption | Real end-to-end development workflow; fully automatic user-intent capture/adoption |
 | 4. Copilot onboarding | Official/versioned compatibility findings; existing gates preserved | Verified single-sign-in |
 | 5. Campus | Existing real tool trace and permission state, no scene dependency or scene edits | Additional shipping/behavior mappings |
@@ -195,7 +236,7 @@ Unified Copilot single-sign-in is therefore unverified and not enabled.
 | Scenario | Synthetic evidence | Actual acceptance |
 | --- | --- | --- |
 | A. Existing GitHub auth | Secure status/cache/profile tests | Only opt-in supported status and read-only identity check; no private-repo task |
-| B. New connection | Card and original-tool continuation | Blocked on secure single-click login |
+| B. New connection | App-scoped native-store/device lifecycle fixtures, inline transcript actions and original-tool continuation | No live Keychain or OAuth sign-in performed; macOS-only backend |
 | C. Copilot single sign-in | Existing provider gates retained | Not verified/enabled |
 | D. Repository creation | Validation, approval/structured intent, URL/identity, conflict/timeout, durable no-retry, explicit Read adoption | No external repository created |
 | E. Autonomous PR workflow | CLI policy and exact-worktree guard | No live branch/push/PR workflow run |
@@ -208,7 +249,7 @@ Unified Copilot single-sign-in is therefore unverified and not enabled.
 Focused verification:
 
 ```sh
-npm test -- tests/github-actions.test.ts tests/github-capability-room.test.ts tests/github-provider-contract.test.ts tests/github-connection-ui.test.tsx
+npm test -- tests/github-actions.test.ts tests/github-oauth.test.ts tests/github-capability-room.test.ts tests/github-provider-contract.test.ts tests/github-connection-ui.test.tsx tests/copilot-auth.test.ts
 npm run typecheck
 npm run build
 ```

@@ -14,6 +14,8 @@ import { TaskCheckRunner } from "./task-checks.js";
 import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { GitHubActions } from "./github-actions.js";
+import { GitHubRepositorySignIn } from "./github-oauth.js";
+import { GitHubKeychain } from "./github-keychain.js";
 import { providerCredentialLiterals } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
 import { CopilotSignIn, copilotOAuthConfiguration, copilotRuntimeEnvironment } from "./copilot-auth.js";
@@ -82,7 +84,8 @@ process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
 const connectionStore = await openPrivateConnectionStore(resolve(root, "../.local"), args.includes("--migrate-provider-store"));
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
-const githubActions = new GitHubActions(connectionStore, workspace);
+const githubRepositorySignIn = new GitHubRepositorySignIn(connectionStore, new GitHubKeychain(), copilotOAuthConfiguration());
+const githubActions = new GitHubActions(connectionStore, workspace, undefined, Date.now, githubRepositorySignIn);
 const copilotSignIn = new CopilotSignIn(connectionStore, copilotOAuthConfiguration());
 const copilotRuntimeRoot = resolve(root, "../.local/copilot-accounts");
 const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
@@ -108,7 +111,8 @@ const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getCl
     tokenForProfile: profile => profile.engine === "github-copilot" && profile.connectionId
       ? copilotSignIn.accessToken(profile.connectionId) : Promise.resolve(undefined)
   }, connectionStore.credentialDirectory);
-const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
+const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."),
+  fullName => githubRepositorySignIn.repositoryMetadata(fullName));
 const statePath = resolve(value("--state") ?? resolve(root, "../.local/happymachines-dev-state.json"));
 const removedRuntimeHomes = await cleanAbandonedPrivateRuntimeHomes();
 if (removedRuntimeHomes) console.log(`Cleaned up ${removedRuntimeHomes} abandoned private check/preview ${removedRuntimeHomes === 1 ? "folder" : "folders"}.`);
@@ -605,6 +609,24 @@ const server = createServer(async (request, response) => {
         return json(response, 200, room.state);
       }
       if (url.pathname === "/api/connections/github/status" && request.method === "GET") return json(response, 200, githubActions.status());
+      if (request.method === "POST" && ["/api/connections/github/start", "/api/connections/github/poll",
+        "/api/connections/github/cancel"].includes(url.pathname)) {
+        const body = await payload(request);
+        if (typeof body.browserId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.browserId) ||
+          typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.attemptId)) throw new Error("Invalid GitHub sign-in attempt.");
+        if (url.pathname.endsWith("/start")) {
+          if (body.repositoryConsent !== true) throw new Error("Approve GitHub repository permission before connecting.");
+          return json(response, 200, await githubRepositorySignIn.start(body.browserId, body.attemptId));
+        }
+        const outcome = url.pathname.endsWith("/cancel") ? await githubRepositorySignIn.cancel(body.browserId, body.attemptId) :
+          await githubRepositorySignIn.poll(body.browserId, body.attemptId);
+        if (outcome.status === "completed") {
+          const status = await githubActions.check(false, true);
+          if (status.status !== "connected") return json(response, 200, { status: "failed", error: status.message });
+          await room.completeGitHubConnection(true, "GitHub connected. Continue the original task within its existing permissions.");
+        }
+        return json(response, 200, outcome);
+      }
       if (request.method === "POST" && ["/api/connections/github/recover", "/api/connections/github/intent",
         "/api/connections/github/adopt"].includes(url.pathname)) {
         const body = await payload(request);
@@ -1145,6 +1167,12 @@ function shutdown(): Promise<void> {
 async function closeServerResources(): Promise<void> {
   if (server.listening) server.close();
   for (const stream of eventStreams) stream.end();
+  try {
+    await githubRepositorySignIn.close();
+  } catch {
+    console.error("Could not finish GitHub sign-in cleanup. Review GitHub Settings before reconnecting.");
+    process.exitCode = 1;
+  }
   try {
     await taskChecks.stopAll();
   } catch (error) {

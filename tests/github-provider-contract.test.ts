@@ -26,7 +26,9 @@ test("all provider transports wire capability tools without token injection or e
   for (const name of ["request_github_connection", "create_github_repository", "run_github"]) assert.ok(claude.includes(`tool("${name}"`));
   assert.ok(claude.includes("timeout: options.githubAction ? 310_000 : 30_000"),
     "CEO MCP timeout must accommodate the bounded five-minute user authorization wait");
-  assert.ok(!broker.includes("GH_TOKEN:"));
+  assert.ok(broker.includes("...(accessToken ? { GH_TOKEN: accessToken } : {})"),
+    "app token is scoped to the mediated server command, not inherited by a provider");
+  assert.ok(!sdk.includes("GH_TOKEN:") && !claude.includes("GH_TOKEN:"));
   assert.ok(!broker.includes("GITHUB_TOKEN:"));
   assert.ok(!broker.includes('"auth", "login"'));
   assert.ok(!broker.includes('"auth", "token"'));

@@ -6,6 +6,8 @@ import { chmod, lstat, mkdir, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { ConnectionStore } from "./connections.js";
 import { parseRepoHint, canonicalGitHubUrl } from "./github-repositories.js";
+import { GitHubIdentityError, type GitHubRepositorySignIn } from "./github-oauth.js";
+import { githubCliSearchPath } from "./github-cli.js";
 
 const exec = promisify(execFile);
 export function githubAuthEvidence(value: unknown, expectedLogin?: string): "valid" | "invalid" | "unknown" {
@@ -31,9 +33,10 @@ export type GitHubRunInput = { repository?: string; args: string[] };
 export type GitHubAuthorization = { repository?: string; write: boolean; highImpact: boolean; detail: string };
 export type GitHubRunner = (args: string[], cwd: string, profile?: string) => Promise<string>;
 
-/** Only supported gh status/commands see the system keyring. No token is extracted or exported. */
+/** An allowlisted environment for mediated server commands, never agent runtimes. */
 export function githubCliEnvironment(home: string, path: string): NodeJS.ProcessEnv {
-  return { HOME: home, PATH: path, GH_HOST: "github.com", GH_PROMPT_DISABLED: "1", GH_PAGER: "cat",
+  return { HOME: home, PATH: githubCliSearchPath(path),
+    GH_HOST: "github.com", GH_PROMPT_DISABLED: "1", GH_PAGER: "cat",
     GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_COUNT: "0", GIT_CONFIG_PARAMETERS: "", GIT_TEMPLATE_DIR: "/dev/null", LANG: "en_US.UTF-8" };
 }
@@ -113,18 +116,28 @@ export class GitHubActions {
   private boundLogin?: string;
   private profile?: string;
   private operations = new Map<string, "in-flight" | "uncertain" | "created">();
-  constructor(private store: ConnectionStore, private cwd: string, private run: GitHubRunner = async (args, cwd, profile) => {
+  private run: GitHubRunner;
+  constructor(private store: ConnectionStore, private cwd: string, run?: GitHubRunner,
+    private now = Date.now, private readonly repositorySignIn?: GitHubRepositorySignIn) {
+    this.run = run ?? (async (args, cwd, profile) => {
     try {
+      const authorizationEpoch = this.repositorySignIn?.authorizationEpoch();
+      const accessToken = this.repositorySignIn?.registered() ? await this.repositorySignIn.accessToken() : undefined;
+      if (accessToken && (authorizationEpoch !== this.repositorySignIn?.authorizationEpoch() ||
+        this.store.gitHubCapability().disabled)) throw new Error("GitHub disconnected before command dispatch.");
       const { stdout } = await exec("gh", args, { cwd, env: {
-        ...githubCliEnvironment(homedir(), process.env.PATH ?? "/usr/bin:/bin"), ...(profile ? { GH_CONFIG_DIR: profile } : {}) },
+        ...githubCliEnvironment(homedir(), process.env.PATH ?? "/usr/bin:/bin"), ...(profile ? { GH_CONFIG_DIR: profile } : {}),
+        // Mediated product commands only. Never passed to agent shell, MCP or provider runtime.
+        ...(accessToken ? { GH_TOKEN: accessToken } : {}) },
         timeout: 120_000, maxBuffer: 512 * 1024 });
       return stdout;
     } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") throw new Error("Install GitHub CLI (gh) in the server runtime, then reconnect.");
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") throw new Error("GitHub CLI is unavailable on this server. Browser connection and repository creation do not require it.");
       // CLI stderr can contain remote content or credential information.
       throw new Error("GitHub CLI failed or timed out. Check authentication, repository access and organization SSO. Check mutation outcome before retrying.");
     }
-  }, private now = Date.now) {}
+    });
+  }
   private async isolatedProfile(login: string): Promise<string> {
     const name = `github-cli-${createHash("sha256").update(`${this.store.hostId()}:${login}`).digest("hex").slice(0, 24)}`;
     const directory = join(this.store.credentialDirectory, name);
@@ -156,6 +169,9 @@ export class GitHubActions {
     if (!connect && saved.disabled) {
       this.connection = { ...this.connection, status: "disconnected", secureStorage: false, message: "GitHub capability is disconnected. Reconnect explicitly to use the shared CLI account." };
     }
+    if (!saved.disabled && this.repositorySignIn?.registered() && this.connection.status === "disconnected") {
+      this.connection = { ...this.connection, status: "required" };
+    }
     if (!connect && this.connection.status === "disconnected") return this.status();
     if (!connect && !force && this.connection.status === "connected" && this.now() - this.checkedAt < 60_000) return this.status();
     if (this.checking) return this.checking;
@@ -163,6 +179,20 @@ export class GitHubActions {
     this.checking = (async () => {
       let invalidAuthorization = false;
       try {
+        if (this.repositorySignIn?.registered()) {
+          const identity = await this.repositorySignIn.verify();
+          if (this.boundLogin && this.boundLogin !== identity.login) throw new GitHubIdentityError("GitHub account changed. Disconnect and reconnect.");
+          const profile = await this.isolatedProfile(identity.login);
+          if (epoch !== this.epoch) return this.status();
+          await this.store.saveGitHubCapability(false, identity.login, () => {
+            if (epoch !== this.epoch) throw new Error("GitHub disconnected.");
+          });
+          if (epoch !== this.epoch) return this.status();
+          this.boundLogin = identity.login; this.profile = profile; this.checkedAt = this.now(); this.verificationSequence++;
+          this.connection = { status: "connected", login: identity.login, secureStorage: true, configured: true,
+            message: `GitHub connected as ${identity.login}.` };
+          return this.status();
+        }
         // Explicit projection excludes the token field, even masked tokens.
         if (this.boundLogin && !this.profile) this.profile = await this.isolatedProfile(this.boundLogin);
         const statusArgs = ["auth", "status", "--active", "--hostname", "github.com", "--json", "hosts",
@@ -209,9 +239,9 @@ export class GitHubActions {
           secureStorage: true, configured: true };
       } catch (error) {
         if (epoch === this.epoch) this.connection = { ...this.connection,
-          status: invalidAuthorization ? this.boundLogin ? "expired" : "failed" : this.connection.status,
+          status: invalidAuthorization || error instanceof GitHubIdentityError ? this.boundLogin ? "expired" : "failed" : this.connection.status,
           message: error instanceof Error ? error.message : "GitHub connection failed.",
-          secureStorage: invalidAuthorization ? false : this.connection.secureStorage, configured: true };
+          secureStorage: invalidAuthorization || error instanceof GitHubIdentityError ? false : this.connection.secureStorage, configured: true };
       }
       return this.status();
     })();
@@ -219,9 +249,15 @@ export class GitHubActions {
   }
   async disconnect(): Promise<GitHubStatus> {
     this.epoch++; this.boundLogin = undefined; this.profile = undefined; this.checkedAt = 0;
+    this.repositorySignIn?.invalidate();
     this.connection = { status: "disconnected", configured: true, secureStorage: false,
       message: "Disconnected from HappyMachines. Shared gh credentials and provider login were not changed. In-flight mutations may finish; inspect GitHub before retrying." };
     await this.store.saveGitHubCapability(true);
+    if (this.repositorySignIn) {
+      const remoteRevoked = await this.repositorySignIn.disconnect();
+      this.connection.message = remoteRevoked ? "GitHub disconnected. Provider login is unchanged." :
+        "GitHub disconnected locally. Provider login is unchanged. To remove the OAuth grant too, use GitHub Settings → Applications.";
+    }
     return this.status();
   }
   private async connected() {
@@ -261,6 +297,10 @@ export class GitHubActions {
     } catch (error) {
       this.checkedAt = 0;
       if (account.epoch === this.epoch) {
+        if (this.repositorySignIn?.registered()) {
+          await this.check(false, true);
+          throw error;
+        }
         try {
           const accounts: unknown = JSON.parse(await this.run(["auth", "status", "--active", "--hostname", "github.com",
             "--json", "hosts", "--jq", '.hosts["github.com"] | map({login,active,state,tokenSource})'], this.cwd, account.profile));
@@ -299,11 +339,14 @@ export class GitHubActions {
     this.operations.set(key, "in-flight");
     let result: { fullName: string; url: string; visibility: "private" | "public" };
     try {
-      const output = (await this.run(["repo", "create", fullName, `--${v.visibility}`,
-        "--description", v.description, "--add-readme"], this.cwd, account.profile)).trim();
+      const remote = this.repositorySignIn?.registered() ? await this.repositorySignIn.create(v, account.login,
+        () => active() && account.epoch === this.epoch) : undefined;
+      const output = remote ? typeof remote.url === "string" ? remote.url : "" :
+        (await this.run(["repo", "create", fullName, `--${v.visibility}`,
+          "--description", v.description, "--add-readme"], this.cwd, account.profile)).trim();
       const expected = canonicalGitHubUrl(fullName).slice(0, -4);
       if (output.toLowerCase() !== expected.toLowerCase()) throw new Error("GitHub CLI returned an unverified repository URL.");
-      const metadata: unknown = JSON.parse(await this.run(["repo", "view", fullName, "--json", "nameWithOwner,url,isPrivate"], this.cwd, account.profile));
+      const metadata: unknown = remote ?? JSON.parse(await this.run(["repo", "view", fullName, "--json", "nameWithOwner,url,isPrivate"], this.cwd, account.profile));
       if (!metadata || typeof metadata !== "object" || !("nameWithOwner" in metadata) || typeof metadata.nameWithOwner !== "string" ||
         metadata.nameWithOwner.toLowerCase() !== fullName.toLowerCase() || !("url" in metadata) || metadata.url !== output ||
         !("isPrivate" in metadata) || metadata.isPrivate !== (v.visibility === "private")) throw new Error("GitHub repository identity or visibility could not be confirmed.");
