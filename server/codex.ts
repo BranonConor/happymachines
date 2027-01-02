@@ -1,4 +1,5 @@
 import { CodexContractors } from "./codex-contractors.js";
+import { CodexWorkerObservations } from "./codex-worker-observations.js";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
@@ -171,6 +172,7 @@ export class CodexAppServerSession implements LiveSession {
   private nextId = 0;
   private pending = new Map<number, Pending>();
   private readonly contractors = new CodexContractors();
+  private readonly workerObservations = new CodexWorkerObservations();
   private listeners = new Set<(event: AgentRuntimeEvent) => void>();
   private currentTurnId?: string;
   private currentTaskId?: string;
@@ -562,6 +564,7 @@ export class CodexAppServerSession implements LiveSession {
         params.turnId === this.currentTurnId && params.threadId === this.sessionId &&
         item.senderThreadId === this.sessionId && typeof item.id === "string" && item.id) {
         for (const event of this.contractors.observe(item, "started")) this.emit(event, this.currentTaskId);
+        for (const event of this.workerObservations.observe(item, "started")) this.emit(event, this.currentTaskId);
       }
       if (item?.type === "commandExecution") {
         this.calls++;
@@ -590,6 +593,7 @@ export class CodexAppServerSession implements LiveSession {
         params.turnId === this.currentTurnId && params.threadId === this.sessionId &&
         item.senderThreadId === this.sessionId && typeof item.id === "string" && item.id) {
         for (const event of this.contractors.observe(item, "completed")) this.emit(event, this.currentTaskId);
+        for (const event of this.workerObservations.observe(item, "completed")) this.emit(event, this.currentTaskId);
       }
       if (item?.type === "fileChange") {
         const changes = changedFiles(item);
@@ -713,6 +717,7 @@ export class CodexAppServerSession implements LiveSession {
     if (nextToken !== this.token) { this.token = nextToken; await this.restart(); }
     this.lastTurnError = undefined;
     this.contractors.reset();
+    this.workerObservations.resetTurn();
     this.currentTaskId = taskId;
     this.startingNotifications = [];
     try {

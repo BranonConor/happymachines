@@ -114,7 +114,11 @@ before another attempt. Unknown or unconfirmed authorization never counts as
 successful entry.
 
 GitHub Copilot uses its supported device flow in a small modal with **Copy code**
-and **Open GitHub**. If copying fails, the code remains selectable for manual
+and **Open GitHub**. The app supplies its public OAuth client ID by default;
+operators can override it with `HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID`. An
+explicit empty or invalid override disables sign-in rather than using the
+default. Configuration alone does not verify account entitlement or inference.
+If copying fails, the code remains selectable for manual
 copying. Escape or **Cancel sign-in** cancels the attempt. Verified authorization
 automatically enters using the previous still-offered model for that account,
 or the first offered model; no extra model-selection screen is required.

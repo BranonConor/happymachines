@@ -127,6 +127,10 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
       contractorEvents.push({ taskId: event.taskId, id: event.data.toolCallId });
       return;
     }
+    if (event.type === "native_worker.observed") {
+      events.push({ type: event.type, taskId: event.taskId, text: `${event.data.workerId}:${event.data.status}` });
+      return;
+    }
     events.push({ type: event.type, taskId: event.taskId,
     ...(event.type === "assistant.message_delta" ? { text: event.data.deltaContent } :
       event.type === "assistant.message" ? { text: event.data.content } : {}) });
@@ -157,6 +161,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
       { type: "assistant.message_delta", taskId: "task-1", text: "early-1" },
       { type: "session.idle", taskId: "task-1" },
       { type: "assistant.message_delta", taskId: "task-2", text: "early-2" },
+      { type: "native_worker.observed", taskId: "task-2", text: "current:working" },
       { type: "assistant.message_delta", taskId: "task-2", text: "current" },
       { type: "assistant.message_delta", taskId: "task-2", text: "legacy" },
       { type: "assistant.message", taskId: "task-2", text: "current final" },

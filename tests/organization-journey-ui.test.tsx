@@ -14,7 +14,7 @@ declare global {
   }
 }
 
-test("CEO provisioning settings disclose bounded opt-in and persist the choice accessibly", {
+test("CEO settings do not offer app-managed worker provisioning", {
   skip: !isTestBrowserAvailable && "A local Chromium installation is required",
 }, async () => {
   const bundle = await build({ entryPoints: ["agent-inc-live/src/office.tsx"], bundle: true, write: false,
@@ -36,7 +36,6 @@ test("CEO provisioning settings disclose bounded opt-in and persist the choice a
       reducedMotion: "reduce", hasTouch: true });
     const errors: string[] = [];
     let saved = initial;
-    const choices: boolean[] = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript({ content: `
       if (!crypto.randomUUID) crypto.randomUUID = () => "00000000-0000-4000-8000-000000000001";
@@ -53,12 +52,6 @@ test("CEO provisioning settings disclose bounded opt-in and persist the choice a
       if (url.pathname === "/api/state") return new Promise<void>(() => {});
       if (url.pathname === "/api/connections") return route.fulfill({ json: [] });
       if (url.pathname === "/api/search-capability") return route.fulfill({ json: { available: false, reason: "Synthetic fixture" } });
-      if (url.pathname === "/api/company-provisioning") {
-        const body = route.request().postDataJSON() as { enabled: boolean };
-        choices.push(body.enabled);
-        saved = { ...saved, revision: saved.revision + 1, companyProvisioningEnabled: body.enabled };
-        return route.fulfill({ json: saved });
-      }
       if (url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/brand/")) {
         return route.fulfill({ path: `public${url.pathname}` });
       }
@@ -78,20 +71,8 @@ test("CEO provisioning settings disclose bounded opt-in and persist the choice a
     await page.getByRole("button", { name: "Open navigation" }).click();
     const settings = page.getByRole("tablist", { name: "Navigation sections" }).getByRole("tab", { name: "Settings" });
     await settings.click();
-    const provisioning = page.getByRole("combobox", { name: "Automatic worker provisioning" });
-    await provisioning.scrollIntoViewIfNeeded();
-    assert.equal(await provisioning.isDisabled(), false);
-    assert.match(await provisioning.innerText(), /Off · existing roster only/);
-    const response = page.waitForResponse(result => result.url().endsWith("/api/company-provisioning"));
-    await provisioning.focus();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
-    const savedResponse = await response;
-    assert.equal(savedResponse.status(), 200);
-    assert.equal((await savedResponse.json() as Room).companyProvisioningEnabled, true);
-    assert.deepEqual(choices, [true]);
-    assert.match(await provisioning.innerText(), /On · bounded and no access inheritance/);
+    assert.equal(await page.getByRole("combobox", { name: "Automatic worker provisioning" }).count(), 0);
+    assert.equal(await page.getByRole("combobox", { name: "Designated CEO" }).count(), 1);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

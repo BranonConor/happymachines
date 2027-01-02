@@ -37,6 +37,13 @@ export type CampusRoomSnapshot = {
     profile: { specialties: readonly string[] } }[];
 };
 
+/** Legacy application-managed coworkers remain in room history, not the native workforce. */
+export function livingCompanyManagedAgents<T extends { id: string }>(
+  agents: readonly T[], ceoAgentId: string | undefined,
+): T[] {
+  return ceoAgentId ? agents.filter(agent => agent.id === ceoAgentId) : [];
+}
+
 /** Project actual agent and persona records without treating capability as department ownership. */
 export function campusResidentsFromRoom(room: CampusRoomSnapshot, livingCompany = false): CampusResident[] {
   const personas = new Map((room.personas ?? []).map(persona => [persona.id, persona]));

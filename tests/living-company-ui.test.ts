@@ -10,7 +10,7 @@ import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 
 test("actual HUD mounts the island and exposes only the CEO as a scene chat target", {
-  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 360_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "living-company-ui-"));
   const island = loadEnvironmentPacks([{
@@ -35,16 +35,18 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       profile: { instructions: "", workingStyle: "", specialties: [], title: "", rank: "" }, memories: [],
     })),
     assignments: [], progression: [], projects: [], worktrees: [], meetings: [], tasks: [],
+    nativeWorkforceHistory: { peakObserved: 0, observedDepartures: 0 },
   };
   let instrumented = false;
   await build({ logLevel: "silent", plugins: [{
     name: "observe-island-notices", enforce: "pre",
     transform(code, id) {
       if (id.endsWith("/agent-inc-live/src/office.tsx")) {
-        const marker = "        const workstations = projectRoomToWorkstations(snapshot, activeEnvironment);";
+        const marker = "        const workstations = projectedEmployees.workstations;";
         assert.equal(code.split(marker).length, 2);
         return code.replace(marker, `${marker}
-          Object.assign(globalThis, { fixtureWorkstations: workstations.map(({ slot, actor }) => ({ slot, key: actor?.key })) });`);
+          Object.assign(globalThis, { fixtureWorkstations: workstations.map(({ slot, actor }) =>
+            ({ slot, key: actor?.key, departing: actor?.departing })) });`);
       }
       if (id.endsWith("/agent-inc/game/living-company-effects.ts")) {
         const marker = "  const composite = createLivingCompanyBloomComposite(bloomComposer.renderTarget2.texture);";
@@ -148,6 +150,9 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       assert.match(JSON.stringify(crossTabActivation), /"applied":false/);
       assert.equal(await page.locator(".world-canvas").getAttribute("aria-label"), "Island view of Living Company");
       await page.getByRole("button", { name: "Open navigation" }).click();
+      assert.equal(await page.getByText("Company history", { exact: true }).isVisible(), true);
+      assert.equal(await page.getByText("At least 0 observed at once · at least 0 confirmed departures").isVisible(), true);
+      assert.equal(await page.getByText("Fictional valuation: $100,000").isVisible(), true);
       await page.getByRole("tab", { name: "Settings", exact: true }).click();
       await page.getByRole("combobox", { name: "Designated CEO" }).waitFor();
       assert.equal(await page.getByRole("combobox", { name: "Office world" }).count(), 0);
@@ -226,7 +231,7 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
         const workstations = (globalThis as typeof globalThis & {
           fixtureWorkstations: { slot: number; key?: string }[];
         }).fixtureWorkstations;
-        return ["session-0", "session-1"].map(key => {
+        return ["session-0"].map(key => {
           const station = workstations.find(item => item.key === key);
           if (!station) throw new Error(`Missing workstation for ${key}`);
           return station.slot;
@@ -260,7 +265,7 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       });
       Object.assign(active, { tasks: [task(0, "task.delegated", "Delegated"), task(1, "tool.started", "Frobulator")] });
       await send(active);
-      await expectCues(["delegating", "working"]);
+      await expectCues(["delegating"]);
       const stopped = structuredClone(active);
       stopped.revision++;
       stopped.agents[0]!.phase = "permission";
@@ -269,21 +274,21 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       Object.assign(stopped, { tasks: [task(0, "task.delegated", "Delegated"),
         { ...task(1, "tool.started", "Frobulator"), status: "cancelled", completedAt: Date.now() }] });
       await send(stopped);
-      await expectCues(["blocked", "idle"]);
+      await expectCues(["blocked"]);
       const finished = structuredClone(stopped);
       finished.revision++;
       finished.agents[0]!.phase = "error";
       Object.assign(finished, { tasks: [task(0, "task.failed", "Failed"),
         { ...task(1, "task.completed", "Completed"), status: "completed", completedAt: Date.now() }] });
       await send(finished);
-      await expectCues(["blocked", "complete"]);
+      await expectCues(["blocked"]);
       active.revision = 5;
       stopped.revision = 6;
       await page.evaluate(snapshots => {
         const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
         for (const snapshot of snapshots) feed.onmessage({ data: JSON.stringify(snapshot) });
       }, [active, stopped]);
-      await expectCues(["blocked", "idle"]);
+      await expectCues(["blocked"]);
       const joined = structuredClone(fixture);
       joined.revision = 7;
       joined.agents.forEach(agent => { agent.idleSince = Date.now(); });
@@ -296,11 +301,80 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
         const feed = (window as unknown as { fixtureFeed: { onmessage: (event: { data: string }) => void } }).fixtureFeed;
         feed.onmessage({ data: JSON.stringify(snapshot) });
       }, joined);
-      await page.waitForFunction(() => (globalThis as typeof globalThis & {
-        fixtureWorkstations?: { key?: string }[];
-      }).fixtureWorkstations?.some(station => station.key === "session-00"));
+      await page.waitForFunction(() => {
+        const stations = (globalThis as typeof globalThis & {
+          fixtureWorkstations?: { key?: string }[];
+        }).fixtureWorkstations;
+        return stations?.some(station => station.key === "session-0") &&
+          !stations.some(station => station.key === "session-00" || station.key === "session-1");
+      });
       assert.equal(await page.locator(".keyboard-agent-target").count(), 1);
       assert.equal(await page.getByRole("button", { name: /Inspect (Ellis|Blair) at desk/ }).count(), 0);
+      const nativeWorking = structuredClone(fixture);
+      nativeWorking.revision = 8;
+      Object.assign(nativeWorking, {
+        assignments: [{ id: "assignment-0", sessionId: "session-0", modelProfile: { engine: "chatgpt-plan" } }],
+        nativeWorkers: [{ provider: "codex", workerId: "worker-1", agentId: "agent-0", sessionId: "session-0",
+          status: "working", firstObservedAt: now, updatedAt: now, taskId: "task-0" }],
+        tasks: [{ ...task(0, "tool.started", "Delegated work"), trace: [{
+          id: "native-trace", toolCallId: "codex-contractor:worker-1", toolName: "task",
+          title: "Delegated work", status: "running", startedAt: now,
+        }] }],
+      });
+      await send(nativeWorking);
+      await page.waitForFunction(() => (globalThis as typeof globalThis & {
+        fixtureWorkstations?: { key?: string }[];
+      }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1"));
+      const employeeButton = page.getByRole("button", { name: /^Inspect .* at desk/ });
+      await employeeButton.waitFor({ state: "visible", timeout: 10_000 });
+      await employeeButton.focus();
+      await employeeButton.press("Enter");
+      await page.getByText("Codex native subagent · Working").waitFor({ timeout: 10_000 });
+      const employeeDetails = page.locator('[aria-label$="employee details"]');
+      assert.equal(await employeeDetails.getByRole("textbox").count(), 0);
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-active-${viewport.width}.png`),
+      });
+      const nativeCompleted = structuredClone(nativeWorking);
+      nativeCompleted.revision = 9;
+      Object.assign(nativeCompleted, {
+        nativeWorkers: [{ provider: "codex", workerId: "worker-1", agentId: "agent-0", sessionId: "session-0",
+          status: "completed", firstObservedAt: now, updatedAt: now, taskId: "task-0" }],
+      });
+      await send(nativeCompleted);
+      await page.getByText("Codex native subagent · Assignment completed; availability unconfirmed").waitFor();
+      assert.equal(await employeeButton.count(), 1);
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-unconfirmed-${viewport.width}.png`),
+      });
+      nativeWorking.revision = 10;
+      await send(nativeWorking);
+      await page.getByText("Codex native subagent · Working").waitFor();
+      const nativeFinished = structuredClone(nativeWorking);
+      nativeFinished.revision = 11;
+      Object.assign(nativeFinished, { tasks: [{ ...task(0, "task.completed", "Completed"), status: "completed" }],
+        nativeWorkers: [{ provider: "codex", workerId: "worker-1", agentId: "agent-0", sessionId: "session-0",
+          status: "released", firstObservedAt: now, updatedAt: now, taskId: "task-0" }] });
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await send(nativeFinished);
+      await page.waitForFunction(() => (globalThis as typeof globalThis & {
+        fixtureWorkstations?: { key?: string; departing?: boolean }[];
+      }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1" && station.departing));
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-departing-${viewport.width}.png`),
+      });
+      await page.waitForFunction(() => !(globalThis as typeof globalThis & {
+        fixtureWorkstations?: { key?: string }[];
+      }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1"));
+      await page.getByText("Codex native subagent · Released by the runtime").waitFor();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.keyboard.press("Escape");
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-released-${viewport.width}.png`),
+      });
+      joined.revision = 12;
+      await send(joined);
+      await expectCues(["idle"]);
       if (viewport.width === 1280) {
         const cameraState = () => page.evaluate(() => {
           const camera = (window as unknown as { fixtureIslandCamera: {

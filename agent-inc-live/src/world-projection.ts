@@ -28,6 +28,8 @@ export type WorldProjectionRoom = Omit<TeamUpdateRoom, "agents"> & {
 
 export type WorldDeskActor = Actor & {
   idleSince?: number;
+  availabilityUnconfirmed?: boolean;
+  departing?: boolean;
   activeTask?: WorldTaskActivitySnapshot;
   meetingTurn?: boolean;
 };

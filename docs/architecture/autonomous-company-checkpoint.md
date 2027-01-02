@@ -1,5 +1,8 @@
 # Autonomous Company implementation checkpoint
 
+> Historical checkpoint: the later [Living Company direction](living-company.md)
+> supersedes app-managed coworker provisioning as the default product model.
+
 ## Active milestone: M6 — Production-server browser delivery verified; rollout gates remain
 
 - **Goal / acceptance:** Preserve the verified controller-backed cross-discipline goal path and complete opt-in, bounded worker provisioning without changing execution, permission, review, repository-access or release gates. Keep CEO mode, campus and provisioning opt-in; no default or external rollout until every release gate passes. Synthetic browser evidence now covers independent-root stop/reopen, lifecycle scene snapshots, and UI-to-controller review/fake-publish/client-reopen.

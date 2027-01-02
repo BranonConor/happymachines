@@ -1,6 +1,10 @@
 # HappyMachines: The Autonomous Company
 ## Product architecture and implementation roadmap
 
+> Historical proposal: the current product direction is the CEO and
+> provider-native workforce described in [Living Company](living-company.md).
+> App-managed teammate provisioning below is not the intended default.
+
 **Status:** Proposed direction · 2026-12-28  
 **Audience:** HappyMachines maintainers and implementation agents  
 **Target repository:** `BranonConor/happymachines`  

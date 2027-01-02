@@ -9371,7 +9371,7 @@ test("schema 45 department migration preserves legacy data and rejects unknown h
     const migrated = await RoomController.open(adapter, new FileStore(path), "/dedicated", undefined,
       undefined, undefined, undefined, undefined, undefined, undefined, true);
     try {
-      assert.equal(migrated.state.schemaVersion, 46);
+      assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
       assert.deepEqual(migrated.state.personas!.find(item => item.id === persona.id), persona);
       assert.deepEqual(migrated.state.personas, legacy.personas);
       assert.equal(migrated.state.personas!.find(item => item.id === teammate.id)!.homeDepartmentId, undefined);
@@ -10850,6 +10850,12 @@ test("full verified objective history rejects verification without discarding ev
       "Human checked the original deliverables."), /history is full/);
     assert.equal(objective.status, "awaiting-verification");
     assert.equal(assignment.verifiedObjectives.length, 5_000 + MAX_AGENTS);
+    assignment.verifiedObjectives.push(record);
+    await assert.rejects(room.controlObjective(item.id, "verify", room.state.tasks!.at(-1)!.id,
+      "Human checked the original deliverables."), /history is full/);
+    assert.equal(objective.status, "awaiting-verification");
+    assert.equal(assignment.verifiedObjectives.length, 5_000 + MAX_AGENTS + 1);
+    assert.ok(assignment.verifiedObjectives.every(entry => entry === record));
     delete assignment.verifiedObjectives;
   } finally { await room.close(); }
 });

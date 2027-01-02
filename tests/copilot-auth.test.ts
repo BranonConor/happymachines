@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ConnectionStore, type CopilotCredential } from "../server/connections.js";
-import { CopilotSignIn, copilotRuntimeEnvironment } from "../server/copilot-auth.js";
+import { CopilotSignIn, DEFAULT_GITHUB_OAUTH_CLIENT_ID, copilotOAuthConfiguration,
+  copilotRuntimeEnvironment } from "../server/copilot-auth.js";
 
 const access = "fake-access-token-for-offline-tests";
 const refresh = "fake-refresh-token-for-offline-tests";
@@ -34,6 +35,24 @@ function savedCredential(now: number, patch: Partial<CopilotCredential> = {}): C
     expiresAt: now + 60_000, refreshExpiresAt: now + 10_000_000, updatedAt: now,
     storageConsent: "plaintext-v1", ...patch };
 }
+
+test("public OAuth client default respects explicit overrides without enabling invalid values", async () => {
+  await withStore(async store => {
+    const configuration = copilotOAuthConfiguration({});
+    assert.equal(configuration.clientId, DEFAULT_GITHUB_OAUTH_CLIENT_ID);
+    assert.equal(configuration.clientId, "Ov23ctqiw5rENStSkhey");
+    assert.equal(new CopilotSignIn(store, configuration).configured(), true);
+    const custom = copilotOAuthConfiguration({ HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID: "custom-client",
+      HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET: "custom-secret" });
+    assert.deepEqual(custom, { clientId: "custom-client", clientSecret: "custom-secret" });
+    assert.equal(new CopilotSignIn(store, custom).configured(), true);
+    for (const clientId of ["", " ", "invalid client", "x".repeat(257)]) {
+      const overridden = copilotOAuthConfiguration({ HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID: clientId });
+      assert.equal(overridden.clientId, clientId);
+      assert.equal(new CopilotSignIn(store, overridden).configured(), false);
+    }
+  });
+});
 
 test("configuration failures return safe sign-in messages", async () => {
   await withStore(async store => {

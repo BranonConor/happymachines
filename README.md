@@ -8,10 +8,10 @@
   <img src="docs/images/hero-night.png" alt="The same island at night, with lamps and monitors lit" width="100%">
 </p>
 
-**A local workspace for AI agents, with an office you can explore.**
-Give each agent a desk, a conversation, and a job; you stay in charge of what
-it can read or change. HappyMachines starts provider-native agent sessions on
-your machine in an office adapted from
+**A local workspace for an AI CEO, with an office you can explore.**
+Talk to your CEO and stay in charge of what it can read or change. Native
+subagents observed during its work can appear as temporary employees in the
+campus. HappyMachines starts provider-native agent sessions on your machine in an office adapted from
 [AgentCorp](https://github.com/BranonConor/agentcorp). It does not connect to
 agents already running in provider apps or CLIs.
 
@@ -19,10 +19,10 @@ agents already running in provider apps or CLIs.
 
 | In the office | What you can do |
 | --- | --- |
-| **Desks & chats** | Hire up to 16 agents, chat at their desks, and move or swap seats. Conversations stay with each agent. New agents get a random unused authored character: three of the 16 styles have walking animation; the rest are standing-only. |
-| **Projects & assignments** | Give an agent Read or Edit access to a verified GitHub repo. Edit lets HappyMachines manage the code branch and routine work steps behind the scenes. |
-| **Manager-led teams** | Give a manager a team and an outcome. It can split the work across eligible teammates, track their progress, and bring their results back for your review. |
-| **A little progress** | Confirm outcomes or verified merged PRs to earn career XP and office credits; spend credits on decor. |
+| **CEO conversation** | Give the CEO an outcome and follow its work from the chat and code view. |
+| **Projects & access** | Grant Read or Edit access to a verified GitHub repo. Edit lets HappyMachines manage the code branch and routine work steps behind the scenes. |
+| **Observed employees** | When supported Codex collaboration events identify native workers, the campus can show them while initializing or working. Inspect an employee for observed status; the inspector cannot direct or manage the worker. |
+| **Company history** | The Office overview shows recorded hires, lower bounds for observed peak workforce and confirmed departures, verified outcomes, and an explicitly fictional valuation. |
 | **Your choice of engine** | Existing offices can configure Copilot, ChatGPT plan through Codex app-server, Claude Code, or API/local model profiles, subject to provider approval and availability. Optional Brave-powered web search is opt-in. |
 
 ## Get the doors open
@@ -60,12 +60,19 @@ covers alternate paths, ports, and credentials.
 
 ## Your first five minutes
 
-1. Every office has a CEO. Complete provider entry if this is a new office, then use the chat bubble in the top right. The CEO's provider session starts automatically; no message is sent and no repository access is granted automatically. If provider startup is paused, reconnect from the conversation.
-2. Add teammates from the navigation drawer (**Add agent**) and give each the project access it needs. Adding someone to a team does not grant repository access.
-3. In **Agents → Org**, drag from an agent's lower connector to a recipient, or select the lower and upper connectors with the keyboard. Repeat to remove a connection. Active outgoing connections limit a sender's new assignments to those recipients. With no active outgoing connections, including legacy empty or archived-only teams, any otherwise eligible coworker may receive work; incoming connections do not restrict the recipient. This expands eligibility for older saved teams and may wake queued work. Archived teammate references remain saved and become connections again when restored. Connections are directed delegation, not reporting hierarchy, and do not grant repository access. The X discards drafts; the check reviews and confirms them. Teams save individually, so a failed batch may have already saved some teams; remaining drafts stay available. Drag the canvas to pan, or drag cards and use arrow keys to arrange them; positions are local to the current view and **Arrange nodes** resets them. Manage archived agents from **People**.
-4. Ask the manager for an outcome. It can assign suitable follow-up work on its own. Watch **Team update** for progress, waits, and results; inspect a teammate only when you want more detail. In a CEO-run office you message only the CEO; teammate views show their work and permission requests.
-5. Review the result. When the team changed code, inspect the combined changes before you choose to publish.
-6. Click a desk label in the scene to move or swap an agent, or click its computer to open that agent's chat and code view.
+1. A new office holds a CEO identity. Complete provider entry, then use the chat bubble in the top right. The CEO's provider session starts automatically; no message is sent and no repository access is granted automatically. If provider startup is paused, reconnect from the conversation.
+2. Grant the CEO the repository access needed for the task. Native delegation does not itself grant additional access.
+3. Ask the CEO for an outcome. When its runtime exposes identifiable native-worker activity, employees may appear on campus. Their visibility depends on provider events, not on manually configuring a team.
+4. Inspect the work and approve or publish changes through the existing review controls. The scene and employee inspector do not control execution.
+
+The native workforce is an in-progress integration: live provider-to-campus
+behavior is not yet validated. The current projection supports Codex
+collaboration observations, but not individual worker tool activity; Copilot
+and Claude do not yet produce individual campus employees. A completed
+assignment does not prove a worker was released or available. Existing
+coworkers and their history remain saved, but new application-managed coworkers
+are not created in CEO-seeded offices. A full legacy office receives a separate
+virtual CEO seat without moving or archiving its 16 existing agents.
 
 **Before granting access:** This is a **local, single-user, loopback-only** app,
 not a remote service or an OS sandbox. Read access is for bounded repository
@@ -80,9 +87,10 @@ chat. [Read the safety and recovery guide](docs/safety-and-data.md).
 
 - [Design system](docs/design-system.md) — brand assets, color and type tokens, themes, and UI guidance.
 - [Setup, sign-in & model profiles](docs/getting-started.md) — CLI vs BYOM, ports, and optional Brave search.
-- [Office & project workflows](docs/office-guide.md) — agents, grants, worktrees, rewards, and limits.
+- [Office & project workflows](docs/office-guide.md) — grants, worktrees, limits, and retained legacy workflows.
 - [Safety, state & recovery](docs/safety-and-data.md) — permissions, privacy, backups, and the real boundaries.
 - [Technical reference](docs/technical-reference.md) — exact behavior, limits, and implementation notes.
+- [Living Company architecture](docs/architecture/living-company.md) — native-worker observation and current limitations.
 - [Bounded beta readiness](docs/beta-readiness.md) — current CI evidence, live-provider blockers, and operator checklist.
 - [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
 

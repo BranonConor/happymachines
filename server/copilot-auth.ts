@@ -8,6 +8,14 @@ const USER_URL = "https://api.github.com/user";
 const REVOKE_URL = "https://api.github.com/applications";
 const TOKEN_REFRESH_MARGIN_MS = 90 * 60_000;
 export type CopilotOAuthConfiguration = Readonly<{ clientId?: string; clientSecret?: string }>;
+export const DEFAULT_GITHUB_OAUTH_CLIENT_ID = "Ov23ctqiw5rENStSkhey";
+
+export function copilotOAuthConfiguration(environment: NodeJS.ProcessEnv = process.env): CopilotOAuthConfiguration {
+  return {
+    clientId: environment.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID ?? DEFAULT_GITHUB_OAUTH_CLIENT_ID,
+    clientSecret: environment.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET,
+  };
+}
 type DeviceAttempt = {
   id: string; owner: string; clientId: string; deviceCode: string; userCode: string;
   verificationUri: string; expiresAt: number; intervalSeconds: number; nextPollAt: number;
@@ -73,7 +81,7 @@ export class CopilotSignIn {
   private get rotatedDuringDisconnect() { return this.refreshState.rotatedDuringDisconnect; }
 
   configured(): boolean {
-    return typeof this.configuration.clientId === "string" && !!this.configuration.clientId.trim() &&
+    return typeof this.configuration.clientId === "string" && /^[A-Za-z0-9._-]+$/.test(this.configuration.clientId) &&
       this.configuration.clientId.length <= 256 &&
       (this.configuration.clientSecret === undefined ||
         typeof this.configuration.clientSecret === "string" && this.configuration.clientSecret.length <= 4096);

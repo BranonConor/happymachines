@@ -2,6 +2,11 @@
 
 [Home](../README.md) · [Getting started](getting-started.md) · [Safety & recovery](safety-and-data.md)
 
+This guide also describes retained legacy coworker workflows. CEO-seeded
+offices no longer create new application-managed coworkers; see the
+[Living Company architecture](architecture/living-company.md) for the
+current native-worker projection and its limitations.
+
 ## Desks and conversations
 
 Open **Overview** from the office HUD for the office summary and configuration.
@@ -14,19 +19,21 @@ right (or clicking the CEO in the scene) opens their conversation. A new CEO is
 started automatically after provider entry, without sending a message or granting
 repository access. If a saved provider session is paused, reconnect from the
 conversation. Choose a different CEO in **Settings → Your
-CEO**. An existing designated CEO is kept as-is. If all 16 desks are taken and
-no CEO is designated, appoint an eligible existing coworker in Settings.
+CEO**. An existing designated CEO is kept as-is. If all 16 legacy desks are
+taken, the newly seeded CEO uses a separate virtual seat without moving the
+legacy agents. Archive that virtual-seat CEO before changing its designation.
 
-Coworkers occupy up to 16 desks as work is delegated. The scene shows their
-activity, but clicking a coworker or a desk no longer opens a management panel.
-Ask the CEO for work and follow teammate updates in the CEO conversation.
+In the Living Company scene, identifiable native Codex workers may appear
+temporarily while initializing or working. Click one to inspect its observed
+status; it is not another chat or a managed coworker. Legacy coworker records
+and their work remain available, but are not shown as native employees.
 
 On the Living Company island, an available CEO may stroll between department
 entrances and pause to check in. The stroll stops for conversation, work,
 attention, reduced motion, or a hidden tab. It is visual only: it does not
 start work, contact a provider, or change saved state.
 
-Idle coworkers leave the office at **5 PM** and return at **8 AM** in the
+In legacy office projections, idle coworkers leave at **5 PM** and return at **8 AM** in the
 browser's current local timezone, including daylight-saving changes. Active
 work and handoff turns remain visible after hours; new work brings a coworker
 back. This is a scene projection, not a work schedule or execution control.

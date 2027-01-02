@@ -1,9 +1,13 @@
 # HappyMachines technical reference
 
-HappyMachines is a local, single-user office for persistent AI agents. The 3D
-scene is the main way to find agents and desks; each agent has its own chat and
-work history. The app starts provider-native sessions created by HappyMachines
-and does not connect to sessions already running in provider apps or CLIs.
+HappyMachines is a local, single-user workspace with a persistent CEO
+conversation and a read-only campus projection of observed native workers. The
+app starts provider-native sessions created by HappyMachines and does not
+connect to sessions already running in provider apps or CLIs. Legacy coworker
+records and their work remain preserved. See the
+[Living Company architecture](architecture/living-company.md) for current
+provider visibility and remaining gates; legacy team details below describe
+preserved infrastructure, not the intended new-office workflow.
 
 ## Install and run
 
@@ -43,15 +47,16 @@ Overview panel. Private GitHub access uses your separate `gh` login.
 ## Agents, desks, and conversations
 
 Every office has a durable CEO identity. Before provider entry it is stored as
-`pendingCeo`; entry (or a freed desk in a full office) turns it into a dormant
+`pendingCeo`; entry turns it into a dormant
 agent with no session, excluded from delegation and from project grants.
+If all legacy desks are occupied, the CEO uses a distinct logical virtual seat.
 `POST /api/ceo-activate` starts its session explicitly and is idempotent. The
 single-contact rule is a UI rule; `/api/send` still accepts coworker IDs for
 internal and preserved task workflows.
 
-There are **16 office desks**. The scene shows coworkers but no longer opens
-their individual conversations or desk controls. The CEO chat is the entrypoint
-for work, pending teammate decisions, task review and recovery. The review card
+There are **16 legacy office desks**. The Living Company scene shows the CEO
+and currently observed native workers, not legacy coworkers as employees. The
+CEO chat is the entrypoint for work, pending teammate decisions, task review and recovery. The review card
 opens the task's code canvas without changing the selected conversation.
 
 An agent persona stores its identity and working guidance. Assignments store
