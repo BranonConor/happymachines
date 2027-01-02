@@ -1286,13 +1286,16 @@ export class RoomController {
     }
     await this.setPersonaProject(agent.personaId, repository.fullName, access === "edit" ? "write" : "read");
   }
-  async completeGitHubConnection(connected: boolean, message: string): Promise<void> {
+  async completeGitHubConnection(connected: boolean, message: string,
+    scope?: { requestId?: string; attemptId: string }): Promise<void> {
     if (connected && this.githubActions?.status().status !== "connected") {
       throw new Error("GitHub capability has not been verified by the server.");
     }
     for (const agent of this.state.agents) {
       const request = agent.githubConnectionRequest;
       if (!request || request.status === "cancelled") continue;
+      if (scope && (scope.requestId !== undefined && request.id !== scope.requestId ||
+        request.pendingAttemptId !== scope.attemptId)) continue;
       if (!connected && request.status === "connected") continue;
       if (request.pendingAttemptId) {
         const previous = agent.messages.find(item => item.githubAction?.id === (request.eventId ?? request.id));
@@ -1337,7 +1340,6 @@ export class RoomController {
       !task || task.agentId !== agent.id || task.assignmentId !== agent.assignmentId) {
       throw new Error("This connection request no longer belongs to the current task.");
     }
-    if (request.pendingAttemptId === attemptId) return;
     if (request.pendingAttemptId) throw new Error("A GitHub sign-in is already pending. Cancel it before trying again.");
     const previousStatus = request.status;
     request.pendingAttemptId = attemptId;

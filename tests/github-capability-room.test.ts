@@ -3,7 +3,12 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
 import { GitHubActions, type GitHubAgentAction } from "../server/github-actions.js";
+import { GitHubRepositorySignIn } from "../server/github-oauth.js";
+import { startGitHubDeviceConnection } from "../server/github-device-route.js";
 import { ConnectionStore } from "../server/connections.js";
 import { RoomController } from "../server/room.js";
 import type { Adapter, LiveSession, Room } from "../server/types.js";
@@ -163,10 +168,75 @@ test("attempt ownership, pending exclusivity and failed persistence prevent conn
   assert.equal(request.pendingAttemptId, undefined);
   assert.equal(request.status, "required");
   await room.beginGitHubConnection(request.id, "saved");
+  await assert.rejects(room.beginGitHubConnection(request.id, "saved"), /already pending/);
   await assert.rejects(room.beginGitHubConnection(request.id, "duplicate"), /already pending/);
   await room.dismissGitHubConnection(agent.id);
   await pending;
   await assert.rejects(room.beginGitHubConnection(request.id, "cancelled"), /current task/);
+});
+
+test("concurrent HTTP starts with the same ID cannot fail or clear the acquired attempt", async t => {
+  const { room, agent, action, saved, root } = await fixture(t);
+  const pending = action("connect", {});
+  for (let tries = 0; !agent.githubConnectionRequest && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 5));
+  const request = agent.githubConnectionRequest!;
+  const store = new ConnectionStore(join(root, "route-connections.json"));
+  await store.init();
+  let releaseProbe!: () => void;
+  const probe = new Promise<void>(resolve => { releaseProbe = resolve; });
+  let enteredProbe!: () => void;
+  const entered = new Promise<void>(resolve => { enteredProbe = resolve; });
+  let exchanges = 0;
+  const signIn = new GitHubRepositorySignIn(store, { probe: async () => { enteredProbe(); await probe; },
+    read: async () => null, write: async () => {}, remove: async () => {} },
+  { clientId: "synthetic-app" }, async () => {
+    exchanges++;
+    return Response.json({ device_code: "synthetic-device-code", user_code: "TEST-CODE",
+      verification_uri: "https://github.com/login/device", expires_in: 900, interval: 5 });
+  });
+  t.after(() => signIn.close());
+  const server = createServer(async (incoming, response) => {
+    assert.equal(incoming.url, "/api/connections/github/start");
+    const chunks: Buffer[] = [];
+    for await (const chunk of incoming) chunks.push(Buffer.from(chunk));
+    try {
+      const result = await startGitHubDeviceConnection(JSON.parse(Buffer.concat(chunks).toString()),
+        room, signIn, value => value);
+      response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify(result));
+    } catch (error) {
+      response.writeHead(400, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: error instanceof Error ? error.message : "Failed" }));
+    }
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/api/connections/github/start`;
+  const body = { repositoryConsent: true, requestId: request.id, browserId: randomUUID(), attemptId: randomUUID() };
+  const post = () => fetch(url, { method: "POST", body: JSON.stringify(body) });
+  const first = post(); await entered;
+  const duplicate = await post();
+  releaseProbe();
+  assert.equal(duplicate.status, 400);
+  assert.match((await duplicate.json()).error, /already pending/);
+  assert.equal(request.pendingAttemptId, body.attemptId);
+  assert.equal(request.status, "connecting");
+  assert.equal(request.eventId, undefined);
+  assert.equal(saved().agents.find(item => item.id === agent.id)?.githubConnectionRequest?.pendingAttemptId, body.attemptId);
+  assert.equal(agent.messages.filter(message => message.githubAction?.status === "failed").length, 0);
+  const initial = await first;
+  assert.equal(initial.status, 200);
+  assert.equal((await initial.json()).userCode, "TEST-CODE");
+  assert.equal(exchanges, 1);
+  assert.equal(request.pendingAttemptId, body.attemptId);
+  await signIn.cancel(body.browserId, body.attemptId);
+  await room.cancelGitHubAttempt(body.attemptId);
+  await room.beginGitHubConnection(request.id, "new-attempt");
+  await room.completeGitHubConnection(false, "Stale start failure", { requestId: request.id, attemptId: body.attemptId });
+  assert.equal(request.pendingAttemptId, "new-attempt");
+  assert.equal(request.status, "connecting");
+  await room.dismissGitHubConnection(agent.id); await pending;
 });
 
 test("retired saved intent grants no authority and is removed on recovery", async t => {

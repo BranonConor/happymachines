@@ -15,6 +15,7 @@ import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
 import { GitHubActions } from "./github-actions.js";
 import { GitHubRepositorySignIn } from "./github-oauth.js";
+import { startGitHubDeviceConnection } from "./github-device-route.js";
 import { GitHubKeychain } from "./github-keychain.js";
 import { providerCredentialLiterals } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
@@ -615,28 +616,22 @@ const server = createServer(async (request, response) => {
         if (typeof body.browserId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.browserId) ||
           typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.attemptId)) throw new Error("Invalid GitHub sign-in attempt.");
         if (url.pathname.endsWith("/start")) {
-          if (body.repositoryConsent !== true) throw new Error("Approve GitHub repository permission before connecting.");
-          if (body.requestId !== undefined) {
-            if (typeof body.requestId !== "string") throw new Error("Choose the current connection request.");
-            await room.beginGitHubConnection(body.requestId, body.attemptId);
-          }
-          try { return json(response, 200, await githubRepositorySignIn.start(body.browserId, body.attemptId)); }
-          catch (error) {
-            await room.completeGitHubConnection(false, connectionStore.outputRedactor.finish(error instanceof Error ? error.message : "Could not connect."));
-            throw error;
-          }
+          return json(response, 200, await startGitHubDeviceConnection(body, room, githubRepositorySignIn,
+            message => connectionStore.outputRedactor.finish(message)));
         }
         const outcome = url.pathname.endsWith("/cancel") ? await githubRepositorySignIn.cancel(body.browserId, body.attemptId) :
           await githubRepositorySignIn.poll(body.browserId, body.attemptId);
         if (outcome.status === "completed") {
           const status = await githubActions.check(false, true);
           if (status.status !== "connected") {
-            await room.completeGitHubConnection(false, status.message);
+            await room.completeGitHubConnection(false, status.message, { attemptId: body.attemptId });
             return json(response, 200, { status: "failed", error: status.message });
           }
-          await room.completeGitHubConnection(true, "GitHub connected. Continue the original task within its existing permissions.");
+          await room.completeGitHubConnection(true, "GitHub connected. Continue the original task within its existing permissions.",
+            { attemptId: body.attemptId });
         }
-        if (outcome.status === "failed") await room.completeGitHubConnection(false, outcome.error ?? "Could not connect.");
+        if (outcome.status === "failed") await room.completeGitHubConnection(false, outcome.error ?? "Could not connect.",
+          { attemptId: body.attemptId });
         if (outcome.status === "cancelled") await room.cancelGitHubAttempt(body.attemptId);
         return json(response, 200, outcome);
       }

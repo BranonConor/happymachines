@@ -140,6 +140,9 @@ diagnostics. Task/assignment ownership gates controls without deleting history.
 Retries retain previous terminal failure/cancellation rows and append their new
 outcome at its actual position; the active inline control keeps its place while
 consent is pending.
+Concurrent starts cannot acquire the same pending task slot twice. Start/poll
+failures update only their exact pending attempt, so duplicate or stale responses
+cannot clear a newer connection.
 User and system task prompts use the same event path. No manual creation-intent
 editor or intent-based authorization exists.
 
