@@ -35,6 +35,11 @@ or accesses a keychain directly. The CLI itself uses its supported keyring looku
 This is a mediated server tool, not token injection into agent shells or MCP.
 
 Disconnect disables future capability operations and persists across restart.
+Internal pre-mutation identity checks never reconnect or clear that choice;
+only the explicit connection-check action can do so. Failed repository/issue
+operations are not evidence of expired authentication: only authoritative
+projected auth status can expire it. A failed status probe preserves the current
+connection and surfaces the inability to recheck alongside the operation error.
 It does **not** run `gh auth logout`, revoke shared tokens, change other apps or
 disconnect the model provider. A mutation already dispatched may finish; its
 outcome must be checked.
@@ -143,6 +148,14 @@ dispatch and never automatically retried. Timeouts, conflicts or unexpected
 metadata require checking GitHub. Reservations are conservative across restart,
 including a crash immediately before dispatch; there is no automatic reset.
 
+Verified creation results are additionally saved beside the mutation reservation
+in the existing private store, bound to the original agent/assignment/task.
+If saving the room fails afterwards, the storage error remains visible and
+restart reconciles the verified URL into that exact task for explicit adoption,
+without another external command or mutation. If the private-store outcome save
+itself fails, the error includes the verified URL and directs the user to existing
+project settings; creation is still not retried.
+
 Tools are supplied to Copilot, Codex and Claude independently of model login.
 Native runtime workers can use only the capabilities actually inherited by
 their provider, scoped to the parent task's callback. Projected employee
@@ -202,6 +215,11 @@ The initial snapshot's focused feature suite passed 26 tests; the follow-up's
 focused suite passed 33, including restart, exact-intent, failed persistence and explicit adoption.
 A wider authentication,
 provider-runtime, repository and CEO server regression selection passed 110.
+The combined approved-OAuth-default and review-fix selection passed 54 tests.
+Review reproductions cover approval/disconnect persistence, operation failures
+with valid/revoked/unavailable auth evidence, and room-save failure followed by
+restart, verified-outcome retrieval and explicit adoption with one external
+creation attempt. These remain deterministic synthetic tests, not live mutations.
 Typecheck and production build passed. The separate existing full-campus
 `ceo-ui.test.tsx` timed out on both this feature and an untouched `eec3ef1`
 baseline; the baseline reached its 360-second test limit. No scene changes were

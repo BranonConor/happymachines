@@ -27,6 +27,7 @@ export type CopilotCredential = { id: string; provider: "copilot"; clientId: str
 type CopilotRegistration = { id: string; clientId: string; subject: string; login: string; name?: string };
 type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; registrations?: ChatGPTRegistration[];
   githubMutations?: string[];
+  githubCreationResults?: Record<string, { fullName: string; url: string; visibility: "private" | "public" }>;
   githubCapability?: { disabled: boolean; login?: string };
   claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[]; copilotRegistrations?: CopilotRegistration[] };
 type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[] };
@@ -223,6 +224,23 @@ export class ConnectionStore {
   }
   gitHubCapability(): { disabled: boolean; login?: string } {
     return { ...this.data.githubCapability ?? { disabled: false } };
+  }
+  gitHubCreationResult(reference: string): { fullName: string; url: string; visibility: "private" | "public" } | undefined {
+    const result = this.data.githubCreationResults?.[reference];
+    if (result && (typeof result.fullName !== "string" || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(result.fullName) ||
+      result.url?.toLowerCase() !== `https://github.com/${result.fullName}`.toLowerCase() ||
+      !["private", "public"].includes(result.visibility))) throw new Error("Saved GitHub creation outcome is invalid.");
+    return result ? { ...result } : undefined;
+  }
+  async saveGitHubCreationResult(key: string, reference: string,
+    result: { fullName: string; url: string; visibility: "private" | "public" }): Promise<void> {
+    await this.mutate(current => {
+      if (!current.githubMutations?.includes(key)) throw new Error("GitHub creation has no durable mutation reservation.");
+      const previous = current.githubCreationResults?.[reference];
+      if (previous && JSON.stringify(previous) !== JSON.stringify(result)) throw new Error("This task already has a different verified creation result.");
+      return { snapshot: { ...current, githubCreationResults: {
+        ...current.githubCreationResults, [reference]: { ...result } } }, result: undefined };
+    });
   }
   async saveGitHubCapability(disabled: boolean, login?: string, guard: () => void = () => {}): Promise<void> {
     await this.mutate(current => {

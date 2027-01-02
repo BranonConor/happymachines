@@ -53,15 +53,17 @@ async function fixture(t: test.TestContext, repositories?: RepositorySource) {
   const store = new ConnectionStore(join(root, "connections.json"));
   await store.init();
   let ready = false;
-  let allowCreation = false;
+  let allowCreation = false, failAfterCreate = false;
   const calls: string[][] = [];
   const actions = new GitHubActions(store, root, async args => {
     calls.push(args);
     if (args[0] === "auth") return JSON.stringify(ready ? [{ login: "fixture", active: true, state: "success", tokenSource: "keyring" }] : []);
     if (args[0] === "api") return JSON.stringify({ login: "fixture", id: 123 });
     if (allowCreation && args[0] === "repo" && args[1] === "create") return `https://github.com/${args[2]}`;
-    if (allowCreation && args[0] === "repo" && args[1] === "view") return JSON.stringify({
-      nameWithOwner: args[2], url: `https://github.com/${args[2]}`, isPrivate: true });
+    if (allowCreation && args[0] === "repo" && args[1] === "view") {
+      if (failAfterCreate) failNextWrite = true;
+      return JSON.stringify({ nameWithOwner: args[2], url: `https://github.com/${args[2]}`, isPrivate: true });
+    }
     throw new Error("No external mutation is permitted by this fixture.");
   });
   room.setGitHubActions(actions);
@@ -70,7 +72,7 @@ async function fixture(t: test.TestContext, repositories?: RepositorySource) {
   assert.ok(action, "CEO receives provider-neutral capability callback");
   return { room, adapter, agent, action, actions, calls, root, storage,
     setReady: () => { ready = true; }, enableCreation: () => { allowCreation = true; },
-    failNextSave: () => { failNextWrite = true; }, saved: () => saved };
+    failNextSave: () => { failNextWrite = true; }, failRoomSaveAfterCreate: () => { failAfterCreate = true; }, saved: () => saved };
 }
 
 test("structured auth request pauses the same task and verified completion continues the pending tool", async t => {
@@ -298,4 +300,36 @@ test("failed intent persistence cannot authorize creation from process-local sta
   room.decide(agent.id, agent.review.id, false);
   await assert.rejects(pending, /denied/);
   assert.ok(!calls.some(args => args[1] === "create"));
+});
+
+test("verified creation survives room save failure and restart for adoption without another mutation", async t => {
+  const repositories: RepositorySource = {
+    lookup: async () => [{ fullName: "fixture/app", url: "https://github.com/fixture/app.git",
+      defaultBranch: "main", privacy: "private", sizeKiB: 1 }],
+    provision: async () => { throw new Error("No clone"); }, verify: async () => {},
+  };
+  const { room, agent, action, actions, setReady, enableCreation, failRoomSaveAfterCreate, saved, root, calls } = await fixture(t, repositories);
+  const task = room.state.tasks!.find(item => item.status === "running")!;
+  setReady(); await actions.check(true); enableCreation();
+  await room.setGitHubCreateIntent(agent.id, task.id, { owner: "fixture", name: "app", description: "" });
+  failRoomSaveAfterCreate();
+  await assert.rejects(action("create", { owner: "fixture", name: "app", description: "" }), /durable save failed/);
+  let snapshot = structuredClone(saved());
+  assert.equal(snapshot.tasks!.find(item => item.id === task.id)?.githubCreatedRepository, undefined);
+  await room.close();
+  const recovered = await RoomController.open(new FixtureAdapter(), {
+    read: async () => structuredClone(snapshot), write: async next => { snapshot = structuredClone(next); },
+  }, root, undefined, repositories, undefined, undefined, undefined, undefined, undefined, false, undefined, true);
+  t.after(() => recovered.close());
+  const restartedStore = new ConnectionStore(join(root, "connections.json"));
+  await restartedStore.init();
+  const restartedActions = new GitHubActions(restartedStore, root, async () => {
+    throw new Error("Reconciliation must not execute GitHub commands.");
+  });
+  recovered.setGitHubActions(restartedActions);
+  assert.equal(recovered.state.tasks!.find(item => item.id === task.id)?.githubCreatedRepository?.url,
+    "https://github.com/fixture/app");
+  await recovered.adoptGitHubRepository(agent.id, task.id, "read");
+  assert.equal(calls.filter(args => args[0] === "repo" && args[1] === "create").length, 1);
+  assert.equal(recovered.state.projects?.length, 1);
 });

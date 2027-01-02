@@ -137,9 +137,45 @@ for (const failure of ["timeout", "conflict", "unexpected-url", "identity"]) {
 }
 
 test("revocation or cancellation after approval prevents mutation", async t => {
-  const { actions, calls } = await fixture(t);
+  const { actions, calls, store } = await fixture(t);
   await assert.rejects(actions.create(create, async () => { await actions.disconnect(); return true; }), /changed/);
   assert.ok(!calls.some(call => call.args[1] === "create"));
+  assert.equal(store.gitHubCapability().disabled, true, "post-approval identity check cannot undo disconnect");
+  assert.equal(actions.status().status, "disconnected");
+});
+
+test("operation errors with valid auth preserve connected status", async t => {
+  const { actions } = await fixture(t, async args => {
+    if (args[0] === "auth") return account();
+    if (args[0] === "api") return JSON.stringify({ login: "fixture", id: 123 });
+    throw new Error("Synthetic issue unavailable");
+  });
+
+  await actions.check(true);
+  await assert.rejects(actions.execute({ repository: "fixture/app", args: ["issue", "list"] }, async () => true),
+    /issue unavailable/);
+  assert.equal(actions.status().status, "connected");
+});
+
+test("operation errors expire only on authoritative failed status, not status-check transport failure", async t => {
+  for (const mode of ["revoked", "offline", "disconnect"] as const) {
+    let failed = false;
+    const { actions, store } = await fixture(t, async args => {
+      if (args[0] === "auth") {
+        if (failed && mode === "offline") throw new Error("Synthetic network unavailable");
+        if (failed && mode === "revoked") return JSON.stringify([{ login: "fixture", active: true, state: "failure", tokenSource: "keyring" }]);
+        return account();
+      }
+      if (args[0] === "api") return JSON.stringify({ login: "fixture", id: 123 });
+      failed = true;
+      if (mode === "disconnect") await actions.disconnect();
+      throw new Error("Synthetic operation failure");
+    });
+    await actions.check(true);
+    await assert.rejects(actions.execute({ repository: "fixture/app", args: ["issue", "list"] }, async () => true), /operation failure/);
+    assert.equal(actions.status().status, mode === "revoked" ? "expired" : mode === "disconnect" ? "disconnected" : "connected");
+    if (mode === "disconnect") assert.equal(store.gitHubCapability().disabled, true);
+  }
 });
 
 test("repository creation validates explicit inputs", () => {

@@ -1186,7 +1186,16 @@ export class RoomController {
   private githubActions?: GitHubActions;
   private githubWaiters = new Map<string, { resolve: (result: string) => void; active: () => boolean; timer: NodeJS.Timeout }[]>();
   private githubIntentSaves = new Map<string, Promise<void>>();
-  setGitHubActions(actions: GitHubActions): void { this.githubActions = actions; }
+  private githubCreationReference(task: AgentTask): string {
+    return JSON.stringify([task.agentId, task.assignmentId, task.id]);
+  }
+  setGitHubActions(actions: GitHubActions): void {
+    this.githubActions = actions;
+    for (const task of this.state.tasks ?? []) {
+      const result = actions.creationResult(this.githubCreationReference(task));
+      if (result) task.githubCreatedRepository = result;
+    }
+  }
   async recoverGitHubTask(agentId: string, requestId: string): Promise<void> {
     const agent = this.agent(agentId);
     const request = agent.githubConnectionRequest;
@@ -1425,7 +1434,8 @@ export class RoomController {
         }
       };
       if (action === "create") {
-        const result = await this.githubActions.create(input, authorize, active);
+        const result = await this.githubActions.create(input, authorize, active,
+          sourceTask ? this.githubCreationReference(sourceTask) : undefined);
         const value = validateGitHubCreate(input);
         const created: unknown = JSON.parse(result);
         if (sourceTask && created && typeof created === "object" && "url" in created && typeof created.url === "string") {

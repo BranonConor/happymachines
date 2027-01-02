@@ -134,14 +134,14 @@ export class GitHubActions {
     return directory;
   }
   status(): GitHubStatus { return { ...this.connection }; }
-  async check(connect = false): Promise<GitHubStatus> {
+  async check(connect = false, force = false): Promise<GitHubStatus> {
     const saved = this.store.gitHubCapability();
     if (!this.boundLogin) this.boundLogin = saved.login;
     if (!connect && saved.disabled) {
       this.connection = { ...this.connection, status: "disconnected", secureStorage: false, message: "GitHub capability is disconnected. Reconnect explicitly to use the shared CLI account." };
     }
     if (!connect && this.connection.status === "disconnected") return this.status();
-    if (!connect && this.connection.status === "connected" && this.now() - this.checkedAt < 60_000) return this.status();
+    if (!connect && !force && this.connection.status === "connected" && this.now() - this.checkedAt < 60_000) return this.status();
     if (this.checking) return this.checking;
     const epoch = this.epoch;
     this.checking = (async () => {
@@ -206,7 +206,7 @@ export class GitHubActions {
     const v = validateGitHubRun(input);
     const account = await this.connected();
     if (v.write) {
-      const status = await this.check(true);
+      const status = await this.check(false, true);
       if (status.status !== "connected" || status.login !== account.login || account.epoch !== this.epoch) {
         throw new Error("GitHub account or authorization changed before the operation.");
       }
@@ -230,12 +230,27 @@ export class GitHubActions {
       return this.store.outputRedactor.redact(await this.run(args, cwd, account.profile));
     } catch (error) {
       this.checkedAt = 0;
-      this.connection = { ...this.connection, status: "expired",
-        message: "GitHub operation failed. Reconnect if authorization was revoked; verify any mutation outcome before retrying." };
+      if (account.epoch === this.epoch) {
+        try {
+          const accounts: unknown = JSON.parse(await this.run(["auth", "status", "--active", "--hostname", "github.com",
+            "--json", "hosts", "--jq", '.hosts["github.com"] | map({login,active,state,tokenSource})'], this.cwd, account.profile));
+          if (Array.isArray(accounts) && (accounts.length === 0 || accounts.length === 1 &&
+            (accounts[0]?.state !== "success" || accounts[0]?.login !== account.login ||
+              accounts[0]?.active !== true || accounts[0]?.tokenSource !== "keyring"))) {
+            if (account.epoch === this.epoch) this.connection = { ...this.connection, status: "expired", secureStorage: false,
+              message: "GitHub authorization is no longer valid. Reconnect and inspect any mutation outcome before retrying." };
+          }
+        } catch {
+          if (account.epoch === this.epoch) this.connection = { ...this.connection,
+            message: "GitHub operation failed and authorization could not be rechecked. Inspect the operation outcome before retrying." };
+        }
+      }
       throw error;
     }
   }
-  async create(input: unknown, authorize: (request: GitHubAuthorization) => Promise<boolean>, active = () => true) {
+  creationResult(reference: string) { return this.store.gitHubCreationResult(reference); }
+  async create(input: unknown, authorize: (request: GitHubAuthorization) => Promise<boolean>, active = () => true,
+    reference?: string) {
     const v = validateGitHubCreate(input);
     const account = await this.connected();
     const fullName = `${v.owner}/${v.name}`;
@@ -243,7 +258,8 @@ export class GitHubActions {
     if (this.operations.has(key)) throw new Error("Repository creation was already attempted. Check GitHub; no retry.");
     if (!await authorize({ repository: fullName, write: true, highImpact: v.visibility === "public",
       detail: `Create GitHub repository\nAccount: ${account.login}\nOwner/repository: ${fullName}\nVisibility: ${v.visibility}\nDescription: ${v.description || "(none)"}\nNo project access is granted.` })) throw new Error("Repository creation was denied or cancelled.");
-    await this.check(true);
+    if (!active() || account.epoch !== this.epoch) throw new Error("GitHub identity or task changed. No repository was created.");
+    await this.check(false, true);
     if (!active() || this.connection.status !== "connected" || account.epoch !== this.epoch ||
       this.connection.login !== account.login) throw new Error("GitHub identity or task changed. No repository was created.");
     await this.store.reserveGitHubMutation(key, () => {
@@ -251,6 +267,7 @@ export class GitHubActions {
     });
     if (!active() || account.epoch !== this.epoch) throw new Error("GitHub action was cancelled.");
     this.operations.set(key, "in-flight");
+    let result: { fullName: string; url: string; visibility: "private" | "public" };
     try {
       const output = (await this.run(["repo", "create", fullName, `--${v.visibility}`,
         "--description", v.description, "--add-readme"], this.cwd, account.profile)).trim();
@@ -261,11 +278,18 @@ export class GitHubActions {
         metadata.nameWithOwner.toLowerCase() !== fullName.toLowerCase() || !("url" in metadata) || metadata.url !== output ||
         !("isPrivate" in metadata) || metadata.isPrivate !== (v.visibility === "private")) throw new Error("GitHub repository identity or visibility could not be confirmed.");
       this.operations.set(key, "created");
-      return JSON.stringify({ url: output, fullName, visibility: v.visibility, adoptionRequired: true,
-        message: "Created. Use existing project settings and explicit Read/Edit grants before cloning or editing. Authentication never grants arbitrary repository access." });
+      result = { fullName, url: output, visibility: v.visibility };
     } catch {
       this.operations.set(key, "uncertain");
       throw new Error(`Repository creation outcome is uncertain. Check https://github.com/${fullName}; do not retry the mutation. The attempt is durably recorded.`);
     }
+    if (reference) {
+      try { await this.store.saveGitHubCreationResult(key, reference, result); }
+      catch {
+        throw new Error(`GitHub verified creation at ${result.url}, but saving its recovery record failed. Inspect the repository and use existing project settings; do not retry creation.`);
+      }
+    }
+    return JSON.stringify({ ...result, adoptionRequired: true,
+      message: "Created. Use existing project settings and explicit Read/Edit grants before cloning or editing. Authentication never grants arbitrary repository access." });
   }
 }
