@@ -4,6 +4,7 @@ import { repositoryRequestTool, repositoryTool, type AccessIntent, type Reposito
 import type { WebSearch } from "./web-search.js";
 import { MAX_TEAM_DELEGATION_TASKS, type AgentDelegationProposalInput } from "./types.js";
 import { COMPANY_CAPABILITIES, COMPANY_DEPARTMENT_IDS } from "../shared/company-organization.js";
+import type { GitHubAgentAction } from "./github-actions.js";
 
 type Options = {
   repository?: RepositoryGrant;
@@ -11,6 +12,7 @@ type Options = {
   getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>;
   search: WebSearch;
   proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>;
+  githubAction?: GitHubAgentAction;
 };
 
 function invocation(toolName: string, args: unknown) {
@@ -41,9 +43,20 @@ export function createHappyMachinesMcpServer(options: Options) {
     name: "happymachines",
     version: "1.0.0",
     alwaysLoad: true,
-    timeout: 30_000,
+    timeout: options.githubAction ? 310_000 : 30_000,
     instructions: "HappyMachines tools follow the user's repository grants. Repository research is read-only and limited to safe tracked files in a verified repository. The access tool checks saved grants and prepares a workspace for authorized edits. Direct the user to agent settings when access is missing. Web search sends its query to the configured search provider. Never include secrets in search queries.",
     tools: [
+      ...(options.githubAction ? [
+        tool("request_github_connection", "Show a user-action card to connect GitHub. Never starts authorization.", {},
+          args => callTool(value => options.githubAction!("connect", value), args)),
+        tool("create_github_repository", "Create one GitHub repository with scoped user approval, default private. Does not grant project or shell access. Never retry ambiguous creation.", {
+          owner: z.string(), name: z.string(), description: z.string().max(350),
+          visibility: z.enum(["private", "public"]).optional(),
+        }, args => callTool(value => options.githubAction!("create", value), args)),
+        tool("run_github", "Run structured gh discovery, issues, pull requests and checks through existing repository policies. No auth/token commands, raw API, file indirection or shell interpolation.", {
+          repository: z.string().optional(), args: z.array(z.string()).min(2).max(40),
+        }, args => callTool(value => options.githubAction!("run", value), args)),
+      ] : []),
       tool("research_attached_repository", research.description ?? "Read safe tracked files in a repository with a matching grant.", {
         repository: z.string().min(1).max(200),
         action: z.enum(["list", "read"]),

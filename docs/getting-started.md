@@ -34,8 +34,11 @@ or agent state; it never removes branches or files.
 
 For a genuinely new office, entry supports a ChatGPT account with
 plan usage enabled and an offered model, or a configured GitHub Copilot account.
-Running ChatGPT agents also requires the Codex CLI app-server (`codex` on `PATH`,
-or set `HAPPYMACHINES_CODEX_PATH`). Copilot interactive sign-in requires an
+Running ChatGPT agents uses the packaged Codex 0.138.0 app-server. Install
+dependencies with optional platform packages enabled. `HAPPYMACHINES_CODEX_PATH`
+can explicitly select another trusted executable, but the exact 0.138.0 version
+gate still applies; ambient PATH and the ChatGPT desktop app are not used.
+Copilot interactive sign-in requires an
 operator-configured OAuth App and is not live-validated; third-party Claude
 subscription use may require Anthropic approval and is not an entry option.
 These routes have not been live-verified in the bounded beta.
@@ -47,8 +50,18 @@ required to start it. Existing offices can also configure BYOM profiles, whose
 endpoints must support the model's streaming and tool calls. The existing
 Claude Code profile uses Anthropic's Agent SDK and a `claude setup-token`, but
 its presence does not establish approval for third-party subscription use.
-For private GitHub repositories
-and authenticated merged-PR verification, sign in separately with `gh auth login`.
+The provider-independent [GitHub capability](github-capability.md) appears in
+CEO transcript messages and agent settings. On macOS, **Connect GitHub** starts
+GitHub's browser/device consent after verifying app-owned Keychain storage.
+It requests public/private repository permission separately from model login;
+task approvals and project grants still apply. No terminal setup or gh installation
+is needed for browser connection or repository creation. Other platforms currently
+fail explicitly rather than storing tokens in plaintext. An existing-keyring CLI
+check remains available under Connection details. Git cloning/publishing retain
+their separate authentication and exact-worktree policy.
+Interrupted GitHub requests offer explicit linked task recovery after connection;
+they do not replay a lost tool automatically. Every repository creation requires
+exact scoped approval; verified results have a separate Read/Edit adoption action.
 
 ## Run the office
 

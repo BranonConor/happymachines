@@ -1,4 +1,5 @@
 import { execFile, type ExecFileOptions } from "node:child_process";
+import { githubCliExecutable } from "./github-cli.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
@@ -116,16 +117,20 @@ export class GitHubRepositories implements RepositorySource {
     private readonly root: string,
     private readonly owner: string,
     private readonly request: typeof fetch = fetch,
-    private readonly run: RunCommand = exec,
+    private readonly run: RunCommand = async (file, args, options) => {
+      const result = await exec(file === "gh" ? await githubCliExecutable() : file, args, options);
+      return { stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+    },
+    private readonly authenticatedMetadata?: (fullName: string) => Promise<unknown | undefined>,
   ) {
     if (!slug.test(owner) || owner === "." || owner === "..") throw new Error("Invalid GitHub owner from repository origin.");
   }
 
-  static async open(root: string, project: string): Promise<GitHubRepositories> {
+  static async open(root: string, project: string, authenticatedMetadata?: (fullName: string) => Promise<unknown | undefined>): Promise<GitHubRepositories> {
     const { stdout } = await exec("git", ["-C", project, "remote", "get-url", "origin"], { timeout: 5000 });
     const origin = stdout.trim().match(/^https:\/\/github\.com\/([^/]+)\/[^/]+\.git$/i);
     if (!origin) throw new Error("Set this harness's origin to a GitHub HTTPS repository to resolve short repo names.");
-    return new GitHubRepositories(root, origin[1]);
+    return new GitHubRepositories(root, origin[1], undefined, undefined, authenticatedMetadata);
   }
 
   private async api(path: string): Promise<{ status: number; data: unknown }> {
@@ -142,6 +147,8 @@ export class GitHubRepositories implements RepositorySource {
   }
 
   private async authenticated(fullName: string): Promise<RemoteRepository> {
+    const productMetadata = await this.authenticatedMetadata?.(fullName);
+    if (productMetadata !== undefined) return metadata(productMetadata, fullName);
     try {
       const { stdout } = await this.run("gh", ["api", `repos/${fullName}`], { timeout: 10_000, maxBuffer: 1024 * 1024 });
       return metadata(JSON.parse(stdout) as unknown, fullName);

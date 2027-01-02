@@ -25,10 +25,12 @@ metadata](https://unpkg.com/@github/copilot-sdk@1.0.34/package.json),
 [experimental RPC declarations](https://unpkg.com/@github/copilot-sdk@1.0.34/dist/generated/rpc.d.ts),
 [Claude package metadata](https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.295/package.json)
 and [Claude types](https://unpkg.com/@anthropic-ai/claude-agent-sdk@0.3.295/sdk.d.ts)
-were inspected as public package source. The repository does not bundle or
-manifest-pin the external Codex executable: `server/codex.ts` still resolves
-it from `HAPPYMACHINES_CODEX_PATH`, `PATH`, or the macOS ChatGPT application's
-bundled binary, but now rejects anything except exact `codex-cli 0.138.0`.
+were inspected as public package source. At that review snapshot the repository
+did not bundle or manifest-pin Codex; it resolved an explicit path, PATH or the
+macOS ChatGPT application's binary. The runtime now pins `@openai/codex` 0.138.0
+and selects its local executable, retaining an explicit
+`HAPPYMACHINES_CODEX_PATH` override. It rejects anything except exact
+`codex-cli 0.138.0`; no host CLI fallback is used.
 Only the separate official macOS arm64 release artifact described below was
 version- and sandbox-tested; no ambient installed executable was inspected.
 The public [app-server documentation](https://developers.openai.com/codex/app-server/)

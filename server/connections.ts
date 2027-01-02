@@ -25,7 +25,13 @@ export type CopilotCredential = { id: string; provider: "copilot"; clientId: str
   name?: string; accessToken: string; refreshToken: string; expiresAt: number; refreshExpiresAt: number;
   updatedAt: number; storageConsent?: typeof STORAGE_CONSENT };
 type CopilotRegistration = { id: string; clientId: string; subject: string; login: string; name?: string };
+export type GitHubOAuthRegistration = { reference: string; clientId: string; subject: string; login: string };
 type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; registrations?: ChatGPTRegistration[];
+  githubMutations?: string[];
+  githubCreationResults?: Record<string, { fullName: string; url: string; visibility: "private" | "public" }>;
+  githubCapability?: { disabled: boolean; login?: string };
+  githubOAuth?: GitHubOAuthRegistration;
+  githubOAuthRefreshPending?: boolean;
   claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[]; copilotRegistrations?: CopilotRegistration[] };
 type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[] };
 export type PublicConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number; planUsage: boolean;
@@ -210,6 +216,63 @@ export class ConnectionStore {
   getCopilot(id: string): CopilotCredential | undefined {
     const credential = (this.data.copilotCredentials ?? []).find(item => item.id === id);
     return credential ? { ...credential } : undefined;
+  }
+  async reserveGitHubMutation(key: string, guard: () => void): Promise<void> {
+    await this.mutate(current => {
+      guard();
+      if (current.githubMutations?.includes(key)) throw new Error("This GitHub creation was already attempted. Check GitHub; no mutation was retried.");
+      if ((current.githubMutations?.length ?? 0) >= 1000) throw new Error("GitHub mutation history is full. Review it offline before further creation.");
+      return { snapshot: { ...current, githubMutations: [...(current.githubMutations ?? []), key] }, result: undefined };
+    });
+  }
+  gitHubCapability(): { disabled: boolean; login?: string } {
+    return { ...this.data.githubCapability ?? { disabled: false } };
+  }
+  gitHubOAuth(): GitHubOAuthRegistration | undefined {
+    return this.data.githubOAuth ? { ...this.data.githubOAuth } : undefined;
+  }
+  async saveGitHubOAuth(registration: GitHubOAuthRegistration | undefined, guard: () => void = () => {}): Promise<void> {
+    await this.mutate(current => {
+      guard();
+      return { snapshot: { ...current, githubOAuth: registration,
+        githubOAuthRefreshPending: false,
+        ...(registration ? { githubCapability: { disabled: false, login: registration.login } } : {}) }, result: undefined };
+    });
+  }
+  gitHubRefreshPending(): boolean { return this.data.githubOAuthRefreshPending === true; }
+  async saveGitHubRefreshPending(pending: boolean, guard: () => void = () => {}): Promise<void> {
+    await this.mutate(current => {
+      guard();
+      return { snapshot: { ...current, githubOAuthRefreshPending: pending }, result: undefined };
+    });
+  }
+  gitHubCreationResult(reference: string): { fullName: string; url: string; visibility: "private" | "public" } | undefined {
+    const result = this.data.githubCreationResults?.[reference];
+    return result ? validateGitHubOutcome(result) : undefined;
+  }
+  async saveGitHubCreationResult(key: string, reference: string,
+    result: { fullName: string; url: string; visibility: "private" | "public" }): Promise<void> {
+    await this.mutate(current => {
+      if (!current.githubMutations?.includes(key)) throw new Error("GitHub creation has no durable mutation reservation.");
+      const previous = current.githubCreationResults?.[reference];
+      if (previous && JSON.stringify(previous) !== JSON.stringify(result)) throw new Error("This task already has a different verified creation result.");
+      return { snapshot: { ...current, githubCreationResults: {
+        ...current.githubCreationResults, [reference]: { ...result } } }, result: undefined };
+    });
+  }
+  gitHubCreationResults(reference: string): { fullName: string; url: string; visibility: "private" | "public" }[] {
+    const results = Object.keys(this.data.githubCreationResults ?? {})
+      .filter(key => key === reference || key.startsWith(`${reference}:`))
+      .map(key => this.gitHubCreationResult(key)!)
+      .filter(Boolean);
+    return [...new Map(results.map(result => [result.fullName.toLowerCase(), result])).values()];
+  }
+  async saveGitHubCapability(disabled: boolean, login?: string, guard: () => void = () => {}): Promise<void> {
+    await this.mutate(current => {
+      guard();
+      return { snapshot: { ...current, githubCapability: {
+        disabled, ...(login ? { login } : {}) } }, result: undefined };
+    });
   }
   async saveCopilot(credential: CopilotCredential, _storageConsent?: boolean, guard?: () => void,
     committed?: () => void, failed?: (error: unknown) => void): Promise<void> {
@@ -603,3 +666,4 @@ export class ChatGPTSignIn {
     });
   }
 }
+import { validateGitHubOutcome } from "./github-outcomes.js";

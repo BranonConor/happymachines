@@ -155,6 +155,22 @@ html:has(.provider-entry) body { height: auto; min-height: 100%; overflow: visib
   .provider-entry-signin:enabled:is(:hover, :focus-visible) .provider-entry-arrow { transform: none; }
 }
 .copilot-device-signin { display: grid; justify-items: start; gap: 12px; min-width: 0; }
+.github-connection { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.conversation-action-history { display: grid; gap: 8px; min-width: 0; }
+.github-connection-error { display: grid; gap: 8px; min-width: 0; }
+.github-connection h3, .github-connection p { margin: 0; }
+.github-connection h3 { font-size: 1rem; font-weight: 600; }
+.github-connection pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.live-shell .github-connection button { min-height: 44px; }
+.github-connection a { text-decoration: underline; text-underline-offset: 3px; }
+.github-connection a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.github-connection form, .github-connection label, .github-connection [data-slot="collapsible-content"] { display: grid; gap: 8px; min-width: 0; }
+.github-connection input { min-height: 44px; }
+.github-connected-account { display: grid; justify-items: start; gap: 8px; }
+.github-connected-account small { color: var(--muted-foreground); }
+.github-scope-consent { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.github-scope-consent input { flex: none; margin-top: 4px; accent-color: var(--primary); }
+.github-scope-consent input:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .copilot-device-code {
   display: grid;
   justify-items: start;

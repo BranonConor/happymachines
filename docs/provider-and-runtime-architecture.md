@@ -152,8 +152,10 @@ resumes. Codex requests that need access beyond the configured sandbox still go 
 the app's permission decision; Edit does not grant unrestricted access to the computer.
 Codex app-server state is kept in a private `.local/codex` home by default, separate
 from the user's regular Codex profile; set `HAPPYMACHINES_CODEX_HOME` to override it.
-The Codex CLI must be installed and available as `codex`, or configured with
-`HAPPYMACHINES_CODEX_PATH`. ChatGPT catalog choices are fetched for the selected
+The runtime ships the exact supported `@openai/codex` 0.138.0 package and selects
+its repository-local executable, not ambient PATH or the desktop app's CLI.
+An explicit `HAPPYMACHINES_CODEX_PATH` override remains version-checked.
+Missing packaged/platform dependencies fail explicitly. ChatGPT catalog choices are fetched for the selected
 account. The interface uses ChatGPT plan consent; identity-only grants cannot run
 this engine. Codex's command environment policy is explicitly configured to keep
 token-named variables such as `ACCESS_TOKEN` out of shell tool subprocesses.

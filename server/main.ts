@@ -13,6 +13,10 @@ import { TaskPreviewManager } from "./task-preview.js";
 import { TaskCheckRunner } from "./task-checks.js";
 import { cleanAbandonedPrivateRuntimeHomes } from "./private-runtime-home.js";
 import { GitHubRepositories } from "./github-repositories.js";
+import { GitHubActions } from "./github-actions.js";
+import { GitHubRepositorySignIn } from "./github-oauth.js";
+import { startGitHubDeviceConnection } from "./github-device-route.js";
+import { GitHubKeychain } from "./github-keychain.js";
 import { providerCredentialLiterals } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
 import { CopilotSignIn, copilotOAuthConfiguration, copilotRuntimeEnvironment } from "./copilot-auth.js";
@@ -81,6 +85,8 @@ process.env.HAPPYMACHINES_CODEX_HOME ??= resolve(root, "../.local/codex");
 const staticDir = resolve(root, "../dist");
 const connectionStore = await openPrivateConnectionStore(resolve(root, "../.local"), args.includes("--migrate-provider-store"));
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
+const githubRepositorySignIn = new GitHubRepositorySignIn(connectionStore, new GitHubKeychain(), copilotOAuthConfiguration());
+const githubActions = new GitHubActions(connectionStore, workspace, undefined, Date.now, githubRepositorySignIn);
 const copilotSignIn = new CopilotSignIn(connectionStore, copilotOAuthConfiguration());
 const copilotRuntimeRoot = resolve(root, "../.local/copilot-accounts");
 const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
@@ -106,7 +112,8 @@ const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getCl
     tokenForProfile: profile => profile.engine === "github-copilot" && profile.connectionId
       ? copilotSignIn.accessToken(profile.connectionId) : Promise.resolve(undefined)
   }, connectionStore.credentialDirectory);
-const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."));
+const repositories = await GitHubRepositories.open(resolve(root, "../.local/repos"), resolve(root, ".."),
+  fullName => githubRepositorySignIn.repositoryMetadata(fullName));
 const statePath = resolve(value("--state") ?? resolve(root, "../.local/happymachines-dev-state.json"));
 const removedRuntimeHomes = await cleanAbandonedPrivateRuntimeHomes();
 if (removedRuntimeHomes) console.log(`Cleaned up ${removedRuntimeHomes} abandoned private check/preview ${removedRuntimeHomes === 1 ? "folder" : "folders"}.`);
@@ -114,6 +121,7 @@ const releaseStateOwnership = await FileStore.acquireOwnership(statePath);
 const room = await RoomController.open(adapter, new FileStore(statePath),
   workspace, resolve(root, "../.local/worktrees"), repositories, undefined, undefined, maxTeamTasks, maxTaskHistory,
   undefined, args.includes("--manual-provider-startup"), connectionStore.outputRedactor, true);
+room.setGitHubActions(githubActions);
 const taskPreviews = new TaskPreviewManager();
 const taskChecks = new TaskCheckRunner();
 
@@ -600,6 +608,66 @@ const server = createServer(async (request, response) => {
         }
         await room.dismissDelegationProposal(body.taskId, body.proposalId);
         return json(response, 200, room.state);
+      }
+      if (url.pathname === "/api/connections/github/status" && request.method === "GET") return json(response, 200, githubActions.status());
+      if (request.method === "POST" && ["/api/connections/github/start", "/api/connections/github/poll",
+        "/api/connections/github/cancel"].includes(url.pathname)) {
+        const body = await payload(request);
+        if (typeof body.browserId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.browserId) ||
+          typeof body.attemptId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.attemptId)) throw new Error("Invalid GitHub sign-in attempt.");
+        if (url.pathname.endsWith("/start")) {
+          return json(response, 200, await startGitHubDeviceConnection(body, room, githubRepositorySignIn,
+            message => connectionStore.outputRedactor.finish(message)));
+        }
+        const outcome = url.pathname.endsWith("/cancel") ? await githubRepositorySignIn.cancel(body.browserId, body.attemptId) :
+          await githubRepositorySignIn.poll(body.browserId, body.attemptId);
+        if (outcome.status === "completed") {
+          const status = await githubActions.check(false, true);
+          if (status.status !== "connected") {
+            await room.completeGitHubConnection(false, status.message, { attemptId: body.attemptId });
+            return json(response, 200, { status: "failed", error: status.message });
+          }
+          await room.completeGitHubConnection(true, "GitHub connected. Continue the original task within its existing permissions.",
+            { attemptId: body.attemptId });
+        }
+        if (outcome.status === "failed") await room.completeGitHubConnection(false, outcome.error ?? "Could not connect.",
+          { attemptId: body.attemptId });
+        if (outcome.status === "cancelled") await room.cancelGitHubAttempt(body.attemptId);
+        return json(response, 200, outcome);
+      }
+      if (request.method === "POST" && ["/api/connections/github/recover",
+        "/api/connections/github/adopt"].includes(url.pathname)) {
+        const body = await payload(request);
+        if (typeof body.agentId !== "string") throw new Error("Choose the CEO.");
+        if (url.pathname.endsWith("/recover")) {
+          if (typeof body.requestId !== "string") throw new Error("Choose the original authorization request.");
+          await room.recoverGitHubTask(body.agentId, body.requestId);
+        } else {
+          if (typeof body.taskId !== "string") throw new Error("Choose the original task.");
+          {
+            if (body.access !== "read" && body.access !== "edit") throw new Error("Choose Read or Edit access.");
+            if (body.fullName !== undefined && typeof body.fullName !== "string") throw new Error("Choose a created repository.");
+            await room.adoptGitHubRepository(body.agentId, body.taskId, body.access, body.fullName);
+          }
+        }
+        return json(response, 200, room.state);
+      }
+      if (request.method === "POST" && ["/api/connections/github/check", "/api/connections/github/disconnect",
+        "/api/connections/github/dismiss"].includes(url.pathname)) {
+        const body = await payload(request);
+        if (url.pathname.endsWith("/dismiss")) {
+          if (typeof body.agentId !== "string") throw new Error("Choose an agent.");
+          await room.dismissGitHubConnection(body.agentId);
+          return json(response, 200, room.state);
+        }
+        if (url.pathname.endsWith("/disconnect")) {
+          const status = await githubActions.disconnect();
+          await room.completeGitHubConnection(false, status.message);
+          return json(response, 200, status);
+        }
+        const status = await githubActions.check(true);
+        await room.completeGitHubConnection(status.status === "connected", status.message);
+        return json(response, 200, status);
       }
       if (url.pathname === "/api/connections" && request.method === "GET") return json(response, 200, connectionStore.list());
       if (url.pathname === "/api/connections/storage-policy" && request.method === "GET") {
@@ -1106,6 +1174,12 @@ function shutdown(): Promise<void> {
 async function closeServerResources(): Promise<void> {
   if (server.listening) server.close();
   for (const stream of eventStreams) stream.end();
+  try {
+    await githubRepositorySignIn.close();
+  } catch {
+    console.error("Could not finish GitHub sign-in cleanup. Review GitHub Settings before reconnecting.");
+    process.exitCode = 1;
+  }
   try {
     await taskChecks.stopAll();
   } catch (error) {

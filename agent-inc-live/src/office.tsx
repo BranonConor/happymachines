@@ -2,6 +2,8 @@ import { contractorsFor, ContractorList } from "./contractors";
 import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./provider-picker";
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { CopilotSignIn } from "./copilot-sign-in";
+import { GitHubConnection, GitHubEventMessage } from "./github-connection";
+import { selectGitHubActionMessages } from "./github-task-actions";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
@@ -4701,6 +4703,7 @@ function LiveOffice() {
             )}
             {selectedAgent && settingsOpen && !setupOpen && (
               <section className="activity-view agent-settings" aria-label={`${agentName(sdkRoom, selectedAgent)} settings`}>
+                  <GitHubConnection fetcher={apiFetch} />
                   {recoveredWorktrees.length > 0 && <section className="recovered-work panel-section"
                     aria-label="Recovered work that needs review">
                     <div className="recovered-work-heading">
@@ -4834,7 +4837,16 @@ function LiveOffice() {
                       trace={selectedAgent.trace}
                       onDismissDelegationProposal={async (taskId, proposalId) =>
                         act("delegation-proposal-dismiss", { taskId, proposalId })}
-                      tasks={sdkRoom?.tasks?.filter(task => task.assignmentId === selectedAgent.assignmentId)}
+                      tasks={sdkRoom?.tasks?.filter(task => task.agentId === selectedAgent.id && task.assignmentId === selectedAgent.assignmentId)}
+                      messageActions={new Map(selectGitHubActionMessages(displayedMessages, sdkRoom?.tasks ?? [], selectedAgent)
+                        .map(({ message, task }) => [message.id, <GitHubEventMessage key={message.id} message={message} task={task}
+                          fetcher={apiFetch} request={selectedAgent.githubConnectionRequest}
+                          review={task?.status === "running" && /github/i.test(selectedAgent.review?.tool ?? "") ? selectedAgent.review : undefined}
+                          onDismiss={() => void act("connections/github/dismiss", { agentId: selectedAgent.id })}
+                          onRecover={() => void act("connections/github/recover", { agentId: selectedAgent.id,
+                            requestId: selectedAgent.githubConnectionRequest!.id })}
+                          onDecision={allow => void act("decision", { agentId: selectedAgent.id, id: selectedAgent.review!.id, allow })}
+                          onAdopt={(access, fullName) => task ? act("connections/github/adopt", { agentId: selectedAgent.id, taskId: task.id, access, fullName }) : Promise.resolve(false)} />]))}
                       relatedTasks={sdkRoom?.tasks}
                       relatedMeetings={sdkRoom?.meetings}
                       relatedTaskNames={relatedTaskNames}
@@ -5001,7 +5013,7 @@ function LiveOffice() {
                 selectedAgent.sessionStartup === "failed" ? "Retry setup" : "Retry agent connection"}
             </AppButton>
           </Alert>}
-          {selectedAgent?.review && !selectedAgent.archived && <Alert variant="destructive" className="permission-card"
+          {selectedAgent?.review && !/github/i.test(selectedAgent.review.tool) && !selectedAgent.archived && <Alert variant="destructive" className="permission-card"
             aria-label={`Tool permission request for ${selectedActor?.name ?? "agent"}`}>
             <AlertTitle>{selectedActor?.name} · permission needed · {selectedAgent.review.kind}</AlertTitle>
             <AlertDescription>Review the complete request before allowing this tool once.</AlertDescription>

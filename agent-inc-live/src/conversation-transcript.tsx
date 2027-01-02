@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { AgentPlanStep, AgentTask, AgentTaskEventType, AgentTraceStep, Meeting, Message } from "../../server/types";
 import type { ModelProfile } from "../../server/providers";
 import { taskHasReviewableChanges, taskReviewHasLaterCodeChanges, taskVerificationSequence, verificationHasLaterCodeChanges } from "../../server/task-review-evidence";
@@ -61,12 +61,14 @@ type Props = {
   onStartTaskRevision?: (taskId: string, requestId: string) => Promise<boolean>;
   onDismissDelegationProposal?: (taskId: string, proposalId: string) => Promise<boolean>;
   onOpenTeammate?: (agentId: string, task?: AgentTask) => void;
+  messageActions?: ReadonlyMap<string, ReactNode>;
 };
 
 export const ConversationTranscript = memo(function ConversationTranscript({
   sessionId, messages, name, artId, characterId, trace = [], tasks = [], relatedTasks = tasks, relatedMeetings = [], relatedTaskNames, reviewProfiles = [], reviewAssignments = [], showThinking, setActionError, onRetryTask,
   onReviewTask, onRunAutomatedReview, onSaveTaskReview, onStartTaskRevision,
   onDismissDelegationProposal, onOpenTeammate, onMessageSeen, chatVisible,
+  messageActions,
 }: Props) {
   const subscribe = useCallback((listener: () => void) => subscribeToStreamedMessage(sessionId, listener), [sessionId]);
   const getSnapshot = useCallback(() => getStreamedMessage(sessionId), [sessionId]);
@@ -111,17 +113,19 @@ export const ConversationTranscript = memo(function ConversationTranscript({
     step.status === "error" || step.status === "unknown" || step.status === "cancelled" ||
     step.title.startsWith("Turn stopped"));
   const visibleTrace = activeTraceStep ?? latestIssueTrace;
-  const taskByUserMessage = new Map(tasks.map(task => [task.userMessageId, task]));
+  const taskByPrompt = new Map(tasks.map(task => [task.userMessageId, task]));
   const messageRuns: { role: Message["role"]; messages: Message[]; task?: AgentTask }[] = [];
   for (const message of conversationMessages) {
     const previousRun = messageRuns.at(-1);
-    const isTaskRequest = message.role === "user" && taskByUserMessage.has(message.id);
+    const isTaskRequest = message.role !== "assistant" && taskByPrompt.has(message.id);
+    const isAction = !!message.githubAction;
     const previousRunHasTaskRequest = previousRun?.task !== undefined;
     const changedAssistantTask = message.role === "assistant" && previousRun?.role === "assistant" &&
       previousRun.messages.at(-1)?.taskId !== message.taskId;
-    if (previousRun?.role === message.role && !isTaskRequest && !previousRunHasTaskRequest && !changedAssistantTask) previousRun.messages.push(message);
+    if (previousRun?.role === message.role && !isTaskRequest && !previousRunHasTaskRequest && !changedAssistantTask &&
+      !isAction && !previousRun.messages.at(-1)?.githubAction) previousRun.messages.push(message);
     else messageRuns.push({ role: message.role, messages: [message],
-      task: isTaskRequest ? taskByUserMessage.get(message.id) : undefined });
+      task: isTaskRequest ? taskByPrompt.get(message.id) : undefined });
   }
   const attemptsByWorkItem = new Map<string, number>();
   for (const task of tasks) {
@@ -143,6 +147,18 @@ export const ConversationTranscript = memo(function ConversationTranscript({
       messageId={run.messages[0].id} scrollAnchor={run.role === "user"}>
       <MessageGroup className="conversation-message-group">
       {run.messages.map((message, index) => {
+        if (message.githubAction && message.githubAction.status !== "pending") return <div key={message.id}
+          className="conversation-action-history" data-action-id={message.githubAction.id}>
+          <Trace className="conversation-trace" aria-label="Action result">
+            <TraceLine status={message.githubAction.status === "failed" ? "error" : undefined}>
+              <TraceIcon>{message.githubAction.status === "completed" ? <CheckIcon /> :
+                message.githubAction.status === "failed" ? <CircleAlertIcon /> : <CircleStopIcon />}</TraceIcon>
+              <TraceTitle>{message.content}</TraceTitle>
+            </TraceLine>
+          </Trace>
+          {onMessageSeen && <SeenMessage sessionId={sessionId} messageId={message.id} visible={!!chatVisible} onSeen={onMessageSeen} />}
+          {messageActions?.get(message.id)}
+        </div>;
         const isTaskAnchor = !!message.taskId && !taskMessageAnchors.has(message.taskId);
         if (isTaskAnchor) taskMessageAnchors.add(message.taskId!);
         const continuesSpeaker = index > 0 || run.role === "assistant" && messageRuns[runIndex - 1]?.role === "assistant";
@@ -174,6 +190,7 @@ export const ConversationTranscript = memo(function ConversationTranscript({
           {onMessageSeen && message.role === "assistant" && !message.pending && message.content.trim() !== "" &&
             <SeenMessage sessionId={sessionId} messageId={message.id} visible={!!chatVisible} onSeen={onMessageSeen} />}
           {copiedId === message.id && <span className="sr-only" role="status">Message copied</span>}
+          {messageActions?.get(message.id)}
           </MessageContent>
         </ShadcnMessage>;
       })}

@@ -3,7 +3,12 @@ export { AGENT_TASK_EVENT_TYPES } from "../shared/agent-task-events.js";
 export type { AgentTaskEventType } from "../shared/agent-task-events.js";
 
 export type Phase = "idle" | "thinking" | "working" | "permission" | "interrupted" | "error";
-export type Message = { id: string; role: "user" | "assistant" | "system"; content: string; pending?: boolean; taskId?: string };
+export type GitHubConversationAction = { id: string; kind: "connection" | "approval" | "repository";
+  status: "pending" | "completed" | "failed" | "cancelled" | "interrupted"; detail?: string;
+  repository?: { fullName: string; url: string; visibility: "private" | "public" } };
+export type Message = { id: string; role: "user" | "assistant" | "system"; content: string; pending?: boolean; taskId?: string;
+  githubAction?: GitHubConversationAction };
+import type { GitHubAgentAction } from "./github-actions.js";
 export type StreamedAssistantMessage = { sessionId: string; message: Message & { role: "assistant"; pending: true } };
 export type AssistantStreamUpdate = StreamedAssistantMessage | { sessionId: string; discardedMessageId: string };
 export type Review = { id: string; kind: string; detail: string; tool: string };
@@ -153,6 +158,8 @@ export type AgentTask = {
   id: string; agentId: string; assignmentId: string; userMessageId: string; goal: string; requestId?: string;
   /** Hash of the accepted send intent, used to reject request-ID reuse after reconnect. */
   requestFingerprint?: string; stopRequestId?: string;
+  githubCreatedRepository?: { fullName: string; url: string; visibility: "private" | "public" };
+  githubCreatedRepositories?: { fullName: string; url: string; visibility: "private" | "public" }[];
   /** Stable, at-most-once request for the manager's automatic post-handoff recap. */
   teamRecapRequestId?: string;
   /** Initial automatic team recap plus one retry for a failed turn that produced no reply. */
@@ -295,6 +302,9 @@ export type Agent = {
   review?: Review;
   repository?: RepositoryGrant;
   accessRequest?: RepositoryRequest;
+  githubConnectionRequest?: { id: string; integration: "github"; taskId?: string; sessionId: string;
+    status: "required" | "connecting" | "connected" | "failed" | "cancelled" | "interrupted";
+    explanation: string; recoveryRequired?: boolean; login?: string; eventId?: string; pendingAttemptId?: string };
   persona?: number;
   name?: string;
 };
@@ -420,12 +430,14 @@ export interface Adapter {
     sessionId?: string, repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     personaGuidance?: string,
-    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession>;
+    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>,
+    githubAction?: GitHubAgentAction): Promise<LiveSession>;
   resume(id: string, workspace: string, permission: (request: AgentPermissionRequest, invocation?: AgentPermissionInvocation) => Promise<AgentPermissionDecision>,
     repository?: RepositoryGrant, requestAccess?: (intent: AccessIntent) => Promise<string>,
     getGrant?: (fullName: string) => Promise<RepositoryGrant | undefined>, profile?: ModelProfile,
     personaGuidance?: string,
-    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>): Promise<LiveSession>;
+    proposeTeamWork?: (proposal: AgentDelegationProposalInput) => Promise<string>,
+    githubAction?: GitHubAgentAction): Promise<LiveSession>;
   deleteSession(id: string, profile?: ModelProfile): Promise<void>;
   stop(): Promise<void>;
 }
