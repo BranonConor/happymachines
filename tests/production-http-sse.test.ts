@@ -149,6 +149,129 @@ function stateFrom(value: unknown): Room {
   return value as Room;
 }
 
+test("production HTTP/SSE native observations do not create managed employees or grant authority", {
+  timeout: 180_000,
+}, async () => {
+  const root = await mkdtemp(join(tmpdir(), "production-native-observation-"));
+  const environment = {
+    PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: join(root, "tmp"),
+    HAPPYMACHINES_CODEX_HOME: join(root, "codex"), GIT_CONFIG_GLOBAL: join(root, "gitconfig"),
+  };
+  let serverProcess: ChildProcess | undefined;
+  let stream: EventStreamTap | undefined;
+  let serverOutput = "";
+  try {
+    await mkdir(join(root, "tmp"), { recursive: true });
+    await mkdir(join(root, ".local/worktrees"), { recursive: true });
+    await mkdir(join(root, "workspace"), { recursive: true });
+    await writeFile(join(root, "workspace/.deskbound-workspace"), "Synthetic observation fixture\n");
+    const workspace = await realpath(join(root, "workspace"));
+    await Promise.all([
+      cp("server", join(root, "server"), { recursive: true }),
+      cp("shared", join(root, "shared"), { recursive: true }),
+      cp("agent-inc-live/src/room.ts", join(root, "agent-inc-live/src/room.ts")),
+      cp("agent-inc/game", join(root, "agent-inc/game"), { recursive: true }),
+      cp(".nvmrc", join(root, ".nvmrc")),
+      cp("package.json", join(root, "package.json")),
+      symlink(join(process.cwd(), "node_modules"), join(root, "node_modules"), "dir"),
+    ]);
+    await build({ logLevel: "silent", build: { outDir: join(root, "dist"), emptyOutDir: true } });
+    await writeFile(join(root, "server/sdk.ts"),
+      await readFile(new URL("./fixtures/fake-sdk-adapter.mjs", import.meta.url), "utf8"));
+    execFileSync("git", ["init", "-q", "--template=/dev/null", root], { env: environment });
+    execFileSync("git", ["-C", root, "remote", "add", "origin", "https://github.com/example/example.git"],
+      { env: environment });
+    const statePath = join(root, ".local/room-state.json");
+    const seed = await RoomController.open(new SeedAdapter(), new FileStore(statePath), workspace,
+      join(root, ".local/worktrees"), undefined, undefined, undefined, undefined, undefined, undefined, true);
+    await seed.completeProviderEntryProfile(COPILOT_PROFILE);
+    await seed.close();
+    const port = await unusedPort();
+    const denyNetwork = fileURLToPath(new URL("./fixtures/deny-provider-fetch.mjs", import.meta.url));
+    serverProcess = spawn(process.execPath, ["--import", "tsx", "--import", denyNetwork,
+      join(root, "server/main.ts"), "--workspace", workspace, "--state", statePath,
+      "--port", String(port), "--manual-provider-startup"], {
+      cwd: root, env: environment, stdio: ["ignore", "pipe", "pipe"],
+    });
+    serverProcess.stdout!.on("data", chunk => { serverOutput += String(chunk); });
+    serverProcess.stderr!.on("data", chunk => { serverOutput += String(chunk); });
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error(`Server did not start: ${serverOutput}`)), 12_000);
+      serverProcess!.on("exit", (code, signal) => {
+        clearTimeout(timeout);
+        reject(new Error(`Server exited before ready (${code ?? signal}): ${serverOutput}`));
+      });
+      serverProcess!.stdout!.on("data", chunk => {
+        if (!String(chunk).includes("HappyMachines SDK office:")) return;
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+    const cookie = await new Promise<string>((resolve, reject) => {
+      get(`http://127.0.0.1:${port}/`, response => {
+        response.resume();
+        const header = response.headers["set-cookie"]?.[0];
+        header ? resolve(header.split(";")[0]!) : reject(new Error("Missing session cookie."));
+      }).on("error", reject);
+    });
+    stream = await openEventStream(port, cookie);
+    await stream.waitFor(record => record.event === "message");
+    const activated = await requestJson(port, "/api/ceo-activate", "POST", cookie, {});
+    assert.equal(activated.status, 200, activated.raw);
+    const initial = stateFrom(activated.value);
+    const agentId = initial.ceoAgentId;
+    assert.ok(agentId);
+    const readyDeadline = Date.now() + 10_000;
+    let ready = initial;
+    while (Date.now() < readyDeadline && !ready.agents.some(agent =>
+      agent.id === agentId && agent.sessionConnection === "ready")) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      ready = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+    }
+    assert.ok(ready.agents.some(agent => agent.id === agentId && agent.sessionConnection === "ready"));
+    const sent = await requestJson(port, "/api/send", "POST", cookie,
+      { agentId, prompt: "fixture-native-observation" });
+    assert.equal(sent.status, 200, sent.raw);
+    const observed = await stream.waitFor(record => record.event === "message" &&
+      !!(record.data as Room).nativeWorkers?.some(worker =>
+        worker.workerId === "fixture-native-worker" && worker.status === "working"), 10_000);
+    const observedState = stateFrom(observed.data);
+    assert.deepEqual(observedState.agents.map(agent => [agent.id, agent.sessionId, agent.repository]),
+      ready.agents.map(agent => [agent.id, agent.sessionId, agent.repository]));
+    assert.deepEqual(observedState.personas?.map(persona => persona.id), initial.personas?.map(persona => persona.id));
+    assert.deepEqual(observedState.assignments?.map(assignment => assignment.id), initial.assignments?.map(assignment => assignment.id));
+    for (const [path, body] of [
+      ["/api/create", { deskIndex: 1, profile: { name: "Synthetic coworker" } }],
+      ["/api/send", { agentId: "fixture-native-worker", prompt: "Try to direct the observed worker" }],
+      ["/api/persona-project", { personaId: "fixture-native-worker", fullName: "Synthetic/project", choice: "write" }],
+      ["/api/meeting-integration-publish", { meetingId: "fixture-native-worker" }],
+    ] as const) {
+      const denied = await requestJson(port, path, "POST", cookie, body);
+      assert.equal(denied.status, 422, `${path} unexpectedly granted authority: ${denied.raw}`);
+    }
+    const released = await stream.waitFor(record => record.event === "message" &&
+      !!(record.data as Room).nativeWorkers?.some(worker =>
+        worker.workerId === "fixture-native-worker" && worker.status === "released"), 10_000);
+    assert.equal(stateFrom(released.data).nativeWorkforceHistory?.observedDepartures, 1);
+    const afterDenials = stateFrom((await requestJson(port, "/api/state", "GET", cookie)).value);
+    assert.deepEqual(afterDenials.personas?.map(persona => persona.repositoryPolicies),
+      ready.personas?.map(persona => persona.repositoryPolicies));
+    assert.deepEqual(afterDenials.projects, ready.projects);
+    const stopped = await requestJson(port, "/api/stop", "POST", cookie, { agentId });
+    assert.equal(stopped.status, 200, stopped.raw);
+  } finally {
+    stream?.close();
+    if (serverProcess?.exitCode === null && serverProcess.signalCode === null) {
+      serverProcess.kill("SIGTERM");
+      await Promise.race([
+        once(serverProcess, "exit"),
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`Isolated server did not stop: ${serverOutput}`)), 8_000)),
+      ]);
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("production HTTP/SSE reconnect replays fresh state and redacts synthetic provider output", {
   timeout: 180_000,
 }, async () => {

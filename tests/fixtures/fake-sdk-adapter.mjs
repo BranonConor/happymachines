@@ -29,6 +29,16 @@ class FixtureSession {
   }
 
   async send(prompt, taskId) {
+    if (prompt === "fixture-native-observation") {
+      for (const [status, delay] of [["starting", 50], ["working", 200], ["completed", 600], ["released", 2000]]) {
+        this.later(() => this.emit({
+          type: "native_worker.observed",
+          ...(taskId ? { taskId } : {}),
+          data: { provider: "codex", workerId: "fixture-native-worker", status, identityConfirmed: true },
+        }), delay);
+      }
+      return;
+    }
     const delivery = prompt.match(/^fixture-ceo:delivery:([a-z0-9-]+)/i);
     if (delivery && this.proposeTeamWork) {
       const [, runId] = delivery;
