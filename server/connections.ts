@@ -31,6 +31,7 @@ type CredentialFile = { hostId: string; credentials: ChatGPTCredential[]; regist
   githubCreationResults?: Record<string, { fullName: string; url: string; visibility: "private" | "public" }>;
   githubCapability?: { disabled: boolean; login?: string };
   githubOAuth?: GitHubOAuthRegistration;
+  githubOAuthRefreshPending?: boolean;
   claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[]; copilotRegistrations?: CopilotRegistration[] };
 type StoredCredentialFile = CredentialFile & { claudeCredentials?: ClaudeCredential[]; copilotCredentials?: CopilotCredential[] };
 export type PublicConnection = { id: string; provider: "chatgpt" | "claude" | "copilot"; label: string; connectedAt: number; planUsage: boolean;
@@ -234,7 +235,15 @@ export class ConnectionStore {
     await this.mutate(current => {
       guard();
       return { snapshot: { ...current, githubOAuth: registration,
+        githubOAuthRefreshPending: false,
         ...(registration ? { githubCapability: { disabled: false, login: registration.login } } : {}) }, result: undefined };
+    });
+  }
+  gitHubRefreshPending(): boolean { return this.data.githubOAuthRefreshPending === true; }
+  async saveGitHubRefreshPending(pending: boolean, guard: () => void = () => {}): Promise<void> {
+    await this.mutate(current => {
+      guard();
+      return { snapshot: { ...current, githubOAuthRefreshPending: pending }, result: undefined };
     });
   }
   gitHubCreationResult(reference: string): { fullName: string; url: string; visibility: "private" | "public" } | undefined {

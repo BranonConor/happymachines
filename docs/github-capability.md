@@ -125,6 +125,17 @@ cancellation, expiry, disconnect and shutdown. A native Keychain operation alrea
 started cannot be forcibly cancelled by this library; dismiss any OS permission
 prompt to complete cancellation. Post-operation guards prevent late authorization.
 
+Refresh is single-flight from before its first asynchronous Keychain read. A
+durable in-flight marker is written before exchanging a rotating refresh token;
+only verified secure persistence clears it. Lost responses, malformed responses,
+GitHub errors or a process restart during exchange quarantine that credential
+and require reconnect instead of submitting a possibly consumed token again.
+Disconnect remains authoritative through the exchange and persistence guards.
+Eligible running CEO tasks expose the first exact-intent editor through the
+production task selector, before any saved intent/result. System-authored objective
+retries and team follow-ups anchor actions to their actual task prompt in the
+transcript, just like user-authored tasks; ownership/assignment checks still apply.
+
 The implementation and native bindings are fixture-tested, **not live Keychain,
 OAuth authorization or repository-creation acceptance**. No real authorization or
 external mutation was performed by the coding agent. GitHub device consent still

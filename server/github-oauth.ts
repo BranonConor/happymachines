@@ -62,8 +62,11 @@ export class GitHubRepositorySignIn {
   }
   async start(owner: string, id: string = randomUUID()): Promise<GitHubDeviceAttempt> {
     if (!this.configured()) throw new Error("GitHub browser sign-in is not configured. Contact your server administrator.");
+    if (this.refreshing) throw new Error("GitHub authorization is being checked. Wait for it to finish or disconnect before reconnecting.");
     if (this.attempts.has(id)) throw new Error("This sign-in attempt has ended. Try again.");
-    if (this.registered() && !this.store.gitHubCapability().disabled) throw new Error("Disconnect the current GitHub account before connecting another.");
+    if (this.registered() && !this.store.gitHubCapability().disabled && !this.store.gitHubRefreshPending()) {
+      throw new Error("Disconnect the current GitHub account before connecting another.");
+    }
     for (const previous of this.attempts.values()) {
       if (previous.state === "pending" && this.now() >= previous.expiresAt) {
         previous.state = "failed"; previous.code = ""; previous.controller.abort();
@@ -83,7 +86,7 @@ export class GitHubRepositorySignIn {
     const work = (async () => {
       await this.secrets.probe();
       this.guard(attempt);
-      if (this.store.gitHubCapability().disabled) {
+      if (this.store.gitHubCapability().disabled || this.store.gitHubRefreshPending()) {
         await this.secrets.remove(this.reference());
         await this.store.saveGitHubOAuth(undefined);
         this.guard(attempt);
@@ -247,6 +250,7 @@ export class GitHubRepositorySignIn {
   private async credential(): Promise<Credential> {
     const saved = this.store.gitHubOAuth();
     if (!saved || this.store.gitHubCapability().disabled) throw new GitHubIdentityError("Connect GitHub first.");
+    if (this.store.gitHubRefreshPending()) throw new GitHubIdentityError("GitHub token refresh outcome is uncertain. Reconnect; do not retry the old credential.");
     if (saved.reference !== this.reference() || !validLogin(saved.login) || !/^\d+$/.test(saved.subject) ||
       !/^[A-Za-z0-9._-]{1,256}$/.test(saved.clientId)) throw new GitHubIdentityError("GitHub account reference is invalid. Disconnect and reconnect.");
     const raw = await this.secrets.read(saved.reference);
@@ -267,13 +271,20 @@ export class GitHubRepositorySignIn {
   }
   private async current(): Promise<Credential> {
     if (this.refreshing) return this.refreshing;
-    const credential = await this.credential();
-    if (!credential.expiresAt || credential.expiresAt > this.now() + 60_000) return credential;
     const epoch = this.epoch;
-    const work = (async () => {
+    // Publish the owner promise before any asynchronous Keychain read.
+    const work = Promise.resolve().then(async () => {
+      const credential = await this.credential();
+      if (epoch !== this.epoch || this.store.gitHubCapability().disabled) throw new Error("GitHub disconnected.");
+      if (!credential.expiresAt || credential.expiresAt > this.now() + 60_000) return credential;
       if (!credential.refreshToken || !credential.refreshExpiresAt || credential.refreshExpiresAt <= this.now()) {
         throw new GitHubIdentityError("GitHub authorization expired. Reconnect.");
       }
+      await this.store.saveGitHubRefreshPending(true, () => {
+        if (epoch !== this.epoch || this.store.gitHubCapability().disabled) throw new Error("GitHub disconnected.");
+      });
+      let next: Credential | undefined;
+      try {
       const data = await this.request(TOKEN, new URLSearchParams({ client_id: credential.clientId,
         refresh_token: credential.refreshToken, grant_type: "refresh_token" }));
       this.store.registerCredentialTokens({ accessToken: data.access_token, refreshToken: data.refresh_token });
@@ -287,9 +298,8 @@ export class GitHubRepositorySignIn {
         }
         throw new GitHubIdentityError("GitHub token could not be refreshed. Reconnect.");
       }
-      const next = { ...credential, accessToken: data.access_token, refreshToken: data.refresh_token,
+      next = { ...credential, accessToken: data.access_token, refreshToken: data.refresh_token,
         expiresAt: this.now() + data.expires_in * 1000, refreshExpiresAt: this.now() + data.refresh_token_expires_in * 1000 };
-      try {
         const identity = await this.identity(next.accessToken);
         if (identity.subject !== credential.subject || identity.login !== credential.login) throw new GitHubIdentityError("GitHub account changed. Reconnect.");
         if (epoch !== this.epoch || this.store.gitHubCapability().disabled) throw new Error("GitHub disconnected.");
@@ -299,16 +309,19 @@ export class GitHubRepositorySignIn {
           await this.secrets.remove(next.reference);
           throw new Error("GitHub disconnected.");
         }
+        await this.store.saveGitHubRefreshPending(false, () => {
+          if (epoch !== this.epoch || this.store.gitHubCapability().disabled) throw new Error("GitHub disconnected.");
+        });
         return next;
       } catch (error) {
-        const revoked = await this.revoke(next);
+        const revoked = next ? await this.revoke(next) : false;
         await this.store.saveGitHubCapability(true);
-        throw new GitHubIdentityError(`Refreshed GitHub credentials could not be committed securely. Reconnect.${revoked ? "" :
+        throw new GitHubIdentityError(`Refreshed GitHub credentials could not be committed securely. The refresh outcome is uncertain; reconnect instead of retrying.${revoked ? "" :
           " Remove HappyMachines access in GitHub Settings if needed."}`);
       }
-    })();
+    });
     this.refreshing = work;
-    try { return await work; } finally { this.refreshing = undefined; }
+    try { return await work; } finally { if (this.refreshing === work) this.refreshing = undefined; }
   }
   async verify() {
     const epoch = this.epoch;

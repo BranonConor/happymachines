@@ -94,7 +94,7 @@ test("GitHub card verifies desktop/mobile states without login, credential input
         assert.ok(posts.includes("/api/connections/github/dismiss"));
         assert.ok(posts.every(path => !/login|token|create/.test(path)));
         connected = true;
-        await page.goto("https://office.test/?recovery=1");
+        await page.goto("https://office.test/?recovery=1&system=1");
         await page.getByText(/task was interrupted/).waitFor();
         const beforeRecovery = posts.length;
         await Promise.all([page.waitForResponse("**/api/connections/github/recover"),
@@ -118,7 +118,7 @@ test("GitHub card verifies desktop/mobile states without login, credential input
           page.getByRole("button", { name: "Add project with Read access" }).click()]);
         assert.deepEqual(posts.slice(beforeAdopt), ["/api/connections/github/adopt"]);
         assert.equal(bodies.at(-1)?.access, "read");
-        await page.goto("https://office.test/?adopt=1&multi=1");
+        await page.goto("https://office.test/?adopt=1&multi=1&system=1");
         await page.getByRole("combobox", { name: "Created repository", exact: true }).click();
         await page.getByRole("option", { name: "fixture/first" }).click();
         await page.getByRole("link", { name: "fixture/first", exact: true }).waitFor();
@@ -137,7 +137,7 @@ test("GitHub card verifies desktop/mobile states without login, credential input
         await page.getByRole("link", { name: "fixture/second", exact: true }).waitFor();
         assert.equal((bodies.at(-1)?.input as { name: string }).name, "second");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        await page.goto("https://office.test/?approval=1");
+        await page.goto("https://office.test/?approval=1&system=1");
         const approval = page.getByRole("region", { name: "GitHub action approval" });
         await approval.scrollIntoViewIfNeeded();
         assert.equal(await approval.evaluate(node => !!node.closest('[data-slot="message"]')), true);
@@ -152,6 +152,15 @@ test("GitHub card verifies desktop/mobile states without login, credential input
         await page.getByRole("textbox", { name: "Message CEO" }).fill("Chat remains usable");
         assert.ok(await page.locator('[data-slot="message-scroller-viewport"]').evaluate(node => node.scrollHeight > node.clientHeight),
           "long transcript scrolls independently of the composer");
+        await page.goto("https://office.test/?first=1&system=1");
+        const firstIntent = page.getByRole("button", { name: "Repository creation intent", exact: true });
+        await firstIntent.click();
+        await page.getByRole("textbox", { name: "Owner", exact: true }).fill("fixture");
+        await page.getByRole("textbox", { name: "Repository name", exact: true }).fill("first");
+        await page.getByRole("button", { name: "Save exact task intent" }).click();
+        await page.getByText("Authorized fixture/first (private) as fixture for this task only.").waitFor();
+        assert.equal(await firstIntent.evaluate(node => !!node.closest('[data-slot="message"]')), true);
+        await page.getByText("Objective · attempt 2", { exact: true }).waitFor();
         assert.deepEqual(errors, []);
         if (process.env.HM_GITHUB_SCREENSHOTS) await page.screenshot({ path: join(process.env.HM_GITHUB_SCREENSHOTS, `github-${viewport.width}.png`) });
       } finally { await context.close(); }

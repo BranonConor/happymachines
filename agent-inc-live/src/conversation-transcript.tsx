@@ -113,17 +113,17 @@ export const ConversationTranscript = memo(function ConversationTranscript({
     step.status === "error" || step.status === "unknown" || step.status === "cancelled" ||
     step.title.startsWith("Turn stopped"));
   const visibleTrace = activeTraceStep ?? latestIssueTrace;
-  const taskByUserMessage = new Map(tasks.map(task => [task.userMessageId, task]));
+  const taskByPrompt = new Map(tasks.map(task => [task.userMessageId, task]));
   const messageRuns: { role: Message["role"]; messages: Message[]; task?: AgentTask }[] = [];
   for (const message of conversationMessages) {
     const previousRun = messageRuns.at(-1);
-    const isTaskRequest = message.role === "user" && taskByUserMessage.has(message.id);
+    const isTaskRequest = message.role !== "assistant" && taskByPrompt.has(message.id);
     const previousRunHasTaskRequest = previousRun?.task !== undefined;
     const changedAssistantTask = message.role === "assistant" && previousRun?.role === "assistant" &&
       previousRun.messages.at(-1)?.taskId !== message.taskId;
     if (previousRun?.role === message.role && !isTaskRequest && !previousRunHasTaskRequest && !changedAssistantTask) previousRun.messages.push(message);
     else messageRuns.push({ role: message.role, messages: [message],
-      task: isTaskRequest ? taskByUserMessage.get(message.id) : undefined });
+      task: isTaskRequest ? taskByPrompt.get(message.id) : undefined });
   }
   const attemptsByWorkItem = new Map<string, number>();
   for (const task of tasks) {

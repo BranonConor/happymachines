@@ -3,6 +3,7 @@ import { ModelPicker, ProviderMark, ProviderPicker, newProviderDraft } from "./p
 import { CopilotSetupHelp, COPILOT_AUTH_SUMMARY, isCopilotAuthenticationError } from "./copilot-setup";
 import { CopilotSignIn } from "./copilot-sign-in";
 import { GitHubConnection, GitHubTaskMessage } from "./github-connection";
+import { selectGitHubActionTasks } from "./github-task-actions";
 import { ChatGPTSignInSession, type SignInView } from "./chatgpt-sign-in";
 import { HappyMachinesFace } from "./happy-machines-face";
 import { ProviderEntryDither } from "./provider-entry-dither";
@@ -4836,12 +4837,8 @@ function LiveOffice() {
                       trace={selectedAgent.trace}
                       onDismissDelegationProposal={async (taskId, proposalId) =>
                         act("delegation-proposal-dismiss", { taskId, proposalId })}
-                      tasks={sdkRoom?.tasks?.filter(task => task.assignmentId === selectedAgent.assignmentId)}
-                      taskActions={new Map((sdkRoom?.tasks ?? []).filter(task => task.agentId === selectedAgent.id &&
-                        task.assignmentId === selectedAgent.assignmentId &&
-                        !selectedAgent.archived && (task.id === selectedAgent.githubConnectionRequest?.taskId ||
-                          task.githubCreateIntent || task.githubCreatedRepository || task.githubCreatedRepositories?.length ||
-                          task.status === "running" && /github/i.test(selectedAgent.review?.tool ?? "")))
+                      tasks={sdkRoom?.tasks?.filter(task => task.agentId === selectedAgent.id && task.assignmentId === selectedAgent.assignmentId)}
+                      taskActions={new Map(selectGitHubActionTasks(sdkRoom?.tasks ?? [], selectedAgent, sdkRoom?.ceoAgentId)
                         .map(task => [task.id, <GitHubTaskMessage key={task.id} task={task}
                           fetcher={apiFetch} request={selectedAgent.githubConnectionRequest}
                           review={task.status === "running" && /github/i.test(selectedAgent.review?.tool ?? "") ? selectedAgent.review : undefined}

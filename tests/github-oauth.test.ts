@@ -287,3 +287,71 @@ test("unavailable remote revocation and failed Keychain cleanup are surfaced, ne
   assert.match(result.error ?? "", /cleanup failed/);
   assert.ok(!JSON.stringify(result).includes(ACCESS));
 });
+test("three simultaneous callers share one rotating-token exchange from the first Keychain read", async t => {
+  const f = await fixture(t); await f.connect(); f.advance(7_200_000);
+  const next = "synthetic-new-access-token-never-valid";
+  f.token({ access_token: next, refresh_token: "synthetic-new-refresh-token-never-valid",
+    expires_in: 7200, refresh_token_expires_in: 86400 });
+  assert.deepEqual(await Promise.all([f.auth.accessToken(), f.auth.accessToken(), f.auth.accessToken()]), [next, next, next]);
+  assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 1);
+  assert.ok([...f.secrets.records.values()][0]?.includes(next));
+  assert.equal(await f.auth.accessToken(), next);
+  assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 1);
+});
+for (const failure of ["timeout", "malformed", "error"] as const) {
+  test(`uncertain refresh ${failure} is quarantined across restart without another exchange`, async t => {
+    const f = await fixture(t); await f.connect(); f.advance(7_200_000);
+    if (failure === "timeout") f.hook(async url => { if (url.endsWith("/login/oauth/access_token")) throw new Error("Lost response."); });
+    else f.token(failure === "error" ? { error: "bad_refresh_token" } : {});
+    await assert.rejects(f.auth.accessToken());
+    assert.equal(f.store.gitHubCapability().disabled, true);
+    await assert.rejects(f.auth.accessToken());
+    const nextStore = new ConnectionStore(f.file); await nextStore.init();
+    const next = new GitHubRepositorySignIn(nextStore, f.secrets, f.config, f.fetcher, f.now);
+    await assert.rejects(next.accessToken());
+    assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 1);
+  });
+}
+test("durable in-flight refresh marker blocks restart even before a failure handler can disable", async t => {
+  const f = await fixture(t); await f.connect(); f.advance(7_200_000);
+  await f.store.saveGitHubRefreshPending(true);
+  const nextStore = new ConnectionStore(f.file); await nextStore.init();
+  const next = new GitHubRepositorySignIn(nextStore, f.secrets, f.config, f.fetcher, f.now);
+  await assert.rejects(next.accessToken(), /refresh outcome is uncertain/);
+  assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 0);
+});
+test("disconnect racing a rotating-token response stays authoritative for all simultaneous callers", async t => {
+  const f = await fixture(t); await f.connect(); f.advance(7_200_000);
+  let ready!: () => void; let release!: () => void;
+  const started = new Promise<void>(resolve => { ready = resolve; });
+  f.hook(async url => { if (url.endsWith("/login/oauth/access_token")) {
+    ready(); await new Promise<void>(resolve => { release = resolve; });
+  } });
+  const callers = Promise.allSettled([f.auth.accessToken(), f.auth.accessToken(), f.auth.accessToken()]);
+  await started;
+  await assert.rejects(f.auth.start(OWNER), /authorization is being checked/);
+  const disconnecting = f.actions.disconnect(); release();
+  const results = await callers; await disconnecting;
+  assert.ok(results.every(result => result.status === "rejected"));
+  assert.equal(f.store.gitHubCapability().disabled, true);
+  assert.equal(f.secrets.records.size, 0);
+  assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 1);
+});
+test("refresh cannot exchange before its marker is durable, and cannot retry after marker-clear failure", async t => {
+  const f = await fixture(t); await f.connect(); f.advance(7_200_000);
+  const persist = f.store.saveGitHubRefreshPending.bind(f.store);
+  f.store.saveGitHubRefreshPending = async () => { throw new Error("Synthetic marker storage failure."); };
+  await assert.rejects(f.auth.accessToken(), /marker storage failure/);
+  assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 0);
+  f.store.saveGitHubRefreshPending = async (pending, guard) => {
+    if (!pending) throw new Error("Synthetic marker clear failure.");
+    await persist(pending, guard);
+  };
+  await assert.rejects(f.auth.accessToken(), /could not be committed securely/);
+  assert.equal(f.store.gitHubRefreshPending(), true);
+  assert.equal(f.store.gitHubCapability().disabled, true);
+  const nextStore = new ConnectionStore(f.file); await nextStore.init();
+  const next = new GitHubRepositorySignIn(nextStore, f.secrets, f.config, f.fetcher, f.now);
+  await assert.rejects(next.accessToken());
+  assert.equal(f.calls.filter(call => String(call.options?.body).includes("grant_type=refresh_token")).length, 1);
+});

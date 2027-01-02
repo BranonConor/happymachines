@@ -3,6 +3,7 @@ import { useState } from "react";
 import { GitHubConnection, GitHubTaskActions, GitHubTaskMessage } from "../../agent-inc-live/src/github-connection";
 import type { AgentTask } from "../../server/types";
 import { ConversationTranscript } from "../../agent-inc-live/src/conversation-transcript";
+import { selectGitHubActionTasks } from "../../agent-inc-live/src/github-task-actions";
 import { MessageScroller, MessageScrollerContent, MessageScrollerProvider, MessageScrollerViewport } from "../../agent-inc-live/src/components/ui/message-scroller";
 import "../../agent-inc-live/src/shadcn.css";
 import "../../agent-inc-live/design-system.css";
@@ -20,7 +21,13 @@ function Fixture() {
         { fullName: "fixture/first", url: "https://github.com/fixture/first", visibility: "private" as const },
         { fullName: "fixture/app", url: "https://github.com/fixture/app", visibility: "private" as const },
       ] } : {}) } : {}) });
-  const actions = params.has("approval") ? <GitHubTaskMessage task={task} fetcher={fetch}
+  const actions = params.has("first") ? <GitHubTaskMessage task={task} fetcher={fetch}
+    onDismiss={() => {}} onRecover={() => {}} onDecision={() => {}}
+    onIntent={async input => {
+      await fetch("/api/connections/github/intent", { method: "POST", body: JSON.stringify({ input }) });
+      setTask(current => ({ ...current, githubCreateIntent: { input, login: "fixture", consumed: false } }));
+      return true;
+    }} onAdopt={async () => false} /> : params.has("approval") ? <GitHubTaskMessage task={task} fetcher={fetch}
     review={{ id: "fixture-review", kind: "GitHub action", tool: "create_github_repository",
       detail: "Create GitHub repository\nAccount: fixture\nOwner/repository: fixture/app\nVisibility: private\nNo project access is granted." }}
     onDismiss={() => {}} onRecover={() => {}} onIntent={async () => false} onAdopt={async () => false}
@@ -45,8 +52,11 @@ function Fixture() {
         <ConversationTranscript sessionId="fixture-session" name="CEO" artId={0}
           messages={[...Array.from({ length: 20 }, (_, index) => ({ id: `prior-${index}`, role: "system" as const,
             content: `Earlier conversation ${index + 1}: the team discussed the product.` })),
-            { id: "fixture-message", role: "user", content: "Create the requested repository" }]}
-          tasks={[task]} taskActions={new Map([[task.id, actions]])} showThinking={false} setActionError={() => {}}
+            { id: "fixture-message", role: params.has("system") ? "system" : "user",
+              content: params.has("system") ? "Objective · attempt 2" : "Create the requested repository" }]}
+          tasks={[task]} taskActions={new Map((params.has("first") ?
+            selectGitHubActionTasks([task], { id: "ceo", assignmentId: "fixture-assignment" }, "ceo") : [task])
+            .map(item => [item.id, actions]))} showThinking={false} setActionError={() => {}}
           onReviewTask={() => {}} onRunAutomatedReview={async () => false} onSaveTaskReview={async () => false} />
       </MessageScrollerContent></MessageScrollerViewport>
     </MessageScroller></MessageScrollerProvider>

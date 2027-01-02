@@ -4,6 +4,7 @@ import { Banner } from "./components/ui/banner";
 import { Input } from "./components/ui/input";
 import type { AgentTask, Review, Agent } from "../../server/types";
 import type { GitHubStatus } from "../../server/github-actions";
+import { canSetGitHubIntent } from "./github-task-actions";
 
 export function GitHubTaskMessage({ task, request, review, fetcher, onDismiss, onRecover, onDecision, onIntent, onAdopt }: {
   task: AgentTask; request?: Agent["githubConnectionRequest"]; review?: Review; fetcher: typeof fetch;
@@ -21,7 +22,7 @@ export function GitHubTaskMessage({ task, request, review, fetcher, onDismiss, o
       <AppButton type="button" variant="outline" onClick={() => onDecision(false)}>Deny</AppButton>
       <AppButton type="button" onClick={() => onDecision(true)}>Allow once</AppButton>
     </section>}
-    {(task.githubCreateIntent || task.githubCreatedRepository || task.githubCreatedRepositories?.length) &&
+    {(canSetGitHubIntent(task) || task.githubCreateIntent || task.githubCreatedRepository || task.githubCreatedRepositories?.length) &&
       <GitHubTaskActions task={task} onIntent={onIntent} onAdopt={onAdopt} />}
   </>;
 }
@@ -220,7 +221,7 @@ export function GitHubTaskActions({ task, onIntent, onAdopt }: {
         setBusy(true); void onAdopt(access, created.fullName).finally(() => setBusy(false));
       }}>Add project with {access === "read" ? "Read" : "Edit"} access</AppButton>
     </>}
-    {task.status === "running" && task.repositoryAccess !== "read" && <Disclosure.Root>
+    {canSetGitHubIntent(task) && <Disclosure.Root>
       <Disclosure.Trigger>Repository creation intent</Disclosure.Trigger>
       <Disclosure.Panel>
         <p>Authorize these exact details for this task only. Saving does not create a repository or grant project access.</p>
