@@ -107,3 +107,15 @@ HUD fixture at desktop and mobile sizes, including a confirmed-release cue
 and its expiry. Synthetic screenshots were captured for working, unconfirmed,
 departing and released states. These fixtures do not demonstrate live provider
 execution and do not replace the missing full-suite comparison.
+
+The seven timed-out files were subsequently run individually and serially at
+`d9c3bb6`: 260 tests, 246 passed, five failed and nine skipped, with no
+cancellations. Four failures matched the untouched baseline: the camera
+interruption test and the room tests for uncertain identity save, app sign-out,
+and default-model provenance. The fifth, full verified objective history, had
+passed on baseline; increasing the task overflow bound had inadvertently
+increased the verification limit too. The follow-up restores the original
+verification limit while still accepting the extra record previously permitted
+on disk. Its focused boundary test and company-history tests pass. The entire
+seven-file run has not been repeated after that fix, and this targeted
+accounting still does not constitute a complete full-suite comparison.

@@ -70,6 +70,7 @@ function stableTaskRevisionRequestId(taskId: string, reviewRequestId: string): s
 // reached. At most one task can run per office agent, so this is the maximum
 // short-lived persisted overflow that saved-state validation must accept.
 const MAX_PERSISTED_TASK_HISTORY = MAX_CONFIGURED_TASK_HISTORY + MAX_AGENTS + 1;
+const MAX_VERIFIED_OBJECTIVE_HISTORY = MAX_CONFIGURED_TASK_HISTORY + MAX_AGENTS;
 function objectiveExcerpt(goal: string): string {
   return goal.replace(/^\/goal\s+/, "/goal ").slice(0, 500);
 }
@@ -2094,6 +2095,7 @@ export class RoomController {
     const verifiedObjectiveIds = new Set<string>();
     for (const assignment of state.assignments!) {
       if (assignment.verifiedObjectives === undefined) continue;
+      // Earlier versions of the virtual-CEO change accepted one extra record.
       if (!Array.isArray(assignment.verifiedObjectives) || assignment.verifiedObjectives.length > MAX_PERSISTED_TASK_HISTORY) {
         throw new Error("Saved verified objective history is invalid; state was not changed.");
       }
@@ -3027,7 +3029,7 @@ export class RoomController {
           throw new Error("Inspect the deliverables and every acceptance criterion, then provide human verification evidence (1–2000 characters).");
         }
         const assignment = this.state.assignments!.find(candidate => candidate.id === item.assignmentId)!;
-        if ((assignment.verifiedObjectives?.length ?? 0) >= MAX_PERSISTED_TASK_HISTORY) {
+        if ((assignment.verifiedObjectives?.length ?? 0) >= MAX_VERIFIED_OBJECTIVE_HISTORY) {
           throw new Error("Verified objective history is full for this assignment; verification was not saved.");
         }
         objective.status = "completed";

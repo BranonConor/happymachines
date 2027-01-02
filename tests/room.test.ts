@@ -10850,6 +10850,12 @@ test("full verified objective history rejects verification without discarding ev
       "Human checked the original deliverables."), /history is full/);
     assert.equal(objective.status, "awaiting-verification");
     assert.equal(assignment.verifiedObjectives.length, 5_000 + MAX_AGENTS);
+    assignment.verifiedObjectives.push(record);
+    await assert.rejects(room.controlObjective(item.id, "verify", room.state.tasks!.at(-1)!.id,
+      "Human checked the original deliverables."), /history is full/);
+    assert.equal(objective.status, "awaiting-verification");
+    assert.equal(assignment.verifiedObjectives.length, 5_000 + MAX_AGENTS + 1);
+    assert.ok(assignment.verifiedObjectives.every(entry => entry === record));
     delete assignment.verifiedObjectives;
   } finally { await room.close(); }
 });
