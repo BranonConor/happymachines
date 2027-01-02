@@ -75,6 +75,7 @@ export function reconcileLiveWorldScene(
     // A live task can supersede a stale idle provider phase. Its character
     // must not take an idle break while the same projection shows work.
     if (projected === "thinking" || projected === "working" || projected === "blocked") return "working";
+    if (actor.availabilityUnconfirmed) return "waiting";
     return deskPresence(actor.status, actor.idleSince, now);
   });
   const breakKind = shown.map(({ actor }, index) => {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -302,24 +302,85 @@ test("an existing designated CEO is preserved untouched", async () => {
   assert.equal(ceoOf(room).sessionId, worker.sessionId);
 });
 
-test("a full office keeps everyone and binds the pending CEO when a desk frees up", async () => {
+test("a full office seeds a virtual-seat CEO without disturbing legacy identities", async () => {
   const adapter = new FakeAdapter(), store = new MemoryStore();
   await returning(store);
   const legacy = await open(adapter, store, false);
   for (let desk = 0; desk < MAX_AGENTS; desk++) {
-    const agent = await legacy.create(desk);
+    const agent = await legacy.create(desk, { name: `Legacy ${desk}` });
     while (agent.sessionStartup) await new Promise(resolve => setImmediate(resolve));
   }
-  const ids = legacy.state.agents.map(agent => agent.id);
+  const before = structuredClone(legacy.state.agents);
+  await legacy.close();
   const room = await open(adapter, store);
-  const pending = room.state.pendingCeo!;
-  assert.deepEqual([room.state.agents.map(agent => agent.id), room.state.ceoAgentId], [ids, undefined]);
-  await assert.rejects(room.activateCeo(), /Restore or appoint/);
-  await room.connect();
-  await room.archive(ids[5]);
-  assert.equal(room.state.ceoAgentId, pending.id);
-  assert.equal(ceoOf(room).deskIndex, 5);
+  const ceo = ceoOf(room);
+  assert.equal(ceo.deskIndex, MAX_AGENTS);
+  assert.equal(room.state.pendingCeo, undefined);
   assert.equal(room.state.agents.length, MAX_AGENTS + 1);
+  assert.deepEqual(room.state.agents.slice(0, MAX_AGENTS).map(({ id, sessionId, deskIndex, messages }) =>
+    ({ id, sessionId, deskIndex, messages })), before.map(({ id, sessionId, deskIndex, messages }) =>
+    ({ id, sessionId, deskIndex, messages })));
+  await room.connect();
+  await room.activateCeo();
+  const persona = room.state.personas!.find(item => item.id === ceo.personaId)!;
+  await room.editPersona(persona.id, { name: persona.name, artId: persona.artId, ...persona.profile });
+  const overlappingLegacy = room.state.agents.find(agent => agent.id !== ceo.id && agent.persona === ceo.persona)!;
+  await room.archive(overlappingLegacy.id);
+  await room.restore(overlappingLegacy.id);
+  assert.equal(overlappingLegacy.archived, false);
+  await room.send(ceo.id, "Work without changing the legacy roster");
+  assert.equal(room.state.tasks?.at(-1)?.agentId, ceo.id);
+  adapter.listeners.get(ceo.sessionId)!({ type: "session.idle", taskId: adapter.taskId, data: {} });
+  await assert.rejects(room.setCompanyExperience("ceo", before[0].id), /Archive the current CEO/);
+  await room.archive(ceo.id);
+  await room.restore(ceo.id);
+  assert.equal(ceo.deskIndex, MAX_AGENTS);
+  await room.close();
+  store.saved!.agents.sort((a, b) => Number(b.id === ceo.id) - Number(a.id === ceo.id));
+  const reopened = await open(adapter, store);
+  assert.equal(ceoOf(reopened).id, ceo.id);
+  assert.equal(ceoOf(reopened).deskIndex, MAX_AGENTS);
+  assert.equal(reopened.state.agents.length, MAX_AGENTS + 1);
+  await reopened.archive(ceo.id);
+  await reopened.setCompanyExperience("ceo", before[0].id);
+  await assert.rejects(reopened.restore(ceo.id), /Choose an available legacy desk/);
+  await reopened.close();
+  const redesignated = await open(adapter, store);
+  assert.equal(ceoOf(redesignated).id, before[0].id);
+  assert.ok(redesignated.state.agents.find(agent => agent.id === ceo.id)?.archived);
+  await redesignated.close();
+});
+
+test("full legacy room file migrates without changing its sixteen saved sessions", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "happymachines-full-legacy-"));
+  const path = join(directory, "room.json");
+  const adapter = new FakeAdapter();
+  try {
+    const store = new FileStore(path);
+    await store.write({ workspace: "/dedicated", agents: [], connected: false, error: null, revision: 0 });
+    const legacy = await open(adapter, store, false);
+    for (let desk = 0; desk < MAX_AGENTS; desk++) {
+      const agent = await legacy.create(desk);
+      while (agent.sessionStartup) await new Promise(resolve => setImmediate(resolve));
+    }
+    await legacy.close();
+    const saved = JSON.parse(await readFile(path, "utf8")) as Room;
+    saved.schemaVersion = 49;
+    await writeFile(path, JSON.stringify(saved));
+    const migrated = await open(adapter, new FileStore(path));
+    assert.equal(ceoOf(migrated).deskIndex, MAX_AGENTS);
+    assert.deepEqual(migrated.state.agents.slice(0, MAX_AGENTS).map(({ id, sessionId, deskIndex, messages }) =>
+      ({ id, sessionId, deskIndex, messages })), saved.agents.map(({ id, sessionId, deskIndex, messages }) =>
+      ({ id, sessionId, deskIndex, messages })));
+    assert.deepEqual(migrated.state.assignments?.slice(0, MAX_AGENTS), saved.assignments);
+    await migrated.close();
+    const reopened = await open(adapter, new FileStore(path));
+    assert.equal(reopened.state.agents.length, MAX_AGENTS + 1);
+    assert.equal(ceoOf(reopened).deskIndex, MAX_AGENTS);
+    await reopened.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("restoring a dormant CEO never contacts the provider; firing one seeds a replacement", async () => {

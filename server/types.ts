@@ -26,7 +26,7 @@ export const MAX_PROVISIONED_AGENTS_PER_ROOT = 2;
 /** Provisioned workers with queued or active work are bounded across the office. */
 export const MAX_ACTIVE_PROVISIONED_AGENTS = 4;
 /** Latest room state schema; migrations and the saved-state type advance together. */
-export const CURRENT_ROOM_SCHEMA_VERSION = 49 as const;
+export const CURRENT_ROOM_SCHEMA_VERSION = 50 as const;
 export type PersonaMemory = { id: string; text: string; provenance: string; approvedAt: number };
 export type AgentPersona = {
   id: string; name: string; artId: number; appearanceId?: string; characterDefinitionId?: string; createdAt: number; updatedAt: number;
@@ -321,9 +321,9 @@ export type CompanyExperience = "legacy" | "ceo";
 export type NativeWorkerStatus = "unknown" | "starting" | "working" | "completed" | "failed" | "interrupted" | "released";
 export type NativeWorker = { provider: "codex"; workerId: string; agentId: string; sessionId: string;
   status: NativeWorkerStatus; firstObservedAt: number; updatedAt: number; taskId: string };
-export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | typeof CURRENT_ROOM_SCHEMA_VERSION;
+export type Room = { schemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | typeof CURRENT_ROOM_SCHEMA_VERSION;
   companyExperience?: CompanyExperience; ceoAgentId?: string;
-  /** Provider-unbound CEO identity, held until a model profile and a desk allow a native agent. */
+  /** Provider-unbound CEO identity, held until a model profile allows a native agent. */
   pendingCeo?: { id: string; name: string; createdAt: number };
   /** Explicit CEO-only worker provisioning; omitted and migrated values mean disabled. */
   companyProvisioningEnabled?: boolean;

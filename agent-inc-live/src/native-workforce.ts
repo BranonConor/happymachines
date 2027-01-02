@@ -6,7 +6,8 @@ export type ObservedEmployee = {
   id: string;
   name: string;
   startedAt: number;
-  status: "starting" | "working";
+  updatedAt: number;
+  status: "starting" | "working" | "completed";
 };
 
 export function nativeEmployeeId(worker: Pick<NativeWorker, "provider" | "sessionId" | "workerId">): string {
@@ -26,9 +27,10 @@ export function observedCodexEmployees(
     task.assignmentId === ceo.assignmentId && task.status === "running").map(task => task.id));
   return workers.flatMap(worker => {
     if (worker.provider !== "codex" || worker.agentId !== ceo.id || worker.sessionId !== ceo.sessionId ||
-      (worker.status !== "working" && worker.status !== "starting") || !activeTaskIds.has(worker.taskId)) return [];
+      (worker.status !== "working" && worker.status !== "starting" && worker.status !== "completed") ||
+      !activeTaskIds.has(worker.taskId)) return [];
     const id = nativeEmployeeId(worker);
-    return [{ id, name: agentName(id), startedAt: worker.firstObservedAt, status: worker.status }];
+    return [{ id, name: agentName(id), startedAt: worker.firstObservedAt, updatedAt: worker.updatedAt, status: worker.status }];
   }).sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -59,8 +61,11 @@ export function projectObservedEmployees(
     workstations: workstations.map(station => {
       const employee = bySlot.get(station.slot);
       return employee ? { ...station, actor: { key: employee.id, name: employee.name,
-        sessionTitle: "Native subagent", status: employee.status === "starting" ? "thinking" : "tool",
-        activity: employee.status === "starting" ? "Starting delegated work" : "Delegated work",
+        sessionTitle: employee.status === "completed" ? "Native subagent · availability unconfirmed" : "Native subagent",
+        status: employee.status === "starting" ? "thinking" : employee.status === "completed" ? "idle" : "tool",
+        activity: employee.status === "starting" ? "Starting delegated work" :
+          employee.status === "completed" ? "Assignment finished; availability unconfirmed" : "Delegated work",
+        ...(employee.status === "completed" ? { idleSince: employee.updatedAt, availabilityUnconfirmed: true } : {}),
         helper: true, updatedAt: employee.startedAt } } : station;
     }),
     slots,

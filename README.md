@@ -22,7 +22,7 @@ agents already running in provider apps or CLIs.
 | **CEO conversation** | Give the CEO an outcome and follow its work from the chat and code view. |
 | **Projects & access** | Grant Read or Edit access to a verified GitHub repo. Edit lets HappyMachines manage the code branch and routine work steps behind the scenes. |
 | **Observed employees** | When supported Codex collaboration events identify native workers, the campus can show them while initializing or working. Inspect an employee for observed status; the inspector cannot direct or manage the worker. |
-| **Company history** | The Office overview shows recorded hires, lower bounds for observed peak workforce and confirmed departures, and existing user-verified goals and verified merged pull requests. |
+| **Company history** | The Office overview shows recorded hires, lower bounds for observed peak workforce and confirmed departures, verified outcomes, and an explicitly fictional valuation. |
 | **Your choice of engine** | Existing offices can configure Copilot, ChatGPT plan through Codex app-server, Claude Code, or API/local model profiles, subject to provider approval and availability. Optional Brave-powered web search is opt-in. |
 
 ## Get the doors open
@@ -69,11 +69,10 @@ The native workforce is an in-progress integration: live provider-to-campus
 behavior is not yet validated. The current projection supports Codex
 collaboration observations, but not individual worker tool activity; Copilot
 and Claude do not yet produce individual campus employees. A completed
-assignment does not prove a worker was released. Existing coworkers and their
-history remain saved, but new application-managed coworkers are not created in
-CEO-seeded offices. An existing full office with no designated CEO requires a
-desk to be freed or an existing agent to be designated before its pending CEO
-can activate.
+assignment does not prove a worker was released or available. Existing
+coworkers and their history remain saved, but new application-managed coworkers
+are not created in CEO-seeded offices. A full legacy office receives a separate
+virtual CEO seat without moving or archiving its 16 existing agents.
 
 **Before granting access:** This is a **local, single-user, loopback-only** app,
 not a remote service or an OS sandbox. Read access is for bounded repository

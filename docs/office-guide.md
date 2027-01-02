@@ -19,8 +19,9 @@ right (or clicking the CEO in the scene) opens their conversation. A new CEO is
 started automatically after provider entry, without sending a message or granting
 repository access. If a saved provider session is paused, reconnect from the
 conversation. Choose a different CEO in **Settings → Your
-CEO**. An existing designated CEO is kept as-is. If all 16 desks are taken and
-no CEO is designated, appoint an eligible existing coworker in Settings.
+CEO**. An existing designated CEO is kept as-is. If all 16 legacy desks are
+taken, the newly seeded CEO uses a separate virtual seat without moving the
+legacy agents. Archive that virtual-seat CEO before changing its designation.
 
 In the Living Company scene, identifiable native Codex workers may appear
 temporarily while initializing or working. Click one to inspect its observed

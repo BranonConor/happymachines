@@ -151,6 +151,7 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       await page.getByRole("button", { name: "Open navigation" }).click();
       assert.equal(await page.getByText("Company history", { exact: true }).isVisible(), true);
       assert.equal(await page.getByText("At least 0 observed at once · at least 0 confirmed departures").isVisible(), true);
+      assert.equal(await page.getByText("Fictional valuation: $100,000").isVisible(), true);
       await page.getByRole("tab", { name: "Settings", exact: true }).click();
       await page.getByRole("combobox", { name: "Designated CEO" }).waitFor();
       assert.equal(await page.getByRole("combobox", { name: "Office world" }).count(), 0);
@@ -333,21 +334,36 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
         path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-active-${viewport.width}.png`),
       });
+      const nativeCompleted = structuredClone(nativeWorking);
+      nativeCompleted.revision = 9;
+      Object.assign(nativeCompleted, {
+        nativeWorkers: [{ provider: "codex", workerId: "worker-1", agentId: "agent-0", sessionId: "session-0",
+          status: "completed", firstObservedAt: now, updatedAt: now, taskId: "task-0" }],
+      });
+      await send(nativeCompleted);
+      await page.getByText("Codex native subagent · Assignment completed; availability unconfirmed").waitFor();
+      assert.equal(await employeeButton.count(), 1);
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-unconfirmed-${viewport.width}.png`),
+      });
+      nativeWorking.revision = 10;
+      await send(nativeWorking);
+      await page.getByText("Codex native subagent · Working").waitFor();
       const nativeFinished = structuredClone(nativeWorking);
-      nativeFinished.revision = 9;
+      nativeFinished.revision = 11;
       Object.assign(nativeFinished, { tasks: [{ ...task(0, "task.completed", "Completed"), status: "completed" }],
         nativeWorkers: [{ provider: "codex", workerId: "worker-1", agentId: "agent-0", sessionId: "session-0",
-          status: "completed", firstObservedAt: now, updatedAt: now, taskId: "task-0" }] });
+          status: "released", firstObservedAt: now, updatedAt: now, taskId: "task-0" }] });
       await send(nativeFinished);
       await page.waitForFunction(() => !(globalThis as typeof globalThis & {
         fixtureWorkstations?: { key?: string }[];
       }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1"));
-      await page.getByText("Codex native subagent · Assignment completed; availability unconfirmed").waitFor();
+      await page.getByText("Codex native subagent · Released by the runtime").waitFor();
       await page.keyboard.press("Escape");
       if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
-        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-unconfirmed-${viewport.width}.png`),
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-released-${viewport.width}.png`),
       });
-      joined.revision = 10;
+      joined.revision = 12;
       await send(joined);
       await expectCues(["idle"]);
       if (viewport.width === 1280) {

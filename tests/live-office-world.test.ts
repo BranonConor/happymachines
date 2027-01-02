@@ -114,6 +114,19 @@ test("office lounge uses the two approved sofa seats per side and returns overfl
   }
 });
 
+test("an employee with unconfirmed availability does not take an inferred idle break", () => {
+  const snapshot: WorldProjectionRoom = { agents: [{
+    id: "worker", sessionId: "worker-session", phase: "idle", activity: "Availability unconfirmed",
+    archived: false, deskIndex: 0, createdAt: 0, updatedAt: 0, idleSince: 0,
+  }] };
+  const workstations = projectRoomToWorkstations(snapshot, LIVE_OFFICE_ENVIRONMENT);
+  workstations[0].actor!.availabilityUnconfirmed = true;
+  const scene = createLiveWorldScene(LIVE_OFFICE_ENVIRONMENT);
+  const activity = reconcileLiveWorldScene(scene, workstations, [], LIVE_OFFICE_ENVIRONMENT, 180_000);
+  assert.equal(activity.get(0)?.presence, "waiting");
+  assert.deepEqual(scene.agents[0].target, workstations[0].destination);
+});
+
 function acceptedHandoffRoom(occurredAt: number, deskIndexes: [number, number] = [0, 1]): WorldProjectionRoom {
   const meeting: Meeting = {
     id: "accepted-meeting", kind: "meeting", status: "completed", sourceTaskId: "manager-task",

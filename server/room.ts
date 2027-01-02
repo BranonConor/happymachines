@@ -69,7 +69,7 @@ function stableTaskRevisionRequestId(taskId: string, reviewRequestId: string): s
 // Active tasks are retained even when the configured terminal-history cap is
 // reached. At most one task can run per office agent, so this is the maximum
 // short-lived persisted overflow that saved-state validation must accept.
-const MAX_PERSISTED_TASK_HISTORY = MAX_CONFIGURED_TASK_HISTORY + MAX_AGENTS;
+const MAX_PERSISTED_TASK_HISTORY = MAX_CONFIGURED_TASK_HISTORY + MAX_AGENTS + 1;
 function objectiveExcerpt(goal: string): string {
   return goal.replace(/^\/goal\s+/, "/goal ").slice(0, 500);
 }
@@ -1296,7 +1296,9 @@ export class RoomController {
         activeDeskIndexes.add(agent.deskIndex!);
       }
     }
-    if (!Array.isArray(state.agents) || state.agents.filter(agent => !agent.archived).length > MAX_AGENTS ||
+    const virtualCeo = Array.isArray(state.agents) ? state.agents.find(agent =>
+      !agent.archived && agent.id === state.ceoAgentId && agent.deskIndex === MAX_AGENTS) : undefined;
+    if (!Array.isArray(state.agents) || state.agents.filter(agent => !agent.archived).length > MAX_AGENTS + Number(!!virtualCeo) ||
       duplicateAgentRosterIdentity || state.agents.some(agent => !agent.id || !agent.sessionId || !agent.workspace ||
         !validSavedMessages(agent.messages) ||
         !(agent.workspaceKind === "root" && agent.workspace === workspace ||
@@ -1306,9 +1308,10 @@ export class RoomController {
             agent.workspace === join(workspace, "agents", agent.assignmentId))) ||
         (agent.archived ? agent.deskIndex !== null :
           !Number.isInteger(agent.deskIndex) || agent.deskIndex === null ||
-          agent.deskIndex < 0 || agent.deskIndex >= MAX_AGENTS) ||
+          agent.deskIndex < 0 || agent.deskIndex > MAX_AGENTS ||
+          agent.deskIndex === MAX_AGENTS && agent.id !== state.ceoAgentId) ||
         (agent.lastDeskIndex !== undefined && (!Number.isInteger(agent.lastDeskIndex) ||
-          agent.lastDeskIndex < 0 || agent.lastDeskIndex >= MAX_AGENTS)) ||
+          agent.lastDeskIndex < 0 || agent.lastDeskIndex > MAX_AGENTS)) ||
         (agent.idleSince !== undefined && (!Number.isFinite(agent.idleSince) || agent.idleSince < 0)) ||
         (agent.providerReconnect !== undefined && (!Number.isInteger(agent.providerReconnect.attempt) ||
           agent.providerReconnect.attempt < 1 || agent.providerReconnect.attempt > 3 ||
@@ -1372,8 +1375,10 @@ export class RoomController {
       if (agent.phase === "idle") agent.idleSince ??= agent.updatedAt;
       if (agent.persona === undefined) agent.persona = Array.from({ length: MAX_AGENTS }, (_, i) => i).find(i => !used.has(i)) ?? (agent.lastDeskIndex ?? 0);
       if (!Number.isInteger(agent.persona) || agent.persona < 0 || agent.persona >= MAX_AGENTS ||
-        (!agent.archived && used.has(agent.persona))) throw new Error("Saved sprite personas collide or are invalid; state was not changed.");
-      if (!agent.archived) used.add(agent.persona);
+        (!agent.archived && used.has(agent.persona) && agent !== virtualCeo)) {
+        throw new Error("Saved sprite personas collide or are invalid; state was not changed.");
+      }
+      if (!agent.archived && agent !== virtualCeo) used.add(agent.persona);
       if (state.schemaVersion !== undefined && agent.name && assigned.has(agent.name)) {
         throw new Error("Saved agent names collide; state was not changed.");
       }
@@ -2543,6 +2548,10 @@ export class RoomController {
       } else ceoAgentId = requestedCeoAgentId;
     }
     if (mode === "ceo" && !ceoAgentId) throw new Error("Choose an existing active agent before enabling the CEO experience.");
+    if (ceoAgentId !== this.state.ceoAgentId && this.state.agents.some(agent =>
+      !agent.archived && agent.id === this.state.ceoAgentId && agent.deskIndex === MAX_AGENTS)) {
+      throw new Error("Archive the current CEO before changing its designation; its virtual seat preserves the full legacy roster.");
+    }
     if (ceoAgentId && (requestedCeoAgentId !== undefined || mode === "ceo")) {
       const agent = this.state.agents.find(candidate => candidate.id === ceoAgentId && !candidate.archived);
       const persona = agent?.personaId ? this.state.personas?.find(candidate => candidate.id === agent.personaId) : undefined;
@@ -2580,9 +2589,8 @@ export class RoomController {
       room.pendingCeo = { id, name: uniqueAgentName(id, names), createdAt: now };
     }
     const profile = room.modelProfiles?.find(item => item.id === room.defaultModelProfileId);
-    const deskIndex = this.availableDesk();
-    if (room.providerEntry === "required" || !profile || deskIndex === null ||
-      room.agents.filter(agent => !agent.archived).length >= MAX_AGENTS) return;
+    const deskIndex = this.availableDesk() ?? MAX_AGENTS;
+    if (room.providerEntry === "required" || !profile) return;
     const { id } = room.pendingCeo;
     let { name } = room.pendingCeo;
     while (personas.some(persona => persona.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
@@ -2592,7 +2600,7 @@ export class RoomController {
     const used = new Set(room.agents.map(agent => agent.persona));
     const active = new Set(room.agents.filter(agent => !agent.archived).map(agent => agent.persona));
     const art = Array.from({ length: MAX_AGENTS }, (_, index) => index);
-    const persona = art.find(index => !used.has(index)) ?? art.find(index => !active.has(index))!;
+    const persona = art.find(index => !used.has(index)) ?? art.find(index => !active.has(index)) ?? 0;
     const workspace = join(room.workspace, "agents", id);
     const sessionId = `starting-${id}`;
     const agent: Agent = { id, deskIndex, archived: false, workspace, workspaceKind: "scratch", workspaceReady: false,
@@ -8077,8 +8085,10 @@ export class RoomController {
     }
     const agent = this.state.agents.find(item => item.personaId === personaId);
     if (agent && this.lifecycle.has(agent.id)) throw new Error("Persona is changing assignments.");
-    if (agent && !agent.archived && this.state.agents.some(other => other.id !== agent.id &&
-      !other.archived && other.persona === artId)) throw new Error("This art is already in use at an active desk.");
+    if (agent && !agent.archived && agent.deskIndex !== MAX_AGENTS && this.state.agents.some(other => other.id !== agent.id &&
+      !other.archived && other.deskIndex !== MAX_AGENTS && other.persona === artId)) {
+      throw new Error("This art is already in use at an active desk.");
+    }
     const nextProfile = { instructions: input.instructions.trim(), workingStyle: input.workingStyle.trim(),
       specialties: input.specialties.map(s => s.trim()), title: input.title.trim(), rank: input.rank.trim() };
     if (personaGuidance({ profile: nextProfile, memories: persona.memories }).length > MAX_GUIDANCE_LENGTH) {
@@ -8311,10 +8321,15 @@ export class RoomController {
     const agent = this.agent(agentId);
     if (!agent.archived) throw new Error("This agent is already in the office.");
     this.availableForLifecycle(agent);
-    if (deskIndex !== undefined && (!Number.isInteger(deskIndex) || deskIndex < 0 || deskIndex >= MAX_AGENTS)) {
+    const canRestoreVirtualCeo = agent.id === this.state.ceoAgentId && agent.lastDeskIndex === MAX_AGENTS;
+    if (deskIndex !== undefined && (!Number.isInteger(deskIndex) || deskIndex < 0 ||
+      deskIndex >= MAX_AGENTS && !(deskIndex === MAX_AGENTS && canRestoreVirtualCeo))) {
       throw new Error("Invalid desk.");
     }
     const target = deskIndex ?? agent.lastDeskIndex;
+    if (target === MAX_AGENTS && !canRestoreVirtualCeo) {
+      throw new Error("Choose an available legacy desk to restore this agent.");
+    }
     if (target === undefined || this.availableDesk(target) !== target) {
       if (this.availableDesk() === null) throw new Error("Office full (16 desks). Archive an agent before restoring this one.");
       throw new Error(`${deskIndex === undefined ? "Former" : "Selected"} desk is occupied. Choose an empty desk to restore this agent.`);
@@ -8325,7 +8340,8 @@ export class RoomController {
         effectiveAgentCharacterDefinitionId(other) === characterDefinitionId)) {
       throw new Error("This authored character identity is reserved by another agent. Edit one profile to an available identity before restoring; this agent's appearance was not changed.");
     }
-    if (this.state.agents.some(other => !other.archived && other.persona === agent.persona)) {
+    if (!(target === MAX_AGENTS && canRestoreVirtualCeo) &&
+      this.state.agents.some(other => !other.archived && other.deskIndex !== MAX_AGENTS && other.persona === agent.persona)) {
       throw new Error("This agent's sprite persona is in use by another office agent. Archive that agent before restoring; identity was not changed.");
     }
     this.lifecycle.add(agentId);
@@ -9724,7 +9740,7 @@ ${delegationTeam}
           buffered = undefined;
         }
         if (!buffered) {
-          if (this.assistantBuffers.size >= MAX_AGENTS) {
+          if (this.assistantBuffers.size >= MAX_AGENTS + 1) {
             this.failAssistantOutput(agent, event.taskId, ASSISTANT_BUFFER_EXCEEDED);
             return;
           }

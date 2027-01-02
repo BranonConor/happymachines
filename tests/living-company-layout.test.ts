@@ -3,10 +3,20 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 import { environmentNavigationIssues } from "../agent-inc/game/live-layout";
-import { companyCampusSlots, type CampusRoomSnapshot } from "../agent-inc-live/src/campus-placement";
+import { companyCampusSlots, livingCompanyManagedAgents, type CampusRoomSnapshot } from "../agent-inc-live/src/campus-placement";
 
 const environment = loadEnvironmentPacks([{ fileName: "happymachines.living-company.json",
   content: await readFile(new URL("../agent-inc/game/environments/happymachines.living-company.json", import.meta.url), "utf8") }])[0]!;
+
+test("a virtual-seat CEO projects into the campus without placing legacy coworkers", () => {
+  const agents = Array.from({ length: 17 }, (_, index) => ({
+    id: `agent-${index}`, sessionId: `session-${index}`, deskIndex: index, archived: false,
+  }));
+  const ceoAgentId = "agent-16";
+  const slots = companyCampusSlots({ ceoAgentId, agents: livingCompanyManagedAgents(agents, ceoAgentId) }, environment);
+  assert.deepEqual([...slots], [[ceoAgentId, 0]]);
+  assert.equal(agents.length, 17);
+});
 
 test("island homes project legacy departments without changing durable desks", () => {
   const departments = ["executive", "operations", "research", "design", "engineering", "quality"] as const;

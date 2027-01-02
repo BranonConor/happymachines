@@ -1590,7 +1590,7 @@ function LiveOffice() {
           JSON.stringify(previous.residents) === JSON.stringify(residents) ? previous : { revision: snapshot.revision, residents });
         nextProjectionAt = Math.min(
           nextShiftChange(now),
-          nextDeskBreak(actors.filter((actor): actor is DeskActor => !!actor), now),
+          nextDeskBreak(actors.filter((actor): actor is DeskActor => !!actor && !actor.availabilityUnconfirmed), now),
           activeEnvironment.id === "happymachines.office"
             ? nextVisualBreakChange(actors.filter((actor): actor is DeskActor => !!actor), now) : Infinity,
           ...workstations.map(workstation => {
@@ -2884,12 +2884,14 @@ function LiveOffice() {
               {companyMode && <div className="activity-row">
                 <div className="activity-row-heading"><strong>Company history</strong></div>
                 {history ? <>
-                  <p>{connected ? `${visibleEmployees.length} currently observed` : "Current workforce unavailable"} · {history.recordedHires} recorded hires</p>
+                  <p>{connected ? `${visibleEmployees.filter(employee => employee.status !== "completed").length} currently active` : "Current workforce unavailable"} · {history.recordedHires} recorded hires</p>
                   {history.peakObserved !== undefined && history.observedDepartures !== undefined
                     ? <p>At least {history.peakObserved} observed at once · at least {history.observedDepartures} confirmed departures</p>
                     : <p>Workforce history unavailable.</p>}
                   <p>{history.verifiedGoals} recorded user-verified goals · {history.verifiedMergedPrs} recorded verified merged pull requests</p>
                   <small>Provider visibility is incomplete; unconfirmed activity is not counted.</small>
+                  <p>Fictional valuation: ${history.valuation.value.toLocaleString("en-US")} <small>(policy v{history.valuation.version})</small></p>
+                  <small>For fun, not financial value. Goals tied to a merged-PR assignment are not scored twice.</small>
                 </> : <p>Company history is unavailable while connecting.</p>}
               </div>}
               <div className="activity-row overview-store-entry">
