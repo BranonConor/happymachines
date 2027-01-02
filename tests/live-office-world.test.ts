@@ -127,6 +127,32 @@ test("an employee with unconfirmed availability does not take an inferred idle b
   assert.deepEqual(scene.agents[0].target, workstations[0].destination);
 });
 
+test("a released employee walks toward a campus connector without appearing busy", async () => {
+  const environment = loadEnvironmentPacks([{
+    fileName: "happymachines.living-company.json",
+    content: await readFile(new URL("../agent-inc/game/environments/happymachines.living-company.json", import.meta.url), "utf8"),
+  }])[0]!;
+  const desk = environment.desks.find(item => item.id === "living-company-desk-02")!;
+  const snapshot: WorldProjectionRoom = { agents: [{
+    id: "worker", sessionId: "worker-session", phase: "idle", activity: "Released by the runtime",
+    archived: false, deskIndex: desk.slot, createdAt: 0, updatedAt: 0,
+  }] };
+  const workstations = projectRoomToWorkstations(snapshot, environment);
+  const station = workstations.find(item => item.slot === desk.slot)!;
+  const scene = createLiveWorldScene(environment);
+  const occupied: boolean[] = [];
+  reconcileLiveWorldScene(scene, workstations, occupied, environment, 99, { reducedMotion: false, sceneVisible: true });
+  station.actor!.departing = true;
+  reconcileLiveWorldScene(scene, workstations, occupied, environment, 100, { reducedMotion: false, sceneVisible: true });
+  const agent = scene.agents[desk.slot]!;
+  const connector = environment.campus!.connectors.find(item => item.toZoneId === "product-office")!;
+  assert.deepEqual(agent.target, connector.to);
+  assert.equal(agent.taskId, undefined);
+  const before = { x: agent.x, z: agent.z };
+  moveLiveWorldAgents(scene, 0.1);
+  assert.notDeepEqual({ x: agent.x, z: agent.z }, before);
+});
+
 function acceptedHandoffRoom(occurredAt: number, deskIndexes: [number, number] = [0, 1]): WorldProjectionRoom {
   const meeting: Meeting = {
     id: "accepted-meeting", kind: "meeting", status: "completed", sourceTaskId: "manager-task",

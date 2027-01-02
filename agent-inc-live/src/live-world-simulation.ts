@@ -75,7 +75,7 @@ export function reconcileLiveWorldScene(
     // A live task can supersede a stale idle provider phase. Its character
     // must not take an idle break while the same projection shows work.
     if (projected === "thinking" || projected === "working" || projected === "blocked") return "working";
-    if (actor.availabilityUnconfirmed) return "waiting";
+    if (actor.availabilityUnconfirmed || actor.departing) return "waiting";
     return deskPresence(actor.status, actor.idleSince, now);
   });
   const breakKind = shown.map(({ actor }, index) => {
@@ -208,7 +208,12 @@ export function reconcileLiveWorldScene(
     const busy = !!actor.meetingTurn || projectedPresence === "thinking" || projectedPresence === "working" || projectedPresence === "blocked";
     const semanticDestination = semanticDestinations.get(slot);
     const handoffDestination = handoffDestinations.get(slot);
-    const defaultDestination = (breakKind[workstationIndex] === "coffee" ? coffeeSpots[workstationIndex] :
+    const deskId = environment.desks.find(desk => desk.slot === slot)?.id;
+    const zone = actor.departing ? environment.campus?.zones.find(item => !!deskId && item.workstationIds.includes(deskId)) : undefined;
+    const connector = zone && environment.campus?.connectors.find(item =>
+      item.fromZoneId === zone.id || item.toZoneId === zone.id);
+    const departureDestination = connector && (connector.fromZoneId === zone?.id ? connector.from : connector.to);
+    const defaultDestination = departureDestination ?? (breakKind[workstationIndex] === "coffee" ? coffeeSpots[workstationIndex] :
       breakKind[workstationIndex] === "lounge" ? loungeSpots[workstationIndex] : null) ??
       semanticDestination?.point ?? deskDestination;
     const destination = handoffDestination?.point ?? defaultDestination;

@@ -60,7 +60,8 @@ import { effectiveProjectAccess, roomActors } from "./room";
 import { type WorldActivityIntent } from "./world-activity";
 import { projectOfficeRoom, projectRoomToWorkstations, type WorldDeskActor as DeskActor } from "./world-projection";
 import { LIVING_COMPANY_ID, isCompanyCampus, companyCampusSlots, livingCompanyManagedAgents } from "./campus-placement";
-import { nativeEmployeeId, observedCodexEmployees, projectObservedEmployees } from "./native-workforce";
+import { nativeEmployeeId, observedCodexEmployees, projectObservedEmployees, updateEmployeeDepartures,
+  type ObservedEmployee } from "./native-workforce";
 import { companyHistory } from "./company-history";
 import { Homes } from "./homes";
 import { ResidentSprite } from "./resident-sprite";
@@ -1462,6 +1463,8 @@ function LiveOffice() {
     let world: World | undefined;
     let previousCampusSlots = new Map<string, number>();
     let previousEmployeeSlots = new Map<string, number>();
+    let previousEmployees: ObservedEmployee[] = [];
+    let departingEmployees: ObservedEmployee[] = [];
     let ceoStroll: CeoStroll | undefined;
     let strollSlot: number | undefined;
     let strollIdle = false;
@@ -1529,12 +1532,20 @@ function LiveOffice() {
           return slot === undefined ? agent : { ...agent, deskIndex: slot };
         }) } : sceneSnapshot;
         const now = Date.now();
+        const bounds = sceneHost.getBoundingClientRect();
+        const sceneVisible = !document.hidden && !contextLost && bounds.width > 0 && bounds.height > 0 &&
+          bounds.bottom > 0 && bounds.top < window.innerHeight && bounds.right > 0 && bounds.left < window.innerWidth;
         world?.capturePositions();
         const baseWorkstations = projectRoomToWorkstations(snapshot, activeEnvironment);
         const ceoForWorkers = savedSnapshot.agents.find(agent => agent.id === savedSnapshot.ceoAgentId && !agent.archived);
-        const employees = activeEnvironment.id === LIVING_COMPANY_ID && savedSnapshot.connected
-          ? observedCodexEmployees(ceoForWorkers, savedSnapshot.nativeWorkers ?? [], savedSnapshot.tasks ?? []) : [];
-        const projectedEmployees = projectObservedEmployees(baseWorkstations, employees, previousEmployeeSlots);
+        const employees = activeEnvironment.id === LIVING_COMPANY_ID
+          ? observedCodexEmployees(ceoForWorkers, savedSnapshot.nativeWorkers ?? [], savedSnapshot.tasks ?? [],
+            now, savedSnapshot.connected) : [];
+        departingEmployees = updateEmployeeDepartures(previousEmployees, employees, departingEmployees,
+          savedSnapshot.nativeWorkers ?? [], previousEmployeeSlots, now,
+          activeEnvironment.id === LIVING_COMPANY_ID && savedSnapshot.connected && sceneVisible && !reducedMotionQuery.matches);
+        previousEmployees = employees;
+        const projectedEmployees = projectObservedEmployees(baseWorkstations, [...employees, ...departingEmployees], previousEmployeeSlots);
         previousEmployeeSlots = projectedEmployees.slots;
         setEmployeeSlots(previous => previous.size === previousEmployeeSlots.size &&
           [...previousEmployeeSlots].every(([id, slot]) => previous.get(id) === slot)
@@ -1547,9 +1558,6 @@ function LiveOffice() {
           if (actorsRef.current[workstation.slot]?.key !== workstation.actor?.key) occupied[workstation.slot] = false;
         }
         actorsRef.current = actors;
-        const bounds = sceneHost.getBoundingClientRect();
-        const sceneVisible = !document.hidden && !contextLost && bounds.width > 0 && bounds.height > 0 &&
-          bounds.bottom > 0 && bounds.top < window.innerHeight && bounds.right > 0 && bounds.left < window.innerWidth;
         activity = reconcileLiveWorldScene(scene, workstations, occupied, activeEnvironment, now, {
           reducedMotion: reducedMotionQuery.matches,
           sceneVisible,
@@ -1589,10 +1597,14 @@ function LiveOffice() {
         setHomeProjection(previous => previous?.revision === snapshot.revision &&
           JSON.stringify(previous.residents) === JSON.stringify(residents) ? previous : { revision: snapshot.revision, residents });
         nextProjectionAt = Math.min(
+          ...departingEmployees.map(employee => employee.departureEndsAt ?? Infinity),
+          ...employees.map(employee => employee.staleAt ?? Infinity),
           nextShiftChange(now),
-          nextDeskBreak(actors.filter((actor): actor is DeskActor => !!actor && !actor.availabilityUnconfirmed), now),
+          nextDeskBreak(actors.filter((actor): actor is DeskActor =>
+            !!actor && !actor.availabilityUnconfirmed && !actor.departing), now),
           activeEnvironment.id === "happymachines.office"
-            ? nextVisualBreakChange(actors.filter((actor): actor is DeskActor => !!actor), now) : Infinity,
+            ? nextVisualBreakChange(actors.filter((actor): actor is DeskActor =>
+              !!actor && !actor.availabilityUnconfirmed && !actor.departing), now) : Infinity,
           ...workstations.map(workstation => {
             const expiresAt = workstation.confirmedHandoff &&
               workstation.confirmedHandoff.occurredAt + LIVE_HANDOFF_PRESENTATION_MS;
@@ -1900,17 +1912,20 @@ function LiveOffice() {
   const selectedDormant = !!selectedAgent && isDormant(selectedAgent);
   const ceoName = ceoAgent ? agentName(sdkRoom, ceoAgent) : sdkRoom?.pendingCeo?.name;
   const activeCeo = ceoAgent && !ceoAgent.archived ? ceoAgent : undefined;
-  const visibleEmployees = sdkRoom?.connected
-    ? observedCodexEmployees(activeCeo, sdkRoom.nativeWorkers ?? [], sdkRoom.tasks ?? []) : [];
+  const visibleEmployees = sdkRoom
+    ? observedCodexEmployees(activeCeo, sdkRoom.nativeWorkers ?? [], sdkRoom.tasks ?? [], Date.now(), sdkRoom.connected) : [];
   const history = sdkRoom ? companyHistory(sdkRoom) : undefined;
   const inspectedWorker = employeeInspector && sdkRoom?.nativeWorkers?.find(worker =>
     nativeEmployeeId(worker) === employeeInspector.id);
-  const employeeStatus = inspectedWorker?.status === "starting" ? "Starting" :
-    inspectedWorker?.status === "working" ? "Working" :
-    inspectedWorker?.status === "completed" ? "Assignment completed; availability unconfirmed" :
-      inspectedWorker?.status === "released" ? "Released by the runtime" :
-        inspectedWorker?.status === "failed" ? "Work reported an error" :
-          inspectedWorker?.status === "interrupted" ? "Work interrupted" : "Status unconfirmed";
+  const inspectedProjection = visibleEmployees.find(employee => employee.id === employeeInspector?.id);
+  const inspectedStatus = inspectedProjection?.status ??
+    (inspectedWorker?.status === "released" ? "released" : "unknown");
+  const employeeStatus = inspectedStatus === "starting" ? "Starting" :
+    inspectedStatus === "working" ? "Working" :
+    inspectedStatus === "completed" ? "Assignment completed; availability unconfirmed" :
+      inspectedStatus === "released" ? "Released by the runtime" :
+        inspectedStatus === "failed" ? "Work reported an error; availability unconfirmed" :
+          inspectedStatus === "interrupted" ? "Work interrupted; availability unconfirmed" : "Status unconfirmed";
   const ceoUnread = !!activeCeo && unreadAgents.has(activeCeo.id);
   const pendingCeoTasks = useMemo(() => sdkRoom ? ceoTaskAttention(sdkRoom) : [], [sdkRoom]);
   const attentionCoworkers = (sdkRoom?.agents ?? []).filter(agent => !agent.archived && agent.id !== ceoAgent?.id &&
@@ -2884,7 +2899,7 @@ function LiveOffice() {
               {companyMode && <div className="activity-row">
                 <div className="activity-row-heading"><strong>Company history</strong></div>
                 {history ? <>
-                  <p>{connected ? `${visibleEmployees.filter(employee => employee.status !== "completed").length} currently active` : "Current workforce unavailable"} · {history.recordedHires} recorded hires</p>
+                  <p>{connected ? `${visibleEmployees.filter(employee => employee.status === "starting" || employee.status === "working").length} currently active` : "Current workforce unavailable"} · {history.recordedHires} recorded hires</p>
                   {history.peakObserved !== undefined && history.observedDepartures !== undefined
                     ? <p>At least {history.peakObserved} observed at once · at least {history.observedDepartures} confirmed departures</p>
                     : <p>Workforce history unavailable.</p>}

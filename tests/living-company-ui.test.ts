@@ -10,7 +10,7 @@ import { LIVE_OFFICE_ENVIRONMENT } from "../agent-inc/game/environment-content";
 import { loadEnvironmentPacks } from "../agent-inc/game/environment-packs";
 
 test("actual HUD mounts the island and exposes only the CEO as a scene chat target", {
-  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 180_000,
+  skip: !isTestBrowserAvailable && "A local Chromium installation is required", timeout: 360_000,
 }, async () => {
   const output = await mkdtemp(join(tmpdir(), "living-company-ui-"));
   const island = loadEnvironmentPacks([{
@@ -45,7 +45,8 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
         const marker = "        const workstations = projectedEmployees.workstations;";
         assert.equal(code.split(marker).length, 2);
         return code.replace(marker, `${marker}
-          Object.assign(globalThis, { fixtureWorkstations: workstations.map(({ slot, actor }) => ({ slot, key: actor?.key })) });`);
+          Object.assign(globalThis, { fixtureWorkstations: workstations.map(({ slot, actor }) =>
+            ({ slot, key: actor?.key, departing: actor?.departing })) });`);
       }
       if (id.endsWith("/agent-inc/game/living-company-effects.ts")) {
         const marker = "  const composite = createLivingCompanyBloomComposite(bloomComposer.renderTarget2.texture);";
@@ -354,11 +355,19 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       Object.assign(nativeFinished, { tasks: [{ ...task(0, "task.completed", "Completed"), status: "completed" }],
         nativeWorkers: [{ provider: "codex", workerId: "worker-1", agentId: "agent-0", sessionId: "session-0",
           status: "released", firstObservedAt: now, updatedAt: now, taskId: "task-0" }] });
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await send(nativeFinished);
+      await page.waitForFunction(() => (globalThis as typeof globalThis & {
+        fixtureWorkstations?: { key?: string; departing?: boolean }[];
+      }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1" && station.departing));
+      if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
+        path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-departing-${viewport.width}.png`),
+      });
       await page.waitForFunction(() => !(globalThis as typeof globalThis & {
         fixtureWorkstations?: { key?: string }[];
       }).fixtureWorkstations?.some(station => station.key === "codex:session-0:worker-1"));
       await page.getByText("Codex native subagent · Released by the runtime").waitFor();
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.keyboard.press("Escape");
       if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
         path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-released-${viewport.width}.png`),
