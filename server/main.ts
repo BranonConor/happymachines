@@ -16,7 +16,7 @@ import { GitHubRepositories } from "./github-repositories.js";
 import { GitHubActions } from "./github-actions.js";
 import { providerCredentialLiterals } from "./providers.js";
 import { ChatGPTSignIn } from "./connections.js";
-import { CopilotSignIn, copilotRuntimeEnvironment } from "./copilot-auth.js";
+import { CopilotSignIn, copilotOAuthConfiguration, copilotRuntimeEnvironment } from "./copilot-auth.js";
 import { openPrivateConnectionStore } from "./connection-ownership.js";
 import { blocksProviderEntryRequest, saveModelProfile, selectCopilotProviderEntry, selectProviderEntry } from "./provider-entry.js";
 import { connectionAction, CONNECTION_STORAGE_POLICY } from "./connection-actions.js";
@@ -83,10 +83,7 @@ const staticDir = resolve(root, "../dist");
 const connectionStore = await openPrivateConnectionStore(resolve(root, "../.local"), args.includes("--migrate-provider-store"));
 const chatGPTSignIn = new ChatGPTSignIn(connectionStore, "HappyMachines");
 const githubActions = new GitHubActions(connectionStore, workspace);
-const copilotSignIn = new CopilotSignIn(connectionStore, {
-  clientId: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_ID,
-  clientSecret: process.env.HAPPYMACHINES_GITHUB_OAUTH_CLIENT_SECRET
-});
+const copilotSignIn = new CopilotSignIn(connectionStore, copilotOAuthConfiguration());
 const copilotRuntimeRoot = resolve(root, "../.local/copilot-accounts");
 const adapter = new SdkAdapter(workspace, undefined, id => connectionStore.getClaude(id)?.token,
   id => chatGPTSignIn.planAccessToken(id), {

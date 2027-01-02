@@ -85,7 +85,10 @@ unsupported credential-sharing mechanism.
 
 Therefore this draft does not start device authorization, acquire a token or
 fabricate a client secret. The supplied public OAuth App ID
-`Ov23ctqiw5rENStSkhey` is not reused for a competing auth store. A future supported
+`Ov23ctqiw5rENStSkhey` is now the approved default for the separate Copilot
+onboarding configuration, merged from parent `ca5c7fe`. That configuration
+does not authorize the GitHub capability or imply Copilot entitlement. It is
+not reused for a competing auth store. A future supported
 secure-write-only CLI/broker can replace the terminal fallback without changing
 the structured request/continuation contract.
 
