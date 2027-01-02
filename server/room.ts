@@ -1247,7 +1247,7 @@ export class RoomController {
     // Check collection containers before migrations traverse them. A partially
     // written or manually edited JSON file should fail with a useful message,
     // not a TypeError halfway through migration.
-    const recordCollections = ["agents", "personas", "assignments", "tasks", "workItems", "meetings",
+    const recordCollections = ["agents", "personas", "assignments", "tasks", "nativeWorkers", "workItems", "meetings",
       "progression", "projects", "modelProfiles", "snapshots", "worktrees", "queuedPrompts", "queuedStartupPrompts"] as const;
     for (const field of recordCollections) {
       const value: unknown = state[field];
@@ -1622,6 +1622,26 @@ export class RoomController {
     // Schema 46 adds Product as a department hint. Legacy hints stay intact:
     // routing and persisted proposals still use their original meanings.
     if (state.schemaVersion === 45) state.schemaVersion = 46;
+    if ((state.schemaVersion ?? 0) < 47) {
+      if (state.nativeWorkers?.length) throw new Error("Unexpected saved native workforce; state was not changed.");
+      state.nativeWorkers = [];
+    }
+    const nativeWorkerKeys = new Set<string>();
+    for (const worker of state.nativeWorkers ?? []) {
+      const key = JSON.stringify([worker.provider, worker.sessionId, worker.workerId]);
+      if (worker.provider !== "codex" || !/^[\w-]{1,100}$/.test(worker.workerId) ||
+        typeof worker.agentId !== "string" || !worker.agentId || worker.agentId.length > 200 ||
+        typeof worker.sessionId !== "string" || !worker.sessionId || worker.sessionId.length > 200 ||
+        typeof worker.taskId !== "string" || !worker.taskId || worker.taskId.length > 200 ||
+        !["unknown", "working", "completed", "failed", "interrupted", "released"].includes(worker.status) ||
+        !Number.isFinite(worker.firstObservedAt) || !Number.isFinite(worker.updatedAt) ||
+        worker.firstObservedAt < 0 || worker.updatedAt < worker.firstObservedAt || nativeWorkerKeys.has(key)) {
+        throw new Error("Saved native workforce is invalid; state was not changed.");
+      }
+      nativeWorkerKeys.add(key);
+      if (worker.status === "working") worker.status = "unknown";
+    }
+    if ((state.nativeWorkers?.length ?? 0) > 2048) throw new Error("Saved native workforce exceeds its limit; state was not changed.");
     if (state.companyProvisioningEnabled === undefined) state.companyProvisioningEnabled = false;
     state.schemaVersion = CURRENT_ROOM_SCHEMA_VERSION;
     if (state.companyExperience !== "legacy" && state.companyExperience !== "ceo" ||
@@ -8904,6 +8924,7 @@ export class RoomController {
       if (task) {
         task.status = "cancelled";
         task.updatedAt = task.completedAt = Date.now();
+        this.markNativeWorkersUnconfirmed(agent.id, agent.sessionId, task.id);
         this.recordTaskEvent(task, "task.cancelled", message);
       }
       agent.trace ??= [];
@@ -9616,6 +9637,16 @@ ${delegationTeam}
     }
   }
 
+  private markNativeWorkersUnconfirmed(agentId: string, sessionId: string, taskId: string): void {
+    for (const worker of this.state.nativeWorkers ?? []) {
+      if (worker.agentId === agentId && worker.sessionId === sessionId &&
+        worker.taskId === taskId && worker.status === "working") {
+        worker.status = "unknown";
+        worker.updatedAt = Math.max(worker.updatedAt, Date.now());
+      }
+    }
+  }
+
   private event(agentId: string, event: AgentRuntimeEvent, protectedFailure = false): void {
     const agent = this.agent(agentId);
     if (agent.archived) return;
@@ -9641,6 +9672,30 @@ ${delegationTeam}
       return;
     }
     switch (event.type) {
+      case "native_worker.observed": {
+        if (!this.seedsCeo || agent.id !== this.state.ceoAgentId || !activeAttempt ||
+          event.data.provider !== "codex" || !/^[\w-]{1,100}$/.test(event.data.workerId)) return;
+        const workers = this.state.nativeWorkers ??= [];
+        const existing = workers.find(worker => worker.provider === event.data.provider &&
+          worker.sessionId === agent.sessionId && worker.workerId === event.data.workerId);
+        const now = Date.now();
+        if (existing) {
+          if (existing.status === "released" && !event.data.identityConfirmed) return;
+          existing.status = event.data.status;
+          existing.updatedAt = Math.max(existing.updatedAt, now);
+          existing.taskId = activeAttempt.id;
+        } else {
+          if (!event.data.identityConfirmed) return;
+          if (workers.length >= 2048) {
+            console.error("Native workforce observation limit reached; worker was not recorded.");
+            return;
+          }
+          workers.push({ provider: event.data.provider, workerId: event.data.workerId, status: event.data.status,
+            agentId, sessionId: agent.sessionId, taskId: activeAttempt.id,
+            firstObservedAt: now, updatedAt: now });
+        }
+        break;
+      }
       case "assistant.message_delta": {
         const delta = event.data.deltaContent;
         if (!delta) break;
@@ -9937,6 +9992,9 @@ ${delegationTeam}
       return;
     }
     if (this.outputRedactor.unavailable) this.assistantOutputBlocked.add(agentId);
+    if ((event.type === "session.idle" || event.type === "session.error") && event.taskId) {
+      this.markNativeWorkersUnconfirmed(agent.id, agent.sessionId, event.taskId);
+    }
     const activeTask = this.activeTask(agentId);
     if (activeTask) activeTask.updatedAt = Date.now();
     agent.updatedAt = Date.now();

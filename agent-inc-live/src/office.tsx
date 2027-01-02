@@ -1516,7 +1516,7 @@ function LiveOffice() {
         const baseWorkstations = projectRoomToWorkstations(snapshot, activeEnvironment);
         const ceoForWorkers = savedSnapshot.agents.find(agent => agent.id === savedSnapshot.ceoAgentId && !agent.archived);
         const employees = activeEnvironment.id === LIVING_COMPANY_ID && savedSnapshot.connected
-          ? observedCodexEmployees(ceoForWorkers, savedSnapshot.assignments ?? [], savedSnapshot.tasks ?? []) : [];
+          ? observedCodexEmployees(ceoForWorkers, savedSnapshot.nativeWorkers ?? [], savedSnapshot.tasks ?? []) : [];
         const projectedEmployees = projectObservedEmployees(baseWorkstations, employees, previousEmployeeSlots);
         previousEmployeeSlots = projectedEmployees.slots;
         setUnplacedEmployees(projectedEmployees.unplaced);

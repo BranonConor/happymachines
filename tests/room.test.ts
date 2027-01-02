@@ -9371,7 +9371,7 @@ test("schema 45 department migration preserves legacy data and rejects unknown h
     const migrated = await RoomController.open(adapter, new FileStore(path), "/dedicated", undefined,
       undefined, undefined, undefined, undefined, undefined, undefined, true);
     try {
-      assert.equal(migrated.state.schemaVersion, 46);
+      assert.equal(migrated.state.schemaVersion, CURRENT_ROOM_SCHEMA_VERSION);
       assert.deepEqual(migrated.state.personas!.find(item => item.id === persona.id), persona);
       assert.deepEqual(migrated.state.personas, legacy.personas);
       assert.equal(migrated.state.personas!.find(item => item.id === teammate.id)!.homeDepartmentId, undefined);

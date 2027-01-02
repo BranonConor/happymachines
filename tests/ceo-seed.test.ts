@@ -113,6 +113,45 @@ test("a legacy team tool cannot delegate after its session becomes CEO", async (
   await room.close();
 });
 
+test("native worker observations survive restart without inventing a live session", async () => {
+  const adapter = new FakeAdapter(), store = new MemoryStore();
+  await returning(store);
+  const room = await open(adapter, store);
+  await room.connect();
+  const ceo = ceoOf(room);
+  await room.send(ceo.id, "Delegate a task");
+  const emit = adapter.listeners.get(ceo.sessionId)!;
+  emit({ type: "native_worker.observed", taskId: adapter.taskId,
+    data: { provider: "codex", workerId: "not-found", status: "unknown", identityConfirmed: false } });
+  assert.equal(room.state.nativeWorkers?.length, 0, "an unconfirmed ID does not create a worker");
+  const observation = (status: "working" | "completed" | "released") => emit({
+    type: "native_worker.observed", taskId: adapter.taskId,
+    data: { provider: "codex", workerId: "worker-1", status, identityConfirmed: true },
+  });
+  observation("working");
+  assert.equal(room.state.nativeWorkers?.length, 1);
+  observation("released");
+  emit({ type: "native_worker.observed", taskId: adapter.taskId,
+    data: { provider: "codex", workerId: "worker-1", status: "unknown", identityConfirmed: false } });
+  assert.equal(room.state.nativeWorkers?.[0].status, "released", "an unconfirmed lookup cannot undo release evidence");
+  observation("working");
+  observation("completed");
+  assert.equal(room.state.nativeWorkers?.[0].status, "completed");
+  observation("working");
+  assert.equal(room.state.nativeWorkers?.length, 1);
+  emit({ type: "session.idle", taskId: adapter.taskId, data: {} });
+  assert.equal(room.state.nativeWorkers?.[0].status, "unknown", "end of turn does not prove release");
+  await room.send(ceo.id, "Continue the task");
+  observation("working");
+  assert.equal(room.state.nativeWorkers?.length, 1, "resumption does not create another employee");
+  await room.close();
+  const reloaded = await open(adapter, store);
+  assert.equal(reloaded.state.nativeWorkers?.[0].status, "unknown");
+  assert.equal(reloaded.state.nativeWorkers?.[0].workerId, "worker-1");
+  assert.equal(reloaded.state.agents.length, 1);
+  await reloaded.close();
+});
+
 test("a new office holds one provider-unbound CEO identity and binds it at provider entry", async () => {
   const adapter = new FakeAdapter(), store = new MemoryStore();
   const first = await open(adapter, store);

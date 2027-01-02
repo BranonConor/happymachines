@@ -309,6 +309,8 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       nativeWorking.revision = 8;
       Object.assign(nativeWorking, {
         assignments: [{ id: "assignment-0", sessionId: "session-0", modelProfile: { engine: "chatgpt-plan" } }],
+        nativeWorkers: [{ provider: "codex", workerId: "worker-1", agentId: "agent-0", sessionId: "session-0",
+          status: "working", firstObservedAt: now, updatedAt: now, taskId: "task-0" }],
         tasks: [{ ...task(0, "tool.started", "Delegated work"), trace: [{
           id: "native-trace", toolCallId: "codex-contractor:worker-1", toolName: "task",
           title: "Delegated work", status: "running", startedAt: now,
@@ -331,6 +333,9 @@ test("actual HUD mounts the island and exposes only the CEO as a scene chat targ
       if (process.env.LIVING_COMPANY_SCREENSHOTS) await page.screenshot({
         path: join(process.env.LIVING_COMPANY_SCREENSHOTS, `synthetic-worker-unconfirmed-${viewport.width}.png`),
       });
+      joined.revision = 10;
+      await send(joined);
+      await expectCues(["idle"]);
       if (viewport.width === 1280) {
         const cameraState = () => page.evaluate(() => {
           const camera = (window as unknown as { fixtureIslandCamera: {

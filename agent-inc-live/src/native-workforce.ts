@@ -1,4 +1,4 @@
-import type { AgentTask, Assignment } from "../../server/types";
+import type { AgentTask, NativeWorker } from "../../server/types";
 import { agentName } from "./room";
 import type { WorkstationActorProjection } from "./world-projection";
 
@@ -9,32 +9,22 @@ export type ObservedEmployee = {
 };
 
 /**
- * Codex's adapter gives observed worker threads a distinct trace ID. Other
- * task-shaped tool calls do not establish an individual worker identity.
+ * Only provider-normalized worker observations establish individual identity.
  */
 export function observedCodexEmployees(
   ceo: { id: string; sessionId: string; assignmentId?: string } | undefined,
-  assignments: readonly Assignment[],
+  workers: readonly NativeWorker[],
   tasks: readonly AgentTask[],
 ): ObservedEmployee[] {
   if (!ceo?.assignmentId) return [];
-  const assignment = assignments.find(item => item.id === ceo.assignmentId && item.sessionId === ceo.sessionId);
-  if (assignment?.modelProfile?.engine !== "chatgpt-plan") return [];
-  const employees = new Map<string, ObservedEmployee>();
-  for (const task of tasks) {
-    if (task.agentId !== ceo.id || task.assignmentId !== ceo.assignmentId || task.status !== "running") continue;
-    for (const step of task.trace) {
-      if (step.status !== "running" || step.toolName !== "task" || !step.toolCallId?.startsWith("codex-contractor:")) continue;
-      const threadId = step.toolCallId.slice("codex-contractor:".length);
-      if (!/^[\w-]{1,100}$/.test(threadId)) continue;
-      const id = `codex:${ceo.sessionId}:${threadId}`;
-      const existing = employees.get(id);
-      if (!existing || step.startedAt < existing.startedAt) {
-        employees.set(id, { id, name: agentName(id), startedAt: step.startedAt });
-      }
-    }
-  }
-  return [...employees.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const activeTaskIds = new Set(tasks.filter(task => task.agentId === ceo.id &&
+    task.assignmentId === ceo.assignmentId && task.status === "running").map(task => task.id));
+  return workers.flatMap(worker => {
+    if (worker.provider !== "codex" || worker.agentId !== ceo.id || worker.sessionId !== ceo.sessionId ||
+      worker.status !== "working" || !activeTaskIds.has(worker.taskId)) return [];
+    const id = `codex:${worker.sessionId}:${worker.workerId}`;
+    return [{ id, name: agentName(id), startedAt: worker.firstObservedAt }];
+  }).sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /** Place observed workers in unused seats without modifying harness records. */
