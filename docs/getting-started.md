@@ -34,8 +34,11 @@ or agent state; it never removes branches or files.
 
 For a genuinely new office, entry supports a ChatGPT account with
 plan usage enabled and an offered model, or a configured GitHub Copilot account.
-Running ChatGPT agents also requires the Codex CLI app-server (`codex` on `PATH`,
-or set `HAPPYMACHINES_CODEX_PATH`). Copilot interactive sign-in requires an
+Running ChatGPT agents uses the packaged Codex 0.138.0 app-server. Install
+dependencies with optional platform packages enabled. `HAPPYMACHINES_CODEX_PATH`
+can explicitly select another trusted executable, but the exact 0.138.0 version
+gate still applies; ambient PATH and the ChatGPT desktop app are not used.
+Copilot interactive sign-in requires an
 operator-configured OAuth App and is not live-validated; third-party Claude
 subscription use may require Anthropic approval and is not an entry option.
 These routes have not been live-verified in the bounded beta.

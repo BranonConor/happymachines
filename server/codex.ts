@@ -1,11 +1,11 @@
 import { CodexContractors } from "./codex-contractors.js";
 import { CodexWorkerObservations } from "./codex-worker-observations.js";
+import { codexExecutable } from "./codex-executable.js";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { access, chmod, lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { constants } from "node:fs";
+import { chmod, lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify, toUSVString } from "node:util";
 import type { Tool } from "@github/copilot-sdk";
@@ -124,28 +124,6 @@ function permissionProfileConfig(access: "read" | "edit", codexHome: string, cre
     `${tomlString(path)}=${tomlString(permission)}`);
   return { id, base, filesystem,
     override: `permissions.${id}={extends=${tomlString(base)},filesystem={${entries.join(",")}}}` };
-}
-
-async function codexExecutable(): Promise<string> {
-  const configured = process.env.HAPPYMACHINES_CODEX_PATH;
-  if (configured) {
-    try { await access(configured, constants.X_OK); return configured; }
-    catch { throw new Error("The Codex CLI path in HAPPYMACHINES_CODEX_PATH is not executable."); }
-  }
-  const pathEntries = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
-  const candidates = pathEntries.map(directory => join(directory, process.platform === "win32" ? "codex.exe" : "codex"));
-  // The desktop app bundles its Codex CLI outside the shell's standard PATH.
-  // The web server may have been launched before that PATH was initialized.
-  if (process.platform === "darwin") candidates.push(
-    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
-  );
-  for (const candidate of candidates) {
-    try {
-      await access(candidate, constants.X_OK);
-      return candidate;
-    } catch { /* Try the next installed CLI location. */ }
-  }
-  throw new Error("The Codex CLI is not available to HappyMachines. Install Codex CLI or set HAPPYMACHINES_CODEX_PATH to its executable.");
 }
 
 async function verifyCodexVersion(binary: string, codexHome: string, scratchDirectory: string): Promise<void> {
